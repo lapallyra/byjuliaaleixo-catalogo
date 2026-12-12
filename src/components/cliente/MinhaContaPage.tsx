@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { sendPasswordResetEmail } from 'firebase/auth';
 import { auth } from '../../lib/firebase';
+import { appToast } from '../AppDialogProvider';
 
 export const MinhaContaPage: React.FC = () => {
   const { customer, loading } = useCustomer();
@@ -111,7 +112,7 @@ export const MinhaContaPage: React.FC = () => {
       setTimeout(() => setResetSent(false), 6000);
     } catch (err: any) {
       console.error('Reset password error:', err);
-      alert('Erro ao solicitar e-mail de redefinição.');
+      appToast('Erro ao solicitar e-mail de redefinição.', 'error');
     }
   };
 

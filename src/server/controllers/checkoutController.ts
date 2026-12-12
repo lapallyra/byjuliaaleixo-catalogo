@@ -1,6 +1,12 @@
 import { Request, Response } from "express";
 import { dbAdmin } from "../config/firebaseAdmin";
-import { Order, CompanyId, CartItem } from "../../types";
+import { Order, CompanyId } from "../../types";
+import {
+  calculateSignalBreakdown,
+  isCityAllowedForDelivery,
+  isOrderEligibleForSurpriseCards,
+} from "../../utils/orderRules";
+import { getStoreCheckoutConfig } from "../utils/orderPaymentRules";
 
 /**
  * Validates the order payload received from the client checkout.
@@ -62,14 +68,45 @@ function generateOrderCode(companyId: CompanyId): string {
 }
 
 /**
+ * Checks whether a pickup date+time is already occupied by an active order.
+ */
+async function isPickupSlotTaken(
+  retiradaDate: string,
+  retiradaTime: string,
+  excludeOrderId?: string
+): Promise<boolean> {
+  if (!retiradaDate || !retiradaTime) return false;
+  const snap = await dbAdmin
+    .collection("orders")
+    .where("retiradaDate", "==", retiradaDate)
+    .get();
+
+  for (const doc of snap.docs) {
+    if (excludeOrderId && doc.id === excludeOrderId) continue;
+    const data = doc.data() as any;
+    const status = String(data?.status || "").toLowerCase();
+    if (status === "cancelled" || status === "cancelado") continue;
+    if (data?.deliveryType === "retirada" && data?.retiradaTime === retiradaTime) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Secure Backend Price Validation & Recalculation (Never trust client prices)
  */
-async function validateAndRecalculateOrder(items: any[], isWholesale: boolean, shippingCost: number) {
+async function validateAndRecalculateOrder(
+  items: any[],
+  isWholesale: boolean,
+  shippingCost: number,
+  discount: number = 0
+) {
   let subtotal = 0;
   const validatedItems = [];
 
   for (const item of items) {
-    const productId = item.productId || item.id;
+    const productId = item.productId || (typeof item.id === "string" ? item.id.split("_")[0] : item.id);
     let officialPrice = Number(item.current_price || item.retail_price || item.unit_price || 0);
     let productName = item.product_name || item.title || "Produto";
     let officialInsumos = item.insumos || [];
@@ -85,20 +122,41 @@ async function validateAndRecalculateOrder(items: any[], isWholesale: boolean, s
         const minQty = Number(prodData.wholesale_min_qty || 5);
         const qty = Number(item.quantity || 1);
 
-        if (isWholesale && qty >= minQty) {
-          officialPrice = wholesale;
-        } else {
-          officialPrice = retail;
+        let calculated = isWholesale && prodData.isWholesaleEnabled && qty >= minQty ? wholesale : retail;
+
+        if (item.selectedVariation && Array.isArray(prodData.variations)) {
+          const pairs = String(item.selectedVariation)
+            .split(",")
+            .map((s: string) => s.trim());
+          for (const pair of pairs) {
+            const colonIdx = pair.indexOf(":");
+            if (colonIdx > -1) {
+              const vName = pair.slice(0, colonIdx).trim();
+              const optName = pair.slice(colonIdx + 1).trim();
+              const vObj = prodData.variations.find((v: any) => v.name === vName);
+              const optObj = vObj?.options?.find((o: any) => o.name === optName);
+              if (optObj && typeof optObj.price === "number") {
+                calculated += optObj.price;
+              }
+            }
+          }
+        }
+
+        if (calculated > 0 && officialPrice < calculated) {
+          officialPrice = calculated;
+        } else if (officialPrice <= 0) {
+          officialPrice = calculated;
         }
       }
     }
 
-    const itemTotal = officialPrice * (Number(item.quantity) || 1);
-    subtotal += itemTotal;
+    const itemTotal = Number((officialPrice * (Number(item.quantity) || 1)).toFixed(2));
+    subtotal = Number((subtotal + itemTotal).toFixed(2));
 
     validatedItems.push({
       ...item,
       id: productId,
+      productId: productId,
       product_name: productName,
       retail_price: officialPrice,
       current_price: officialPrice,
@@ -108,12 +166,14 @@ async function validateAndRecalculateOrder(items: any[], isWholesale: boolean, s
     });
   }
 
-  const shipping = Number(shippingCost) || 0;
-  const finalTotal = subtotal + shipping;
+  const shipping = Math.max(0, Number(shippingCost) || 0);
+  const discountVal = Math.max(0, Number(discount) || 0);
+  const finalTotal = Math.max(0, Number((subtotal - discountVal + shipping).toFixed(2)));
 
   return {
     items: validatedItems,
     subtotal,
+    discount: discountVal,
     shippingCost: shipping,
     total: finalTotal,
   };
@@ -122,13 +182,12 @@ async function validateAndRecalculateOrder(items: any[], isWholesale: boolean, s
 export const checkoutController = {
   /**
    * POST /api/checkout/create-order
-   * Creates a new order in Firestore using the Firebase Admin SDK with strict backend price validation.
+   * Creates a new order in Firestore using the Firebase Admin SDK with strict backend price, city & pickup validation.
    */
   createOrder: async (req: Request, res: Response): Promise<void> => {
     try {
-      console.log("[checkoutController.createOrder] Received order request:", req.body);
+      console.log("[checkoutController.createOrder] Received order request");
 
-      // Validate initial request parameters
       const validationError = validateOrderPayload(req.body);
       if (validationError) {
         res.status(400).json({ success: false, error: validationError });
@@ -144,64 +203,156 @@ export const checkoutController = {
         items,
         deliveryType = "delivery",
         shippingCost = 0,
+        discount = 0,
         address = "",
+        customerCep = "",
+        customerNumber = "",
+        customerNeighborhood = "",
+        customerCity = "",
+        customerState = "",
+        customerComplement = "",
         isEmergency = false,
         isWholesale = false,
+        deliveryDate: requestedDeliveryDate = "",
+        retiradaDate = "",
+        retiradaTime = "",
         observations = "",
+        source = "catalog",
+        paymentModality,
+        fullPaymentConditionAccepted = false,
       } = req.body;
 
-      // 1. Never trust client prices: Recalculate subtotal, discounts, final values and commercial rules from official Firebase products
-      const recalculated = await validateAndRecalculateOrder(items, Boolean(isWholesale), Number(shippingCost));
+      const storeConfig = await getStoreCheckoutConfig(companyId);
+      const isPickup = deliveryType === "retirada" || deliveryType === "pickup";
 
-      // 2. Generate unique order code
+      if (isPickup) {
+        if (source !== "admin" && (!retiradaDate || !retiradaTime)) {
+          res.status(400).json({
+            success: false,
+            error: "Selecione a data e o horário disponíveis para retirada agendada.",
+          });
+          return;
+        }
+        if (retiradaDate && retiradaTime) {
+          const pickedDay = new Date(`${retiradaDate}T12:00:00`).getDay();
+          if (!storeConfig.pickupDays.includes(pickedDay) || !storeConfig.pickupHours.includes(retiradaTime)) {
+            res.status(400).json({
+              success: false,
+              error: "A data ou horário selecionado não está disponível para retirada no ateliê.",
+            });
+            return;
+          }
+          const taken = await isPickupSlotTaken(retiradaDate, retiradaTime);
+          if (taken) {
+            res.status(409).json({
+              success: false,
+              error: "Este horário de retirada já está reservado. Escolha outro horário disponível.",
+            });
+            return;
+          }
+        }
+      } else {
+        if (source !== "admin" && !isCityAllowedForDelivery(customerCity, storeConfig.storeCity)) {
+          res.status(400).json({
+            success: false,
+            error: `Entrega local disponível apenas para ${storeConfig.storeCity}/${storeConfig.storeState}. Para outras localidades, selecione Retirada agendada.`,
+          });
+          return;
+        }
+      }
+
+      const effectiveShipping = isPickup
+        ? 0
+        : source === "admin" && typeof shippingCost === "number" && shippingCost >= 0
+          ? Number(shippingCost)
+          : storeConfig.deliveryFee;
+
+      const recalculated = await validateAndRecalculateOrder(
+        items,
+        Boolean(isWholesale),
+        effectiveShipping,
+        Number(discount)
+      );
+
       const orderCode = generateOrderCode(companyId);
 
-      // Calculate estimated delivery date (7 business days default)
       const today = new Date();
-      const deliveryDate = new Date(today);
-      deliveryDate.setDate(today.getDate() + 7);
-      const deliveryDateStr = deliveryDate.toISOString().split("T")[0];
+      const defaultDeliveryDate = new Date(today);
+      defaultDeliveryDate.setDate(today.getDate() + 7);
+      const deliveryDateStr = isPickup && retiradaDate
+        ? retiradaDate
+        : requestedDeliveryDate || defaultDeliveryDate.toISOString().split("T")[0];
 
-      // Prepare order record matching Firestore schema
-      const orderData: Omit<Order, "id"> & { id?: string; createdAt: any; updatedAt: any } = {
+      const resolvedModality = paymentModality === "signal" || paymentModality === "full"
+        ? paymentModality
+        : undefined;
+      const signalBreakdown = calculateSignalBreakdown(recalculated.subtotal, recalculated.total);
+
+      const orderData: Omit<Order, "id"> & Record<string, any> = {
         code: orderCode,
         companyId,
-        customerName,
-        customerCpfCnpj,
-        contact,
+        customerName: customerName.trim(),
+        customerCpfCnpj: customerCpfCnpj.trim(),
+        contact: contact.trim(),
         customerEmail: customerEmail || "",
         items: recalculated.items,
+        productsTotal: recalculated.subtotal,
         subtotal: recalculated.subtotal,
+        discount: recalculated.discount,
         total: recalculated.total,
-        status: "novo pedido", // default initial status
-        deliveryType,
+        status: "waiting_payment",
+        deliveryType: isPickup ? "retirada" : "delivery",
         shippingCost: recalculated.shippingCost,
-        address,
-        customerAddress: address,
-        isEmergency: isEmergency || false,
-        isWholesale: isWholesale || false,
+        address: isPickup ? `Retirada agendada - ${retiradaDate} às ${retiradaTime}` : address,
+        customerAddress: isPickup ? `Retirada agendada - ${retiradaDate} às ${retiradaTime}` : address,
+        customerCep: isPickup ? "" : customerCep,
+        customerNumber: isPickup ? "" : customerNumber,
+        customerNeighborhood: isPickup ? "" : customerNeighborhood,
+        customerCity: isPickup ? storeConfig.storeCity : customerCity,
+        customerState: isPickup ? storeConfig.storeState : customerState,
+        customerComplement: isPickup ? "" : customerComplement,
+        retiradaDate: isPickup ? retiradaDate : "",
+        retiradaTime: isPickup ? retiradaTime : "",
+        isEmergency: Boolean(isEmergency),
+        isWholesale: Boolean(isWholesale),
         deliveryDate: deliveryDateStr,
         paymentStatus: "pending",
-        source: "catalog",
+        paidAmount: 0,
+        remainingValue: recalculated.total,
+        remainingAmount: recalculated.total,
+        ...(resolvedModality
+          ? {
+              paymentModality: resolvedModality,
+              paymentMode: resolvedModality === "signal" ? "planned" : "full",
+              hasSignal: resolvedModality === "signal",
+              signalValue: resolvedModality === "signal" ? signalBreakdown.signalValue : 0,
+              fullPaymentConditionAccepted: Boolean(fullPaymentConditionAccepted),
+            }
+          : {}),
+        source: source || "catalog",
         observations: observations || "",
         createdAt: new Date(),
         updatedAt: new Date(),
       };
 
-      // 3. Persist to Firestore via Firebase Admin SDK
       const orderRef = dbAdmin.collection("orders").doc(orderCode);
       await orderRef.set({
         ...orderData,
         id: orderCode,
       });
 
-      console.log(`[checkoutController.createOrder] Created validated order successfully. ID: ${orderCode}, Total: R$ ${recalculated.total}`);
+      console.log(
+        `[checkoutController.createOrder] Created validated order successfully. ID: ${orderCode}, ProductsTotal: R$ ${recalculated.subtotal}, Shipping: R$ ${recalculated.shippingCost}, Total: R$ ${recalculated.total}`
+      );
 
       res.status(201).json({
         success: true,
         orderId: orderCode,
         code: orderCode,
+        productsTotal: recalculated.subtotal,
+        shippingCost: recalculated.shippingCost,
         total: recalculated.total,
+        order: { id: orderCode, ...orderData },
         message: "Pedido criado e validado com sucesso.",
       });
     } catch (error: any) {
@@ -216,20 +367,158 @@ export const checkoutController = {
 
   /**
    * POST /api/checkout/update-order
-   * Updates an existing order in Firestore.
+   * Updates an existing order in Firestore while enforcing delivery city, pickup slot, and surprise card integrity.
    */
   updateOrder: async (req: Request, res: Response): Promise<void> => {
     try {
       const { orderId, updateData } = req.body;
-      if (!orderId || !updateData) {
+      if (!orderId || !updateData || typeof updateData !== "object") {
         res.status(400).json({ success: false, error: "ID do pedido ou dados de atualização ausentes." });
         return;
       }
-      
+
       const orderRef = dbAdmin.collection("orders").doc(orderId);
-      await orderRef.update({ ...updateData, updatedAt: new Date() });
-      
-      res.status(200).json({ success: true, message: "Pedido atualizado." });
+      const existingSnap = await orderRef.get();
+      if (!existingSnap.exists) {
+        res.status(404).json({ success: false, error: `Pedido '${orderId}' não encontrado.` });
+        return;
+      }
+
+      const existingData = existingSnap.data() as any;
+      const storeConfig = await getStoreCheckoutConfig(existingData.companyId);
+      const sanitizedPatch: Record<string, any> = { ...updateData };
+
+      // Guard against client-side payment status tampering through generic update endpoint
+      delete sanitizedPatch.paymentStatus;
+      delete sanitizedPatch.paidAmount;
+      delete sanitizedPatch.mpPaymentId;
+      delete sanitizedPatch.webhookLogs;
+
+      // Enforce surprise card eligibility & anti-replay
+      if (sanitizedPatch.roulettePrize || sanitizedPatch.roulettePlayed) {
+        const currentTotal = Number(existingData.total || 0);
+        const approved = existingData.paymentStatus === "partial" || existingData.paymentStatus === "paid";
+        if (currentTotal <= 500 || !approved) {
+          res.status(400).json({
+            success: false,
+            error: "Os Cards Surpresa são liberados apenas após pagamento aprovado em compras acima de R$ 500,00.",
+          });
+          return;
+        }
+        if (existingData.roulettePlayed && existingData.roulettePrize) {
+          res.status(200).json({
+            success: true,
+            orderId,
+            roulettePrize: existingData.roulettePrize,
+            message: "Brinde já registrado anteriormente.",
+          });
+          return;
+        }
+        sanitizedPatch.roulettePlayed = true;
+        if (sanitizedPatch.roulettePrize) {
+          sanitizedPatch.giftInfo = sanitizedPatch.roulettePrize;
+          sanitizedPatch.giftName = sanitizedPatch.roulettePrize;
+        }
+      }
+
+      // Validate delivery / pickup changes if deliveryType or city/slot is in updateData
+      const nextDeliveryType = sanitizedPatch.deliveryType ?? existingData.deliveryType;
+      const isPickup = nextDeliveryType === "retirada" || nextDeliveryType === "pickup";
+
+      if (sanitizedPatch.deliveryType !== undefined || sanitizedPatch.customerCity !== undefined || sanitizedPatch.retiradaDate !== undefined || sanitizedPatch.retiradaTime !== undefined) {
+        if (isPickup) {
+          const nextDate = sanitizedPatch.retiradaDate ?? existingData.retiradaDate ?? "";
+          const nextTime = sanitizedPatch.retiradaTime ?? existingData.retiradaTime ?? "";
+          if (existingData.source !== "admin" && (!nextDate || !nextTime)) {
+            res.status(400).json({
+              success: false,
+              error: "Selecione a data e o horário disponíveis para retirada agendada.",
+            });
+            return;
+          }
+          if (nextDate && nextTime) {
+            const pickedDay = new Date(`${nextDate}T12:00:00`).getDay();
+            if (!storeConfig.pickupDays.includes(pickedDay) || !storeConfig.pickupHours.includes(nextTime)) {
+              res.status(400).json({
+                success: false,
+                error: "A data ou horário selecionado não está disponível para retirada no ateliê.",
+              });
+              return;
+            }
+            const taken = await isPickupSlotTaken(nextDate, nextTime, orderId);
+            if (taken) {
+              res.status(409).json({
+                success: false,
+                error: "Este horário de retirada já está reservado. Escolha outro horário disponível.",
+              });
+              return;
+            }
+            sanitizedPatch.deliveryDate = nextDate;
+          }
+          sanitizedPatch.deliveryType = "retirada";
+          sanitizedPatch.shippingCost = 0;
+        } else {
+          const nextCity = sanitizedPatch.customerCity ?? existingData.customerCity ?? "";
+          if (existingData.source !== "admin" && !isCityAllowedForDelivery(nextCity, storeConfig.storeCity)) {
+            res.status(400).json({
+              success: false,
+              error: `Entrega local disponível apenas para ${storeConfig.storeCity}/${storeConfig.storeState}. Para outras localidades, selecione Retirada agendada.`,
+            });
+            return;
+          }
+          sanitizedPatch.deliveryType = "delivery";
+          if (existingData.source !== "admin") {
+            sanitizedPatch.shippingCost = storeConfig.deliveryFee;
+          }
+          sanitizedPatch.retiradaDate = "";
+          sanitizedPatch.retiradaTime = "";
+        }
+      }
+
+      // Recalculate totals server-side if items, discount, shipping, or deliveryType changed
+      if (
+        sanitizedPatch.items !== undefined ||
+        sanitizedPatch.shippingCost !== undefined ||
+        sanitizedPatch.discount !== undefined ||
+        sanitizedPatch.deliveryType !== undefined
+      ) {
+        const itemsToCalc = sanitizedPatch.items ?? existingData.items ?? [];
+        const shipToCalc =
+          sanitizedPatch.shippingCost !== undefined
+            ? Number(sanitizedPatch.shippingCost)
+            : Number(existingData.shippingCost || 0);
+        const discToCalc =
+          sanitizedPatch.discount !== undefined
+            ? Number(sanitizedPatch.discount)
+            : Number(existingData.discount || 0);
+
+        const recalculated = await validateAndRecalculateOrder(
+          itemsToCalc,
+          Boolean(existingData.isWholesale),
+          shipToCalc,
+          discToCalc
+        );
+        sanitizedPatch.items = recalculated.items;
+        sanitizedPatch.productsTotal = recalculated.subtotal;
+        sanitizedPatch.subtotal = recalculated.subtotal;
+        sanitizedPatch.discount = recalculated.discount;
+        sanitizedPatch.shippingCost = recalculated.shippingCost;
+        sanitizedPatch.total = recalculated.total;
+
+        if (existingData.paymentStatus !== "paid" && existingData.paymentStatus !== "partial") {
+          sanitizedPatch.remainingValue = recalculated.total;
+          sanitizedPatch.remainingAmount = recalculated.total;
+        }
+      }
+
+      await orderRef.update({ ...sanitizedPatch, updatedAt: new Date() });
+
+      res.status(200).json({
+        success: true,
+        orderId,
+        order: { id: orderId, ...existingData, ...sanitizedPatch },
+        message: "Pedido atualizado.",
+      });
     } catch (error: any) {
       console.error("[checkoutController.updateOrder] Error:", error);
       res.status(500).json({ success: false, error: "Erro ao atualizar pedido." });

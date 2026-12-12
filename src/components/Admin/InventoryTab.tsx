@@ -47,6 +47,7 @@ import { doc, updateDoc, serverTimestamp } from "firebase/firestore";
 
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
 import { useAuth } from "../AuthProvider";
+import { AdminFormPageShell } from "./AdminFormPageShell";
 
 interface InventoryTabProps {
   companyId?: CompanyId;
@@ -647,6 +648,57 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
         return { label: "Média", dot: "bg-yellow-500", text: "text-yellow-700", bg: "bg-yellow-50" };
     }
   };
+
+  if (showBatchModal) {
+    return (
+      <AdminFormPageShell
+        title="Novo Lote de Produção"
+        subtitle={`Agrupamento de ${selectedOrders.length} pedidos selecionados`}
+        breadcrumb="Produção / Novo Lote"
+        onBack={() => setShowBatchModal(false)}
+        icon={<Package size={18} />}
+      >
+        <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 shadow-sm p-4 sm:p-6 md:p-8 space-y-6">
+          <div>
+            <label className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-2.5 block">Identificação do Lote</label>
+            <input
+              type="text"
+              placeholder="Ex: LOTE-COSTURA-JULHO"
+              className="w-full px-4 py-3 bg-pink-50/20 border border-pink-100/50 rounded-xl text-xs font-semibold text-gray-800 outline-none focus:border-[#0F2C59] focus:bg-white transition-all placeholder:text-gray-300"
+              value={newBatchName}
+              onChange={(e) => setNewBatchName(e.target.value)}
+            />
+          </div>
+
+          <div className="p-5 bg-pink-50/30 rounded-2xl border border-pink-100/40 text-xs">
+            <p className="font-bold text-pink-950 leading-relaxed mb-1">
+              Agrupamento Inteligente
+            </p>
+            <p className="font-semibold text-pink-700 leading-relaxed">
+              O sistema gerará uma ficha técnica única consolidando todas as matérias-primas necessárias para os {selectedOrders.length} pedidos selecionados.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-end gap-3 pt-4 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={() => setShowBatchModal(false)}
+              className="px-6 py-3 bg-slate-100 text-slate-600 rounded-xl text-[10px] font-bold uppercase tracking-wider hover:bg-slate-200 transition-all text-center"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={() => handleCreateBatch({ code: newBatchName })}
+              className="px-8 py-3 bg-[#0F2C59] hover:bg-[#091d3d] text-white rounded-xl text-[10px] font-bold uppercase tracking-wider transition-all text-center shadow-lg"
+            >
+              Confirmar e Criar Lote
+            </button>
+          </div>
+        </div>
+      </AdminFormPageShell>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -1544,70 +1596,6 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
                   >
                     Abrir Resumo Completo
                   </button>
-                </div>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
-      {/* MODAL DE CRIAÇÃO DE LOTE */}
-      <AnimatePresence>
-        {showBatchModal && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-gray-900/40 backdrop-blur-sm">
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.95, y: 15 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 15 }}
-              className="bg-white/85 backdrop-blur-md rounded-[24px] w-full max-w-lg overflow-hidden shadow-2xl border border-white/80"
-            >
-              <div className="p-6 border-b border-pink-100/20 flex items-center justify-between bg-pink-50/10">
-                <div>
-                  <h3 className="text-base font-bold text-gray-800">Novo Lote de Produção</h3>
-                  <p className="text-[10px] font-bold text-pink-500 uppercase tracking-wider mt-0.5">Agrupamento de {selectedOrders.length} pedidos selecionados</p>
-                </div>
-                <button 
-                  onClick={() => setShowBatchModal(false)} 
-                  className="w-10 h-10 rounded-xl bg-white border border-pink-100/30 flex items-center justify-center text-gray-400 hover:text-gray-600"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-
-              <div className="p-6 space-y-6">
-                <div>
-                  <label className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-2.5 block">Identificação do Lote</label>
-                  <input 
-                    type="text" 
-                    placeholder="Ex: LOTE-COSTURA-JULHO"
-                    className="w-full px-4 py-3 bg-pink-50/20 border border-pink-100/30 rounded-xl text-xs font-semibold text-gray-800 outline-none focus:border-pink-300 focus:bg-white transition-all placeholder:text-gray-300"
-                    value={newBatchName}
-                    onChange={(e) => setNewBatchName(e.target.value)}
-                  />
-                </div>
-
-                <div className="p-5 bg-pink-50/30 rounded-2xl border border-pink-100/20 text-xs">
-                  <p className="font-bold text-pink-950 leading-relaxed mb-1">
-                    Agrupamento Inteligente
-                  </p>
-                  <p className="font-semibold text-pink-700 leading-relaxed">
-                    O sistema gerará uma ficha técnica única consolidando todas as matérias-primas necessárias para os {selectedOrders.length} pedidos selecionados.
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-3 pt-2">
-                   <button 
-                     onClick={() => setShowBatchModal(false)}
-                     className="flex-1 py-3 text-[10px] font-bold text-gray-400 uppercase tracking-wider hover:text-gray-600 transition-all text-center"
-                   >
-                     Cancelar
-                   </button>
-                   <button 
-                     onClick={() => handleCreateBatch({ code: newBatchName })}
-                     className="flex-[2] py-3 bg-gradient-to-b from-pink-400 to-pink-500 hover:from-pink-500 hover:to-pink-600 text-white rounded-xl text-[10px] font-bold uppercase tracking-wider transition-all text-center shadow-lg"
-                   >
-                     Confirmar e Criar Lote
-                   </button>
                 </div>
               </div>
             </motion.div>

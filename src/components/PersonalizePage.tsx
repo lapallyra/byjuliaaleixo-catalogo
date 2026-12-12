@@ -96,10 +96,10 @@ export const PersonalizePage: React.FC = () => {
   const currentItem = BEFORE_AFTER_ITEMS[selectedItemIndex];
 
   return (
-    <div className="min-h-screen bg-[#FAF8F5] text-[#1B2537] font-sans pb-20">
+    <div className="min-h-screen bg-[#FAF8F5] text-[#1B2537] font-sans pb-20 overflow-x-clip">
       
       {/* HERO BANNER */}
-      <section className="relative overflow-visible bg-gradient-to-b from-[#F3ECDF]/60 via-[#FAF8F5] to-[#FAF8F5] pt-10 pb-12 px-2 sm:px-3 border-b border-[#D4AF37]/25">
+      <section className="relative overflow-visible bg-gradient-to-b from-[#F3ECDF]/60 via-[#FAF8F5] to-[#FAF8F5] pt-14 sm:pt-12 pb-12 px-2 sm:px-3 border-b border-[#D4AF37]/25">
         <div className="w-full text-center">
           
           <motion.div 
@@ -115,7 +115,7 @@ export const PersonalizePage: React.FC = () => {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.1 }}
-            className="whitespace-nowrap overflow-visible font-mea-culpa text-[clamp(1.85rem,4.4vw,3.75rem)] text-[#0F2C59] leading-[1.42] py-1.5 px-1.5 mb-4"
+            className="whitespace-nowrap overflow-visible font-mea-culpa text-[clamp(1.5rem,5vw,3.75rem)] text-[#0F2C59] leading-[1.42] py-1.5 px-1.5 mb-4"
           >
             A Magia da Personalização
           </motion.h1>
@@ -163,7 +163,7 @@ export const PersonalizePage: React.FC = () => {
             <Wand2 size={14} />
             <span>Barra Interativa Antes &amp; Depois</span>
           </div>
-          <h2 className="whitespace-nowrap overflow-visible font-mea-culpa text-[clamp(1.6rem,3.9vw,2.95rem)] text-[#0F2C59] leading-[1.42] py-1 px-1.5">
+          <h2 className="whitespace-nowrap overflow-visible font-mea-culpa text-[clamp(1.25rem,4.3vw,2.95rem)] text-[#0F2C59] leading-[1.42] py-1 px-1.5">
             Arraste para Ver a Transformação
           </h2>
           <p className="text-xs sm:text-sm text-[#1B2537]/75 font-light max-w-md mx-auto mt-1">
@@ -172,7 +172,7 @@ export const PersonalizePage: React.FC = () => {
         </div>
 
         {/* Option Tabs */}
-        <div className="flex flex-wrap items-center justify-center gap-2 mb-8">
+        <div className="flex flex-wrap items-center justify-center gap-2 mb-6 sm:mb-8">
           {BEFORE_AFTER_ITEMS.map((item, idx) => {
             const isSelected = idx === selectedItemIndex;
             return (
@@ -182,13 +182,13 @@ export const PersonalizePage: React.FC = () => {
                   setSelectedItemIndex(idx);
                   setSliderPosition(50);
                 }}
-                className={`px-4 py-2 rounded-full text-xs font-semibold transition-all duration-200 cursor-pointer flex items-center gap-2 ${
+                className={`px-3 sm:px-4 py-1.5 sm:py-2 rounded-full text-[11px] sm:text-xs font-semibold transition-all duration-200 cursor-pointer flex items-center gap-1.5 sm:gap-2 ${
                   isSelected
-                    ? 'bg-[#0F2C59] text-white shadow-md scale-105'
+                    ? 'bg-[#0F2C59] text-white shadow-md sm:scale-105'
                     : 'bg-white text-[#0F2C59] border border-[#D4AF37]/40 hover:border-[#D4AF37] hover:bg-[#FAF8F5]'
                 }`}
               >
-                <Sparkles size={13} className="text-[#D4AF37]" />
+                <Sparkles size={13} className="text-[#D4AF37] shrink-0" />
                 <span>{item.title}</span>
               </button>
             );
@@ -196,13 +196,13 @@ export const PersonalizePage: React.FC = () => {
         </div>
 
         {/* Item Info Header */}
-        <div className="flex items-center justify-between mb-3 bg-white px-4 py-2.5 rounded-xl border border-[#D4AF37]/30 max-w-4xl mx-auto">
-          <div className="flex items-center gap-2 text-xs font-bold text-[#0F2C59]">
-            <span className="px-2 py-0.5 rounded-md bg-[#FAF8F5] border border-[#D4AF37]/30 text-[#0F2C59] text-[11px]">
+        <div className="flex items-center justify-between mb-3 bg-white px-3 sm:px-4 py-2.5 rounded-xl border border-[#D4AF37]/30 max-w-4xl mx-auto">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs font-bold text-[#0F2C59]">
+            <span className="px-2 py-0.5 rounded-md bg-[#FAF8F5] border border-[#D4AF37]/30 text-[#0F2C59] text-[10px] sm:text-[11px] shrink-0">
               Ateliê {currentItem.atelier}
             </span>
-            <span>•</span>
-            <span className="text-xs text-[#1B2537]/80 font-normal">{currentItem.subtitle}</span>
+            <span className="hidden sm:inline">•</span>
+            <span className="text-[11px] sm:text-xs text-[#1B2537]/80 font-normal">{currentItem.subtitle}</span>
           </div>
         </div>
 
@@ -216,9 +216,10 @@ export const PersonalizePage: React.FC = () => {
             className="absolute inset-0 w-full h-full object-cover"
           />
           {/* AFTER Label */}
-          <div className="absolute top-3 right-3 z-20 bg-[#2C1810]/90 backdrop-blur-md text-white px-3 py-1.5 rounded-full border border-[#CCA062]/50 shadow-md flex items-center gap-1.5 text-[11px] font-bold">
-            <Sparkles size={12} className="text-[#CCA062]" />
-            <span>DEPOIS: Caneca Personalizada</span>
+          <div className="absolute top-2.5 right-2.5 sm:top-3 sm:right-3 z-20 bg-[#2C1810]/90 backdrop-blur-md text-white px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full border border-[#CCA062]/50 shadow-md flex items-center gap-1 sm:gap-1.5 text-[9.5px] sm:text-[11px] font-bold">
+            <Sparkles size={11} className="text-[#CCA062] shrink-0" />
+            <span className="sm:hidden">DEPOIS</span>
+            <span className="hidden sm:inline">DEPOIS: Caneca Personalizada</span>
           </div>
 
           {/* BEFORE Image (Clipped overlay based on sliderPosition - White Plain Mug) */}
@@ -233,8 +234,9 @@ export const PersonalizePage: React.FC = () => {
               style={{ width: '100%', maxWidth: 'none' }}
             />
             {/* BEFORE Label */}
-            <div className="absolute top-3 left-3 z-20 bg-black/75 backdrop-blur-md text-white px-3 py-1.5 rounded-full border border-white/20 shadow-md flex items-center gap-1 text-[11px] font-bold whitespace-nowrap">
-              <span>ANTES: Caneca Branca Lisa</span>
+            <div className="absolute top-2.5 left-2.5 sm:top-3 sm:left-3 z-20 bg-black/75 backdrop-blur-md text-white px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full border border-white/20 shadow-md flex items-center gap-1 text-[9.5px] sm:text-[11px] font-bold whitespace-nowrap">
+              <span className="sm:hidden">ANTES</span>
+              <span className="hidden sm:inline">ANTES: Caneca Branca Lisa</span>
             </div>
           </div>
 
@@ -260,13 +262,13 @@ export const PersonalizePage: React.FC = () => {
           />
 
           {/* Bottom Floating Hint */}
-          <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 bg-black/60 backdrop-blur-md text-white/90 text-[10px] sm:text-[11px] font-medium px-3.5 py-1 rounded-full border border-white/20 pointer-events-none flex items-center gap-1.5">
+          <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 bg-black/60 backdrop-blur-md text-white/90 text-[9.5px] sm:text-[11px] font-medium px-3 py-1 rounded-full border border-white/20 pointer-events-none flex items-center gap-1.5 whitespace-nowrap">
             <span>◄ Arraste a barra para comparar ►</span>
           </div>
         </div>
 
         {/* DETAILS OF PERSONALIZATION FOR THIS ITEM */}
-        <div className="mt-6 w-full bg-white rounded-2xl p-5 sm:p-6 border border-[#D4AF37]/30 shadow-xs">
+        <div className="mt-6 w-full bg-white rounded-2xl p-4 sm:p-6 border border-[#D4AF37]/30 shadow-xs">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-4 pb-4 border-b border-[#D4AF37]/20">
             <div>
               <span className="text-[11px] font-bold uppercase tracking-widest text-[#D4AF37]">
@@ -317,7 +319,7 @@ export const PersonalizePage: React.FC = () => {
             <span className="text-[#D4AF37] text-xs font-bold uppercase tracking-[0.2em]">
               Por Que Escolher a Personalização?
             </span>
-            <h2 className="whitespace-nowrap overflow-visible font-mea-culpa text-[clamp(1.6rem,3.9vw,2.95rem)] text-[#0F2C59] mt-1 leading-[1.42] py-1 px-1.5">
+            <h2 className="whitespace-nowrap overflow-visible font-mea-culpa text-[clamp(1.25rem,4.3vw,2.95rem)] text-[#0F2C59] mt-1 leading-[1.42] py-1 px-1.5">
               Motivos para Adoçar &amp; Surpreender
             </h2>
             <p className="text-xs sm:text-sm text-[#1B2537]/75 font-light max-w-xl mx-auto mt-1">
@@ -377,7 +379,7 @@ export const PersonalizePage: React.FC = () => {
           <span className="text-[#D4AF37] text-xs font-bold uppercase tracking-[0.2em]">
             Passo a Passo Simples
           </span>
-          <h2 className="whitespace-nowrap overflow-visible font-mea-culpa text-[clamp(1.6rem,3.9vw,2.95rem)] text-[#0F2C59] mt-1 leading-[1.42] py-1 px-1.5">
+          <h2 className="whitespace-nowrap overflow-visible font-mea-culpa text-[clamp(1.3rem,4.4vw,2.95rem)] text-[#0F2C59] mt-1 leading-[1.42] py-1 px-1.5">
             Como Encomendar Seu Mimo Único
           </h2>
         </div>
@@ -427,13 +429,13 @@ export const PersonalizePage: React.FC = () => {
 
       {/* CTA BANNER */}
       <section className="w-full px-2 sm:px-3 mt-4">
-        <div className="bg-gradient-to-r from-[#0F2C59] via-[#16396E] to-[#0F2C59] rounded-2xl p-6 sm:p-10 text-white shadow-xl relative overflow-visible border border-[#D4AF37]/40 text-center sm:text-left flex flex-col sm:flex-row items-center justify-between gap-6">
+        <div className="bg-gradient-to-r from-[#0F2C59] via-[#16396E] to-[#0F2C59] rounded-2xl p-5 sm:p-10 text-white shadow-xl relative overflow-visible border border-[#D4AF37]/40 text-center sm:text-left flex flex-col sm:flex-row items-center justify-between gap-6">
           
-          <div className="max-w-lg z-10 min-w-0 overflow-visible">
+          <div className="max-w-lg z-10 min-w-0 overflow-visible w-full">
             <span className="text-[#D4AF37] font-bold text-xs uppercase tracking-[0.2em] block mb-1">
               Pronto para encantar?
             </span>
-            <h2 className="whitespace-nowrap overflow-visible font-mea-culpa text-[clamp(1.55rem,3.3vw,2.7rem)] text-white leading-[1.42] py-1 px-1.5 mb-2">
+            <h2 className="whitespace-nowrap overflow-visible font-mea-culpa text-[clamp(1.3rem,4.3vw,2.7rem)] text-white leading-[1.42] py-1 px-1.5 mb-2">
               Crie Sua Caneca Personalizada
             </h2>
             <p className="text-xs text-[#FAF8F5]/85 font-light leading-relaxed">

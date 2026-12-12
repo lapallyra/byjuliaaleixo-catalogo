@@ -1,8 +1,14 @@
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Suspense } from 'react';
+import { Routes, Route } from 'react-router-dom';
 import { ProtectedRoute } from '../ProtectedRoute';
 import { ErrorBoundary } from '../ErrorBoundary';
-import { AdminDashboard } from '../AdminDashboard';
 import { AdminLoginView } from '../AdminLoginView';
+import { LoadingScreen } from '../LoadingScreen';
+import { lazyWithRetry } from '../../lib/lazyWithRetry';
+
+const AdminDashboard = lazyWithRetry(() =>
+  import('../AdminDashboard').then(m => ({ default: m.AdminDashboard }))
+);
 
 export function AdminApp() {
   return (
@@ -27,7 +33,9 @@ export function AdminApp() {
               </button>
             </div>
           }>
-            <AdminDashboard onGoBack={() => window.history.back()} />
+            <Suspense fallback={<LoadingScreen />}>
+              <AdminDashboard onGoBack={() => window.history.back()} />
+            </Suspense>
           </ErrorBoundary>
         </ProtectedRoute>
       } />

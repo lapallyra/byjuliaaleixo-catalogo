@@ -10,6 +10,7 @@ import { OrderWizardModal } from "./OrderWizardModal";
 import { OrderReceiptModal } from "./OrderReceiptModal";
 import { HorizontalScroll } from "../shared/HorizontalScroll";
 import { exportActiveOrdersVerificationPDF } from "../../utils/pdfGenerator";
+import { appConfirm, appToast } from "../AppDialogProvider";
 
 interface OrdersTabProps {
   orders: Order[];
@@ -19,8 +20,9 @@ interface OrdersTabProps {
   companyId?: CompanyId;
   onUpdateStatus: (id: string, status: Order["status"]) => void;
   onSaveOrder: (order: Partial<Order>) => Promise<string | void>;
-  onDeleteOrder: (id: string) => void;
+  onDeleteOrder: (id: string) => Promise<void> | void;
   initialOrderId?: string | null;
+  onClearInitialOrder?: () => void;
   initialCustomerId?: string | null;
   onNavigateNewOrder?: () => void;
 }
@@ -35,6 +37,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
   onSaveOrder,
   onDeleteOrder,
   initialOrderId,
+  onClearInitialOrder,
   initialCustomerId,
   onNavigateNewOrder,
 }) => {
@@ -43,6 +46,16 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
   
   // View States
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(initialOrderId || null);
+  const prevInitialOrderIdRef = React.useRef<string | null | undefined>(initialOrderId);
+
+  useEffect(() => {
+    if (initialOrderId) {
+      setSelectedOrderId(initialOrderId);
+    } else if (prevInitialOrderIdRef.current && !initialOrderId) {
+      setSelectedOrderId(null);
+    }
+    prevInitialOrderIdRef.current = initialOrderId;
+  }, [initialOrderId]);
   const [detailsTab, setDetailsTab] = useState<"geral" | "cliente" | "produtos" | "financeiro" | "producao" | "arquivos" | "historico">("geral");
   const [autoOpenPayment, setAutoOpenPayment] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
@@ -117,10 +130,28 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
   }, [isScanning, barcode, orders]);
 
   // Batch Handlers
-  const handleBatchDelete = () => {
-    if (window.confirm(`Deseja realmente excluir os ${selectedOrderIds.length} pedidos selecionados?`)) {
-      selectedOrderIds.forEach(onDeleteOrder);
+  const [isDeletingBatch, setIsDeletingBatch] = useState(false);
+  const handleBatchDelete = async () => {
+    if (selectedOrderIds.length === 0 || isDeletingBatch) return;
+    const count = selectedOrderIds.length;
+    const confirmed = await appConfirm({
+      title: `Excluir ${count} ${count === 1 ? 'pedido' : 'pedidos'}?`,
+      message: `Deseja realmente excluir ${count === 1 ? 'o pedido selecionado' : `os ${count} pedidos selecionados`}? Esta ação removerá o registro permanentemente.`,
+      confirmLabel: 'Sim, Excluir',
+      destructive: true,
+    });
+    if (!confirmed) return;
+
+    setIsDeletingBatch(true);
+    try {
+      await Promise.all(selectedOrderIds.map((id) => Promise.resolve(onDeleteOrder(id))));
       clearSelection();
+      appToast(`${count} ${count === 1 ? 'pedido excluído' : 'pedidos excluídos'} com sucesso!`, 'success');
+    } catch (error) {
+      console.error('Erro ao excluir pedidos selecionados:', error);
+      appToast('Não foi possível excluir alguns pedidos. Tente novamente.', 'error');
+    } finally {
+      setIsDeletingBatch(false);
     }
   };
   
@@ -182,7 +213,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
         case "week": return time >= weekAgo;
         case "month": return time >= monthAgo;
         case "production": return ["production", "assembly", "approval"].includes(s);
-        case "pending_payment": return ["waiting_payment", "waiting_deposit"].includes(s);
+        case "pending_payment": return ["waiting_payment", "waiting_deposit", "waiting_delivery_release"].includes(s);
         case "shipped": return ["delivery"].includes(s);
         case "completed": return ["delivered", "fully_paid"].includes(s);
         case "cancelled": return ["cancelled", "cancelado"].includes(s);
@@ -229,7 +260,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
     const paginatedOrders = result.slice((currentPage - 1) * rowsPerPage, currentPage * rowsPerPage);
 
     return { filteredOrders: result, paginatedOrders, totalPages };
-  }, [orders, searchTerm, selectedFilter, sortOption, currentPage, rowsPerPage, filterResponsible, filterPriority]);
+  }, [orders, searchTerm, selectedFilter, sortOption, currentPage, rowsPerPage, filterResponsible, filterPriority, filterAtelier]);
 
   const uniqueResponsibles = useMemo(() => {
     return Array.from(new Set(orders.map(o => o.responsible || o.assignee).filter(Boolean))) as string[];
@@ -237,7 +268,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, selectedFilter, sortOption, filterResponsible, filterPriority]);
+  }, [searchTerm, selectedFilter, sortOption, filterResponsible, filterPriority, filterAtelier]);
 
   const getProductInfo = (order: Order) => {
     if (order.items && order.items.length > 0) {
@@ -283,7 +314,8 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
       "conferencing": { label: "CONFERÊNCIA", color: "bg-[#C7EA46]", shadow: "shadow-[2px_0_20px_rgba(199,234,70,0.7)]", text: "text-slate-700", bgLight: "bg-slate-100" },
       "packaging": { label: "EMBALAGEM", color: "bg-[#C7EA46]", shadow: "shadow-[2px_0_20px_rgba(199,234,70,0.7)]", text: "text-slate-700", bgLight: "bg-slate-100" },
       "ready": { label: "PRONTO PARA ENTREGAR", color: "bg-[#C7EA46]", shadow: "shadow-[2px_0_20px_rgba(199,234,70,0.7)]", text: "text-slate-700", bgLight: "bg-slate-100" },
-      "delivery": { label: "ENVIADO/ENTREGA", color: "bg-[#FFFFFF]", shadow: "shadow-[2px_0_20px_rgba(255,255,255,0.7)]", text: "text-slate-700", bgLight: "bg-slate-100" },
+      "waiting_delivery_release": { label: "AGUARDANDO LIBERAÇÃO DE ENTREGA", color: "bg-[#FFFF66]", shadow: "shadow-[2px_0_20px_rgba(255,255,102,0.7)]", text: "text-amber-800", bgLight: "bg-amber-100" },
+      "delivery": { label: "À CAMINHO", color: "bg-[#FFFFFF]", shadow: "shadow-[2px_0_20px_rgba(255,255,255,0.7)]", text: "text-emerald-700", bgLight: "bg-emerald-100" },
       "delivered": { label: "ENTREGUE/RECEBIDO", color: "bg-transparent", shadow: "shadow-none", text: "text-slate-700", bgLight: "bg-slate-100" },
       "fully_paid": { label: "ENTREGUE/RECEBIDO", color: "bg-transparent", shadow: "shadow-none", text: "text-slate-700", bgLight: "bg-slate-100" }
     };
@@ -300,7 +332,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
   }, [orders]);
 
   const productionCount = orders.filter(o => ["production", "assembly", "approval"].includes((o.status||"").toLowerCase())).length;
-  const pendingPaymentCount = orders.filter(o => ["waiting_payment", "waiting_deposit"].includes((o.status||"").toLowerCase())).length;
+  const pendingPaymentCount = orders.filter(o => ["waiting_payment", "waiting_deposit", "waiting_delivery_release"].includes((o.status||"").toLowerCase())).length;
   const shippedCount = orders.filter(o => ["delivery"].includes((o.status||"").toLowerCase())).length;
 
   const handleDuplicate = async (order: Order) => {
@@ -308,7 +340,44 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
     await onSaveOrder({ ...rest, status: "novo pedido", deliveryDate: "" });
   };
 
-  const selectedOrder = orders.find(o => o.id === selectedOrderId);
+  const selectedOrder = orders.find(o => o.id === selectedOrderId || o.code === selectedOrderId);
+
+  if (isFormModalOpen) {
+    return (
+      <OrderFormModal
+        isPage={true}
+        editingOrder={editingOrder}
+        products={products}
+        companyId={companyId}
+        onClose={() => {
+          setIsFormModalOpen(false);
+          setEditingOrder(null);
+        }}
+        onSave={(data) => {
+          onSaveOrder({ id: editingOrder?.id, ...data });
+          setIsFormModalOpen(false);
+          setEditingOrder(null);
+        }}
+      />
+    );
+  }
+
+  if (isWizardOpen) {
+    return (
+      <OrderWizardModal
+        isPage={true}
+        products={products}
+        customers={customers}
+        companyId={companyId}
+        initialCustomerId={initialCustomerId}
+        onClose={() => setIsWizardOpen(false)}
+        onSave={async (data) => {
+          await onSaveOrder(data);
+          setIsWizardOpen(false);
+        }}
+      />
+    );
+  }
 
   // If a specific order is selected, render ONLY the details view
   if (selectedOrder) {
@@ -320,12 +389,13 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
           insumos={insumos}
           onBack={() => {
             setSelectedOrderId(null);
+            onClearInitialOrder?.();
             setDetailsTab("geral");
             setAutoOpenPayment(false);
           }} 
           onEdit={(o) => {
             setEditingOrder(o);
-            setIsFormModalOpen(true); // Re-using OrderFormModal for editing since status is inside it.
+            setIsFormModalOpen(true); // Opens OrderFormModal as dedicated page.
           }}
           onSave={onSaveOrder}
           onUpdateStatus={onUpdateStatus}
@@ -336,29 +406,16 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
           onDelete={(id) => {
             onDeleteOrder(id);
             setSelectedOrderId(null);
+            onClearInitialOrder?.();
           }}
           onDuplicate={async (o) => {
             await handleDuplicate(o);
             setSelectedOrderId(null);
+            onClearInitialOrder?.();
           }}
           initialTab={detailsTab}
           openPaymentModalOnMount={autoOpenPayment}
         />
-        {isFormModalOpen && (
-          <OrderFormModal
-            editingOrder={editingOrder}
-            products={products}
-            companyId={companyId}
-            onClose={() => {
-              setIsFormModalOpen(false);
-              setEditingOrder(null);
-            }}
-            onSave={(data) => {
-              onSaveOrder({ id: editingOrder?.id, ...data });
-              setIsFormModalOpen(false);
-            }}
-          />
-        )}
       </div>
     );
   }
@@ -649,24 +706,18 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
           >
             <Printer size={16} /> Conferência
           </button>
-          <button onClick={handleBatchDelete} className="p-2 hover:bg-white/10 rounded-lg"><Trash2 size={16} className="text-rose-400"/></button>
-          <button onClick={clearSelection} className="p-2 hover:bg-white/10 rounded-lg">Cancelar</button>
+          <button
+            type="button"
+            onClick={handleBatchDelete}
+            disabled={isDeletingBatch}
+            className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-60 rounded-xl flex items-center gap-1.5 text-xs font-bold text-white cursor-pointer transition-colors"
+            title="Excluir pedidos selecionados"
+          >
+            <Trash2 size={15} />
+            <span>{isDeletingBatch ? 'Excluindo...' : 'Excluir'}</span>
+          </button>
+          <button type="button" onClick={clearSelection} className="px-3 py-2 hover:bg-white/10 rounded-xl text-xs font-semibold cursor-pointer">Cancelar</button>
         </div>
-      )}
-
-      {/* Modals */}
-      {isWizardOpen && (
-        <OrderWizardModal
-          products={products}
-          customers={customers}
-          companyId={companyId}
-          initialCustomerId={initialCustomerId}
-          onClose={() => setIsWizardOpen(false)}
-          onSave={async (data) => {
-            await onSaveOrder(data);
-            setIsWizardOpen(false);
-          }}
-        />
       )}
 
       {receiptOrder && (

@@ -3,6 +3,7 @@ import { useCustomer } from '../../hooks/useCustomer';
 import { updateCustomer } from '../../services/firebaseService';
 import { CustomerAddress, Customer } from '../../types';
 import { MapPin, Plus, Trash2, Edit2, CheckCircle } from 'lucide-react';
+import { appConfirm, appToast } from '../AppDialogProvider';
 
 export const MeusEnderecosPage: React.FC = () => {
   const { customer, loading } = useCustomer();
@@ -42,8 +43,11 @@ export const MeusEnderecosPage: React.FC = () => {
     handleUpdate(updated);
   };
 
-  const removeAddress = (id: string) => {
-    handleUpdate(addresses.filter(addr => addr.id !== id));
+  const removeAddress = async (id: string) => {
+    if (await appConfirm({ title: 'Excluir endereço', message: 'Deseja remover este endereço?', danger: true, confirmText: 'Excluir' })) {
+      await handleUpdate(addresses.filter(addr => addr.id !== id));
+      appToast('Endereço excluído com sucesso.', 'success');
+    }
   };
 
   return (

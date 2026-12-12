@@ -2,9 +2,10 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import { Search, Plus, X, Calendar, Loader2, Save, User, Minus, Trash2, ShoppingCart, Truck, ArrowLeft } from "lucide-react";
 import { Product, Customer, Order, CompanyId, CartItem, OrderOperationType, OrderPayment } from "../../types";
 import { addCustomer } from "../../services/firebaseService";
-import { safeFormatISO, addBusinessDays } from "../../lib/dateUtils";
+import { safeFormatISO, safeToISOString, addBusinessDays } from "../../lib/dateUtils";
 
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
+import { useAuth } from "../AuthProvider";
 
 interface OrderWizardModalProps {
   products: Product[];
@@ -26,6 +27,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
   isPage = false,
 }) => {
   const orchestrator = useAdminOrchestrator();
+  const { isTempTestSession, adminToken } = useAuth();
   const [selectedAtelier, setSelectedAtelier] = useState<CompanyId>(companyId || "pallyra");
   // --- Form State ---
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(initialCustomerId || null);
@@ -66,6 +68,11 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
   const [customizationNotes, setCustomizationNotes] = useState("");
 
   const [items, setItems] = useState<CartItem[]>([]);
+  const [deliveryType, setDeliveryType] = useState<"retirada" | "delivery" | "shipping">("retirada");
+  const [deliveryAddress, setDeliveryAddress] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
+  const [createdCustomersFallback, setCreatedCustomersFallback] = useState<Customer[]>([]);
+
   const [shippingCost, setShippingCost] = useState(0);
   const [discount, setDiscount] = useState(0);
   const [payments, setPayments] = useState<OrderPayment[]>([]);
@@ -85,6 +92,24 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
   const [isRegisteringCustomer, setIsRegisteringCustomer] = useState(false);
   const [newCustomer, setNewCustomer] = useState({ name: "", contact: "" });
 
+  const allCustomers = useMemo(() => {
+    const map = new Map<string, Customer>();
+    createdCustomersFallback.forEach((c) => {
+      if (c.id) map.set(c.id, c);
+    });
+    customers.forEach((c) => {
+      if (c.id) map.set(c.id, c);
+    });
+    return Array.from(map.values());
+  }, [customers, createdCustomersFallback]);
+
+  const formatCustomerAddress = (c?: Customer | null) => {
+    if (!c) return "";
+    return [c.address, c.number, c.neighborhood, c.city, c.state]
+      .filter((part) => typeof part === "string" && part.trim().length > 0)
+      .join(", ");
+  };
+
   const originsList = useMemo(() => {
     return [
       { id: "Vitrine", label: "🟠 Vitrine" },
@@ -100,25 +125,39 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
   }, [customOrigins]);
 
   const filteredCustomers = useMemo(() => {
-    if (!customerSearch) return customers.slice(0, 5); // Show first 5 if empty
+    if (!customerSearch) return allCustomers.slice(0, 5); // Show first 5 if empty
     const q = customerSearch.toLowerCase();
-    return customers.filter(
+    return allCustomers.filter(
       (c) =>
         c.name.toLowerCase().includes(q) ||
         (c.cpfCnpj && c.cpfCnpj.includes(q)) ||
         (c.contact && c.contact.includes(q))
     ).slice(0, 10);
-  }, [customers, customerSearch]);
+  }, [allCustomers, customerSearch]);
 
   const filteredProducts = useMemo(() => {
-    if (!productSearch) return products.slice(0, 5);
+    if (!productSearch) {
+      return products.filter(p => !selectedAtelier || (p.companyId || p.company) === selectedAtelier).slice(0, 12);
+    }
     const q = productSearch.toLowerCase();
-    return products.filter((p) => p.product_name.toLowerCase().includes(q) || (p.code && p.code.toLowerCase().includes(q))).slice(0, 10);
-  }, [products, productSearch]);
+    return products.filter((p) => p.product_name.toLowerCase().includes(q) || (p.code && p.code.toLowerCase().includes(q))).slice(0, 15);
+  }, [products, productSearch, selectedAtelier]);
 
   const selectedCustomer = useMemo(() => {
-    return customers.find((c) => c.id === selectedCustomerId) || null;
-  }, [customers, selectedCustomerId]);
+    return allCustomers.find((c) => c.id === selectedCustomerId) || null;
+  }, [allCustomers, selectedCustomerId]);
+
+  useEffect(() => {
+    if (selectedCustomer) {
+      if (!customerSearch) {
+        setCustomerSearch(selectedCustomer.name || "");
+      }
+      const addr = formatCustomerAddress(selectedCustomer);
+      if (addr && !deliveryAddress.trim()) {
+        setDeliveryAddress(addr);
+      }
+    }
+  }, [selectedCustomer]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -139,7 +178,8 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
       if (existing) {
         return prev.map(i => i.id === product.id ? { ...i, quantity: i.quantity + 1 } : i);
       }
-      return [...prev, { ...product, quantity: 1, productId: product.id }];
+      const initialPrice = Number(product.current_price ?? product.retail_price ?? product.price ?? 0);
+      return [...prev, { ...product, quantity: 1, productId: product.id, current_price: initialPrice, retail_price: initialPrice }];
     });
     setProductSearch("");
     setIsProductDropdownOpen(false);
@@ -155,6 +195,13 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
     }));
   };
 
+  const handleUpdateItemPrice = (id: string, price: number) => {
+    const cleanPrice = Math.max(0, isNaN(price) ? 0 : price);
+    setItems(prev => prev.map(i => (
+      i.id === id ? { ...i, current_price: cleanPrice, retail_price: cleanPrice } : i
+    )));
+  };
+
   const handleRemoveItem = (id: string) => {
     setItems(prev => prev.filter(i => i.id !== id));
   };
@@ -164,16 +211,64 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
     if (!newCustomer.name) return;
     setIsRegisteringCustomer(true);
     try {
-      const customerId = await addCustomer({
-        ...newCustomer,
-        companyId: selectedAtelier,
-        status: "Ativo",
-        totalSpent: 0,
-        ordersCount: 0,
-      });
+      let customerId: string | undefined;
+      // [TEMPORÁRIO PARA TESTE] Cadastro rápido de cliente em sessão local de teste
+      let createdObj: Customer | null = null;
+      if (import.meta.env.DEV && isTempTestSession && adminToken) {
+        const res = await fetch("/api/admin/dev-test-customers", {
+          method: "POST",
+          credentials: "include",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: JSON.stringify({
+            ...newCustomer,
+            companyId: selectedAtelier,
+            status: "Ativo",
+            totalSpent: 0,
+            ordersCount: 0,
+          }),
+        });
+        const payload = await res.json().catch(() => null);
+        if (!res.ok || !payload?.success) throw new Error(payload?.error || "Erro ao cadastrar cliente.");
+        customerId = payload.customerId;
+        createdObj = payload.customer || {
+          id: customerId!,
+          name: newCustomer.name,
+          contact: newCustomer.contact,
+          companyId: selectedAtelier,
+          status: "Ativo",
+          totalSpent: 0,
+          ordersCount: 0,
+        } as Customer;
+      } else {
+        customerId = await addCustomer({
+          ...newCustomer,
+          companyId: selectedAtelier,
+          status: "Ativo",
+          totalSpent: 0,
+          ordersCount: 0,
+        });
+        if (customerId) {
+          createdObj = {
+            id: customerId,
+            name: newCustomer.name,
+            contact: newCustomer.contact,
+            companyId: selectedAtelier,
+            status: "Ativo",
+            totalSpent: 0,
+            ordersCount: 0,
+          } as Customer;
+        }
+      }
       if (customerId) {
+        if (createdObj) {
+          setCreatedCustomersFallback(prev => [...prev, createdObj!]);
+        }
         setSelectedCustomerId(customerId);
         setCustomerSearch(newCustomer.name);
+        setFormError(null);
         setIsNewCustomerModalOpen(false);
         setNewCustomer({ name: "", contact: "" });
       }
@@ -194,7 +289,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
   };
 
   const subtotalItems = useMemo(() => {
-    return items.reduce((acc, item) => acc + (item.quantity * (item.current_price || item.retail_price || 0)), 0);
+    return items.reduce((acc, item) => acc + (item.quantity * Number(item.current_price ?? item.retail_price ?? item.price ?? 0)), 0);
   }, [items]);
 
   const finalOrderTotal = useMemo(() => {
@@ -249,22 +344,41 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
+
     if (!selectedCustomerId) {
+      const msg = "Por favor, selecione ou cadastre um cliente.";
+      setFormError(msg);
       orchestrator.dispatchEvent({
-      type: 'FEEDBACK',
-      message: "Por favor, selecione ou cadastre um cliente.",
-      priority: 'HIGH',
-      customerName: '',
-      productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
-      data: { success: false, title: 'Aviso' }
-    });
+        type: 'FEEDBACK',
+        message: msg,
+        priority: 'HIGH',
+        customerName: '',
+        productName: '',
+        companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
+        data: { success: false, title: 'Aviso' }
+      });
       return;
+    }
+
+    if (deliveryType !== "retirada") {
+      const addr = deliveryAddress.trim();
+      if (!addr) {
+        const msg = "O endereço é obrigatório para pedidos com entrega ou envio.";
+        setFormError(msg);
+        return;
+      }
+      const segments = addr.split(",").map(s => s.trim()).filter(Boolean);
+      if (segments.length < 3 || addr.length < 15) {
+        const msg = "Endereço incompleto. Informe Rua, Número, Bairro e Cidade separados por vírgula.";
+        setFormError(msg);
+        return;
+      }
     }
 
     setIsSaving(true);
     try {
-      const subtotal = items.reduce((acc, item) => acc + (item.quantity * (item.current_price || item.retail_price || 0)), 0);
+      const subtotal = items.reduce((acc, item) => acc + (item.quantity * Number(item.current_price ?? item.retail_price ?? item.price ?? 0)), 0);
       const total = Math.max(0, subtotal - discount + shippingCost);
 
       let finalPayments = [...payments];
@@ -301,9 +415,11 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
         companyId: selectedAtelier,
         operationType,
         investmentPurpose: isInvestment ? (investmentPurpose.trim() || "Divulgação / Parceria") : undefined,
-        customerName: selectedCustomer?.name || "",
+        customerName: selectedCustomer?.name || customerSearch.trim() || "",
         customerCpfCnpj: selectedCustomer?.cpfCnpj || "",
         contact: selectedCustomer?.contact || "",
+        deliveryType,
+        address: deliveryType !== "retirada" ? deliveryAddress.trim() : (formatCustomerAddress(selectedCustomer) || ""),
         status,
         marketplace: origin,
         deliveryDate: deliveryDate,
@@ -317,7 +433,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
         paymentMethod: primaryMethod,
         paymentStatus: calculatedPaymentStatus,
         total: total,
-        createdAt: new Date(orderDate).toISOString(),
+        createdAt: safeToISOString(orderDate),
         isWholesale: false,
         isEmergency: false,
         responsible: responsible || "",
@@ -388,6 +504,11 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
 
           {/* Content */}
           <form id="new-order-form" onSubmit={handleSave} className="p-4 md:p-8 space-y-6">
+            {formError && (
+              <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+                {formError}
+              </div>
+            )}
             {/* Section: Dados do Pedido */}
             <div className="bg-slate-50/70 border border-slate-200/80 rounded-[20px] p-5 md:p-6 shadow-xs">
               <h3 className="text-xs font-bold text-slate-600 uppercase tracking-widest block border-b border-slate-200/80 pb-2 mb-6">
@@ -412,6 +533,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                           setCustomerSearch(e.target.value);
                           setSelectedCustomerId(null);
                           setIsDropdownOpen(true);
+                          setFormError(null);
                         }}
                         onFocus={() => setIsDropdownOpen(true)}
                         required={!selectedCustomerId}
@@ -428,7 +550,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                   </div>
 
                   {/* Dropdown Results */}
-                  {isDropdownOpen && customerSearch.trim() && (
+                  {isDropdownOpen && (
                     <div className="absolute left-0 right-0 top-full mt-2 bg-white rounded-2xl shadow-xl border border-slate-200 py-2 z-50 max-h-60 overflow-y-auto">
                       {filteredCustomers.length > 0 ? (
                         filteredCustomers.map((c) => (
@@ -436,8 +558,11 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                             key={c.id}
                             type="button"
                             onClick={() => {
-                              setSelectedCustomerId(c.id);
+                              setSelectedCustomerId(c.id!);
                               setCustomerSearch(c.name);
+                              const addr = formatCustomerAddress(c);
+                              if (addr) setDeliveryAddress(addr);
+                              setFormError(null);
                               setIsDropdownOpen(false);
                             }}
                             className="w-full px-4 py-3 text-left hover:bg-pink-50/50 flex flex-col gap-0.5 border-b border-slate-50 last:border-0"
@@ -587,7 +712,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                   {[
                     { id: "sale", label: "Venda", desc: "Operação comercial normal de venda." },
                     { id: "investment", label: "🎁 Investimento", desc: "Brindes, parcerias, marketing." },
-                    { id: "permuta", label: "Permuta", desc: "Troca de produtos ou serviços." },
+                    { id: "barter", label: "Permuta", desc: "Troca de produtos ou serviços." },
                   ].map((op) => (
                     <button
                       key={op.id}
@@ -725,9 +850,56 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                 </span>
               </div>
 
-              {/* Product selector */}
+              {/* Product Search Input */}
+              <div className="space-y-1 relative mb-4" ref={productDropdownRef}>
+                <label className="text-[11px] font-bold text-slate-600 block">
+                  Buscar Produto no Catálogo
+                </label>
+                <div className="relative">
+                  <ShoppingCart className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
+                  <input
+                    type="text"
+                    placeholder="Digite o nome ou código do produto..."
+                    className="w-full bg-white border border-slate-200 rounded-xl pl-10 pr-4 py-3 text-sm outline-none focus:border-pink-500 focus:ring-1 focus:ring-pink-500/20 transition-all text-slate-800 font-medium"
+                    value={productSearch}
+                    onChange={(e) => {
+                      setProductSearch(e.target.value);
+                      setIsProductDropdownOpen(true);
+                    }}
+                    onFocus={() => setIsProductDropdownOpen(true)}
+                  />
+                </div>
+                {isProductDropdownOpen && (
+                  <div className="absolute left-0 right-0 top-full mt-2 bg-white rounded-2xl shadow-xl border border-slate-200 py-2 z-40 max-h-60 overflow-y-auto">
+                    {filteredProducts.length === 0 ? (
+                      <div className="p-4 text-xs text-slate-400 text-center">
+                        Nenhum produto encontrado.
+                      </div>
+                    ) : (
+                      filteredProducts.map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => handleAddProduct(p)}
+                          className="w-full px-4 py-2.5 text-left hover:bg-pink-50/50 flex items-center justify-between border-b border-slate-50 last:border-0"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-bold text-xs text-slate-800 truncate">{p.product_name}</p>
+                            <p className="text-[10px] text-slate-400">{p.code || "Sem código"}</p>
+                          </div>
+                          <span className="font-bold text-xs text-pink-600 shrink-0 ml-3">
+                            R$ {Number(p.current_price ?? p.retail_price ?? p.price ?? 0).toFixed(2).replace(".", ",")}
+                          </span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Quick Product selector */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
-                {products.filter(p => !selectedAtelier || p.companyId === selectedAtelier).slice(0, 8).map((product) => (
+                {products.filter(p => !selectedAtelier || (p.companyId || p.company) === selectedAtelier).slice(0, 8).map((product) => (
                   <button
                     key={product.id}
                     type="button"
@@ -743,7 +915,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                           {product.product_name}
                         </p>
                         <p className="text-[10px] text-slate-400">
-                          R$ {((product.current_price || product.retail_price || product.price || 0) as number).toFixed(2)}
+                          R$ {Number(product.current_price ?? product.retail_price ?? product.price ?? 0).toFixed(2).replace(".", ",")}
                         </p>
                       </div>
                     </div>
@@ -756,17 +928,26 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
               {items.length > 0 ? (
                 <div className="space-y-3">
                   {items.map((item, idx) => {
-                    const price = item.current_price || item.retail_price || item.price || 0;
+                    const price = Number(item.current_price ?? item.retail_price ?? item.price ?? 0);
                     return (
                       <div
                         key={`${item.id}-${idx}`}
-                        className="bg-white p-4 rounded-xl border border-slate-200 flex items-center justify-between gap-4"
+                        className="bg-white p-4 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3 sm:gap-4"
                       >
-                        <div className="flex-1 min-w-0">
+                        <div className="flex-1 min-w-[160px]">
                           <p className="font-bold text-xs text-slate-800 truncate">{item.product_name}</p>
-                          <p className="text-[10px] text-slate-400">
-                            Unitário: R$ {price.toFixed(2)}
-                          </p>
+                          <div className="flex items-center gap-1.5 mt-1">
+                            <span className="text-[10px] text-slate-400 font-semibold">Unitário (R$):</span>
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              aria-label={`Preço unitário ${item.product_name}`}
+                              value={price}
+                              onChange={(e) => handleUpdateItemPrice(item.id, parseFloat(e.target.value) || 0)}
+                              className="w-24 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-xs font-bold text-slate-800 outline-none focus:border-pink-500"
+                            />
+                          </div>
                         </div>
 
                         <div className="flex items-center gap-2">
@@ -789,7 +970,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
 
                         <div className="w-24 text-right">
                           <p className="font-bold text-xs text-slate-900">
-                            R$ {(price * item.quantity).toFixed(2)}
+                            R$ {(price * item.quantity).toFixed(2).replace(".", ",")}
                           </p>
                         </div>
 
@@ -813,9 +994,52 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
               )}
             </div>
 
-            {/* Section: Valores e Totais */}
+            {/* Section: Entrega / Retirada */}
             <div className="bg-slate-50/70 border border-slate-200/80 rounded-[20px] p-5 md:p-6 shadow-xs">
               <h3 className="text-xs font-bold text-slate-600 uppercase tracking-widest block border-b border-slate-200/80 pb-2 mb-6">
+                Entrega / Retirada
+              </h3>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-slate-600 block">
+                    Modalidade de Entrega <span className="text-pink-500">*</span>
+                  </label>
+                  <select
+                    value={deliveryType}
+                    onChange={(e) => setDeliveryType(e.target.value as any)}
+                    className="w-full bg-white border border-slate-200 rounded-xl px-4 py-3 text-sm outline-none focus:border-pink-500 transition-all text-slate-800 font-medium"
+                  >
+                    <option value="retirada">Retirada no Ateliê</option>
+                    <option value="delivery">Delivery Local</option>
+                    <option value="shipping">Envio (Correios / Transportadora)</option>
+                  </select>
+                </div>
+
+                {deliveryType !== "retirada" && (
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-bold text-slate-600 block">
+                      Endereço Completo <span className="text-pink-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Rua, Número, Bairro, Cidade"
+                      value={deliveryAddress}
+                      onChange={(e) => {
+                        setDeliveryAddress(e.target.value);
+                        setFormError(null);
+                      }}
+                      required
+                      className="w-full bg-white border border-slate-200 rounded-xl px-4 py-3 text-sm outline-none focus:border-pink-500 text-slate-800 font-medium"
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Section: Valores e Pagamento */}
+            <div className="bg-slate-50/70 border border-slate-200/80 rounded-[20px] p-5 md:p-6 shadow-xs space-y-6">
+              <h3 className="text-xs font-bold text-slate-600 uppercase tracking-widest block border-b border-slate-200/80 pb-2">
                 Valores e Pagamento
               </h3>
               
@@ -847,11 +1071,210 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                 </div>
 
                 <div className="p-4 bg-white rounded-xl border border-slate-200 flex flex-col justify-center">
-                  <span className="text-[10px] uppercase font-bold text-slate-400">Total do Pedido</span>
+                  <span className="text-[10px] uppercase font-bold text-slate-400">
+                    {operationType === "investment" ? "Valor Comercial Ref." : "Total do Pedido"}
+                  </span>
                   <span className="text-xl font-black text-slate-900 mt-1">
-                    R$ {finalOrderTotal.toFixed(2)}
+                    R$ {finalOrderTotal.toFixed(2).replace(".", ",")}
                   </span>
                 </div>
+              </div>
+
+              {/* Registro de Pagamentos */}
+              <div className="space-y-3 pt-4 border-t border-slate-200/80">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                  <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                    Registrar Pagamentos / Quitação
+                  </h4>
+                  <span className="text-[11px] text-slate-400">
+                    Permite pagamentos múltiplos (ex: PIX + Permuta)
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 bg-white border border-slate-200 rounded-2xl p-4">
+                  <div className="sm:col-span-5 space-y-1">
+                    <label className="text-[11px] font-bold text-slate-600 block">
+                      Forma de Pagamento
+                    </label>
+                    <select
+                      value={currentPaymentMethod}
+                      onChange={(e) => setCurrentPaymentMethod(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-semibold outline-none focus:border-pink-500 text-slate-800"
+                    >
+                      <option value="Pix">Pix</option>
+                      <option value="Dinheiro">Dinheiro</option>
+                      <option value="Cartão de Débito">Cartão de Débito</option>
+                      <option value="Cartão de Crédito">Cartão de Crédito</option>
+                      <option value="Boleto">Boleto</option>
+                      <option value="Transferência">Transferência</option>
+                      <option value="barter">Permuta</option>
+                      <option value="Outro">Outro</option>
+                    </select>
+                  </div>
+
+                  <div className="sm:col-span-4 space-y-1">
+                    <label className="text-[11px] font-bold text-slate-600 block">
+                      {currentPaymentMethod === "barter" ? "Valor da Permuta (R$)" : "Valor Pago (R$)"}
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={currentPaymentAmount}
+                      onChange={(e) => {
+                        setCurrentPaymentAmount(e.target.value === "" ? "" : parseFloat(e.target.value) || 0);
+                        setPaymentError(null);
+                      }}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-semibold outline-none focus:border-pink-500 text-slate-800"
+                      placeholder="0,00"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-3 flex items-end">
+                    <button
+                      type="button"
+                      onClick={handleAddPayment}
+                      className="w-full py-2.5 px-3 bg-pink-500 hover:bg-pink-600 text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center justify-center gap-1"
+                    >
+                      <Plus size={14} /> Adicionar
+                    </button>
+                  </div>
+
+                  {currentPaymentMethod === "barter" && (
+                    <div className="sm:col-span-12 space-y-1 bg-amber-50 border border-amber-200 rounded-xl p-3">
+                      <label className="text-[11px] font-bold text-amber-900 block">
+                        Descrição do que foi recebido <span className="text-pink-600">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Ex: Divulgação no Instagram, Ensaio fotográfico..."
+                        value={currentBarterDescription}
+                        onChange={(e) => {
+                          setCurrentBarterDescription(e.target.value);
+                          setPaymentError(null);
+                        }}
+                        className="w-full bg-white border border-amber-300 rounded-lg px-3 py-2 text-xs font-medium text-gray-800 outline-none focus:border-amber-500"
+                        required
+                      />
+                    </div>
+                  )}
+
+                  {paymentError && (
+                    <div className="sm:col-span-12 text-[11px] font-bold text-rose-600 bg-rose-50 border border-rose-100 rounded-lg px-3 py-2">
+                      {paymentError}
+                    </div>
+                  )}
+                </div>
+
+                {payments.length > 0 && (
+                  <div className="space-y-2 pt-1">
+                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
+                      Pagamentos Adicionados ({payments.length})
+                    </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {payments.map((p) => {
+                        const isBarter = p.method === "barter" || p.method?.toLowerCase() === "permuta";
+                        return (
+                          <div
+                            key={p.id}
+                            className={`flex items-start justify-between p-2.5 rounded-xl border ${
+                              isBarter ? "bg-amber-50 border-amber-200 text-amber-950" : "bg-white border-slate-200 text-slate-800"
+                            }`}
+                          >
+                            <div className="space-y-0.5">
+                              <div className="flex items-center gap-1.5">
+                                <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded-full ${isBarter ? "bg-amber-200 text-amber-900" : "bg-pink-100 text-pink-700"}`}>
+                                  {isBarter ? "Permuta" : p.method}
+                                </span>
+                                <span className="font-bold text-xs">
+                                  R$ {p.amount.toFixed(2).replace(".", ",")}
+                                </span>
+                              </div>
+                              {p.description && <p className="text-[11px] text-amber-900 pl-1">{p.description}</p>}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleRemovePayment(p.id)}
+                              className="text-slate-400 hover:text-rose-500 p-1 rounded-lg"
+                              title="Remover pagamento"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Resumo Financeiro Real-Time */}
+              <div className="bg-white border border-slate-200 rounded-2xl p-4 grid grid-cols-2 md:grid-cols-3 gap-4 text-xs text-slate-700">
+                <div>
+                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Subtotal</p>
+                  <p className="text-sm font-bold mt-0.5">R$ {subtotalItems.toFixed(2).replace(".", ",")}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-bold text-rose-500 uppercase tracking-wider">Desconto (-)</p>
+                  <p className="text-sm font-bold text-rose-600 mt-0.5">- R$ {discount.toFixed(2).replace(".", ",")}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Frete (+)</p>
+                  <p className="text-sm font-bold mt-0.5">R$ {shippingCost.toFixed(2).replace(".", ",")}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-bold text-emerald-600 uppercase tracking-wider">Total Quitado (-)</p>
+                  <p className="text-sm font-bold text-emerald-600 mt-0.5">- R$ {totalPaidSum.toFixed(2).replace(".", ",")}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                    {operationType === "investment" ? "Saldo de Referência" : "Saldo Restante"}
+                  </p>
+                  <p className="text-sm font-bold mt-0.5">R$ {remainingOrderBalance.toFixed(2).replace(".", ",")}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Total Final</p>
+                  <p className="text-sm font-black text-slate-900 mt-0.5">R$ {finalOrderTotal.toFixed(2).replace(".", ",")}</p>
+                </div>
+              </div>
+            </div>
+
+            {/* Section: Prazos e Descrição */}
+            <div className="bg-slate-50/70 border border-slate-200/80 rounded-[20px] p-5 md:p-6 shadow-xs space-y-6">
+              <h3 className="text-xs font-bold text-slate-600 uppercase tracking-widest block border-b border-slate-200/80 pb-2">
+                Prazos e Observações
+              </h3>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-slate-600 block">Previsão para Produção</label>
+                  <input
+                    type="date"
+                    value={productionDate}
+                    onChange={(e) => setProductionDate(e.target.value)}
+                    className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-xs outline-none focus:border-pink-500 text-slate-800 font-medium"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-slate-600 block">Previsão de Entrega</label>
+                  <input
+                    type="date"
+                    value={deliveryDate}
+                    onChange={(e) => setDeliveryDate(e.target.value)}
+                    className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-xs outline-none focus:border-pink-500 text-slate-800 font-medium"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-slate-600 block">Descrição do Pedido</label>
+                <textarea
+                  rows={3}
+                  placeholder="Detalhes adicionais, observações de entrega ou produção..."
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  className="w-full bg-white border border-slate-200 rounded-xl p-3 text-xs outline-none focus:border-pink-500 text-slate-800"
+                />
               </div>
             </div>
           </form>

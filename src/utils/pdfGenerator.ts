@@ -3,6 +3,7 @@ import "jspdf-autotable";
 import { Order, SiteSettings } from "../types";
 import { formatCurrency } from "../lib/currencyUtils";
 import { safeFormat, safeFormatISO } from "../lib/dateUtils";
+import { openExternalUrl } from "../lib/openExternal";
 
 /**
  * Interface para a configuração do relatório genérico
@@ -110,7 +111,7 @@ export const exportGenericReportPDF = (config: GenericReportConfig, settings?: P
   // Abrir o PDF em nova aba no navegador (e tbm pode chamar .save, ou retornar Blob url)
   const pdfBlob = doc.output('blob');
   const pdfUrl = URL.createObjectURL(pdfBlob);
-  window.open(pdfUrl, '_blank');
+  openExternalUrl(pdfUrl, `Relatorio_${Date.now()}.pdf`);
 };
 
 /**
@@ -344,7 +345,7 @@ export const exportOrderReceiptPDF = (order: Order, settings: Partial<SiteSettin
 
   const pdfBlob = doc.output('blob');
   const pdfUrl = URL.createObjectURL(pdfBlob);
-  window.open(pdfUrl, '_blank');
+  openExternalUrl(pdfUrl, `Recibo_Pedido_${order.code}.pdf`);
 
   doc.save(`Recibo_Pedido_${order.code}.pdf`);
 };
@@ -457,7 +458,7 @@ export const exportOrdersReportPDF = (orders: Order[], companyId: string) => {
 
   const pdfBlob = doc.output('blob');
   const pdfUrl = URL.createObjectURL(pdfBlob);
-  window.open(pdfUrl, '_blank');
+  openExternalUrl(pdfUrl, `Relatorio_Pedidos_${companyId || "Geral"}.pdf`);
 
   doc.save(`Relatorio_Pedidos_${companyId || "Geral"}.pdf`);
 };
@@ -677,7 +678,7 @@ export const exportFinanceReportPDF = (data: {
 
   const pdfBlob = doc.output('blob');
   const pdfUrl = URL.createObjectURL(pdfBlob);
-  window.open(pdfUrl, '_blank');
+  openExternalUrl(pdfUrl, `Performance_Financeira_${data.companyId}_${monthLabel.replace(/\s+/g, '_')}.pdf`);
 
   doc.save(`Performance_Financeira_${data.companyId}_${monthLabel.replace(/\s+/g, '_')}.pdf`);
 };
@@ -704,7 +705,7 @@ export const exportActiveOrdersVerificationPDF = (orders: Order[], companyId: st
     doc.text("NENHUM PEDIDO SELECIONADO OU ATIVO PARA CONFERÊNCIA", pageWidth / 2, pageHeight / 2, { align: "center" });
     const pdfBlob = doc.output('blob');
     const pdfUrl = URL.createObjectURL(pdfBlob);
-    window.open(pdfUrl, '_blank');
+    openExternalUrl(pdfUrl, `Conferencia_Pedidos_Ativos_${companyId || "Geral"}.pdf`);
     return;
   }
 
@@ -1047,7 +1048,7 @@ export const exportActiveOrdersVerificationPDF = (orders: Order[], companyId: st
   // Open & Save Actions
   const pdfBlob = doc.output('blob');
   const pdfUrl = URL.createObjectURL(pdfBlob);
-  window.open(pdfUrl, '_blank');
+  openExternalUrl(pdfUrl, `Conferencia_Pedidos_Ativos_${companyId || "Geral"}.pdf`);
 
   doc.save(`Conferencia_Pedidos_Ativos_${companyId || "Geral"}.pdf`);
 };

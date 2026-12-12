@@ -49,17 +49,17 @@ export const HowToBuildKitView: React.FC = () => {
   ];
 
   return (
-    <div className="bg-[#FAF8F5] min-h-screen font-sans selection:bg-[#FAF0DC] selection:text-[#0F2C59] overflow-x-hidden relative">
+    <div className="bg-[#FAF8F5] min-h-screen font-sans selection:bg-[#FAF0DC] selection:text-[#0F2C59] overflow-x-clip relative">
       
       {/* 1. HERO SECTION */}
-      <section className="relative py-12 sm:py-16 md:py-20 bg-[#F3ECDF]/60 border-b border-[#D4AF37]/25 flex items-center justify-center">
+      <section className="relative pt-14 pb-12 sm:py-16 md:py-20 bg-[#F3ECDF]/60 border-b border-[#D4AF37]/25 flex items-center justify-center">
         <div className="relative z-10 text-center px-2 sm:px-3 w-full">
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.8, ease: "easeOut" }}
           >
-            <h1 className="whitespace-nowrap overflow-visible text-[#0F2C59] font-mea-culpa text-[clamp(2rem,4.5vw,3.75rem)] mb-4 tracking-tight leading-[1.42] py-1.5 px-1.5">
+            <h1 className="whitespace-nowrap overflow-visible text-[#0F2C59] font-mea-culpa text-[clamp(1.75rem,5.5vw,3.75rem)] mb-4 tracking-tight leading-[1.42] py-1.5 px-1.5">
               Monte seu Kit
             </h1>
             <p className="text-[#1B2537]/75 text-sm sm:text-base md:text-lg font-light tracking-wide max-w-xl mx-auto leading-relaxed mb-8">
@@ -81,7 +81,7 @@ export const HowToBuildKitView: React.FC = () => {
       <section className="py-12 sm:py-16 md:py-20 px-2 sm:px-3 w-full">
         <div className="text-center mb-12 sm:mb-16">
           <span className="text-[10px] font-bold uppercase tracking-[0.25em] text-[#D4AF37] mb-2 block">Passo a Passo</span>
-          <h2 className="whitespace-nowrap overflow-visible text-[#0F2C59] font-mea-culpa text-[clamp(1.75rem,4vw,3rem)] mb-4 leading-[1.42] py-1 px-1.5">
+          <h2 className="whitespace-nowrap overflow-visible text-[#0F2C59] font-mea-culpa text-[clamp(1.55rem,5vw,3rem)] mb-4 leading-[1.42] py-1 px-1.5">
             Uma jornada de criação
           </h2>
           <div className="w-12 h-[1px] bg-[#D4AF37] mx-auto" />
@@ -95,7 +95,7 @@ export const HowToBuildKitView: React.FC = () => {
             {steps.map((step, index) => {
               const isEven = index % 2 === 0;
               return (
-                <div key={step.number} className={`flex flex-col ${isEven ? 'md:flex-row' : 'md:flex-row-reverse'} items-center gap-6 sm:gap-8 md:gap-12 relative bg-white/50 md:bg-transparent p-5 sm:p-6 md:p-0 rounded-2xl border border-[#E8DCC8]/30 md:border-0`}>
+                <div key={step.number} className={`flex flex-col ${isEven ? 'md:flex-row' : 'md:flex-row-reverse'} items-center gap-6 sm:gap-8 md:gap-12 relative bg-white/50 md:bg-transparent p-4 sm:p-6 md:p-0 rounded-2xl border border-[#E8DCC8]/30 md:border-0`}>
                   
                   {/* Image Block */}
                   <motion.div 
@@ -155,7 +155,7 @@ export const HowToBuildKitView: React.FC = () => {
             >
               <div className="space-y-3">
                 <span className="text-[#D4AF37] text-[10px] font-bold uppercase tracking-[0.3em]">Artesanato com Propósito</span>
-                <h2 className="whitespace-nowrap overflow-visible text-[#0F2C59] font-mea-culpa text-[clamp(1.6rem,3.3vw,2.9rem)] font-normal leading-[1.42] py-1 px-1.5">Cada kit é uma história única</h2>
+                <h2 className="whitespace-nowrap overflow-visible text-[#0F2C59] font-mea-culpa text-[clamp(1.35rem,4.3vw,2.9rem)] font-normal leading-[1.42] py-1 px-1.5">Cada kit é uma história única</h2>
                 <p className="text-[#735A4A] text-sm sm:text-base font-light leading-relaxed">
                   Não apenas montamos caixas; criamos conexões. Nosso processo artesanal garante que cada elemento escolhido converse entre si, resultando em uma apresentação que transborda carinho e atenção.
                 </p>
@@ -214,7 +214,7 @@ export const HowToBuildKitView: React.FC = () => {
           className="w-full"
         >
           <Heart className="w-6 h-6 text-[#D4AF37] mx-auto mb-4" />
-          <h2 className="whitespace-nowrap overflow-visible text-[#0F2C59] font-mea-culpa text-[clamp(1.45rem,3.4vw,2.9rem)] mb-4 font-normal leading-[1.42] py-1 px-1.5">
+          <h2 className="whitespace-nowrap overflow-visible text-[#0F2C59] font-mea-culpa text-[clamp(1.15rem,4vw,2.9rem)] mb-4 font-normal leading-[1.42] py-1 px-1.5">
             Crie algo especial para alguém especial
           </h2>
           <p className="text-[#1B2537]/75 text-xs sm:text-sm font-light tracking-wider mb-8 uppercase leading-relaxed max-w-md mx-auto">
@@ -224,7 +224,7 @@ export const HowToBuildKitView: React.FC = () => {
             whileHover={{ scale: 1.03 }}
             whileTap={{ scale: 0.97 }}
             onClick={() => navigate('/kit-meukit')}
-            className="bg-[#0F2C59] hover:bg-[#1B3F7A] text-white px-10 py-3.5 rounded-full text-xs uppercase tracking-[0.25em] font-bold shadow-lg hover:shadow-xl border border-[#D4AF37]/40 transition-all cursor-pointer"
+            className="w-full sm:w-auto bg-[#0F2C59] hover:bg-[#1B3F7A] text-white px-8 sm:px-10 py-3.5 rounded-full text-xs uppercase tracking-[0.25em] font-bold shadow-lg hover:shadow-xl border border-[#D4AF37]/40 transition-all cursor-pointer"
           >
             Montar meu kit
           </motion.button>

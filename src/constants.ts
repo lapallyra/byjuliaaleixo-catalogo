@@ -1,4 +1,5 @@
 import { Product, AppConfig } from './types';
+import { OFFICIAL_WHATSAPP_CONTACT } from './lib/whatsapp';
 
 export const INITIAL_CONFIG: AppConfig = {
   company_1_name: "La Pallyra",
@@ -13,7 +14,7 @@ export const INITIAL_CONFIG: AppConfig = {
   company_4_name: "com amor, Guennita",
   company_4_slogan: "Caixas cartonadas de luxo, flores de cetim, presentes luxuosos para momentos eternos e únicos.",
   company_4_logo: "👑",
-  whatsapp_number: "+55 (44) 974002857",
+  whatsapp_number: OFFICIAL_WHATSAPP_CONTACT,
   background_color: "#ffeef8",
   text_color: "#333333",
   checkout_banner: "",

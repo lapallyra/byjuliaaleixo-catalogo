@@ -3,21 +3,416 @@ import { FieldValue } from "firebase-admin/firestore";
 import { MercadoPagoConfig, Preference, Payment } from "mercadopago";
 import { dbAdmin } from "../config/firebaseAdmin";
 import { Order } from "../../types";
+import {
+  calculateSignalBreakdown,
+  resolveOrderPaidAmount,
+  resolveOrderRemainingAmount,
+} from "../../utils/orderRules";
+
+async function resolveMpAccessToken(companyId?: string): Promise<string> {
+  let accessToken = process.env.MP_ACCESS_TOKEN || process.env.MERCADOPAGO_ACCESS_TOKEN;
+  if (!accessToken && companyId) {
+    const settingsSnap = await dbAdmin.collection("settings").doc(companyId).get();
+    if (settingsSnap.exists) {
+      accessToken = settingsSnap.data()?.mercadopago_token;
+    }
+  }
+  if (!accessToken) {
+    const globalSnap = await dbAdmin.collection("settings").doc("global").get();
+    if (globalSnap.exists) {
+      accessToken = globalSnap.data()?.mercadopago_token;
+    }
+  }
+  if (!accessToken) {
+    const pallyraSnap = await dbAdmin.collection("settings").doc("pallyra").get();
+    if (pallyraSnap.exists) {
+      accessToken = pallyraSnap.data()?.mercadopago_token;
+    }
+  }
+  if (!accessToken) {
+    throw new Error(
+      "O token de acesso do Mercado Pago não está configurado nem nas variáveis de ambiente nem nas configurações do Ateliê."
+    );
+  }
+  return accessToken;
+}
+
+function resolveOrigin(req: Request): string {
+  const forwardedProto = req.get("x-forwarded-proto")?.split(",")[0]?.trim();
+  const forwardedHost = req.get("x-forwarded-host")?.split(",")[0]?.trim();
+  const forwardedOrigin =
+    forwardedProto && forwardedHost ? `${forwardedProto}://${forwardedHost}` : undefined;
+
+  const originCandidates = [
+    req.get("origin"),
+    req.get("referer"),
+    forwardedOrigin,
+    process.env.APP_URL,
+    "https://ais-pre-yf23zg6gau7wb2z33utrgt-583398540969.us-east1.run.app",
+  ];
+
+  for (const candidate of originCandidates) {
+    if (!candidate || candidate === "null") continue;
+    try {
+      const parsed = new URL(candidate);
+      if (
+        (parsed.protocol === "https:" || parsed.protocol === "http:") &&
+        parsed.origin &&
+        parsed.origin !== "null"
+      ) {
+        return parsed.origin;
+      }
+    } catch {
+      // ignore malformed origin/referer candidate
+    }
+  }
+
+  return "https://ais-pre-yf23zg6gau7wb2z33utrgt-583398540969.us-east1.run.app";
+}
+
+function getOrderProductsSubtotal(orderData: any): number {
+  if (typeof orderData?.productsTotal === "number" && orderData.productsTotal > 0) {
+    return Number(orderData.productsTotal);
+  }
+  if (typeof orderData?.subtotal === "number" && orderData.subtotal > 0) {
+    return Number(orderData.subtotal);
+  }
+  const items = Array.isArray(orderData?.items) ? orderData.items : [];
+  return Number(
+    items
+      .reduce((sum: number, item: any) => {
+        const price =
+          typeof item.current_price === "number"
+            ? item.current_price
+            : typeof item.retail_price === "number"
+              ? item.retail_price
+              : 0;
+        return sum + (Number(price) || 0) * (Number(item.quantity) || 1);
+      }, 0)
+      .toFixed(2)
+  );
+}
+
+async function locateOrderByReference(reference: string) {
+  const cleanRef = String(reference || "").replace(/__remaining$/i, "").trim();
+  if (!cleanRef) return null;
+
+  const directRef = dbAdmin.collection("orders").doc(cleanRef);
+  const directSnap = await directRef.get();
+  if (directSnap.exists) {
+    return { orderDocId: directSnap.id, orderSnap: directSnap };
+  }
+
+  const byCodeSnap = await dbAdmin
+    .collection("orders")
+    .where("code", "==", cleanRef.toUpperCase())
+    .limit(1)
+    .get();
+  if (!byCodeSnap.empty) {
+    return { orderDocId: byCodeSnap.docs[0].id, orderSnap: byCodeSnap.docs[0] };
+  }
+
+  return null;
+}
 
 /**
- * Controller for managing payment-related processes, including preference generation
- * and payment provider webhook callbacks.
+ * Idempotently applies an approved Mercado Pago payment (signal, full, or remaining) to Firestore.
  */
+export async function applyApprovedMercadoPagoPayment({
+  orderDocId,
+  paymentDetails,
+  sourceLabel,
+}: {
+  orderDocId: string;
+  paymentDetails: any;
+  sourceLabel: "Webhook" | "Retorno";
+}): Promise<{
+  alreadyProcessed: boolean;
+  phase: "signal" | "full" | "remaining";
+  updatedOrder: Record<string, any>;
+}> {
+  const paymentId = String(paymentDetails.id);
+  const statusDetail = paymentDetails.status_detail || "accredited";
+  const mpAmount = Number(paymentDetails.transaction_amount || 0);
+  const extRef = String(paymentDetails.external_reference || "");
+  const metaPhase = paymentDetails.metadata?.payment_phase;
+  const metaModality = paymentDetails.metadata?.payment_modality;
+
+  let outcomeAlreadyProcessed = false;
+  let outcomePhase: "signal" | "full" | "remaining" = "full";
+  let outcomeOrder: Record<string, any> = {};
+  let financeToInsert: Record<string, any> | null = null;
+  let auditDescription = "";
+
+  const orderRef = dbAdmin.collection("orders").doc(orderDocId);
+
+  await dbAdmin.runTransaction(async (transaction) => {
+    const snap = await transaction.get(orderRef);
+    if (!snap.exists) {
+      throw new Error(`Pedido '${orderDocId}' não encontrado para confirmação.`);
+    }
+
+    const current = snap.data() as any;
+    const webhookLogs = Array.isArray(current.webhookLogs) ? current.webhookLogs : [];
+    const alreadyProcessed = webhookLogs.some(
+      (log: any) => String(log.paymentId) === paymentId && log.approved === true
+    );
+
+    if (alreadyProcessed) {
+      outcomeAlreadyProcessed = true;
+      outcomeOrder = { id: snap.id, ...current };
+      return;
+    }
+
+    const total = Math.max(0, Number(current.total || 0));
+    const productsTotal = getOrderProductsSubtotal(current);
+    const signalBreakdown = calculateSignalBreakdown(productsTotal, total);
+
+    const isRemainingPhase =
+      metaPhase === "remaining" ||
+      extRef.endsWith("__remaining") ||
+      current.paymentStatus === "partial" ||
+      current.status === "waiting_delivery_release";
+
+    const isSignalPhase =
+      !isRemainingPhase &&
+      (metaPhase === "signal" ||
+        metaModality === "signal" ||
+        current.paymentModality === "signal");
+
+    const phase: "signal" | "full" | "remaining" = isRemainingPhase
+      ? "remaining"
+      : isSignalPhase
+        ? "signal"
+        : "full";
+    outcomePhase = phase;
+
+    if (phase === "remaining" && current.paymentStatus === "paid") {
+      outcomeAlreadyProcessed = true;
+      outcomeOrder = { id: snap.id, ...current };
+      return;
+    }
+
+    const now = new Date();
+    const dateStr = now.toISOString().split("T")[0];
+    const timeStr = now.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+    const existingPayments = Array.isArray(current.payments) ? [...current.payments] : [];
+    const existingTimeline = Array.isArray(current.timeline) ? [...current.timeline] : [];
+    const existingHistory = Array.isArray(current.history) ? [...current.history] : [];
+
+    let paidIncrement = 0;
+    let nextPaidAmount = total;
+    let nextRemainingValue = 0;
+    let nextPaymentStatus: "partial" | "paid" = "paid";
+    let nextStatus = current.status;
+    let financeCategory = "Venda de Produto";
+    let financeDesc = "";
+    let timelineDesc = "";
+
+    if (phase === "signal") {
+      paidIncrement = mpAmount > 0 ? Math.min(mpAmount, total) : signalBreakdown.signalValue;
+      // Preserve exact expected signal if MP rounded identically
+      if (Math.abs(paidIncrement - signalBreakdown.signalValue) < 0.05) {
+        paidIncrement = signalBreakdown.signalValue;
+      }
+      nextPaidAmount = Number(paidIncrement.toFixed(2));
+      nextRemainingValue = Math.max(0, Number((total - nextPaidAmount).toFixed(2)));
+      nextPaymentStatus = nextRemainingValue <= 0.009 ? "paid" : "partial";
+      nextStatus = "waiting_production";
+      financeCategory = "Sinal de Pedido";
+      financeDesc = `Sinal via Mercado Pago - Pedido #${current.code || orderDocId}`;
+      timelineDesc = `Sinal de R$ ${nextPaidAmount.toFixed(2).replace(".", ",")} pago via Mercado Pago — pedido liberado para produção`;
+      auditDescription = `Sinal aprovado (${sourceLabel} MP). ID: ${paymentId}. Valor: R$ ${nextPaidAmount.toFixed(2)}. Saldo restante: R$ ${nextRemainingValue.toFixed(2)}.`;
+    } else if (phase === "remaining") {
+      const previousPaid = resolveOrderPaidAmount(current);
+      const expectedRemaining = resolveOrderRemainingAmount(current);
+      paidIncrement = mpAmount > 0 ? mpAmount : expectedRemaining;
+      if (expectedRemaining > 0 && Math.abs(paidIncrement - expectedRemaining) < 0.05) {
+        paidIncrement = expectedRemaining;
+      }
+      nextPaidAmount = Number(Math.max(total, previousPaid + paidIncrement).toFixed(2));
+      nextRemainingValue = 0;
+      nextPaymentStatus = "paid";
+      // Transition AGUARDANDO LIBERAÇÃO DE ENTREGA / PRONTO -> À CAMINHO ('delivery')
+      const releasableStatuses = [
+        "waiting_delivery_release",
+        "ready",
+        "waiting_remaining",
+        "waiting_payment",
+        "waiting_deposit",
+        "packaging",
+      ];
+      nextStatus = releasableStatuses.includes(String(current.status || "").toLowerCase())
+        ? "delivery"
+        : current.status || "delivery";
+      financeCategory = "Quitação de Parcela";
+      financeDesc = `Pagamento restante via Mercado Pago - Pedido #${current.code || orderDocId}`;
+      timelineDesc = `Saldo restante de R$ ${paidIncrement.toFixed(2).replace(".", ",")} quitado via Mercado Pago — status atualizado para À Caminho`;
+      auditDescription = `Pagamento restante aprovado (${sourceLabel} MP). ID: ${paymentId}. Valor: R$ ${paidIncrement.toFixed(2)}. Pedido movido para À Caminho.`;
+    } else {
+      paidIncrement = mpAmount > 0 ? mpAmount : total;
+      if (total > 0 && Math.abs(paidIncrement - total) < 0.05) {
+        paidIncrement = total;
+      }
+      nextPaidAmount = Number(total.toFixed(2));
+      nextRemainingValue = 0;
+      nextPaymentStatus = "paid";
+      nextStatus = "waiting_production";
+      financeCategory = "Venda de Produto";
+      financeDesc = `Pagamento integral via Mercado Pago - Pedido #${current.code || orderDocId}`;
+      timelineDesc = `Pagamento integral de R$ ${nextPaidAmount.toFixed(2).replace(".", ",")} aprovado via Mercado Pago — pedido liberado para produção`;
+      auditDescription = `Pagamento completo aprovado (${sourceLabel} MP). ID: ${paymentId}. Valor: R$ ${nextPaidAmount.toFixed(2)}.`;
+    }
+
+    existingPayments.push({
+      id: `mp_${paymentId}`,
+      date: dateStr,
+      amount: Number(paidIncrement.toFixed(2)),
+      method: "mercadopago",
+      notes:
+        phase === "signal"
+          ? `Sinal Mercado Pago #${paymentId}`
+          : phase === "remaining"
+            ? `Saldo restante Mercado Pago #${paymentId}`
+            : `Pagamento integral Mercado Pago #${paymentId}`,
+    });
+
+    existingTimeline.push({
+      id: `mp_tl_${paymentId}_${Date.now()}`,
+      date: dateStr,
+      time: timeStr,
+      description: timelineDesc,
+      user: "Mercado Pago",
+      timestamp: Date.now(),
+    });
+
+    existingHistory.push({
+      status: nextStatus,
+      timestamp: now,
+      updatedBy: "Mercado Pago",
+      notes: timelineDesc,
+    });
+
+    const updatePayload: Record<string, any> = {
+      paymentStatus: nextPaymentStatus,
+      paymentModality: phase === "remaining" ? current.paymentModality || "signal" : phase,
+      paymentMode: phase === "signal" || current.paymentModality === "signal" ? "planned" : "full",
+      hasSignal: phase === "signal" || Boolean(current.hasSignal),
+      signalValue: phase === "signal" ? nextPaidAmount : Number(current.signalValue || 0),
+      productsTotal,
+      paidAmount: nextPaidAmount,
+      remainingValue: nextRemainingValue,
+      remainingAmount: nextRemainingValue,
+      status: nextStatus,
+      mpPaymentId: phase === "remaining" ? current.mpPaymentId || paymentId : paymentId,
+      ...(phase === "remaining" ? { mpRemainingPaymentId: paymentId } : {}),
+      payments: existingPayments,
+      timeline: existingTimeline,
+      history: existingHistory,
+      updatedAt: now,
+      webhookLogs: FieldValue.arrayUnion({
+        paymentId,
+        phase,
+        action: "approved",
+        statusDetail,
+        amount: paidIncrement,
+        receivedAt: now.toISOString(),
+        approved: true,
+        source: sourceLabel,
+      }),
+    };
+
+    // Deduct stock if entering production and not yet deducted
+    const shouldDeduct = ["waiting_production", "production", "delivery", "delivered"].includes(
+      nextStatus
+    );
+    if (shouldDeduct && current.insumosDeducted !== true) {
+      const items = Array.isArray(current.items) ? current.items : [];
+      for (const item of items) {
+        if (item.productId && !item.isKit) {
+          const pRef = dbAdmin.collection("products").doc(item.productId);
+          const pSnap = await transaction.get(pRef);
+          if (pSnap.exists) {
+            const pData = pSnap.data() as any;
+            const newStock = Math.max(0, (pData.stock || 0) - (item.quantity || 1));
+            transaction.update(pRef, { stock: newStock, updatedAt: FieldValue.serverTimestamp() });
+          }
+        }
+        if (Array.isArray(item.insumos) && item.insumos.length > 0) {
+          for (const reqInsumo of item.insumos) {
+            const iRef = dbAdmin.collection("insumos").doc(reqInsumo.insumoId);
+            const iSnap = await transaction.get(iRef);
+            if (iSnap.exists) {
+              const iData = iSnap.data() as any;
+              const reduction = reqInsumo.quantity * (item.quantity || 1);
+              const newQty = Math.max(0, (iData.quantity || 0) - reduction);
+              transaction.update(iRef, { quantity: newQty, updatedAt: FieldValue.serverTimestamp() });
+
+              const cRef = dbAdmin.collection("componentes").doc(reqInsumo.insumoId);
+              transaction.set(
+                cRef,
+                { quantity: newQty, updatedAt: FieldValue.serverTimestamp() },
+                { merge: true }
+              );
+            }
+          }
+        }
+      }
+      updatePayload.insumosDeducted = true;
+    }
+
+    transaction.update(orderRef, updatePayload);
+
+    financeToInsert = {
+      type: "revenue",
+      category: financeCategory,
+      description: financeDesc,
+      value: Number(paidIncrement.toFixed(2)),
+      date: dateStr,
+      status: "paid",
+      paymentMethod: "mercadopago",
+      companyId: current.companyId || "pallyra",
+      orderId: orderDocId,
+      mpPaymentId: paymentId,
+      createdAt: now,
+    };
+
+    outcomeOrder = { id: snap.id, ...current, ...updatePayload };
+  });
+
+  if (!outcomeAlreadyProcessed && financeToInsert) {
+    await dbAdmin.collection("finance").add(financeToInsert);
+    await dbAdmin.collection("audit_logs").add({
+      module: "Pedidos",
+      action: `${sourceLabel} Mercado Pago (Aprovado)`,
+      documentId: orderDocId,
+      description: auditDescription,
+      companyId: outcomeOrder.companyId || "pallyra",
+      createdAt: new Date(),
+    });
+  }
+
+  return {
+    alreadyProcessed: outcomeAlreadyProcessed,
+    phase: outcomePhase,
+    updatedOrder: outcomeOrder,
+  };
+}
+
 export const paymentController = {
   /**
    * POST /api/payment/create-preference
-   * Creates a payment preference/session for Mercado Pago.
-   * Verifies the order first in Firestore using the Admin SDK.
+   * Creates a Mercado Pago preference for Signal, Full Payment, or Remaining Balance.
    */
   createPreference: async (req: Request, res: Response): Promise<void> => {
     try {
       console.log("[paymentController.createPreference] Received payload:", req.body);
-      const { orderId } = req.body;
+      const {
+        orderId,
+        paymentModality: requestedModality,
+        paymentPhase: requestedPhase,
+        fullPaymentConditionAccepted,
+      } = req.body;
 
       if (!orderId || typeof orderId !== "string") {
         res.status(400).json({
@@ -27,11 +422,8 @@ export const paymentController = {
         return;
       }
 
-      // 1. Fetch the order using Firebase Admin SDK to ensure legitimacy and security
-      const orderRef = dbAdmin.collection("orders").doc(orderId);
-      const orderSnap = await orderRef.get();
-
-      if (!orderSnap.exists) {
+      const located = await locateOrderByReference(orderId);
+      if (!located) {
         res.status(404).json({
           success: false,
           error: `Pedido com o ID '${orderId}' não foi encontrado no sistema.`,
@@ -39,9 +431,9 @@ export const paymentController = {
         return;
       }
 
-      const orderData = orderSnap.data() as Order;
+      const { orderDocId, orderSnap } = located;
+      const orderData = orderSnap.data() as Order & Record<string, any>;
 
-      // 2. Perform validation on order details
       if (!orderData.items || orderData.items.length === 0) {
         res.status(400).json({
           success: false,
@@ -50,7 +442,7 @@ export const paymentController = {
         return;
       }
 
-      const totalValue = orderData.total || 0;
+      const totalValue = Number(orderData.total || 0);
       if (totalValue <= 0) {
         res.status(400).json({
           success: false,
@@ -59,114 +451,210 @@ export const paymentController = {
         return;
       }
 
-      console.log(`[paymentController.createPreference] Order '${orderId}' verified. Total: R$ ${totalValue}`);
+      const isRemainingPhase =
+        requestedPhase === "remaining" ||
+        (orderData.paymentStatus === "partial" && requestedPhase !== "initial");
 
-      // 3. Initialize Mercado Pago with dynamic key (env or Firestore settings)
-      let accessToken = process.env.MP_ACCESS_TOKEN || process.env.MERCADOPAGO_ACCESS_TOKEN;
-      if (!accessToken) {
-        const companyId = orderData.companyId || "pallyra";
-        const settingsSnap = await dbAdmin.collection("settings").doc(companyId).get();
-        if (settingsSnap.exists) {
-          accessToken = settingsSnap.data()?.mercadopago_token;
+      const productsTotal = getOrderProductsSubtotal(orderData);
+      const signalBreakdown = calculateSignalBreakdown(productsTotal, totalValue);
+      const safeOrigin = resolveOrigin(req);
+      const encodedOrderId = encodeURIComponent(orderDocId);
+      const orderCode = orderData.code || orderDocId;
+
+      let chargeAmount = 0;
+      let preferenceItems: any[] = [];
+      let externalReference = orderCode;
+      let backUrls: { success: string; failure: string; pending: string };
+      let effectivePhase: "signal" | "full" | "remaining" = "full";
+      let orderUpdatePatch: Record<string, any> = {};
+
+      if (isRemainingPhase) {
+        const remainingValue = resolveOrderRemainingAmount(orderData);
+        if (remainingValue <= 0 || orderData.paymentStatus === "paid") {
+          res.status(400).json({
+            success: false,
+            error: "Este pedido já está com o pagamento integral quitado.",
+          });
+          return;
         }
-        if (!accessToken) {
-          const globalSnap = await dbAdmin.collection("settings").doc("global").get();
-          if (globalSnap.exists) {
-            accessToken = globalSnap.data()?.mercadopago_token;
+
+        effectivePhase = "remaining";
+        chargeAmount = remainingValue;
+        externalReference = `${orderCode}__remaining`;
+        preferenceItems = [
+          {
+            id: `${orderCode}_remaining`,
+            title: `Saldo Restante - Pedido #${orderCode}`,
+            quantity: 1,
+            unit_price: chargeAmount,
+            currency_id: "BRL",
+          },
+        ];
+
+        const slug = orderData.remainingPaymentSlug || orderCode;
+        const encodedSlug = encodeURIComponent(slug);
+        backUrls = {
+          success: `${safeOrigin}/pagamento-restante/${encodedSlug}?payment_status=approved&order_id=${encodedOrderId}`,
+          failure: `${safeOrigin}/pagamento-restante/${encodedSlug}?payment_status=failed&order_id=${encodedOrderId}`,
+          pending: `${safeOrigin}/pagamento-restante/${encodedSlug}?payment_status=pending&order_id=${encodedOrderId}`,
+        };
+      } else {
+        const modality: "signal" | "full" =
+          requestedModality === "signal" || requestedModality === "full"
+            ? requestedModality
+            : orderData.paymentModality === "signal"
+              ? "signal"
+              : "full";
+
+        if (modality === "full") {
+          const accepted =
+            fullPaymentConditionAccepted === true || orderData.fullPaymentConditionAccepted === true;
+          if (!accepted) {
+            res.status(400).json({
+              success: false,
+              error:
+                "Confirme a ciência da regra de entrega ('O pedido somente será entregue após o pagamento total do produto.') antes de pagar o valor total.",
+            });
+            return;
           }
+          effectivePhase = "full";
+          chargeAmount = Number(totalValue.toFixed(2));
+          externalReference = orderCode;
+          preferenceItems = [
+            {
+              id: `${orderCode}_full`,
+              title: `Pedido #${orderCode} - Pagamento Total`,
+              quantity: 1,
+              unit_price: chargeAmount,
+              currency_id: "BRL",
+            },
+          ];
+          orderUpdatePatch = {
+            paymentModality: "full",
+            paymentMode: "full",
+            hasSignal: false,
+            signalValue: 0,
+            productsTotal,
+            fullPaymentConditionAccepted: true,
+            remainingValue: chargeAmount,
+            remainingAmount: chargeAmount,
+          };
+        } else {
+          effectivePhase = "signal";
+          chargeAmount = signalBreakdown.signalValue;
+          externalReference = orderCode;
+          preferenceItems = [
+            {
+              id: `${orderCode}_signal`,
+              title: `Sinal do Pedido #${orderCode}`,
+              quantity: 1,
+              unit_price: chargeAmount,
+              currency_id: "BRL",
+            },
+          ];
+          orderUpdatePatch = {
+            paymentModality: "signal",
+            paymentMode: "planned",
+            hasSignal: true,
+            signalValue: signalBreakdown.signalValue,
+            productsTotal,
+            paidAmount: Number(orderData.paidAmount || 0),
+            remainingValue: Number(orderData.remainingValue ?? totalValue),
+            remainingAmount: Number(orderData.remainingAmount ?? totalValue),
+          };
         }
+
+        backUrls = {
+          success: `${safeOrigin}/checkout/${encodedOrderId}?payment_status=approved&order_id=${encodedOrderId}`,
+          failure: `${safeOrigin}/checkout/${encodedOrderId}?payment_status=failed&order_id=${encodedOrderId}`,
+          pending: `${safeOrigin}/checkout/${encodedOrderId}?payment_status=pending&order_id=${encodedOrderId}`,
+        };
       }
 
-      if (!accessToken) {
-        throw new Error("O token de acesso do Mercado Pago não está configurado nem nas variáveis de ambiente nem nas configurações do Ateliê.");
-      }
-
-      const client = new MercadoPagoConfig({
-        accessToken: accessToken,
-      });
+      const accessToken = await resolveMpAccessToken(orderData.companyId || "pallyra");
+      const client = new MercadoPagoConfig({ accessToken });
       const mpPreference = new Preference(client);
 
-      // 4. Map cart items from order data for preference creation
-      const items = orderData.items.map((item) => {
-        const itemPrice = typeof item.current_price === "number" ? item.current_price : (typeof item.retail_price === "number" ? item.retail_price : 0);
-        return {
-          id: item.id || item.code || `item_${Math.random().toString(36).substr(2, 9)}`,
-          title: item.product_name,
-          quantity: Number(item.quantity) || 1,
-          unit_price: Number(itemPrice) || 0,
-          currency_id: "BRL",
-        };
-      });
-
-      // Include shipping as an item if present and > 0
-      if (orderData.shippingCost && orderData.shippingCost > 0) {
-        items.push({
-          id: "shipping_cost",
-          title: `Frete - ${orderData.deliveryType || "Entrega"}`,
-          quantity: 1,
-          unit_price: Number(orderData.shippingCost),
-          currency_id: "BRL",
-        });
-      }
-
-      // 5. Determine base URL origin for redirection
-      const origin = req.get("origin") || req.get("referer") || "https://ais-pre-eufupgb5rvr3qh75xja6pl-583398540969.us-east1.run.app";
+      const parsedSuccessUrl = new URL(backUrls.success);
+      const isPublicHttpsBackUrl =
+        parsedSuccessUrl.protocol === "https:" &&
+        !["localhost", "127.0.0.1", "0.0.0.0"].includes(parsedSuccessUrl.hostname);
 
       const preferenceData = {
         body: {
-          items,
-          external_reference: orderData.code || orderId,
+          items: preferenceItems,
+          external_reference: externalReference,
           payer: {
             name: orderData.customerName,
             email: orderData.customerEmail || "cliente@exemplo.com",
           },
-          back_urls: {
-            success: `${origin}/checkout/${orderId}`,
-            failure: `${origin}/checkout/${orderId}`,
-            pending: `${origin}/checkout/${orderId}`,
-          },
-          auto_return: "approved",
+          back_urls: backUrls,
+          ...(isPublicHttpsBackUrl ? { auto_return: "approved" as const } : {}),
           metadata: {
-            orderId: orderId,
-            companyId: orderData.companyId,
+            orderId: orderDocId,
+            orderCode,
+            companyId: orderData.companyId || "pallyra",
+            payment_phase: effectivePhase,
+            payment_modality: effectivePhase === "remaining" ? "signal" : effectivePhase,
+            charge_amount: chargeAmount,
           },
         },
       };
 
-      console.log("[paymentController.createPreference] Creating preference via official Mercado Pago SDK...");
+      console.log(
+        `[paymentController.createPreference] Creating MP preference for '${orderDocId}' (${effectivePhase}) amount R$ ${chargeAmount}...`
+      );
       const result = await mpPreference.create(preferenceData);
 
-      console.log("[paymentController.createPreference] Preference created successfully with ID:", result.id);
+      if (!result.init_point) {
+        throw new Error("O Mercado Pago não retornou um link de pagamento (initPoint) válido.");
+      }
+
+      await dbAdmin
+        .collection("orders")
+        .doc(orderDocId)
+        .update({
+          ...orderUpdatePatch,
+          mpPreferenceId: result.id || "",
+          mpExternalReference: externalReference,
+          updatedAt: new Date(),
+        });
 
       res.status(200).json({
         success: true,
         preferenceId: result.id,
         initPoint: result.init_point,
+        chargeAmount,
+        paymentPhase: effectivePhase,
+        externalReference,
         message: "Preferência de pagamento criada com sucesso.",
       });
     } catch (error: any) {
-      console.error("========================");
-      console.error("[paymentController.createPreference] Error Caught!");
-      console.error("Message:", error.message);
-      if (error.response) {
-         console.error("Response Data:", error.response.data);
-         console.error("Response Status:", error.response.status);
-      }
-      console.error("Stack:", error.stack);
-      console.error("========================");
-
+      console.error("[paymentController.createPreference] Error Caught:", error);
       const status = error.status || error.response?.status || 500;
       const errMessage = (error.message || "").toLowerCase();
 
-      if (status === 401 || status === 403 || errMessage.includes("token") || errMessage.includes("unauthorized") || errMessage.includes("credentials")) {
+      if (
+        status === 401 ||
+        status === 403 ||
+        errMessage.includes("token") ||
+        errMessage.includes("unauthorized") ||
+        errMessage.includes("credentials")
+      ) {
         res.status(401).json({
           success: false,
-          error: "Erro de autenticação com o provedor de pagamento. Verifique o token de acesso nas configurações do Ateliê.",
+          error:
+            "Erro de autenticação com o provedor de pagamento. Verifique o token de acesso nas configurações do Ateliê.",
         });
         return;
       }
 
-      if (status >= 500 || errMessage.includes("gateway") || errMessage.includes("timeout") || errMessage.includes("connection")) {
+      if (
+        status >= 500 ||
+        errMessage.includes("gateway") ||
+        errMessage.includes("timeout") ||
+        errMessage.includes("connection")
+      ) {
         res.status(502).json({
           success: false,
           error: "Falha na comunicação com o gateway de pagamento externo. Tente novamente mais tarde.",
@@ -182,26 +670,95 @@ export const paymentController = {
   },
 
   /**
+   * POST /api/payment/verify-return
+   * Server-side verification when Mercado Pago redirects back to Checkout or Public Remaining Payment page.
+   */
+  verifyReturn: async (req: Request, res: Response): Promise<void> => {
+    try {
+      const { orderId, paymentId, collectionId } = req.body || {};
+      const mpPaymentId = paymentId || collectionId;
+
+      if (!orderId || typeof orderId !== "string") {
+        res.status(400).json({ success: false, error: "ID do pedido é obrigatório." });
+        return;
+      }
+
+      const located = await locateOrderByReference(orderId);
+      if (!located) {
+        res.status(404).json({ success: false, error: "Pedido não encontrado." });
+        return;
+      }
+
+      const { orderDocId, orderSnap } = located;
+      let orderData = { id: orderSnap.id, ...(orderSnap.data() as any) };
+      let verified = false;
+      let phaseApplied: "signal" | "full" | "remaining" | null = null;
+
+      if (mpPaymentId && String(mpPaymentId) !== "null" && String(mpPaymentId) !== "undefined") {
+        try {
+          const accessToken = await resolveMpAccessToken(orderData.companyId || "pallyra");
+          const client = new MercadoPagoConfig({ accessToken });
+          const mpPayment = new Payment(client);
+          const paymentDetails = await mpPayment.get({ id: String(mpPaymentId) });
+
+          const refMatches =
+            String(paymentDetails.external_reference || "")
+              .replace(/__remaining$/i, "")
+              .toUpperCase() === String(orderData.code || orderDocId).toUpperCase() ||
+            String(paymentDetails.metadata?.orderId || "") === orderDocId ||
+            String(paymentDetails.metadata?.order_id || "") === orderDocId;
+
+          if (refMatches && paymentDetails.status === "approved") {
+            const outcome = await applyApprovedMercadoPagoPayment({
+              orderDocId,
+              paymentDetails,
+              sourceLabel: "Retorno",
+            });
+            verified = true;
+            phaseApplied = outcome.phase;
+            orderData = outcome.updatedOrder;
+          }
+        } catch (mpErr: any) {
+          console.warn(
+            `[paymentController.verifyReturn] Could not query MP payment ${mpPaymentId}:`,
+            mpErr?.message || mpErr
+          );
+        }
+      }
+
+      // Reload latest snapshot to stay synced even if webhook arrived first
+      const refreshedSnap = await dbAdmin.collection("orders").doc(orderDocId).get();
+      if (refreshedSnap.exists) {
+        orderData = { id: refreshedSnap.id, ...(refreshedSnap.data() as any) };
+      }
+
+      res.status(200).json({
+        success: true,
+        verified,
+        phase: phaseApplied,
+        order: orderData,
+      });
+    } catch (error: any) {
+      console.error("[paymentController.verifyReturn] Error:", error);
+      res.status(500).json({
+        success: false,
+        error: "Erro ao verificar status do pagamento.",
+      });
+    }
+  },
+
+  /**
    * POST /api/payment/webhook
-   * Webhook endpoint to receive notification triggers from Mercado Pago (IPN / Webhooks).
-   * Validates notification, queries the official SDK for full payment status, handles order state changes,
-   * registers financial transactions, logs audits, and avoids duplicate processing.
+   * Official Mercado Pago webhook handler (handles signal, full, and remaining payments).
    */
   webhook: async (req: Request, res: Response): Promise<void> => {
     try {
-      console.log("[paymentController.webhook] Received webhook event payload:", JSON.stringify(req.body));
-      console.log("[paymentController.webhook] Headers:", JSON.stringify(req.headers));
+      console.log("[paymentController.webhook] Received webhook event:", JSON.stringify(req.body));
 
-      // 1. Initial request validation (Check query params or body)
-      // Mercado Pago webhooks can be:
-      // - Body (v1+): { action: "payment.created" / "payment.updated", type: "payment", data: { id: "12345" } }
-      // - Query (IPN): ?topic=payment&id=12345
-      const action = req.body?.action || req.query?.action || "payment.updated";
       const paymentId = req.body?.data?.id || req.query?.id || req.body?.id;
       const type = req.body?.type || req.query?.topic || "payment";
 
       if (!paymentId) {
-        console.log("[paymentController.webhook] Missing payment ID. Responding 200 to acknowledge receipt.");
         res.status(200).json({
           success: true,
           message: "Recebido, porém ID do pagamento ausente.",
@@ -209,37 +766,23 @@ export const paymentController = {
         return;
       }
 
-      // Filter events to only process payment types
       if (type !== "payment") {
-        console.log(`[paymentController.webhook] Non-payment event type '${type}' ignored.`);
         res.status(200).json({
           success: true,
-          message: `Evento do tipo '${type}' ignorado. Apenas processamos eventos de pagamento.`,
+          message: `Evento do tipo '${type}' ignorado.`,
         });
         return;
       }
 
-      console.log(`[paymentController.webhook] Processing real payment update: ID '${paymentId}', Action '${action}'`);
+      const accessToken = await resolveMpAccessToken("pallyra");
+      const client = new MercadoPagoConfig({ accessToken });
+      const mpPayment = new Payment(client);
 
-      // 2. Initialize Mercado Pago SDK dynamically (lazy load to prevent crashes if key is not set)
-      const accessToken = process.env.MP_ACCESS_TOKEN || process.env.MERCADOPAGO_ACCESS_TOKEN;
-      if (!accessToken) {
-        throw new Error("O token de acesso do Mercado Pago (MP_ACCESS_TOKEN) não está configurado nas variáveis de ambiente.");
-      }
-
-      const client = new MercadoPagoConfig({
-        accessToken: accessToken,
-      });
-      const payment = new Payment(client);
-
-      // 3. Query payment details from official Mercado Pago API
-      console.log(`[paymentController.webhook] Querying payment details for ID: ${paymentId}`);
-      let paymentDetails;
+      let paymentDetails: any;
       try {
-        paymentDetails = await payment.get({ id: String(paymentId) });
+        paymentDetails = await mpPayment.get({ id: String(paymentId) });
       } catch (mpError: any) {
-        console.error(`[paymentController.webhook] Error fetching payment ${paymentId} from MP API:`, mpError);
-        // We return a 400 or 500 so MP will retry sending the webhook later if it was a transient error
+        console.error(`[paymentController.webhook] Error fetching payment ${paymentId}:`, mpError);
         res.status(500).json({
           success: false,
           error: "Erro ao consultar detalhes do pagamento no Mercado Pago.",
@@ -248,106 +791,58 @@ export const paymentController = {
         return;
       }
 
-      const externalReference = paymentDetails.external_reference;
+      const externalReference =
+        paymentDetails.external_reference || paymentDetails.metadata?.order_id || paymentDetails.metadata?.orderId;
       const paymentStatus = paymentDetails.status;
       const statusDetail = paymentDetails.status_detail;
 
-      console.log(`[paymentController.webhook] MP Payment Details - ExtRef: '${externalReference}', Status: '${paymentStatus}', Detail: '${statusDetail}'`);
-
       if (!externalReference) {
-        console.warn(`[paymentController.webhook] Payment ${paymentId} has no external_reference. Responding with 200.`);
         res.status(200).json({
           success: true,
-          message: "Notificação recebida, mas o pagamento não possui external_reference para associar ao pedido.",
+          message: "Notificação recebida, mas o pagamento não possui referência para associar ao pedido.",
         });
         return;
       }
 
-      // 4. Locate order in Firestore (First by document ID, then fallback to 'code' query)
-      const orderRef = dbAdmin.collection("orders").doc(externalReference);
-      let orderSnap = await orderRef.get();
-      let orderDocId = externalReference;
-
-      if (!orderSnap.exists) {
-        console.log(`[paymentController.webhook] Order ID '${externalReference}' not found directly. Querying by 'code'...`);
-        const querySnap = await dbAdmin.collection("orders").where("code", "==", externalReference).limit(1).get();
-        if (querySnap.empty) {
-          console.error(`[paymentController.webhook] Associated order not found for external_reference '${externalReference}'.`);
-          res.status(404).json({
-            success: false,
-            error: `Pedido associado '${externalReference}' não encontrado no sistema.`,
-          });
-          return;
-        }
-        orderSnap = querySnap.docs[0];
-        orderDocId = orderSnap.id;
+      const located = await locateOrderByReference(String(externalReference));
+      if (!located) {
+        res.status(404).json({
+          success: false,
+          error: `Pedido associado '${externalReference}' não encontrado no sistema.`,
+        });
+        return;
       }
 
+      const { orderDocId, orderSnap } = located;
       const orderData = orderSnap.data() as any;
-      console.log(`[paymentController.webhook] Order found. Doc ID: '${orderDocId}', Code: '${orderData.code}', Current Payment Status: '${orderData.paymentStatus}'`);
 
-      // 5. Prevent duplicate processing
-      const webhookLogs = orderData.webhookLogs || [];
-      const alreadyProcessed = webhookLogs.some((log: any) => String(log.paymentId) === String(paymentId) && log.approved === true);
+      if (paymentStatus === "approved") {
+        const outcome = await applyApprovedMercadoPagoPayment({
+          orderDocId,
+          paymentDetails,
+          sourceLabel: "Webhook",
+        });
 
-      if (alreadyProcessed || orderData.paymentStatus === "paid") {
-        console.log(`[paymentController.webhook] Payment ID ${paymentId} has already been fully processed for order '${externalReference}'. Skipping duplicate.`);
         res.status(200).json({
           success: true,
-          message: "Esta transação já foi processada anteriormente. Duplicata ignorada com sucesso.",
+          alreadyProcessed: outcome.alreadyProcessed,
+          phase: outcome.phase,
+          message: outcome.alreadyProcessed
+            ? "Esta transação já foi processada anteriormente."
+            : `Pagamento (${outcome.phase}) confirmado e pedido atualizado.`,
+          paymentId,
+          status: paymentStatus,
         });
         return;
       }
 
-      // 6. Update order only after official confirmation of payment
-      if (paymentStatus === "approved") {
-        console.log(`[paymentController.webhook] Payment confirmed as 'approved' for order '${externalReference}'. Updating status and registering finance.`);
-
-        // Update the order status to approved/paid
-        await dbAdmin.collection("orders").doc(orderDocId).update({
-          paymentStatus: "paid",
-          status: "approved",
-          updatedAt: new Date(),
+      // Non-approved status notification
+      await dbAdmin
+        .collection("orders")
+        .doc(orderDocId)
+        .update({
           webhookLogs: FieldValue.arrayUnion({
-            paymentId,
-            action: "approved",
-            statusDetail: statusDetail || "accredited",
-            receivedAt: new Date().toISOString(),
-            approved: true,
-          }),
-        });
-
-        // Register transaction in finance collection
-        await dbAdmin.collection("finance").add({
-          type: "revenue",
-          category: "Venda de Produto",
-          description: `Venda via Mercado Pago - Pedido ${orderData.code || externalReference}`,
-          value: Number(paymentDetails.transaction_amount || orderData.total || 0),
-          date: new Date().toISOString().split("T")[0],
-          status: "paid",
-          companyId: orderData.companyId || "pallyra",
-          orderId: orderDocId,
-          createdAt: new Date(),
-        });
-
-        // Register event in audit logs
-        await dbAdmin.collection("audit_logs").add({
-          module: "Pedidos",
-          action: "Webhook (Aprovado)",
-          documentId: orderDocId,
-          description: `Pagamento aprovado via Webhook Mercado Pago. ID: ${paymentId}. Status do pedido atualizado para aprovado/pago.`,
-          companyId: orderData.companyId || "pallyra",
-          createdAt: new Date(),
-        });
-
-        console.log(`[paymentController.webhook] Order '${externalReference}' successfully updated to approved/paid.`);
-      } else {
-        console.log(`[paymentController.webhook] Payment status is '${paymentStatus}' (not 'approved'). Logging event and leaving order status unchanged.`);
-        
-        // Log the unapproved event in webhookLogs to keep track of payment attempts
-        await dbAdmin.collection("orders").doc(orderDocId).update({
-          webhookLogs: FieldValue.arrayUnion({
-            paymentId,
+            paymentId: String(paymentId),
             action: paymentStatus,
             statusDetail: statusDetail || "pending_or_other",
             receivedAt: new Date().toISOString(),
@@ -356,26 +851,23 @@ export const paymentController = {
           updatedAt: new Date(),
         });
 
-        // Log to audit logs for transparency
-        await dbAdmin.collection("audit_logs").add({
-          module: "Pedidos",
-          action: "Webhook (Atualização de Status)",
-          documentId: orderDocId,
-          description: `Notificação recebida do Mercado Pago com status '${paymentStatus}'. ID: ${paymentId}. Pedido inalterado.`,
-          companyId: orderData.companyId || "pallyra",
-          createdAt: new Date(),
-        });
-      }
+      await dbAdmin.collection("audit_logs").add({
+        module: "Pedidos",
+        action: "Webhook (Atualização de Status)",
+        documentId: orderDocId,
+        description: `Notificação recebida do Mercado Pago com status '${paymentStatus}'. ID: ${paymentId}.`,
+        companyId: orderData.companyId || "pallyra",
+        createdAt: new Date(),
+      });
 
-      // Always return 200 OK when processed correctly
       res.status(200).json({
         success: true,
-        message: `Webhook processado com sucesso. Status do pagamento: ${paymentStatus}.`,
+        message: `Webhook processado. Status do pagamento: ${paymentStatus}.`,
         paymentId,
         status: paymentStatus,
       });
     } catch (error: any) {
-      console.error("[paymentController.webhook] Unexpected error handling webhook:", error);
+      console.error("[paymentController.webhook] Unexpected error:", error);
       res.status(500).json({
         success: false,
         error: "Erro interno no servidor ao processar o webhook.",

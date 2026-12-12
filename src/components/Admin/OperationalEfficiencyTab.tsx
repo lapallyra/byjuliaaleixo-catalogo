@@ -50,6 +50,7 @@ interface OperationalEfficiencyTabProps {
   orders: Order[];
   products: Product[];
   companyId?: CompanyId;
+  onViewAllOrders?: () => void;
 }
 
 type TimePeriod = 'today' | '7d' | '30d' | 'thisMonth' | 'lastMonth';
@@ -57,7 +58,8 @@ type TimePeriod = 'today' | '7d' | '30d' | 'thisMonth' | 'lastMonth';
 export const OperationalEfficiencyTab: React.FC<OperationalEfficiencyTabProps> = ({
   orders = [],
   products = [],
-  companyId
+  companyId,
+  onViewAllOrders
 }) => {
   const [filterAtelier, setFilterAtelier] = useState<string>(companyId || 'all');
   const [period, setPeriod] = useState<TimePeriod>('30d');
@@ -481,7 +483,11 @@ export const OperationalEfficiencyTab: React.FC<OperationalEfficiencyTabProps> =
                     ))
                  )}
               </div>
-              <button className="w-full mt-6 py-3 bg-slate-50 text-slate-900 rounded-2xl text-xs font-bold hover:bg-slate-100 transition-all flex items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => onViewAllOrders?.()}
+                className="w-full mt-6 py-3 bg-slate-50 text-slate-900 rounded-2xl text-xs font-bold hover:bg-slate-100 transition-all flex items-center justify-center gap-2 cursor-pointer"
+              >
                  Ver todos os pedidos <ArrowUpRight size={14} />
               </button>
            </div>

@@ -203,16 +203,27 @@ export interface Order {
   total: number;
   discount?: number;
   paymentMethod?: string;
-  status: 'novo pedido' | 'approved' | 'adjustments_requested' | 'quote' | 'approval' | 'waiting_deposit' | 'waiting_production' | 'production' | 'conferencing' | 'assembly' | 'ready' | 'packaging' | 'delivered' | 'cancelled' | 'pending' | 'delivery' | 'waiting_payment' | 'planned_payment' | 'paid' | 'waiting_remaining' | 'planned_active' | 'fully_paid' | 'finalized';
+  status: 'novo pedido' | 'approved' | 'adjustments_requested' | 'quote' | 'approval' | 'waiting_deposit' | 'waiting_production' | 'production' | 'conferencing' | 'assembly' | 'ready' | 'waiting_delivery_release' | 'packaging' | 'delivery' | 'delivered' | 'cancelled' | 'pending' | 'waiting_payment' | 'planned_payment' | 'paid' | 'waiting_remaining' | 'planned_active' | 'fully_paid' | 'finalized';
   createdAt: any; 
   deliveryDate: string;
+  retiradaDate?: string;
+  retiradaTime?: string;
   productionDate?: string;
   deliveryType?: 'retirada' | 'delivery' | 'shipping';
   shippingCost?: number;
   isEmergency: boolean;
   paymentStatus?: 'pending' | 'paid' | 'cancelled' | 'partial' | 'refunded';
   paymentMode?: 'full' | 'planned';
+  paymentModality?: 'signal' | 'full';
   payment_method?: 'full' | 'planned';
+  productsTotal?: number;
+  paidAmount?: number;
+  fullPaymentConditionAccepted?: boolean;
+  mpPreferenceId?: string;
+  mpPaymentId?: string;
+  mpExternalReference?: string;
+  remainingPaymentSlug?: string;
+  remainingPaymentUrl?: string;
   updatedAt?: any;
   plannedMethod?: 'credit_card' | 'digital_booklet';
   remainingAmount?: number;
@@ -231,6 +242,8 @@ export interface Order {
   giftName?: string;
   giftTheme?: string;
   giftColors?: string;
+  roulettePrize?: string;
+  roulettePlayed?: boolean;
   insumosDeducted?: boolean;
   marketplace?: string;
   marketplaceTax?: number;
@@ -446,6 +459,10 @@ export interface SiteSettings {
   store_cnpj?: string;
   store_contact?: string;
   store_address?: string;
+  store_city?: string;
+  store_state?: string;
+  pickup_available_days?: number[];
+  pickup_available_hours?: string[];
   store_qrcode?: string;
   store_pix_key?: string;
   store_pix_name?: string;
@@ -463,6 +480,7 @@ export interface SiteSettings {
   theme_accent_color?: string;
   theme_text_color?: string;
   checkout_banner?: string;
+  surprise_card_back_image?: string | null;
   instagram?: string;
   about_me_photo?: string;
   about_me_title?: string;
@@ -804,6 +822,7 @@ export type AuditActionType =
   | 'Criação' 
   | 'Alteração' 
   | 'Atualização'
+  | 'Exclusão'
   | 'Exclusão Lógica' 
   | 'Mudança de Status' 
   | 'Registro de Pagamento' 
@@ -854,3 +873,87 @@ export interface AdminUser {
   lastLogin?: any; // Firestore timestamp
   createdAt: any;
 }
+
+export type TrackableLinkChannelHint =
+  | 'general'
+  | 'nfc'
+  | 'qrcode'
+  | 'instagram'
+  | 'whatsapp'
+  | 'print';
+
+export type TrackableDeviceType = 'mobile' | 'tablet' | 'desktop' | 'bot' | 'unknown';
+
+export interface TrackableLinkGeo {
+  country?: string;
+  region?: string;
+  city?: string;
+}
+
+export interface TrackableLink {
+  code: string;
+  name: string;
+  destinationUrl: string;
+  campaign: string | null;
+  channelHint: TrackableLinkChannelHint | null;
+  active: boolean;
+  totalClicks: number;
+  uniqueVisitorsEstimate: number;
+  lastAccessedAt: any | null;
+  createdAt: any;
+  updatedAt: any;
+}
+
+export interface TrackableLinkEvent {
+  id?: string;
+  code: string;
+  accessedAt: any;
+  deviceType: TrackableDeviceType;
+  os: string;
+  browser: string;
+  referrerDomain: string | null;
+  geo: TrackableLinkGeo | null;
+  visitorDailyHash: string;
+}
+
+export interface CreateTrackableLinkDTO {
+  name: string;
+  destinationUrl: string;
+  campaign?: string | null;
+  channelHint?: TrackableLinkChannelHint | null;
+  active?: boolean;
+  customCode?: string;
+}
+
+export interface UpdateTrackableLinkDTO {
+  name?: string;
+  destinationUrl?: string;
+  campaign?: string | null;
+  channelHint?: TrackableLinkChannelHint | null;
+  active?: boolean;
+}
+
+export interface ListTrackableLinksQueryDTO {
+  campaign?: string;
+  active?: boolean;
+  limit?: number;
+  cursor?: string;
+}
+
+export interface TrackableLinkListResponseDTO {
+  links: TrackableLink[];
+  nextCursor: string | null;
+}
+
+export interface TrackableLinkMetricsDTO {
+  link: TrackableLink;
+  recentEvents: TrackableLinkEvent[];
+  breakdown: {
+    byDevice: Record<string, number>;
+    byBrowser: Record<string, number>;
+    byOs: Record<string, number>;
+    byReferrer: Record<string, number>;
+    byCountry: Record<string, number>;
+  };
+}
+

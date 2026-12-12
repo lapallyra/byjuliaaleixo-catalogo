@@ -13,6 +13,7 @@ import { AboutMeView } from '../AboutMeView';
 import { GiftListInfoView } from '../GiftListInfoView';
 import { GiftListView } from '../GiftListView';
 import { CheckoutPage } from '../CheckoutPage';
+import { PublicOrderPaymentPage } from '../PublicOrderPaymentPage';
 import { OrderApprovalPage } from '../Approval/OrderApprovalPage';
 import { TrackingView } from '../TrackingView';
 import { MinhaExperienciaPage } from '../cliente/MinhaExperienciaPage';
@@ -24,19 +25,16 @@ import { SiteHeader } from './SiteHeader';
 import { CustomerSocialProofToast } from '../CustomerSocialProofToast';
 import { CompanyCatalogWrapper } from './CompanyCatalogWrapper';
 import { GlobalSearchView } from '../GlobalSearchView';
-import { LoadingScreen } from '../LoadingScreen';
 import { CommemorativeCampaignPage } from '../CommemorativeCampaignPage';
 import { PromotionalCampaignPage } from '../PromotionalCampaignPage';
 import { PersonalizePage } from '../PersonalizePage';
-import { INITIAL_CONFIG, PRODUCTS } from '../../constants';
+import { INITIAL_CONFIG } from '../../constants';
 import { AppConfig, Product, CompanyId, CartItem } from '../../types';
 import { subscribeToAppConfig, subscribeToProducts } from '../../services/firebaseService';
 
 export function SiteApp() {
   const [config, setConfig] = useState<AppConfig>(INITIAL_CONFIG);
-  const [allProducts, setAllProducts] = useState<Product[]>(PRODUCTS);
-  const [isConfigLoaded, setIsConfigLoaded] = useState(false);
-  const [isProductsLoaded, setIsProductsLoaded] = useState(false);
+  const [allProducts, setAllProducts] = useState<Product[]>([]);
   const [isGlobalSearchOpen, setIsGlobalSearchOpen] = useState(false);
   const effectiveConfig = config || INITIAL_CONFIG;
   const location = useLocation();
@@ -55,26 +53,15 @@ export function SiteApp() {
       if (newConfig && Object.keys(newConfig).length > 0) {
         setConfig(prev => ({ ...prev, ...newConfig }));
       }
-      setIsConfigLoaded(true);
     });
     
     const unsubProducts = subscribeToProducts((loaded) => {
-      if (loaded && loaded.length > 0) {
-        setAllProducts(loaded);
-      }
-      setIsProductsLoaded(true);
+      setAllProducts(Array.isArray(loaded) ? loaded : []);
     });
-
-    // Safety fallback: ensure loading flags are set after 600ms even on slow networks
-    const safetyTimer = setTimeout(() => {
-      setIsConfigLoaded(true);
-      setIsProductsLoaded(true);
-    }, 600);
 
     return () => {
       unsubConfig();
       unsubProducts();
-      clearTimeout(safetyTimer);
     };
   }, []);
 
@@ -143,8 +130,20 @@ export function SiteApp() {
         console.error(e);
       }
     };
+    const handleFavoritesUpdate = () => {
+      try {
+        const saved = localStorage.getItem('unified_favorites_v2');
+        if (saved) setUnifiedFavorites(JSON.parse(saved));
+      } catch (e) {
+        console.error(e);
+      }
+    };
     window.addEventListener('giftlist-updated', handleGiftListUpdate);
-    return () => window.removeEventListener('giftlist-updated', handleGiftListUpdate);
+    window.addEventListener('favorites-updated', handleFavoritesUpdate);
+    return () => {
+      window.removeEventListener('giftlist-updated', handleGiftListUpdate);
+      window.removeEventListener('favorites-updated', handleFavoritesUpdate);
+    };
   }, []);
 
   const totalCartCount = useMemo(() => {
@@ -155,13 +154,9 @@ export function SiteApp() {
     '/minha-experiencia', '/cliente', '/login', '/cadastro', '/perfil'
   ].some(route => location.pathname.startsWith(route));
 
-  if (!isConfigLoaded || !isProductsLoaded) {
-    return <LoadingScreen />;
-  }
-
   if (isCustomerPortalRoute) {
     return (
-      <div className="app-wrapper w-full min-h-screen bg-[#FDFCFA]">
+      <div className="app-wrapper w-full min-h-screen bg-[#FDFCFA] overflow-x-clip">
         <Routes>
           <Route path="/minha-experiencia/*" element={<MinhaExperienciaPage />} />
           <Route path="/cliente/*" element={<MinhaExperienciaPage />} />
@@ -175,7 +170,7 @@ export function SiteApp() {
   }
 
   return (
-    <div className="app-wrapper w-full flex flex-col items-stretch min-h-screen bg-[#FAF8F5]">
+    <div className="app-wrapper w-full flex flex-col items-stretch min-h-screen bg-[#FAF8F5] overflow-x-clip">
       <SiteHeader 
         onOpenSearch={() => setIsGlobalSearchOpen(true)} 
         cartCount={totalCartCount}
@@ -228,6 +223,8 @@ export function SiteApp() {
           <Route path="/ped-:code" element={<CheckoutPage config={effectiveConfig} />} />
           <Route path="/checkoutdois/:code" element={<CheckoutPage config={effectiveConfig} />} />
           <Route path="/client-checkout/:code" element={<CheckoutPage config={effectiveConfig} />} />
+          <Route path="/pagamento-restante/:slug" element={<PublicOrderPaymentPage />} />
+          <Route path="/pagamento/:slug" element={<PublicOrderPaymentPage />} />
           <Route path="/approval/:code" element={<OrderApprovalPage />} />
 
           {/* Páginas Institucionais & Campanhas */}

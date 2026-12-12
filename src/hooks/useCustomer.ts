@@ -9,12 +9,19 @@ export const useCustomer = () => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (authLoading) return;
+    if (!user) {
+      setCustomers([]);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
     const unsubscribe = customersMultiplexer.subscribe((data) => {
       setCustomers(data);
       setLoading(false);
     });
     return unsubscribe;
-  }, []);
+  }, [authLoading, user]);
 
   const customer = useMemo(() => {
     if (!user || customers.length === 0) return null;

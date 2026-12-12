@@ -82,6 +82,11 @@ export const subscribeToAuditLogs = (
     resourceId?: string;
   } | CompanyId
 ) => {
+  if (!auth.currentUser) {
+    callback([]);
+    return () => {};
+  }
+
   const normalizedFilters = typeof filters === 'string' ? { companyId: filters } : (filters || {});
   let q = query(collection(db, 'audit_logs'), orderBy('timestamp', 'desc'), limit(300));
 

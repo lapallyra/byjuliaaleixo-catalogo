@@ -39,6 +39,7 @@ import { uploadImage, deleteImage } from "../../services/firebaseStorageService"
 import { ImageWithFallback } from "../ImageWithFallback";
 
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
+import { appConfirm, appToast } from "../AppDialogProvider";
 
 // Interfaces
 interface MediaFolder {
@@ -293,7 +294,12 @@ export const MediaCenterTab: React.FC<MediaCenterTabProps> = React.memo(({ produ
 
   // Delete item
   const handleDeleteItem = async (type: "folder" | "file", item: any) => {
-    if (!confirm(`Deseja realmente excluir este(a) ${type === "folder" ? "pasta" : "arquivo"}? Esta ação não pode ser desfeita.`)) {
+    if (!(await appConfirm({
+      title: type === "folder" ? "Excluir pasta" : "Excluir arquivo",
+      message: `Deseja realmente excluir este(a) ${type === "folder" ? "pasta" : "arquivo"}? Esta ação não pode ser desfeita.`,
+      danger: true,
+      confirmText: "Excluir"
+    }))) {
       return;
     }
 
@@ -312,6 +318,7 @@ export const MediaCenterTab: React.FC<MediaCenterTabProps> = React.memo(({ produ
         }
 
         await deleteMediaFolder(item.id);
+        appToast("Pasta excluída.", "success");
       } else {
         // Delete from firestore
         await deleteMediaFile(item.id);

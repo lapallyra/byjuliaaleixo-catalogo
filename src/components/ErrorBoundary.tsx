@@ -13,13 +13,18 @@ interface State {
 
 function isBenignError(error: any): boolean {
   const errStr = String(error?.message || error?.name || error || '').toLowerCase();
+  if (
+    errStr.includes('dynamically imported module') ||
+    errStr.includes('loading chunk') ||
+    errStr.includes('importing a module script failed')
+  ) {
+    return false;
+  }
   return (
     errStr.includes('aborted') ||
     errStr.includes('abort') ||
     errStr.includes('failed to fetch') ||
     errStr.includes('load failed') ||
-    errStr.includes('loading chunk') ||
-    errStr.includes('dynamically imported module') ||
     errStr.includes('network') ||
     errStr.includes('offline') ||
     errStr.includes('domexception') ||

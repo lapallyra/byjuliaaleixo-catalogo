@@ -69,22 +69,22 @@ export const DocumentSearch: React.FC<DocumentSearchProps> = ({ onGoBack }) => {
   };
 
   return (
-    <div className="min-h-[100dvh] bg-[#F8F6F2] flex flex-col items-center justify-center p-6 relative overflow-hidden">
+    <div className="min-h-[100dvh] bg-[#F8F6F2] flex flex-col items-center justify-center p-3 sm:p-6 relative overflow-x-clip">
       {/* Decorative background Elements */}
 
       <div className="w-full max-w-md animate-in fade-in slide-in-from-bottom-4 duration-500 relative z-10">
-        <div className="text-center mb-10 space-y-4">
-          <div className="w-20 h-20 bg-white text-[#D4AF37] rounded-[1.5rem] flex items-center justify-center mx-auto mb-6 shadow-xl border border-[#D4AF37]/20 relative overflow-hidden">
+        <div className="text-center mb-8 sm:mb-10 space-y-3 sm:space-y-4">
+          <div className="w-16 h-16 sm:w-20 sm:h-20 bg-white text-[#D4AF37] rounded-2xl sm:rounded-[1.5rem] flex items-center justify-center mx-auto mb-4 sm:mb-6 shadow-xl border border-[#D4AF37]/20 relative overflow-hidden">
              <div className="absolute inset-0 bg-[#D4AF37]/5 animate-pulse" />
-             <Search size={32} className="relative z-10" />
+             <Search size={28} className="relative z-10 sm:w-8 sm:h-8" />
           </div>
-          <h1 className="text-3xl font-fancy text-[#D4AF37] drop-shadow-sm">Busca no Catálogo</h1>
+          <h1 className="whitespace-nowrap text-[clamp(1.4rem,5.5vw,1.875rem)] font-fancy text-[#D4AF37] drop-shadow-sm">Busca no Catálogo</h1>
           <p className="text-xs text-gray-500 font-bold uppercase tracking-widest leading-relaxed">
             Localize seu pedido ou lista de presentes
           </p>
         </div>
 
-        <form onSubmit={handleSearch} className="space-y-6 bg-white/80 backdrop-blur-3xl p-8 rounded-[2.5rem] shadow-2xl border border-[#D4AF37]/10">
+        <form onSubmit={handleSearch} className="space-y-5 sm:space-y-6 bg-white/80 backdrop-blur-3xl p-5 sm:p-8 rounded-3xl sm:rounded-[2.5rem] shadow-2xl border border-[#D4AF37]/10">
           <div className="space-y-2">
             <label className="text-[10px] font-black uppercase tracking-widest text-gray-400 pl-2">Código (Pedido ou Lista)</label>
             <input 
@@ -92,7 +92,7 @@ export const DocumentSearch: React.FC<DocumentSearchProps> = ({ onGoBack }) => {
               value={code}
               onChange={(e) => setCode(e.target.value.toUpperCase())}
               placeholder="Ex: X12345 ou L98765P" 
-              className="w-full text-center bg-white border border-gray-100 rounded-2xl px-6 py-5 text-xl font-mono font-black outline-none focus:border-[#D4AF37] focus:ring-4 focus:ring-[#D4AF37]/10 transition-all uppercase placeholder:opacity-30"
+              className="w-full text-center bg-white border border-gray-100 rounded-2xl px-4 sm:px-6 py-4 sm:py-5 text-base sm:text-xl font-mono font-black outline-none focus:border-[#D4AF37] focus:ring-4 focus:ring-[#D4AF37]/10 transition-all uppercase placeholder:opacity-30"
               autoFocus
             />
           </div>

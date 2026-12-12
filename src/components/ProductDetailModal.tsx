@@ -159,28 +159,28 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
         className="w-full sm:max-w-md md:max-w-lg lg:max-w-xl h-full shadow-2xl relative flex flex-col z-10 bg-[#FAF8F5] overflow-hidden"
       >
         {/* Header do Drawer */}
-        <div className="p-5 md:p-6 border-b border-[#E8E2D5] flex justify-between items-center bg-white/95 backdrop-blur-md sticky top-0 z-50 shadow-[0_2px_15px_rgba(15,44,89,0.03)]">
+        <div className="p-4 sm:p-5 md:p-6 border-b border-[#E8E2D5] flex justify-between items-center gap-3 bg-white/95 backdrop-blur-md sticky top-0 z-50 shadow-[0_2px_15px_rgba(15,44,89,0.03)]">
           <div className="flex flex-col min-w-0">
-            <span className="text-[9px] font-black uppercase tracking-[0.3em] text-[#0F2C59]">
+            <span className="text-[9px] font-black uppercase tracking-[0.25em] sm:tracking-[0.3em] text-[#0F2C59]">
               {product.isKit ? 'Kit Pronto' : (product.category || 'Coleção Exclusiva')}
             </span>
-            <h3 className="text-base font-serif italic text-[#1B2537] line-clamp-1">
+            <h3 className="text-sm sm:text-base font-serif italic text-[#1B2537] line-clamp-1">
               {product.product_name}
             </h3>
           </div>
           <button 
             onClick={onClose}
-            className="p-2 rounded-full hover:bg-[#FAF8F5] transition-colors text-neutral-400 hover:text-[#1B2537] border border-[#E8E2D5] bg-white shadow-xs cursor-pointer"
+            className="p-2 rounded-full hover:bg-[#FAF8F5] transition-colors text-neutral-400 hover:text-[#1B2537] border border-[#E8E2D5] bg-white shadow-xs cursor-pointer shrink-0"
           >
             <X size={18} strokeWidth={1.5} />
           </button>
         </div>
 
         {/* Scrollable body */}
-        <div className="flex-1 overflow-y-auto p-6 md:p-8 space-y-8 no-scrollbar pb-36">
-          {/* Main image carousel (15x15) */}
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 md:p-8 space-y-6 sm:space-y-8 no-scrollbar pb-44 sm:pb-40">
+          {/* Main image carousel */}
           <div className="space-y-3 flex flex-col items-center">
-            <div className="w-[15rem] h-[15rem] bg-white rounded-2xl overflow-hidden relative border border-[#E8E2D5] shadow-xs flex items-center justify-center">
+            <div className="w-full max-w-[15rem] aspect-square bg-white rounded-2xl overflow-hidden relative border border-[#E8E2D5] shadow-xs flex items-center justify-center">
               <AnimatePresence mode="wait">
                 <motion.div
                   key={imageIndex}
@@ -241,16 +241,16 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
               )}
             </div>
 
-            <h2 className="text-2xl font-serif italic text-[#1B2537]">
+            <h2 className="text-xl sm:text-2xl font-serif italic text-[#1B2537]">
               {product.product_name}
             </h2>
             
             <div className="flex items-baseline gap-3">
-              <span className="text-2xl font-black text-[#D4AF37]">
+              <span className="text-xl sm:text-2xl font-black text-[#D4AF37]">
                 {formatCurrency(currentPrice)}
               </span>
               {oldPrice > currentPrice && (
-                <span className="text-sm text-neutral-400 line-through font-bold">
+                <span className="text-xs sm:text-sm text-neutral-400 line-through font-bold">
                   {formatCurrency(oldPrice)}
                 </span>
               )}
@@ -507,9 +507,9 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
         </div>
 
         {/* Sticky bottom actions */}
-        <div className="p-5 md:p-6 border-t border-[#E8E2D5] bg-white/95 backdrop-blur-md absolute bottom-0 left-0 right-0 z-50 space-y-4 shadow-[0_-10px_30px_rgba(15,44,89,0.04)]">
+        <div className="p-4 sm:p-5 md:p-6 border-t border-[#E8E2D5] bg-white/95 backdrop-blur-md absolute bottom-0 left-0 right-0 z-50 space-y-3 sm:space-y-4 shadow-[0_-10px_30px_rgba(15,44,89,0.04)]">
           {product.isWholesaleEnabled && product.wholesale_price > 0 && (
-            <div className="text-[10px] uppercase font-black tracking-wider text-amber-700 flex items-center gap-1.5 bg-amber-50 p-2.5 rounded-xl border border-amber-500/20 justify-center">
+            <div className="text-[10px] uppercase font-black tracking-wider text-amber-700 flex items-center gap-1.5 bg-amber-50 p-2 sm:p-2.5 rounded-xl border border-amber-500/20 justify-center">
               {isWholesaleActive 
                 ? 'Atacado Ativado! Desconto Aplicado' 
                 : `Adicione ${wholesaleMinQty} un. para Preço de Atacado`}
@@ -543,10 +543,10 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
             </div>
           )}
 
-          <div className="flex items-center justify-between gap-4 pt-1">
-            <div>
-              <p className="text-[9px] font-bold uppercase tracking-widest text-[#4A5568]">Valor Total</p>
-              <p className="text-xl font-black text-[#D4AF37]">
+          <div className="flex items-center justify-between gap-3 sm:gap-4 pt-0.5">
+            <div className="shrink-0">
+              <p className="text-[8.5px] sm:text-[9px] font-bold uppercase tracking-widest text-[#4A5568]">Valor Total</p>
+              <p className="text-lg sm:text-xl font-black text-[#D4AF37] whitespace-nowrap">
                 {formatCurrency(currentPrice * quantity)}
               </p>
             </div>
@@ -576,10 +576,10 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                 onAddToCart(packedProduct, quantity);
                 onClose();
               }}
-              className="flex-grow px-6 py-4 rounded-xl text-[10px] font-bold uppercase tracking-widest transition-all shadow-lg active:scale-95 flex items-center justify-center gap-2 bg-[#0F2C59] hover:bg-[#081220] text-white cursor-pointer"
+              className="flex-1 min-w-0 px-4 sm:px-6 py-3.5 sm:py-4 rounded-xl text-[9.5px] sm:text-[10px] font-bold uppercase tracking-wider sm:tracking-widest transition-all shadow-lg active:scale-95 flex items-center justify-center gap-2 bg-[#0F2C59] hover:bg-[#081220] text-white cursor-pointer"
             >
-              <ShoppingCart size={15} className="text-[#D4AF37]" />
-              {isKitConstructor ? 'Adicionar ao Kit' : 'Adicionar à Sacola'}
+              <ShoppingCart size={15} className="text-[#D4AF37] shrink-0" />
+              <span className="truncate">{isKitConstructor ? 'Adicionar ao Kit' : 'Adicionar à Sacola'}</span>
             </button>
           </div>
         </div>

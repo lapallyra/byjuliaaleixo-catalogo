@@ -24,7 +24,6 @@ import { motion, AnimatePresence } from "motion/react";
 import { commemorativeDateService } from "../../services/commemorativeDateService";
 import { CommemorativeDate, CategoryId, Product } from "../../types";
 import { subscribeToProducts } from "../../services/firebaseService";
-import { PRODUCTS } from "../../constants";
 import {
   format,
   isToday,
@@ -40,6 +39,8 @@ import { ptBR } from "date-fns/locale";
 import { getMobileDateOccurrence, slugify } from "../../lib/commemorativeDateUtils";
 import { HorizontalScroll } from "../shared/HorizontalScroll";
 import { ImageUpload } from "./ImageUpload";
+import { AdminFormPageShell } from "./AdminFormPageShell";
+import { appConfirm, appToast } from "../AppDialogProvider";
 
 const categories: {
   id: CategoryId;
@@ -91,9 +92,14 @@ function isValidDayMonth(day: number, month: number): boolean {
   return true;
 }
 
-export function CommemorativeDatesTab() {
+interface CommemorativeDatesTabProps {
+  onCreateCampaign?: () => void;
+  onViewSuggestions?: () => void;
+}
+
+export function CommemorativeDatesTab({ onCreateCampaign, onViewSuggestions }: CommemorativeDatesTabProps = {}) {
   const [dates, setDates] = useState<CommemorativeDate[]>([]);
-  const [products, setProducts] = useState<Product[]>(PRODUCTS);
+  const [products, setProducts] = useState<Product[]>([]);
   const [productSearchTerm, setProductSearchTerm] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<CategoryId | "all">(
@@ -123,9 +129,7 @@ export function CommemorativeDatesTab() {
   useEffect(() => {
     const unsub = commemorativeDateService.subscribe(setDates);
     const unsubProducts = subscribeToProducts((loaded) => {
-      if (loaded && loaded.length > 0) {
-        setProducts(loaded);
-      }
+      setProducts(Array.isArray(loaded) ? loaded : []);
     });
     return () => {
       unsub();
@@ -246,10 +250,430 @@ export function CommemorativeDatesTab() {
   };
 
   const handleDelete = async (id: string) => {
-    if (confirm("Deseja excluir esta data?")) {
+    if (await appConfirm({ title: "Excluir data", message: "Deseja excluir esta data comemorativa?", danger: true, confirmText: "Excluir" })) {
       await commemorativeDateService.deleteDate(id);
+      appToast("Data excluída.", "success");
     }
   };
+
+  if (isModalOpen) {
+    return (
+      <AdminFormPageShell
+        title={editingDate?.id ? "Editar Data Comemorativa" : "Nova Data Comemorativa"}
+        subtitle="Configure os parâmetros da data estratégica"
+        breadcrumb={editingDate?.id ? "Datas Comemorativas / Editar" : "Datas Comemorativas / Nova Data"}
+        onBack={closeModal}
+        icon={<Calendar size={18} />}
+      >
+        <div className="bg-white w-full rounded-2xl sm:rounded-3xl border border-[#E5E5EA] shadow-sm p-4 sm:p-6 md:p-8">
+          <form onSubmit={handleSave} className="space-y-8">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 sm:gap-8">
+              <div className="space-y-2">
+                <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
+                  Nome da Data
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editingDate?.name || ""}
+                  onChange={(e) =>
+                    setEditingDate({ ...editingDate, name: e.target.value })
+                  }
+                  className="w-full h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl px-6 text-sm font-bold focus:bg-white focus:ring-4 focus:ring-slate-100 transition-all outline-none"
+                  placeholder="Ex: Dia do Designer"
+                />
+              </div>
+              <div className="space-y-2">
+                <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
+                  Categoria
+                </label>
+                <select
+                  value={editingDate?.category}
+                  onChange={(e) =>
+                    setEditingDate({
+                      ...editingDate,
+                      category: e.target.value as CategoryId,
+                    })
+                  }
+                  className="w-full h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl px-6 text-sm font-bold focus:bg-white outline-none"
+                >
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-2">
+                <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
+                  Escopo da Data
+                </label>
+                <select
+                  value={editingDate?.scope || (editingDate?.is_national ? 'nacional' : 'regional')}
+                  onChange={(e) =>
+                    setEditingDate({
+                      ...editingDate,
+                      scope: e.target.value as 'nacional' | 'mundial' | 'regional',
+                      is_national: e.target.value === 'nacional'
+                    })
+                  }
+                  className="w-full h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl px-6 text-sm font-bold focus:bg-white outline-none"
+                >
+                  <option value="nacional">Nacional (Brasil)</option>
+                  <option value="mundial">Mundial / Internacional</option>
+                  <option value="regional">Regional / Tradição de Ateliê</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
+                Descrição / Curiosidade
+              </label>
+              <textarea
+                value={editingDate?.description || ""}
+                onChange={(e) =>
+                  setEditingDate({
+                    ...editingDate,
+                    description: e.target.value,
+                  })
+                }
+                className="w-full min-h-[100px] bg-slate-50 border border-[#E5E5EA] rounded-2xl p-6 text-sm font-medium focus:bg-white outline-none resize-none"
+                placeholder="Descreva brevemente o significado desta data..."
+              />
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-8">
+              <div className="space-y-2">
+                <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
+                  Dia
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max="31"
+                  disabled={!editingDate?.year_fixed}
+                  value={editingDate?.day || ""}
+                  onChange={(e) =>
+                    setEditingDate({
+                      ...editingDate,
+                      day: parseInt(e.target.value) || 0,
+                    })
+                  }
+                  className="w-full h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl px-6 text-sm font-bold focus:bg-white outline-none disabled:opacity-30"
+                />
+              </div>
+              <div className="space-y-2">
+                <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
+                  Mês
+                </label>
+                <select
+                  disabled={!editingDate?.year_fixed}
+                  value={editingDate?.month || ""}
+                  onChange={(e) =>
+                    setEditingDate({
+                      ...editingDate,
+                      month: parseInt(e.target.value) || 1,
+                    })
+                  }
+                  className="w-full h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl px-6 text-sm font-bold focus:bg-white outline-none disabled:opacity-30"
+                >
+                  {Array.from({ length: 12 }).map((_, i) => (
+                    <option key={i + 1} value={i + 1}>
+                      {format(new Date(2024, i, 1), "MMMM", {
+                        locale: ptBR,
+                      })}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
+                Frase de Marketing SUGERIDA
+              </label>
+              <input
+                type="text"
+                value={editingDate?.marketing_phrase || ""}
+                onChange={(e) =>
+                  setEditingDate({
+                    ...editingDate,
+                    marketing_phrase: e.target.value,
+                  })
+                }
+                className="w-full h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl px-6 text-sm font-bold focus:bg-white outline-none"
+                placeholder="Ex: Presenteie quem te ensina todos os dias..."
+              />
+            </div>
+
+            {/* Design Section (Banner + Theme Color Picker) */}
+            <div className="border-t border-slate-100 pt-8 space-y-6">
+              <h4 className="text-xs font-semibold uppercase tracking-widest text-slate-900">
+                Design da Campanha
+              </h4>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                <div className="space-y-2">
+                  <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
+                    Cor Temática da Campanha
+                  </label>
+                  <div className="flex items-center gap-3">
+                    <input
+                      type="color"
+                      value={editingDate?.theme_color || "#3b82f6"}
+                      onChange={(e) =>
+                        setEditingDate({
+                          ...editingDate,
+                          theme_color: e.target.value,
+                        })
+                      }
+                      className="w-14 h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl p-1.5 cursor-pointer focus:ring-4 focus:ring-slate-100 transition-all outline-none animate-none"
+                    />
+                    <input
+                      type="text"
+                      value={editingDate?.theme_color || "#3b82f6"}
+                      onChange={(e) =>
+                        setEditingDate({
+                          ...editingDate,
+                          theme_color: e.target.value,
+                        })
+                      }
+                      placeholder="#3b82f6"
+                      className="flex-1 h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl px-6 text-sm font-bold uppercase focus:bg-white focus:ring-4 focus:ring-slate-100 transition-all outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <ImageUpload
+                    label="Banner da Campanha"
+                    path="datas_comemorativas"
+                    currentUrl={editingDate?.banner || ""}
+                    onUploadComplete={(url) =>
+                      setEditingDate({ ...editingDate, banner: url })
+                    }
+                    onRemove={() =>
+                      setEditingDate({ ...editingDate, banner: "" })
+                    }
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Produto Exclusivo da Edição */}
+            <div className="border-t border-slate-100 pt-8 space-y-6">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h4 className="text-xs font-semibold uppercase tracking-widest text-slate-900 flex items-center gap-2">
+                    <Sparkles size={14} className="text-amber-500" />
+                    Produto Exclusivo da Edição
+                  </h4>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Produto destaque da edição exibido na lateral do banner da campanha com os selos "Exclusivo" e "Edição {editingDate?.edition_year || new Date().getFullYear()}".
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="sm:col-span-1 space-y-2">
+                  <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
+                    Ano da Edição
+                  </label>
+                  <input
+                    type="number"
+                    min="2020"
+                    max="2040"
+                    value={editingDate?.edition_year || new Date().getFullYear()}
+                    onChange={(e) =>
+                      setEditingDate({
+                        ...editingDate,
+                        edition_year: parseInt(e.target.value) || new Date().getFullYear(),
+                      })
+                    }
+                    className="w-full h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl px-6 text-sm font-bold focus:bg-white outline-none"
+                    placeholder="2026"
+                  />
+                </div>
+
+                <div className="sm:col-span-2 space-y-2">
+                  <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
+                    Buscar e Selecionar Produto
+                  </label>
+                  <div className="relative">
+                    <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+                    <input
+                      type="text"
+                      placeholder="Digite o nome ou categoria do produto..."
+                      value={productSearchTerm}
+                      onChange={(e) => setProductSearchTerm(e.target.value)}
+                      className="w-full pl-10 pr-4 h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl text-sm focus:bg-white outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Search Results Dropdown */}
+              {productSearchTerm.trim() && (
+                <div className="bg-white border border-slate-200 rounded-2xl max-h-56 overflow-y-auto shadow-lg divide-y divide-slate-100">
+                  {products
+                    .filter(p =>
+                      p.product_name.toLowerCase().includes(productSearchTerm.toLowerCase()) ||
+                      p.id.toLowerCase().includes(productSearchTerm.toLowerCase()) ||
+                      (p.category && p.category.toLowerCase().includes(productSearchTerm.toLowerCase()))
+                    )
+                    .slice(0, 8)
+                    .map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => {
+                          setEditingDate({
+                            ...editingDate,
+                            exclusive_product_id: p.id,
+                            edition_year: editingDate?.edition_year || new Date().getFullYear(),
+                          });
+                          setProductSearchTerm("");
+                        }}
+                        className="w-full text-left p-3 hover:bg-slate-50 flex items-center justify-between gap-3 transition-colors cursor-pointer"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-10 h-10 rounded-xl overflow-hidden bg-slate-100 shrink-0 border border-slate-200">
+                            <img src={p.image || p.main_image} alt="" className="w-full h-full object-cover" />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-slate-900 truncate">{p.product_name}</p>
+                            <p className="text-[10px] text-slate-500 uppercase tracking-wider">{p.category || p.company} • R$ {p.current_price?.toFixed(2).replace('.', ',')}</p>
+                          </div>
+                        </div>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-amber-600 bg-amber-50 px-2.5 py-1 rounded-full border border-amber-200 shrink-0">
+                          Selecionar Exclusivo
+                        </span>
+                      </button>
+                    ))}
+                </div>
+              )}
+
+              {/* Selected Exclusive Product Card Preview */}
+              {editingDate?.exclusive_product_id && (
+                (() => {
+                  const selectedProd = products.find(p => p.id === editingDate.exclusive_product_id);
+                  if (!selectedProd) return null;
+                  return (
+                    <div className="p-4 bg-amber-50/60 border border-amber-200/80 rounded-2xl flex items-center justify-between gap-4">
+                      <div className="flex items-center gap-4 min-w-0">
+                        <div className="w-14 h-14 rounded-xl overflow-hidden bg-white shrink-0 border border-amber-200 shadow-xs">
+                          <img src={selectedProd.image || selectedProd.main_image} alt="" className="w-full h-full object-cover" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 mb-1 flex-wrap">
+                            <span className="inline-flex items-center gap-1 text-[9px] font-extrabold uppercase tracking-widest bg-amber-500 text-white px-2 py-0.5 rounded-full shadow-xs">
+                              <Sparkles size={10} />
+                              Exclusivo
+                            </span>
+                            <span className="text-[9px] font-extrabold uppercase tracking-widest bg-slate-900 text-white px-2 py-0.5 rounded-full shadow-xs">
+                              Edição {editingDate?.edition_year || new Date().getFullYear()}
+                            </span>
+                          </div>
+                          <p className="text-sm font-bold text-slate-900 truncate">{selectedProd.product_name}</p>
+                          <p className="text-xs text-amber-900/70 font-medium">R$ {selectedProd.current_price?.toFixed(2).replace('.', ',')}</p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setEditingDate({ ...editingDate, exclusive_product_id: undefined })}
+                        className="p-2 text-rose-500 hover:bg-rose-100/50 rounded-xl transition-colors shrink-0 cursor-pointer"
+                        title="Remover produto exclusivo"
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </div>
+                  );
+                })()
+              )}
+            </div>
+
+            {/* Status and Rules Section */}
+            <div className="border-t border-slate-100 pt-8 space-y-6">
+              <h4 className="text-xs font-semibold uppercase tracking-widest text-slate-900">
+                Controles de Status e Regras
+              </h4>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
+                {[
+                  {
+                    key: 'active',
+                    label: 'Status Ativa',
+                    checked: editingDate?.active ?? true,
+                    color: 'bg-emerald-500',
+                    onChange: (e: React.ChangeEvent<HTMLInputElement>) => setEditingDate({ ...editingDate, active: e.target.checked })
+                  },
+                  {
+                    key: 'recurrent',
+                    label: 'Recorrente Anual',
+                    checked: editingDate?.recurrent ?? true,
+                    color: 'bg-indigo-600',
+                    onChange: (e: React.ChangeEvent<HTMLInputElement>) => setEditingDate({ ...editingDate, recurrent: e.target.checked })
+                  },
+                  {
+                    key: 'year_fixed',
+                    label: 'Data Fixa',
+                    checked: editingDate?.year_fixed ?? true,
+                    color: 'bg-indigo-600',
+                    onChange: (e: React.ChangeEvent<HTMLInputElement>) => setEditingDate({ ...editingDate, year_fixed: e.target.checked })
+                  }
+                ].map((toggle) => (
+                  <div key={toggle.key} className="bg-slate-50 p-4 rounded-2xl border border-slate-100 flex flex-col justify-center min-h-[72px]">
+                    <label className="flex items-center gap-3 cursor-pointer group">
+                      <div
+                        className={`w-12 h-6 rounded-full p-1 transition-all duration-300 ${toggle.checked ? toggle.color : "bg-slate-200"}`}
+                      >
+                        <div
+                          className={`w-4 h-4 bg-white rounded-full shadow-sm transition-all duration-300 ${toggle.checked ? "ml-6" : "ml-0"}`}
+                        />
+                      </div>
+                      <input
+                        type="checkbox"
+                        className="hidden"
+                        checked={toggle.checked}
+                        onChange={toggle.onChange}
+                      />
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 group-hover:text-slate-900">
+                        {toggle.label}
+                      </span>
+                    </label>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {formError && (
+              <div className="bg-rose-50 border border-rose-200 text-rose-700 px-6 py-4 rounded-2xl text-xs font-medium flex items-center gap-3 animate-in fade-in duration-300">
+                <AlertCircle size={18} className="flex-shrink-0" />
+                <span>{formError}</span>
+              </div>
+            )}
+
+            <div className="flex flex-wrap justify-end gap-4 pt-6 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={closeModal}
+                className="px-8 py-4 rounded-2xl text-[10px] font-medium tracking-normal text-[#8E8E93] hover:text-slate-900 transition-all"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="bg-[#0F2C59] text-white px-10 py-4 rounded-2xl text-[10px] font-medium tracking-normal hover:bg-[#091d3d] transition-all shadow-xl active:scale-95"
+              >
+                Salvar Configuração
+              </button>
+            </div>
+          </form>
+        </div>
+      </AdminFormPageShell>
+    );
+  }
 
   return (
     <div className="space-y-10 animate-in fade-in slide-in-from-bottom-4 duration-1000">
@@ -335,10 +759,18 @@ export function CommemorativeDatesTab() {
                   seus clientes.
                 </p>
                 <div className="flex gap-4 pt-4">
-                  <button className="bg-white text-indigo-600 px-6 py-3 rounded-xl text-[10px] font-medium tracking-normal hover:bg-slate-50 transition-all flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onCreateCampaign?.()}
+                    className="bg-white text-indigo-600 px-6 py-3 rounded-xl text-[10px] font-medium tracking-normal hover:bg-slate-50 transition-all flex items-center gap-2 cursor-pointer"
+                  >
                     Criar Campanha <ArrowRight size={14} />
                   </button>
-                  <button className="bg-indigo-500/50 text-white border border-white/20 backdrop-blur-md px-6 py-3 rounded-xl text-[10px] font-medium tracking-normal hover:bg-indigo-500/70 transition-all">
+                  <button
+                    type="button"
+                    onClick={() => onViewSuggestions?.()}
+                    className="bg-indigo-500/50 text-white border border-white/20 backdrop-blur-md px-6 py-3 rounded-xl text-[10px] font-medium tracking-normal hover:bg-indigo-500/70 transition-all cursor-pointer"
+                  >
                     Ver Sugestões
                   </button>
                 </div>
@@ -658,446 +1090,6 @@ export function CommemorativeDatesTab() {
         )}
       </AnimatePresence>
 
-      {/* Modal de Edição */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-6 sm:p-12">
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={closeModal}
-            className="absolute inset-0 bg-slate-900/40 backdrop-blur-md"
-          />
-          <motion.div
-            layoutId="modal-date"
-            className="bg-white w-full max-w-2xl rounded-2xl shadow-2xl relative z-10 overflow-hidden"
-          >
-            <div className="p-10 overflow-y-auto max-h-[85vh] no-scrollbar">
-              <div className="flex justify-between items-center mb-10">
-                <div>
-                  <h3 className="text-2xl font-display font-medium text-slate-900">
-                    {editingDate?.id ? "Editar Data" : "Nova Data Comemorativa"}
-                  </h3>
-                  <p className="text-[#8E8E93] text-xs font-medium tracking-normal mt-1">
-                    Configure os parâmetros da data estratégica.
-                  </p>
-                </div>
-                <button
-                  onClick={closeModal}
-                  className="p-3 bg-slate-100 hover:bg-slate-200 rounded-2xl transition-all"
-                >
-                  <X size={20} />
-                </button>
-              </div>
-
-              <form onSubmit={handleSave} className="space-y-8">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
-                      Nome da Data
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={editingDate?.name || ""}
-                      onChange={(e) =>
-                        setEditingDate({ ...editingDate, name: e.target.value })
-                      }
-                      className="w-full h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl px-6 text-sm font-bold focus:bg-white focus:ring-4 focus:ring-slate-100 transition-all outline-none"
-                      placeholder="Ex: Dia do Designer"
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
-                      Categoria
-                    </label>
-                    <select
-                      value={editingDate?.category}
-                      onChange={(e) =>
-                        setEditingDate({
-                          ...editingDate,
-                          category: e.target.value as CategoryId,
-                        })
-                      }
-                      className="w-full h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl px-6 text-sm font-bold focus:bg-white outline-none"
-                    >
-                      {categories.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
-                      Escopo da Data
-                    </label>
-                    <select
-                      value={editingDate?.scope || (editingDate?.is_national ? 'nacional' : 'regional')}
-                      onChange={(e) =>
-                        setEditingDate({
-                          ...editingDate,
-                          scope: e.target.value as 'nacional' | 'mundial' | 'regional',
-                          is_national: e.target.value === 'nacional'
-                        })
-                      }
-                      className="w-full h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl px-6 text-sm font-bold focus:bg-white outline-none"
-                    >
-                      <option value="nacional">Nacional (Brasil)</option>
-                      <option value="mundial">Mundial / Internacional</option>
-                      <option value="regional">Regional / Tradição de Ateliê</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
-                    Descrição / Curiosidade
-                  </label>
-                  <textarea
-                    value={editingDate?.description || ""}
-                    onChange={(e) =>
-                      setEditingDate({
-                        ...editingDate,
-                        description: e.target.value,
-                      })
-                    }
-                    className="w-full min-h-[100px] bg-slate-50 border border-[#E5E5EA] rounded-2xl p-6 text-sm font-medium focus:bg-white outline-none resize-none"
-                    placeholder="Descreva brevemente o significado desta data..."
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
-                      Dia
-                    </label>
-                    <input
-                      type="number"
-                      min="1"
-                      max="31"
-                      disabled={!editingDate?.year_fixed}
-                      value={editingDate?.day || ""}
-                      onChange={(e) =>
-                        setEditingDate({
-                          ...editingDate,
-                          day: parseInt(e.target.value) || 0,
-                        })
-                      }
-                      className="w-full h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl px-6 text-sm font-bold focus:bg-white outline-none disabled:opacity-30"
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
-                      Mês
-                    </label>
-                    <select
-                      disabled={!editingDate?.year_fixed}
-                      value={editingDate?.month || ""}
-                      onChange={(e) =>
-                        setEditingDate({
-                          ...editingDate,
-                          month: parseInt(e.target.value) || 1,
-                        })
-                      }
-                      className="w-full h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl px-6 text-sm font-bold focus:bg-white outline-none disabled:opacity-30"
-                    >
-                      {Array.from({ length: 12 }).map((_, i) => (
-                        <option key={i + 1} value={i + 1}>
-                          {format(new Date(2024, i, 1), "MMMM", {
-                            locale: ptBR,
-                          })}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
-                    Frase de Marketing SUGERIDA
-                  </label>
-                  <input
-                    type="text"
-                    value={editingDate?.marketing_phrase || ""}
-                    onChange={(e) =>
-                      setEditingDate({
-                        ...editingDate,
-                        marketing_phrase: e.target.value,
-                      })
-                    }
-                    className="w-full h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl px-6 text-sm font-bold focus:bg-white outline-none"
-                    placeholder="Ex: Presenteie quem te ensina todos os dias..."
-                  />
-                </div>
-
-                {/* Design Section (Banner + Theme Color Picker) */}
-                <div className="border-t border-slate-100 pt-8 space-y-6">
-                  <h4 className="text-xs font-semibold uppercase tracking-widest text-slate-900">
-                    Design da Campanha
-                  </h4>
-                  
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                    <div className="space-y-2">
-                      <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
-                        Cor Temática da Campanha
-                      </label>
-                      <div className="flex items-center gap-3">
-                        <input
-                          type="color"
-                          value={editingDate?.theme_color || "#3b82f6"}
-                          onChange={(e) =>
-                            setEditingDate({
-                              ...editingDate,
-                              theme_color: e.target.value,
-                            })
-                          }
-                          className="w-14 h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl p-1.5 cursor-pointer focus:ring-4 focus:ring-slate-100 transition-all outline-none animate-none"
-                        />
-                        <input
-                          type="text"
-                          value={editingDate?.theme_color || "#3b82f6"}
-                          onChange={(e) =>
-                            setEditingDate({
-                              ...editingDate,
-                              theme_color: e.target.value,
-                            })
-                          }
-                          placeholder="#3b82f6"
-                          className="flex-1 h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl px-6 text-sm font-bold uppercase focus:bg-white focus:ring-4 focus:ring-slate-100 transition-all outline-none"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="space-y-2">
-                      <ImageUpload
-                        label="Banner da Campanha"
-                        path="datas_comemorativas"
-                        currentUrl={editingDate?.banner || ""}
-                        onUploadComplete={(url) =>
-                          setEditingDate({ ...editingDate, banner: url })
-                        }
-                        onRemove={() =>
-                          setEditingDate({ ...editingDate, banner: "" })
-                        }
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Produto Exclusivo da Edição */}
-                <div className="border-t border-slate-100 pt-8 space-y-6">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h4 className="text-xs font-semibold uppercase tracking-widest text-slate-900 flex items-center gap-2">
-                        <Sparkles size={14} className="text-amber-500" />
-                        Produto Exclusivo da Edição
-                      </h4>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
-                        Produto destaque da edição exibido na lateral do banner da campanha com os selos "Exclusivo" e "Edição {editingDate?.edition_year || new Date().getFullYear()}".
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <div className="sm:col-span-1 space-y-2">
-                      <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
-                        Ano da Edição
-                      </label>
-                      <input
-                        type="number"
-                        min="2020"
-                        max="2040"
-                        value={editingDate?.edition_year || new Date().getFullYear()}
-                        onChange={(e) =>
-                          setEditingDate({
-                            ...editingDate,
-                            edition_year: parseInt(e.target.value) || new Date().getFullYear(),
-                          })
-                        }
-                        className="w-full h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl px-6 text-sm font-bold focus:bg-white outline-none"
-                        placeholder="2026"
-                      />
-                    </div>
-
-                    <div className="sm:col-span-2 space-y-2">
-                      <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
-                        Buscar e Selecionar Produto
-                      </label>
-                      <div className="relative">
-                        <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
-                        <input
-                          type="text"
-                          placeholder="Digite o nome ou categoria do produto..."
-                          value={productSearchTerm}
-                          onChange={(e) => setProductSearchTerm(e.target.value)}
-                          className="w-full pl-10 pr-4 h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl text-sm focus:bg-white outline-none"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Search Results Dropdown */}
-                  {productSearchTerm.trim() && (
-                    <div className="bg-white border border-slate-200 rounded-2xl max-h-56 overflow-y-auto shadow-lg divide-y divide-slate-100">
-                      {products
-                        .filter(p => 
-                          p.product_name.toLowerCase().includes(productSearchTerm.toLowerCase()) ||
-                          p.id.toLowerCase().includes(productSearchTerm.toLowerCase()) ||
-                          (p.category && p.category.toLowerCase().includes(productSearchTerm.toLowerCase()))
-                        )
-                        .slice(0, 8)
-                        .map((p) => (
-                          <button
-                            key={p.id}
-                            type="button"
-                            onClick={() => {
-                              setEditingDate({
-                                ...editingDate,
-                                exclusive_product_id: p.id,
-                                edition_year: editingDate?.edition_year || new Date().getFullYear(),
-                              });
-                              setProductSearchTerm("");
-                            }}
-                            className="w-full text-left p-3 hover:bg-slate-50 flex items-center justify-between gap-3 transition-colors cursor-pointer"
-                          >
-                            <div className="flex items-center gap-3 min-w-0">
-                              <div className="w-10 h-10 rounded-xl overflow-hidden bg-slate-100 shrink-0 border border-slate-200">
-                                <img src={p.image || p.main_image} alt="" className="w-full h-full object-cover" />
-                              </div>
-                              <div className="min-w-0">
-                                <p className="text-xs font-bold text-slate-900 truncate">{p.product_name}</p>
-                                <p className="text-[10px] text-slate-500 uppercase tracking-wider">{p.category || p.company} • R$ {p.current_price?.toFixed(2).replace('.', ',')}</p>
-                              </div>
-                            </div>
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-amber-600 bg-amber-50 px-2.5 py-1 rounded-full border border-amber-200 shrink-0">
-                              Selecionar Exclusivo
-                            </span>
-                          </button>
-                        ))}
-                    </div>
-                  )}
-
-                  {/* Selected Exclusive Product Card Preview */}
-                  {editingDate?.exclusive_product_id && (
-                    (() => {
-                      const selectedProd = products.find(p => p.id === editingDate.exclusive_product_id);
-                      if (!selectedProd) return null;
-                      return (
-                        <div className="p-4 bg-amber-50/60 border border-amber-200/80 rounded-2xl flex items-center justify-between gap-4">
-                          <div className="flex items-center gap-4 min-w-0">
-                            <div className="w-14 h-14 rounded-xl overflow-hidden bg-white shrink-0 border border-amber-200 shadow-xs">
-                              <img src={selectedProd.image || selectedProd.main_image} alt="" className="w-full h-full object-cover" />
-                            </div>
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2 mb-1 flex-wrap">
-                                <span className="inline-flex items-center gap-1 text-[9px] font-extrabold uppercase tracking-widest bg-amber-500 text-white px-2 py-0.5 rounded-full shadow-xs">
-                                  <Sparkles size={10} />
-                                  Exclusivo
-                                </span>
-                                <span className="text-[9px] font-extrabold uppercase tracking-widest bg-slate-900 text-white px-2 py-0.5 rounded-full shadow-xs">
-                                  Edição {editingDate?.edition_year || new Date().getFullYear()}
-                                </span>
-                              </div>
-                              <p className="text-sm font-bold text-slate-900 truncate">{selectedProd.product_name}</p>
-                              <p className="text-xs text-amber-900/70 font-medium">R$ {selectedProd.current_price?.toFixed(2).replace('.', ',')}</p>
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => setEditingDate({ ...editingDate, exclusive_product_id: undefined })}
-                            className="p-2 text-rose-500 hover:bg-rose-100/50 rounded-xl transition-colors shrink-0 cursor-pointer"
-                            title="Remover produto exclusivo"
-                          >
-                            <Trash2 size={16} />
-                          </button>
-                        </div>
-                      );
-                    })()
-                  )}
-                </div>
-
-                {/* Status and Rules Section */}
-                <div className="border-t border-slate-100 pt-8 space-y-6">
-                  <h4 className="text-xs font-semibold uppercase tracking-widest text-slate-900">
-                    Controles de Status e Regras
-                  </h4>
-                  
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
-                    {[
-                      {
-                        key: 'active',
-                        label: 'Status Ativa',
-                        checked: editingDate?.active ?? true,
-                        color: 'bg-emerald-500',
-                        onChange: (e: React.ChangeEvent<HTMLInputElement>) => setEditingDate({ ...editingDate, active: e.target.checked })
-                      },
-                      {
-                        key: 'recurrent',
-                        label: 'Recorrente Anual',
-                        checked: editingDate?.recurrent ?? true,
-                        color: 'bg-indigo-600',
-                        onChange: (e: React.ChangeEvent<HTMLInputElement>) => setEditingDate({ ...editingDate, recurrent: e.target.checked })
-                      },
-                      {
-                        key: 'year_fixed',
-                        label: 'Data Fixa',
-                        checked: editingDate?.year_fixed ?? true,
-                        color: 'bg-indigo-600',
-                        onChange: (e: React.ChangeEvent<HTMLInputElement>) => setEditingDate({ ...editingDate, year_fixed: e.target.checked })
-                      }
-                    ].map((toggle) => (
-                      <div key={toggle.key} className="bg-slate-50 p-4 rounded-2xl border border-slate-100 flex flex-col justify-center min-h-[72px]">
-                        <label className="flex items-center gap-3 cursor-pointer group">
-                          <div
-                            className={`w-12 h-6 rounded-full p-1 transition-all duration-300 ${toggle.checked ? toggle.color : "bg-slate-200"}`}
-                          >
-                            <div
-                              className={`w-4 h-4 bg-white rounded-full shadow-sm transition-all duration-300 ${toggle.checked ? "ml-6" : "ml-0"}`}
-                            />
-                          </div>
-                          <input
-                            type="checkbox"
-                            className="hidden"
-                            checked={toggle.checked}
-                            onChange={toggle.onChange}
-                          />
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 group-hover:text-slate-900">
-                            {toggle.label}
-                          </span>
-                        </label>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {formError && (
-                  <div className="bg-rose-50 border border-rose-200 text-rose-700 px-6 py-4 rounded-2xl text-xs font-medium flex items-center gap-3 animate-in fade-in duration-300">
-                    <AlertCircle size={18} className="flex-shrink-0" />
-                    <span>{formError}</span>
-                  </div>
-                )}
-
-                <div className="flex justify-end gap-4 pt-6">
-                  <button
-                    type="button"
-                    onClick={closeModal}
-                    className="px-8 py-4 rounded-2xl text-[10px] font-medium tracking-normal text-[#8E8E93] hover:text-slate-900 transition-all"
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    type="submit"
-                    className="bg-black text-white px-10 py-5 rounded-2xl text-[10px] font-medium tracking-normal hover:scale-105 transition-all shadow-xl shadow-black/10 active:scale-95"
-                  >
-                    Salvar Configuração
-                  </button>
-                </div>
-              </form>
-            </div>
-          </motion.div>
-        </div>
-      )}
     </div>
   );
 }

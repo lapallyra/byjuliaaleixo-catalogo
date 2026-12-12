@@ -6,6 +6,9 @@ import { formatPhone } from "../../utils/masks";
 import { Box, MoreVertical, Printer, Copy, MessageSquare, Tag, Eye, RefreshCw, Calendar, Trash2, CreditCard, Edit } from "lucide-react";
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
 import { AtelierBadge } from "./AtelierBadge";
+import { appConfirm, appToast } from "../AppDialogProvider";
+import { openExternalUrl } from "../../lib/openExternal";
+import { buildWhatsappUrl } from "../../lib/whatsapp";
 
 interface OrderCardProps {
   order: Order;
@@ -19,7 +22,7 @@ interface OrderCardProps {
   onGenerateLabel: (order: Order) => void;
   isSelected: boolean;
   onToggleSelect: () => void;
-  onDelete?: (id: string) => void;
+  onDelete?: (id: string) => Promise<void> | void;
   onRegisterPayment?: (id: string) => void;
 }
 
@@ -44,6 +47,7 @@ export const OrderCard: React.FC<OrderCardProps> = ({
   const getStatusColor = (status: string) => {
     const s = status.toLowerCase();
     if (s === "waiting_payment" || s === "waiting_deposit" || s === "novo pedido" || s === "quote" || s === "pending" || s === "adjustments_requested") return "bg-gray-100 text-gray-700";
+    if (s === "waiting_delivery_release") return "bg-amber-100 text-amber-800";
     if (s === "production" || s === "approval" || s === "assembly") return "bg-blue-100 text-blue-700";
     if (s === "ready") return "bg-purple-100 text-purple-700";
     if (s === "delivery" || s === "delivered" || s === "fully_paid" || s === "approved") return "bg-green-100 text-green-700";
@@ -52,10 +56,12 @@ export const OrderCard: React.FC<OrderCardProps> = ({
   };
 
   const handleWhatsApp = () => {
-    if (!order.contact) return;
-    const phone = order.contact.replace(/\D/g, "");
-    const text = encodeURIComponent(`Olá ${order.customerName}, sobre o seu pedido #${order.code}...`);
-    window.open(`https://wa.me/${phone}?text=${text}`, "_blank");
+    const url = buildWhatsappUrl(
+      order.contact,
+      `Olá ${order.customerName}, sobre o seu pedido #${order.code}...`,
+      { fallbackToOfficial: false }
+    );
+    if (url) openExternalUrl(url);
   };
 
   const menuItems = [
@@ -68,9 +74,20 @@ export const OrderCard: React.FC<OrderCardProps> = ({
     { label: "Imprimir Cupom", icon: <Printer size={14} />, action: () => onPrint(order) },
     { label: "Duplicar Pedido", icon: <Copy size={14} />, action: () => onDuplicate(order) },
     { label: "Editar", icon: <Edit size={14} />, action: () => onChangeStatusRequest(order) }, // Using edit modal
-    { label: "Excluir", icon: <Trash2 size={14} className="text-rose-600" />, action: () => {
-        if(window.confirm("Deseja realmente excluir este pedido?")) {
-           if (onDelete) onDelete(order.id);
+    { label: "Excluir", icon: <Trash2 size={14} className="text-rose-600" />, action: async () => {
+        const confirmed = await appConfirm({
+          title: "Excluir Pedido?",
+          message: `Deseja realmente excluir o pedido #${order.code || order.id}? Esta ação não pode ser desfeita.`,
+          confirmLabel: "Sim, Excluir",
+          destructive: true,
+        });
+        if (confirmed && onDelete) {
+          try {
+            await onDelete(order.id);
+            appToast("Pedido excluído com sucesso!", "success");
+          } catch {
+            appToast("Erro ao excluir o pedido.", "error");
+          }
         }
     }},
   ];
@@ -179,13 +196,14 @@ export const OrderCard: React.FC<OrderCardProps> = ({
                 <div className="absolute right-0 top-full mt-2 w-48 bg-white border border-gray-200 rounded-xl shadow-lg py-1 z-50 animate-in fade-in zoom-in-95 duration-150">
                   {menuItems.map((item, idx) => (
                     <button
+                      type="button"
                       key={idx}
                       onClick={(e) => {
                         e.stopPropagation();
-                        item.action();
                         setIsMenuOpen(false);
+                        void item.action();
                       }}
-                      className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50 transition-colors"
+                      className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50 transition-colors cursor-pointer"
                     >
                       {item.icon}
                       {item.label}

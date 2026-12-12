@@ -38,6 +38,8 @@ import {
   subscribeToCollections
 } from "../../services/firebaseService";
 import { format, isAfter, isBefore, parseISO } from "date-fns";
+import { AdminFormPageShell } from "./AdminFormPageShell";
+import { appConfirm, appToast } from "../AppDialogProvider";
 
 interface CouponsTabProps {
   companyId?: CompanyId;
@@ -306,6 +308,7 @@ export const CouponsTab: React.FC<CouponsTabProps> = React.memo(({
   };
 
   const handleOpenEditForm = (coupon: Coupon) => {
+    setSelectedCoupon(null);
     setEditingCoupon({ ...coupon });
     setFormErrors({});
     setIsFormOpen(true);
@@ -339,9 +342,10 @@ export const CouponsTab: React.FC<CouponsTabProps> = React.memo(({
   };
 
   const handleDelete = async (id: string) => {
-    if (window.confirm("Deseja realmente excluir permanentemente este cupom? Esta ação não pode ser desfeita.")) {
+    if (await appConfirm({ title: "Excluir cupom", message: "Deseja realmente excluir permanentemente este cupom? Esta ação não pode ser desfeita.", danger: true, confirmText: "Excluir" })) {
       await deleteCoupon(id);
       setSelectedCoupon(null);
+      appToast("Cupom excluído.", "success");
     }
   };
 
@@ -421,6 +425,349 @@ export const CouponsTab: React.FC<CouponsTabProps> = React.memo(({
       : [...currentList, colId];
     setEditingCoupon({ ...editingCoupon, appliedCollections: newList });
   };
+
+  if (isFormOpen && editingCoupon) {
+    return (
+      <AdminFormPageShell
+        title={editingCoupon.id ? "Editar Cupom" : "Cadastrar Novo Cupom"}
+        subtitle="Configure as regras de negócio, valores e restrições da campanha promocional."
+        breadcrumb={`Cupons / ${editingCoupon.id ? "Editar Cupom" : "Novo Cupom"}`}
+        backLabel="Voltar para Cupons"
+        icon={<Tag size={18} />}
+        onBack={() => {
+          setIsFormOpen(false);
+          setEditingCoupon(null);
+        }}
+      >
+        <div className="p-4 sm:p-6 space-y-6">
+          {/* Ateliê / Loja de Destino */}
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Ateliê / Loja de Aplicação *</label>
+            <select
+              value={editingCoupon.companyId || "mimada"}
+              onChange={(e) => setEditingCoupon({ ...editingCoupon, companyId: e.target.value as any })}
+              className="bg-[#F2F2F7] border border-transparent rounded-xl px-3 py-2.5 text-xs font-semibold text-slate-800 outline-none focus:border-indigo-500 focus:bg-white transition-all shadow-inner"
+            >
+              <option value="pallyra">La Pallyra</option>
+              <option value="guennita">Guennita</option>
+              <option value="mimada">Mimada</option>
+              <option value="tuttymimo">Tutty Mimo</option>
+              <option value="madrinha">Madrinha</option>
+            </select>
+          </div>
+
+          {/* 1. Nome Interno & Código */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Nome Interno da Campanha *</label>
+              <input
+                type="text"
+                placeholder="Ex: Black Friday 15% Off"
+                value={editingCoupon.name || ""}
+                onChange={(e) => setEditingCoupon({ ...editingCoupon, name: e.target.value })}
+                className="bg-[#F2F2F7] border border-transparent rounded-xl px-3 py-2.5 text-xs font-semibold text-slate-800 outline-none focus:border-indigo-500 focus:bg-white transition-all shadow-inner"
+              />
+              {formErrors.name && <p className="text-rose-600 text-[10px] font-bold mt-1">{formErrors.name}</p>}
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Código do Cupom *</label>
+              <input
+                type="text"
+                placeholder="Ex: BLACKFRIDAY15"
+                value={editingCoupon.code || ""}
+                onChange={(e) => setEditingCoupon({ ...editingCoupon, code: e.target.value.toUpperCase() })}
+                className="bg-[#F2F2F7] border border-transparent rounded-xl px-3 py-2.5 text-xs font-semibold text-slate-800 outline-none focus:border-indigo-500 focus:bg-white transition-all shadow-inner font-mono uppercase"
+              />
+              {formErrors.code && <p className="text-rose-600 text-[10px] font-bold mt-1">{formErrors.code}</p>}
+            </div>
+          </div>
+
+          {/* Descrição */}
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Descrição (Cliente Visualiza no Checkout)</label>
+            <textarea
+              placeholder="Ex: Ganhe 15% de desconto especial em toda nossa papelaria fina."
+              rows={2}
+              value={editingCoupon.description || ""}
+              onChange={(e) => setEditingCoupon({ ...editingCoupon, description: e.target.value })}
+              className="bg-[#F2F2F7] border border-transparent rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 outline-none focus:border-indigo-500 focus:bg-white transition-all shadow-inner"
+            />
+          </div>
+
+          {/* 2. Tipo de Desconto & Valor */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Tipo de Desconto</label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingCoupon({ ...editingCoupon, discountType: "percentage" })}
+                  className={`py-2 px-3 text-xs font-bold rounded-xl border text-center transition-all ${
+                    editingCoupon.discountType === "percentage"
+                      ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
+                      : "bg-[#F2F2F7] text-slate-700 border-transparent hover:bg-slate-200"
+                  }`}
+                >
+                  Percentual (%)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingCoupon({ ...editingCoupon, discountType: "fixed" })}
+                  className={`py-2 px-3 text-xs font-bold rounded-xl border text-center transition-all ${
+                    editingCoupon.discountType === "fixed"
+                      ? "bg-purple-600 text-white border-purple-600 shadow-sm"
+                      : "bg-[#F2F2F7] text-slate-700 border-transparent hover:bg-slate-200"
+                  }`}
+                >
+                  Valor Fixo (R$)
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Valor do Desconto *</label>
+              <input
+                type="number"
+                placeholder={editingCoupon.discountType === "percentage" ? "Ex: 15" : "Ex: 50.00"}
+                value={editingCoupon.discountValue || ""}
+                onChange={(e) => setEditingCoupon({ ...editingCoupon, discountValue: parseFloat(e.target.value) || 0 })}
+                className="bg-[#F2F2F7] border border-transparent rounded-xl px-3 py-2.5 text-xs font-semibold text-slate-800 outline-none focus:border-indigo-500 focus:bg-white transition-all shadow-inner"
+              />
+              {formErrors.discountValue && <p className="text-rose-600 text-[10px] font-bold mt-1">{formErrors.discountValue}</p>}
+            </div>
+          </div>
+
+          {/* 3. Valor Mínimo & Limites */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Compra Mínima (R$)</label>
+              <input
+                type="number"
+                placeholder="Sem valor mínimo"
+                value={editingCoupon.minOrderValue || ""}
+                onChange={(e) => setEditingCoupon({ ...editingCoupon, minOrderValue: parseFloat(e.target.value) || undefined })}
+                className="bg-[#F2F2F7] border border-transparent rounded-xl px-3 py-2.5 text-xs font-semibold text-slate-800 outline-none focus:border-indigo-500 focus:bg-white transition-all shadow-inner"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Máximo de Usos Geral</label>
+              <input
+                type="number"
+                placeholder="Ilimitado"
+                value={editingCoupon.maxUses || ""}
+                onChange={(e) => setEditingCoupon({ ...editingCoupon, maxUses: parseInt(e.target.value) || undefined })}
+                className="bg-[#F2F2F7] border border-transparent rounded-xl px-3 py-2.5 text-xs font-semibold text-slate-800 outline-none focus:border-indigo-500 focus:bg-white transition-all shadow-inner"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Limite por Cliente</label>
+              <input
+                type="number"
+                placeholder="Ilimitado"
+                value={editingCoupon.limitPerClient || ""}
+                onChange={(e) => setEditingCoupon({ ...editingCoupon, limitPerClient: parseInt(e.target.value) || undefined })}
+                className="bg-[#F2F2F7] border border-transparent rounded-xl px-3 py-2.5 text-xs font-semibold text-slate-800 outline-none focus:border-indigo-500 focus:bg-white transition-all shadow-inner"
+              />
+            </div>
+          </div>
+
+          {/* 4. Validade (Datas) */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Data de Início</label>
+              <input
+                type="date"
+                value={editingCoupon.startDate || ""}
+                onChange={(e) => setEditingCoupon({ ...editingCoupon, startDate: e.target.value })}
+                className="bg-[#F2F2F7] border border-transparent rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 outline-none focus:border-indigo-500 focus:bg-white transition-all shadow-inner"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Data de Término</label>
+              <input
+                type="date"
+                value={editingCoupon.endDate || ""}
+                onChange={(e) => setEditingCoupon({ ...editingCoupon, endDate: e.target.value })}
+                className="bg-[#F2F2F7] border border-transparent rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 outline-none focus:border-indigo-500 focus:bg-white transition-all shadow-inner"
+              />
+              {formErrors.endDate && <p className="text-rose-600 text-[10px] font-bold mt-1">{formErrors.endDate}</p>}
+            </div>
+          </div>
+
+          {/* Status Inicial */}
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Status Inicial do Cupom</label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingCoupon({ ...editingCoupon, status: "active" })}
+                className={`py-2 px-3 text-xs font-bold rounded-xl border text-center transition-all ${
+                  editingCoupon.status === "active"
+                    ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
+                    : "bg-[#F2F2F7] text-slate-700 border-transparent hover:bg-slate-200"
+                }`}
+              >
+                Ativo (Elegível para checkout)
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditingCoupon({ ...editingCoupon, status: "inactive" })}
+                className={`py-2 px-3 text-xs font-bold rounded-xl border text-center transition-all ${
+                  editingCoupon.status === "inactive"
+                    ? "bg-amber-600 text-white border-amber-600 shadow-sm"
+                    : "bg-[#F2F2F7] text-slate-700 border-transparent hover:bg-slate-200"
+                }`}
+              >
+                Inativo (Pausado)
+              </button>
+            </div>
+          </div>
+
+          {/* 5. RESTRIÇÕES / ESCOPO DO CUPOM */}
+          <div className="space-y-4 border-t border-[#E5E5EA] pt-6">
+            <h4 className="text-xs font-bold uppercase tracking-wide text-slate-800">Elegibilidade de Catálogo (Restrições)</h4>
+
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Este cupom se aplica a:</label>
+              <select
+                value={editingCoupon.scope || "all"}
+                onChange={(e) => setEditingCoupon({ ...editingCoupon, scope: e.target.value as any })}
+                className="bg-[#F2F2F7] border border-transparent rounded-xl px-3 py-2.5 text-xs font-semibold text-[#1C1C1E] outline-none focus:border-indigo-500 focus:bg-white transition-all cursor-pointer"
+              >
+                <option value="all">Todo o Catálogo (Sem Restrição de Categoria/Coleção)</option>
+                <option value="products">Produtos específicos</option>
+                <option value="categories">Categorias específicas</option>
+                <option value="collections">Coleções específicas</option>
+              </select>
+            </div>
+
+            {editingCoupon.scope === "products" && (
+              <div className="space-y-2">
+                <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Selecione os produtos participantes:</label>
+                <div className="border border-[#E5E5EA] rounded-xl p-3 bg-slate-50 max-h-56 overflow-y-auto grid grid-cols-1 md:grid-cols-2 gap-2">
+                  {products.map(p => {
+                    const isSelected = editingCoupon.appliedProducts?.includes(p.id);
+                    return (
+                      <button
+                        type="button"
+                        key={p.id}
+                        onClick={() => toggleProductSelection(p.id, "applied")}
+                        className={`flex items-center justify-between p-2 rounded-lg text-left text-xs font-semibold transition-all ${
+                          isSelected ? "bg-indigo-50 border border-indigo-200 text-indigo-700" : "bg-white border border-[#E5E5EA] text-slate-700 hover:bg-[#F2F2F7]"
+                        }`}
+                      >
+                        <span className="truncate pr-2">{p.product_name}</span>
+                        {isSelected && <Check size={14} className="text-indigo-600 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {editingCoupon.scope === "categories" && (
+              <div className="space-y-2">
+                <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Selecione as categorias participantes:</label>
+                <div className="border border-[#E5E5EA] rounded-xl p-3 bg-slate-50 max-h-56 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+                  {uniqueCategories.map(cat => {
+                    const isSelected = editingCoupon.appliedCategories?.includes(cat);
+                    return (
+                      <button
+                        type="button"
+                        key={cat}
+                        onClick={() => toggleCategorySelection(cat)}
+                        className={`flex items-center justify-between p-2 rounded-lg text-left text-xs font-semibold transition-all ${
+                          isSelected ? "bg-indigo-50 border border-indigo-200 text-indigo-700" : "bg-white border border-[#E5E5EA] text-slate-700 hover:bg-[#F2F2F7]"
+                        }`}
+                      >
+                        <span className="truncate pr-2">{cat}</span>
+                        {isSelected && <Check size={14} className="text-indigo-600 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {editingCoupon.scope === "collections" && (
+              <div className="space-y-2">
+                <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Selecione as coleções participantes:</label>
+                <div className="border border-[#E5E5EA] rounded-xl p-3 bg-slate-50 max-h-56 overflow-y-auto grid grid-cols-1 md:grid-cols-2 gap-2">
+                  {collections.map(col => {
+                    const isSelected = editingCoupon.appliedCollections?.includes(col.id);
+                    return (
+                      <button
+                        type="button"
+                        key={col.id}
+                        onClick={() => toggleCollectionSelection(col.id)}
+                        className={`flex items-center justify-between p-2 rounded-lg text-left text-xs font-semibold transition-all ${
+                          isSelected ? "bg-purple-50 border border-purple-200 text-purple-700" : "bg-white border border-[#E5E5EA] text-slate-700 hover:bg-[#F2F2F7]"
+                        }`}
+                      >
+                        <span className="truncate pr-2">{col.name}</span>
+                        {isSelected && <Check size={14} className="text-purple-600 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Excluding Specific Products */}
+            <div className="space-y-2 border-t border-[#E5E5EA]/50 pt-4">
+              <label className="text-[10px] font-bold uppercase tracking-wider text-rose-600 flex items-center gap-1.5">
+                <AlertCircle size={12} />
+                Excluir produtos específicos do cupom (Opcional):
+              </label>
+              <div className="border border-[#E5E5EA] rounded-xl p-3 bg-slate-50 max-h-56 overflow-y-auto grid grid-cols-1 md:grid-cols-2 gap-2">
+                {products.map(p => {
+                  const isExcluded = editingCoupon.excludedProducts?.includes(p.id);
+                  return (
+                    <button
+                      type="button"
+                      key={p.id}
+                      onClick={() => toggleProductSelection(p.id, "excluded")}
+                      className={`flex items-center justify-between p-2 rounded-lg text-left text-xs font-semibold transition-all ${
+                        isExcluded ? "bg-rose-50 border border-rose-200 text-rose-700" : "bg-white border border-[#E5E5EA] text-slate-700 hover:bg-[#F2F2F7]"
+                      }`}
+                    >
+                      <span className="truncate pr-2">{p.product_name}</span>
+                      {isExcluded && <X size={14} className="text-rose-600 shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Form Footer Buttons */}
+        <div className="px-4 sm:px-6 py-4 border-t border-[#E5E5EA] bg-[#F8F9FA] flex gap-3 justify-end">
+          <button
+            type="button"
+            onClick={() => {
+              setIsFormOpen(false);
+              setEditingCoupon(null);
+            }}
+            className="px-5 py-2.5 bg-white border border-[#E5E5EA] text-slate-700 font-semibold text-xs rounded-xl hover:bg-[#F2F2F7] transition-all cursor-pointer"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            onClick={handleSaveCouponForm}
+            className="px-5 py-2.5 bg-indigo-600 text-white font-semibold text-xs rounded-xl shadow-[0_4px_12px_rgba(79,70,229,0.15)] hover:bg-indigo-700 transition-all cursor-pointer"
+          >
+            Salvar Cupom
+          </button>
+        </div>
+      </AdminFormPageShell>
+    );
+  }
 
   return (
     <div className="space-y-8 pb-24 bg-[#F8F9FA] min-h-screen px-6 py-8 md:px-8 relative overflow-hidden">
@@ -1105,379 +1452,6 @@ export const CouponsTab: React.FC<CouponsTabProps> = React.memo(({
                     <span>Excluir Permanentemente</span>
                   </button>
                 )}
-              </div>
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
-
-      {/* CREATION & EDIT DRAWER FORM */}
-      <AnimatePresence>
-        {isFormOpen && editingCoupon && (
-          <>
-            {/* Form Backdrop */}
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 0.4 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setIsFormOpen(false)}
-              className="fixed inset-0 bg-black z-50 cursor-pointer"
-            />
-
-            {/* Form Drawer (Slide Over) */}
-            <motion.div
-              initial={{ x: "100%" }}
-              animate={{ x: 0 }}
-              exit={{ x: "100%" }}
-              transition={{ type: "spring", damping: 25, stiffness: 200 }}
-              className="fixed right-0 top-0 bottom-0 w-full max-w-xl bg-white z-50 shadow-2xl flex flex-col overflow-hidden"
-            >
-              {/* Header */}
-              <div className="p-6 border-b border-[#E5E5EA] flex justify-between items-start bg-[#F8F9FA]">
-                <div>
-                  <h3 className="text-lg font-bold text-slate-800 uppercase tracking-wide flex items-center gap-2">
-                    <Tag className="text-indigo-600" size={18} />
-                    {editingCoupon.id ? "Editar Cupom" : "Cadastrar Novo Cupom"}
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-1">Configure as regras de negócio, valores e restrições da campanha promocional.</p>
-                </div>
-                <button
-                  onClick={() => setIsFormOpen(false)}
-                  className="p-2 hover:bg-[#E5E5EA] text-[#8E8E93] hover:text-[#1C1C1E] rounded-full transition-colors cursor-pointer"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-
-              {/* Form Scroll Content */}
-              <div className="flex-1 overflow-y-auto p-6 space-y-6 scrollbar-hide">
-                
-                {/* Ateliê / Loja de Destino */}
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Ateliê / Loja de Aplicação *</label>
-                  <select
-                    value={editingCoupon.companyId || "mimada"}
-                    onChange={(e) => setEditingCoupon({ ...editingCoupon, companyId: e.target.value as any })}
-                    className="bg-[#F2F2F7] border border-transparent rounded-xl px-3 py-2.5 text-xs font-semibold text-slate-800 outline-none focus:border-indigo-500 focus:bg-white transition-all shadow-inner"
-                  >
-                    <option value="pallyra">La Pallyra</option>
-                    <option value="guennita">Guennita</option>
-                    <option value="mimada">Mimada</option>
-                    <option value="tuttymimo">Tutty Mimo</option>
-                    <option value="madrinha">Madrinha</option>
-                  </select>
-                </div>
-
-                {/* 1. Nome Interno & Código */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="flex flex-col gap-1.5">
-                    <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Nome Interno da Campanha *</label>
-                    <input
-                      type="text"
-                      placeholder="Ex: Black Friday 15% Off"
-                      value={editingCoupon.name || ""}
-                      onChange={(e) => setEditingCoupon({ ...editingCoupon, name: e.target.value })}
-                      className="bg-[#F2F2F7] border border-transparent rounded-xl px-3 py-2.5 text-xs font-semibold text-slate-800 outline-none focus:border-indigo-500 focus:bg-white transition-all shadow-inner"
-                    />
-                    {formErrors.name && <p className="text-rose-600 text-[10px] font-bold mt-1">{formErrors.name}</p>}
-                  </div>
-                  
-                  <div className="flex flex-col gap-1.5">
-                    <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Código do Cupom *</label>
-                    <input
-                      type="text"
-                      placeholder="Ex: BLACKFRIDAY15"
-                      value={editingCoupon.code || ""}
-                      onChange={(e) => setEditingCoupon({ ...editingCoupon, code: e.target.value.toUpperCase() })}
-                      className="bg-[#F2F2F7] border border-transparent rounded-xl px-3 py-2.5 text-xs font-semibold text-slate-800 outline-none focus:border-indigo-500 focus:bg-white transition-all shadow-inner font-mono uppercase"
-                    />
-                    {formErrors.code && <p className="text-rose-600 text-[10px] font-bold mt-1">{formErrors.code}</p>}
-                  </div>
-                </div>
-
-                {/* Descrição */}
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Descrição (Cliente Visualiza no Checkout)</label>
-                  <textarea
-                    placeholder="Ex: Ganhe 15% de desconto especial em toda nossa papelaria fina."
-                    rows={2}
-                    value={editingCoupon.description || ""}
-                    onChange={(e) => setEditingCoupon({ ...editingCoupon, description: e.target.value })}
-                    className="bg-[#F2F2F7] border border-transparent rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 outline-none focus:border-indigo-500 focus:bg-white transition-all shadow-inner"
-                  />
-                </div>
-
-                {/* 2. Tipo de Desconto & Valor */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="flex flex-col gap-1.5">
-                    <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Tipo de Desconto</label>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setEditingCoupon({ ...editingCoupon, discountType: "percentage" })}
-                        className={`py-2 px-3 text-xs font-bold rounded-xl border text-center transition-all ${
-                          editingCoupon.discountType === "percentage"
-                            ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
-                            : "bg-[#F2F2F7] text-slate-700 border-transparent hover:bg-slate-200"
-                        }`}
-                      >
-                        Percentual (%)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEditingCoupon({ ...editingCoupon, discountType: "fixed" })}
-                        className={`py-2 px-3 text-xs font-bold rounded-xl border text-center transition-all ${
-                          editingCoupon.discountType === "fixed"
-                            ? "bg-purple-600 text-white border-purple-600 shadow-sm"
-                            : "bg-[#F2F2F7] text-slate-700 border-transparent hover:bg-slate-200"
-                        }`}
-                      >
-                        Valor Fixo (R$)
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col gap-1.5">
-                    <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Valor do Desconto *</label>
-                    <input
-                      type="number"
-                      placeholder={editingCoupon.discountType === "percentage" ? "Ex: 15" : "Ex: 50.00"}
-                      value={editingCoupon.discountValue || ""}
-                      onChange={(e) => setEditingCoupon({ ...editingCoupon, discountValue: parseFloat(e.target.value) || 0 })}
-                      className="bg-[#F2F2F7] border border-transparent rounded-xl px-3 py-2.5 text-xs font-semibold text-slate-800 outline-none focus:border-indigo-500 focus:bg-white transition-all shadow-inner"
-                    />
-                    {formErrors.discountValue && <p className="text-rose-600 text-[10px] font-bold mt-1">{formErrors.discountValue}</p>}
-                  </div>
-                </div>
-
-                {/* 3. Valor Mínimo & Limites */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <div className="flex flex-col gap-1.5">
-                    <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Compra Mínima (R$)</label>
-                    <input
-                      type="number"
-                      placeholder="Sem valor mínimo"
-                      value={editingCoupon.minOrderValue || ""}
-                      onChange={(e) => setEditingCoupon({ ...editingCoupon, minOrderValue: parseFloat(e.target.value) || undefined })}
-                      className="bg-[#F2F2F7] border border-transparent rounded-xl px-3 py-2.5 text-xs font-semibold text-slate-800 outline-none focus:border-indigo-500 focus:bg-white transition-all shadow-inner"
-                    />
-                  </div>
-
-                  <div className="flex flex-col gap-1.5">
-                    <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Máximo de Usos Geral</label>
-                    <input
-                      type="number"
-                      placeholder="Ilimitado"
-                      value={editingCoupon.maxUses || ""}
-                      onChange={(e) => setEditingCoupon({ ...editingCoupon, maxUses: parseInt(e.target.value) || undefined })}
-                      className="bg-[#F2F2F7] border border-transparent rounded-xl px-3 py-2.5 text-xs font-semibold text-slate-800 outline-none focus:border-indigo-500 focus:bg-white transition-all shadow-inner"
-                    />
-                  </div>
-
-                  <div className="flex flex-col gap-1.5">
-                    <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Limite por Cliente</label>
-                    <input
-                      type="number"
-                      placeholder="Ilimitado"
-                      value={editingCoupon.limitPerClient || ""}
-                      onChange={(e) => setEditingCoupon({ ...editingCoupon, limitPerClient: parseInt(e.target.value) || undefined })}
-                      className="bg-[#F2F2F7] border border-transparent rounded-xl px-3 py-2.5 text-xs font-semibold text-slate-800 outline-none focus:border-indigo-500 focus:bg-white transition-all shadow-inner"
-                    />
-                  </div>
-                </div>
-
-                {/* 4. Validade (Datas) */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="flex flex-col gap-1.5">
-                    <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Data de Início</label>
-                    <input
-                      type="date"
-                      value={editingCoupon.startDate || ""}
-                      onChange={(e) => setEditingCoupon({ ...editingCoupon, startDate: e.target.value })}
-                      className="bg-[#F2F2F7] border border-transparent rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 outline-none focus:border-indigo-500 focus:bg-white transition-all shadow-inner"
-                    />
-                  </div>
-
-                  <div className="flex flex-col gap-1.5">
-                    <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Data de Término</label>
-                    <input
-                      type="date"
-                      value={editingCoupon.endDate || ""}
-                      onChange={(e) => setEditingCoupon({ ...editingCoupon, endDate: e.target.value })}
-                      className="bg-[#F2F2F7] border border-transparent rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 outline-none focus:border-indigo-500 focus:bg-white transition-all shadow-inner"
-                    />
-                    {formErrors.endDate && <p className="text-rose-600 text-[10px] font-bold mt-1">{formErrors.endDate}</p>}
-                  </div>
-                </div>
-
-                {/* Status Inicial */}
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Status Inicial do Cupom</label>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setEditingCoupon({ ...editingCoupon, status: "active" })}
-                      className={`py-2 px-3 text-xs font-bold rounded-xl border text-center transition-all ${
-                        editingCoupon.status === "active"
-                          ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
-                          : "bg-[#F2F2F7] text-slate-700 border-transparent hover:bg-slate-200"
-                      }`}
-                    >
-                      Ativo (Elegível para checkout)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEditingCoupon({ ...editingCoupon, status: "inactive" })}
-                      className={`py-2 px-3 text-xs font-bold rounded-xl border text-center transition-all ${
-                        editingCoupon.status === "inactive"
-                          ? "bg-amber-600 text-white border-amber-600 shadow-sm"
-                          : "bg-[#F2F2F7] text-slate-700 border-transparent hover:bg-slate-200"
-                      }`}
-                    >
-                      Inativo (Pausado)
-                    </button>
-                  </div>
-                </div>
-
-                {/* 5. RESTRIÇÕES / ESCOPO DO CUPOM */}
-                <div className="space-y-4 border-t border-[#E5E5EA] pt-6">
-                  <h4 className="text-xs font-bold uppercase tracking-wide text-slate-800">Elegibilidade de Catálogo (Restrições)</h4>
-                  
-                  <div className="flex flex-col gap-1.5">
-                    <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Este cupom se aplica a:</label>
-                    <select
-                      value={editingCoupon.scope || "all"}
-                      onChange={(e) => setEditingCoupon({ ...editingCoupon, scope: e.target.value as any })}
-                      className="bg-[#F2F2F7] border border-transparent rounded-xl px-3 py-2.5 text-xs font-semibold text-[#1C1C1E] outline-none focus:border-indigo-500 focus:bg-white transition-all cursor-pointer"
-                    >
-                      <option value="all">Todo o Catálogo (Sem Restrição de Categoria/Coleção)</option>
-                      <option value="products">Produtos específicos</option>
-                      <option value="categories">Categorias específicas</option>
-                      <option value="collections">Coleções específicas</option>
-                    </select>
-                  </div>
-
-                  {/* Specific Products List selection */}
-                  {editingCoupon.scope === "products" && (
-                    <div className="space-y-2">
-                      <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Selecione os produtos participantes:</label>
-                      <div className="border border-[#E5E5EA] rounded-xl p-3 bg-slate-50 max-h-48 overflow-y-auto grid grid-cols-1 gap-2">
-                        {products.map(p => {
-                          const isSelected = editingCoupon.appliedProducts?.includes(p.id);
-                          return (
-                            <button
-                              type="button"
-                              key={p.id}
-                              onClick={() => toggleProductSelection(p.id, "applied")}
-                              className={`flex items-center justify-between p-2 rounded-lg text-left text-xs font-semibold transition-all ${
-                                isSelected ? "bg-indigo-50 border border-indigo-200 text-indigo-700" : "bg-white border border-[#E5E5EA] text-slate-700 hover:bg-[#F2F2F7]"
-                              }`}
-                            >
-                              <span>{p.product_name}</span>
-                              {isSelected && <Check size={14} className="text-indigo-600" />}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Specific Categories List selection */}
-                  {editingCoupon.scope === "categories" && (
-                    <div className="space-y-2">
-                      <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Selecione as categorias participantes:</label>
-                      <div className="border border-[#E5E5EA] rounded-xl p-3 bg-slate-50 max-h-48 overflow-y-auto grid grid-cols-2 gap-2">
-                        {uniqueCategories.map(cat => {
-                          const isSelected = editingCoupon.appliedCategories?.includes(cat);
-                          return (
-                            <button
-                              type="button"
-                              key={cat}
-                              onClick={() => toggleCategorySelection(cat)}
-                              className={`flex items-center justify-between p-2 rounded-lg text-left text-xs font-semibold transition-all ${
-                                isSelected ? "bg-indigo-50 border border-indigo-200 text-indigo-700" : "bg-white border border-[#E5E5EA] text-slate-700 hover:bg-[#F2F2F7]"
-                              }`}
-                            >
-                              <span>{cat}</span>
-                              {isSelected && <Check size={14} className="text-indigo-600" />}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Specific Collections List selection */}
-                  {editingCoupon.scope === "collections" && (
-                    <div className="space-y-2">
-                      <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Selecione as coleções participantes:</label>
-                      <div className="border border-[#E5E5EA] rounded-xl p-3 bg-slate-50 max-h-48 overflow-y-auto grid grid-cols-1 gap-2">
-                        {collections.map(col => {
-                          const isSelected = editingCoupon.appliedCollections?.includes(col.id);
-                          return (
-                            <button
-                              type="button"
-                              key={col.id}
-                              onClick={() => toggleCollectionSelection(col.id)}
-                              className={`flex items-center justify-between p-2 rounded-lg text-left text-xs font-semibold transition-all ${
-                                isSelected ? "bg-purple-50 border border-purple-200 text-purple-700" : "bg-white border border-[#E5E5EA] text-slate-700 hover:bg-[#F2F2F7]"
-                              }`}
-                            >
-                              <span>{col.name}</span>
-                              {isSelected && <Check size={14} className="text-purple-600" />}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Excluding Specific Products */}
-                  <div className="space-y-2 border-t border-[#E5E5EA]/50 pt-4">
-                    <label className="text-[10px] font-bold uppercase tracking-wider text-rose-600 flex items-center gap-1.5">
-                      <AlertCircle size={12} />
-                      Excluir produtos específicos do cupom (Opcional):
-                    </label>
-                    <div className="border border-[#E5E5EA] rounded-xl p-3 bg-slate-50 max-h-48 overflow-y-auto grid grid-cols-1 gap-2">
-                      {products.map(p => {
-                        const isExcluded = editingCoupon.excludedProducts?.includes(p.id);
-                        return (
-                          <button
-                            type="button"
-                            key={p.id}
-                            onClick={() => toggleProductSelection(p.id, "excluded")}
-                            className={`flex items-center justify-between p-2 rounded-lg text-left text-xs font-semibold transition-all ${
-                              isExcluded ? "bg-rose-50 border border-rose-200 text-rose-700" : "bg-white border border-[#E5E5EA] text-slate-700 hover:bg-[#F2F2F7]"
-                            }`}
-                          >
-                            <span>{p.product_name}</span>
-                            {isExcluded && <X size={14} className="text-rose-600" />}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                </div>
-
-              </div>
-
-              {/* Form Footer Buttons */}
-              <div className="p-6 border-t border-[#E5E5EA] bg-[#F8F9FA] flex gap-3 justify-end">
-                <button
-                  type="button"
-                  onClick={() => setIsFormOpen(false)}
-                  className="px-5 py-2.5 bg-white border border-[#E5E5EA] text-slate-700 font-semibold text-xs rounded-xl hover:bg-[#F2F2F7] transition-all cursor-pointer"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSaveCouponForm}
-                  className="px-5 py-2.5 bg-indigo-600 text-white font-semibold text-xs rounded-xl shadow-[0_4px_12px_rgba(79,70,229,0.15)] hover:bg-indigo-700 transition-all cursor-pointer"
-                >
-                  Salvar Cupom
-                </button>
               </div>
             </motion.div>
           </>

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Heart, ShoppingCart, Gift, MessageSquare, MessageCircle } from 'lucide-react';
+import { openExternalUrl } from '../../lib/openExternal';
 
 interface FloatingMenuProps {
   cartCount: number;
@@ -47,7 +48,7 @@ export const FloatingMenu: React.FC<FloatingMenuProps> = ({
     { icon: ShoppingCart, label: 'Carrinho', onClick: onCartClick, count: cartCount, color: '#3A312D' },
     { icon: Gift, label: 'Lista de Presentes', onClick: onGiftListClick, count: giftListCount, color: '#cca062' },
     { icon: MessageSquare, label: 'Sugestões', onClick: onSuggestionClick, color: '#A68B80' },
-    { icon: MessageCircle, label: 'WhatsApp', onClick: () => window.open(whatsappUrl, '_blank'), color: '#25D366' },
+    { icon: MessageCircle, label: 'WhatsApp', onClick: () => openExternalUrl(whatsappUrl), color: '#25D366' },
   ];
 
   return (
@@ -115,7 +116,10 @@ export const FloatingMenu: React.FC<FloatingMenuProps> = ({
         </AnimatePresence>
 
         <button
-          className="w-16 h-16 rounded-full bg-white shadow-[0_10px_30px_rgba(58,49,45,0.15)] flex items-center justify-center border-2 border-[#e8dcc8]/20 hover:scale-110 active:scale-90 transition-all duration-300 relative group"
+          type="button"
+          onClick={() => setIsOpen(prev => !prev)}
+          aria-label="Menu rápido da loja"
+          className="w-16 h-16 rounded-full bg-white shadow-[0_10px_30px_rgba(58,49,45,0.15)] flex items-center justify-center border-2 border-[#e8dcc8]/20 hover:scale-110 active:scale-90 transition-all duration-300 relative group cursor-pointer"
         >
           <div className="relative">
             <Heart 

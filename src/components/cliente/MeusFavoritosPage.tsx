@@ -48,7 +48,7 @@ export const MeusFavoritosPage: React.FC = () => {
             Explore nossos kits e caixas artesanais na loja e clique no ícone de coração para guardar aqui.
           </p>
           <Link
-            to="/"
+            to="/loja"
             className="mt-2 inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-[#2A2421] hover:bg-[#8C6D37] text-white text-xs font-bold transition-all cursor-pointer shadow-2xs"
           >
             <span>Ver Produtos da Loja</span>
@@ -58,7 +58,7 @@ export const MeusFavoritosPage: React.FC = () => {
         <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
           {favoriteProducts.map(product => (
             <div key={product.id} className="bg-white p-4 rounded-3xl border border-stone-200/80 shadow-2xs flex flex-col justify-between hover:shadow-md transition-all">
-              <Link to={`/product/${product.id}`} className="group space-y-3">
+              <Link to={`/loja?product=${product.id}`} className="group space-y-3">
                 <div className="overflow-hidden rounded-2xl bg-[#F5F1EB] aspect-square">
                   <img 
                     src={product.image} 

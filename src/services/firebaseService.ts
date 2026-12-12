@@ -16,6 +16,7 @@ import {
   limit,
   runTransaction,
   writeBatch,
+  and,
   or
 } from 'firebase/firestore';
 import { db, auth } from '../lib/firebase';
@@ -26,6 +27,12 @@ import { eventBus } from './eventBus';
 import { normalizeCustomerAddresses, syncAddressesToLegacy } from '../lib/addressUtils';
 import { normalizePhone, isOrderFromCustomer } from '../utils/customerUtils';
 import { matchesAtelierScope } from './atelierScopePolicy';
+import {
+  buildRemainingPaymentUrl,
+  generateRemainingPaymentSlug,
+  resolveOrderPaidAmount,
+  resolveOrderRemainingAmount,
+} from '../utils/orderRules';
 
 // --- Smart Cache & Subscription Multiplexing Layer ---
 const getTimestampMillis = (ts: any): number => {
@@ -204,9 +211,16 @@ class FirestoreMultiplexer<T> {
 
     const errorCallback = (error: any) => {
       console.warn(`[Cache] Listener failed on ${this.collectionName}`, error);
-      
+      const errCode = String(error?.code || '');
+      const errMsg = String(error?.message || '');
+      const isNonRetryable =
+        errCode === 'resource-exhausted' ||
+        errCode === 'permission-denied' ||
+        errMsg.includes('Quota') ||
+        errMsg.includes('permission');
+
       const activeUnsubscribe = tempUnsubscribe || this.unsubscribeFromFirestore;
-      if (this.fallbackQueryFn) {
+      if (this.fallbackQueryFn && !isNonRetryable) {
         if (activeUnsubscribe && typeof activeUnsubscribe === 'function') {
           activeUnsubscribe();
         }
@@ -259,28 +273,29 @@ class FirestoreMultiplexer<T> {
 
 export const productsMultiplexer = new FirestoreMultiplexer<Product>(
   'products',
-  () => collection(db, 'products')
+  () => query(collection(db, 'products'), limit(500))
 );
 
 export const salesMultiplexer = new FirestoreMultiplexer<Order>(
   'orders',
   () => query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(500)),
-  () => collection(db, 'orders')
+  () => query(collection(db, 'orders'), limit(500))
 );
 
 export const customersMultiplexer = new FirestoreMultiplexer<Customer>(
   'customers',
-  () => collection(db, 'customers')
+  () => query(collection(db, 'customers'), limit(500))
 );
 
 export const memoriesMultiplexer = new FirestoreMultiplexer<Memory>(
   'memories',
-  () => collection(db, 'memories')
+  () => query(collection(db, 'memories'), limit(300))
 );
 
 export const preloadAdminData = () => {
   console.log('[Cache] Preloading administrative cache data...');
   productsMultiplexer.preload();
+  if (!auth.currentUser) return;
   salesMultiplexer.preload();
   customersMultiplexer.preload();
   memoriesMultiplexer.preload();
@@ -314,6 +329,15 @@ interface FirestoreErrorInfo {
 }
 
 export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null, shouldThrow: boolean = false) {
+  const msg = error instanceof Error ? error.message : String(error);
+  const isQuotaError = msg.includes("Quota limit exceeded") || msg.includes("RESOURCE_EXHAUSTED") || msg.includes("resource-exhausted") || msg.includes("quota");
+  if (isQuotaError) {
+    console.warn("Firestore Quota Exceeded (graceful fallback):", path);
+    if (shouldThrow) {
+      throw new Error("Firestore Quota Exceeded");
+    }
+    return;
+  }
   // Ignore abort errors from the browser/SDK
   if (error instanceof Error && (error.name === 'AbortError' || error.message.toLowerCase().includes('abort'))) {
     console.warn('Firestore request was aborted (normal behavior):', path);
@@ -592,7 +616,7 @@ export const deleteMemory = async (id: string) => {
 
 export const subscribeToInsumos = (callback: (insumos: Insumo[]) => void) => {
   const path = 'insumos';
-  return onSnapshot(collection(db, path), (snapshot) => {
+  return onSnapshot(query(collection(db, path), limit(500)), (snapshot) => {
     callback(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Insumo)));
   }, (error) => {
     handleFirestoreError(error, OperationType.GET, path, false);
@@ -682,6 +706,15 @@ export const normalizeStatus = (status: any): any => {
     case 'pronto_retirada':
       return 'ready';
 
+    // 10.5 Aguardando Liberação de Entrega (Pagamento Restante)
+    case 'waiting_delivery_release':
+    case 'aguardando_liberacao_entrega':
+    case 'aguardando liberação de entrega':
+    case 'aguardando liberacao de entrega':
+    case 'waiting_remaining':
+    case 'aguardando o pagamento restante':
+      return 'waiting_delivery_release';
+
     // 11. Embalagem
     case 'packaging':
     case 'embalagem':
@@ -689,8 +722,11 @@ export const normalizeStatus = (status: any): any => {
     case 'em embalagem':
       return 'packaging';
 
-    // 12. Em Entrega / Enviado
+    // 12. À Caminho / Em Entrega / Enviado
     case 'delivery':
+    case 'a_caminho':
+    case 'a caminho':
+    case 'à caminho':
     case 'enviado':
     case 'em entrega':
     case 'em_entrega':
@@ -726,7 +762,7 @@ export const normalizeStatus = (status: any): any => {
 
 export const DEDUCT_STATUSES = [
   'novo pedido', 'approval', 'production', 'conferencing', 'assembly', 
-  'ready', 'packaging', 'delivered', 'delivery', 'paid', 'fully_paid', 
+  'ready', 'waiting_delivery_release', 'packaging', 'delivered', 'delivery', 'paid', 'fully_paid', 
   'finalized', 'waiting_production'
 ];
 
@@ -948,6 +984,38 @@ export const updateOrder = async (orderId: string, data: Partial<Order>) => {
       console.warn("Could not read order data for merging (expected if public user):", err);
     }
 
+    // Automatic PRONTO transition rule:
+    // - Full payment approved / zero remaining -> À Caminho ('delivery')
+    // - Remaining balance > 0 -> Generate unique public slug/URL & move to Aguardando Liberação de Entrega ('waiting_delivery_release')
+    if (finalData.status === 'ready') {
+      const mergedForReady = { ...(orderSnap?.exists?.() ? orderSnap.data() : {}), ...orderData, ...finalData };
+      const totalVal = Math.max(0, Number(mergedForReady.total || 0));
+      const paidVal = resolveOrderPaidAmount(mergedForReady);
+      const remainingVal = resolveOrderRemainingAmount(mergedForReady);
+      const isFullyPaidReady =
+        mergedForReady.paymentStatus === 'paid' ||
+        (totalVal > 0 && remainingVal <= 0.009);
+
+      if (isFullyPaidReady) {
+        finalData.status = 'delivery';
+        finalData.paidAmount = Number((paidVal || totalVal).toFixed(2));
+        finalData.remainingValue = 0;
+        finalData.remainingAmount = 0;
+      } else {
+        const slug =
+          mergedForReady.remainingPaymentSlug ||
+          generateRemainingPaymentSlug(mergedForReady.code || orderId);
+        const url = buildRemainingPaymentUrl(slug);
+        finalData.status = 'waiting_delivery_release';
+        finalData.remainingPaymentSlug = slug;
+        finalData.remainingPaymentUrl = url;
+        finalData.paidAmount = Number(paidVal.toFixed(2));
+        finalData.remainingValue = Number(remainingVal.toFixed(2));
+        finalData.remainingAmount = Number(remainingVal.toFixed(2));
+      }
+      orderData.status = finalData.status;
+    }
+
     // Real-time payment processing (ERP-101)
     if (typeof finalData.payAmount === 'number' && finalData.payAmount > 0) {
       const payAmount = finalData.payAmount;
@@ -1090,7 +1158,8 @@ export const updateOrder = async (orderId: string, data: Partial<Order>) => {
             "conferencing": "Conferência",
             "packaging": "Embalagem",
             "ready": "Pronto para Entregar",
-            "delivery": "Enviado/Entrega",
+            "waiting_delivery_release": "Aguardando Liberação de Entrega",
+            "delivery": "À Caminho",
             "delivered": "Entregue/Recebido",
             "fully_paid": "Entregue/Recebido",
             "cancelled": "Cancelado"
@@ -1314,6 +1383,28 @@ export const updateOrderStatus = async (orderId: string, newStatus: Order['statu
   return updateOrder(orderId, { status: newStatus, items });
 };
 
+export const deleteOrder = async (orderId: string) => {
+  const path = `orders/${orderId}`;
+  try {
+    const orderRef = doc(db, 'orders', orderId);
+    const snap = await getDoc(orderRef);
+    const oldData = snap.exists() ? (snap.data() as Partial<Order>) : {};
+
+    await deleteDoc(orderRef);
+
+    await createAuditLog(
+      'Pedidos',
+      'Exclusão',
+      orderId,
+      oldData.code ? `Pedido #${oldData.code}` : orderId,
+      { oldData },
+      oldData.companyId
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+};
+
 export const saveSale = async (data: any) => {
   const path = 'orders';
   try {
@@ -1501,11 +1592,15 @@ export const findMatchingCustomer = async (orderData: Partial<Order>, companyId:
 
   if (conditions.length > 0) {
     try {
+      const identifierFilter = conditions.length === 1 ? conditions[0] : or(...conditions);
+
       // First try to match within the company
       const q = query(
         collection(db, path),
-        where('companyId', '==', companyId),
-        or(...conditions) as any
+        and(
+          where('companyId', '==', companyId),
+          identifierFilter
+        )
       );
       const snap = await getDocs(q);
       if (!snap.empty) return snap.docs[0];
@@ -1513,7 +1608,7 @@ export const findMatchingCustomer = async (orderData: Partial<Order>, companyId:
       // Fallback: check other ateliers to reuse existing profile without duplicating
       const qGlobal = query(
         collection(db, path),
-        or(...conditions) as any
+        identifierFilter
       );
       const snapGlobal = await getDocs(qGlobal);
       if (!snapGlobal.empty) return snapGlobal.docs[0];
@@ -1564,10 +1659,13 @@ export const recalculateCustomerIndicators = async (customerRef: any, companyId:
     if (custPhone) conditions.push(where('contact', '==', custPhone));
     if (custCpf) conditions.push(where('customerCpfCnpj', '==', custCpf));
 
+    const identifierFilter = conditions.length === 1 ? conditions[0] : or(...conditions);
     const qOrders = query(
       collection(db, 'orders'),
-      where('companyId', '==', companyId),
-      or(...conditions) as any
+      and(
+        where('companyId', '==', companyId),
+        identifierFilter
+      )
     );
 
     const ordersSnap = await getDocs(qOrders);
@@ -1673,43 +1771,209 @@ const handleCustomerOrder = async (orderData: Order) => {
   }
 };
 
+export const createPublicCheckoutOrder = async (payload: {
+  companyId: CompanyId;
+  customerName: string;
+  customerCpfCnpj: string;
+  contact: string;
+  customerEmail?: string;
+  items: CartItem[];
+  deliveryType?: string;
+  shippingCost?: number;
+  discount?: number;
+  address?: string;
+  customerCep?: string;
+  customerNumber?: string;
+  customerNeighborhood?: string;
+  customerCity?: string;
+  customerState?: string;
+  customerComplement?: string;
+  isEmergency?: boolean;
+  isWholesale?: boolean;
+  deliveryDate?: string;
+  observations?: string;
+  source?: string;
+}) => {
+  const orderCode = generateOrderCode(payload.companyId || 'pallyra');
+
+  let subtotal = 0;
+  const validatedItems = await Promise.all(
+    (payload.items || []).map(async (item) => {
+      const baseProductId = item.productId || (typeof item.id === 'string' ? item.id.split('_')[0] : item.id);
+      let unitPrice = Number(item.current_price || item.retail_price || 0);
+      let productName = item.product_name || 'Produto';
+      let officialInsumos = item.insumos || [];
+
+      if (baseProductId) {
+        try {
+          const prodSnap = await getDoc(doc(db, 'products', baseProductId));
+          if (prodSnap.exists()) {
+            const prodData = prodSnap.data() as Product;
+            productName = prodData.product_name || productName;
+            officialInsumos = prodData.insumos || officialInsumos;
+
+            const qty = Number(item.quantity) || 1;
+            const minQty = Number(prodData.wholesale_min_qty || 5);
+            const useWholesale = Boolean(payload.isWholesale) && Boolean(prodData.isWholesaleEnabled) && qty >= minQty;
+            let calculated = useWholesale
+              ? Number(prodData.wholesale_price || prodData.retail_price || unitPrice)
+              : Number(prodData.retail_price || prodData.current_price || unitPrice);
+
+            if (item.selectedVariation && Array.isArray(prodData.variations)) {
+              const pairs = String(item.selectedVariation).split(',').map((s) => s.trim());
+              for (const pair of pairs) {
+                const colonIdx = pair.indexOf(':');
+                if (colonIdx > -1) {
+                  const vName = pair.slice(0, colonIdx).trim();
+                  const optName = pair.slice(colonIdx + 1).trim();
+                  const vObj = prodData.variations.find((v) => v.name === vName);
+                  const optObj = vObj?.options?.find((o) => o.name === optName);
+                  if (optObj && typeof optObj.price === 'number') {
+                    calculated += optObj.price;
+                  }
+                }
+              }
+            }
+
+            // Keep pre-computed addons/personalization adjustments if higher than base
+            if (calculated > 0 && unitPrice < calculated) {
+              unitPrice = calculated;
+            } else if (unitPrice <= 0) {
+              unitPrice = calculated;
+            }
+          }
+        } catch (err) {
+          console.warn('Could not re-verify product via client SDK, using cart snapshot:', baseProductId, err);
+        }
+      }
+
+      const qty = Number(item.quantity) || 1;
+      const itemTotal = unitPrice * qty;
+      subtotal += itemTotal;
+
+      return sanitize({
+        ...item,
+        id: baseProductId || item.id,
+        productId: baseProductId || item.productId || item.id,
+        product_name: productName,
+        retail_price: unitPrice,
+        current_price: unitPrice,
+        quantity: qty,
+        insumos: officialInsumos,
+        totalItem: itemTotal,
+      });
+    })
+  );
+
+  const discountVal = Math.max(0, Number(payload.discount) || 0);
+  const shippingVal = (payload.deliveryType === 'pickup' || payload.deliveryType === 'retirada')
+    ? 0
+    : Math.max(0, Number(payload.shippingCost) || 0);
+  const finalTotal = Math.max(0, subtotal - discountVal + shippingVal);
+  const estimatedDate = payload.deliveryDate || calculateDeliveryDate(new Date(), 7);
+
+  const orderDoc = sanitize({
+    id: orderCode,
+    code: orderCode,
+    companyId: payload.companyId || 'pallyra',
+    customerName: payload.customerName,
+    customerCpfCnpj: payload.customerCpfCnpj,
+    contact: payload.contact,
+    customerEmail: payload.customerEmail || '',
+    items: validatedItems,
+    productsTotal: subtotal,
+    subtotal,
+    discount: discountVal,
+    total: finalTotal,
+    status: 'waiting_payment',
+    deliveryType: payload.deliveryType === 'pickup' ? 'retirada' : (payload.deliveryType || 'delivery'),
+    shippingCost: shippingVal,
+    address: payload.address || '',
+    customerAddress: payload.address || '',
+    customerCep: payload.customerCep || '',
+    customerNumber: payload.customerNumber || '',
+    customerNeighborhood: payload.customerNeighborhood || '',
+    customerCity: payload.customerCity || '',
+    customerState: payload.customerState || '',
+    customerComplement: payload.customerComplement || '',
+    retiradaDate: (payload as any).retiradaDate || '',
+    retiradaTime: (payload as any).retiradaTime || '',
+    isEmergency: Boolean(payload.isEmergency),
+    isWholesale: Boolean(payload.isWholesale),
+    deliveryDate: estimatedDate,
+    paymentStatus: 'pending',
+    paidAmount: 0,
+    remainingValue: finalTotal,
+    remainingAmount: finalTotal,
+    source: payload.source || 'catalog',
+    observations: payload.observations || '',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  await setDoc(doc(db, 'orders', orderCode), orderDoc);
+
+  return {
+    orderId: orderCode,
+    code: orderCode,
+    total: finalTotal,
+    deliveryDate: estimatedDate,
+  };
+};
+
+export const updateCheckoutOrderClient = async (orderId: string, updateData: Partial<Order>) => {
+  await updateDoc(doc(db, 'orders', orderId), sanitize({
+    ...updateData,
+    updatedAt: serverTimestamp(),
+  }));
+};
+
 export const syncCustomerFromCheckout = async (companyId: CompanyId, data: Partial<Customer>) => {
   const path = 'customers';
   try {
-    if (!data.contact) return;
+    if (!data.contact && !data.name) return;
 
-    // Search by contact first
-    const q = query(
-      collection(db, path),
-      where('contact', '==', data.contact),
-      where('companyId', '==', companyId)
-    );
-    const snapshot = await getDocs(q);
+    // Non-staff / guest checkouts cannot list `/customers` or write `audit_logs` per firestore.rules.
+    // Create customer document safely when permitted (`allow create: if true;`), or query only when authenticated.
+    if (auth.currentUser && data.contact) {
+      try {
+        const q = query(
+          collection(db, path),
+          where('contact', '==', data.contact),
+          where('companyId', '==', companyId)
+        );
+        const snapshot = await getDocs(q);
 
-    if (!snapshot.empty) {
-      const customerDoc = snapshot.docs[0];
-      const existingData = customerDoc.data();
-      
-      // Update only if values are provided and more complete than existing
-      const updateData: any = {};
-      if (data.name && !existingData.name) updateData.name = data.name;
-      if (data.cpfCnpj && !existingData.cpfCnpj) updateData.cpfCnpj = data.cpfCnpj;
-      if (data.email && !existingData.email) updateData.email = data.email;
-      if (data.address && !existingData.address) updateData.address = data.address;
-      if (data.city && !existingData.city) updateData.city = data.city;
-      if (data.state && !existingData.state) updateData.state = data.state;
-      if (data.zipCode && !existingData.zipCode) updateData.zipCode = data.zipCode;
-      if (data.number && !existingData.number) updateData.number = data.number;
-      if (data.neighborhood && !existingData.neighborhood) updateData.neighborhood = data.neighborhood;
+        if (!snapshot.empty) {
+          const customerDoc = snapshot.docs[0];
+          const existingData = customerDoc.data();
 
-      if (Object.keys(updateData).length > 0) {
-        await updateDoc(customerDoc.ref, updateData);
+          const updateData: any = {};
+          if (data.name && !existingData.name) updateData.name = data.name;
+          if (data.cpfCnpj && !existingData.cpfCnpj) updateData.cpfCnpj = data.cpfCnpj;
+          if (data.email && !existingData.email) updateData.email = data.email;
+          if (data.address && !existingData.address) updateData.address = data.address;
+          if (data.city && !existingData.city) updateData.city = data.city;
+          if (data.state && !existingData.state) updateData.state = data.state;
+          if (data.zipCode && !existingData.zipCode) updateData.zipCode = data.zipCode;
+          if (data.number && !existingData.number) updateData.number = data.number;
+          if (data.neighborhood && !existingData.neighborhood) updateData.neighborhood = data.neighborhood;
+
+          if (Object.keys(updateData).length > 0) {
+            await updateDoc(customerDoc.ref, sanitize(updateData));
+          }
+          return;
+        }
+      } catch (lookupErr) {
+        console.warn('Customer lookup skipped (non-staff permissions), creating record safely:', lookupErr);
       }
-    } else if (data.name) {
-      // Create new if not found
-      await addCustomer({
+    }
+
+    if (data.name) {
+      const customerCode = Array.from({ length: 7 }, () => Math.floor(Math.random() * 10)).join('');
+      const baseCustomer: any = {
         name: data.name,
-        contact: data.contact,
+        contact: data.contact || '',
         companyId: companyId,
         cpfCnpj: data.cpfCnpj || '',
         email: data.email || '',
@@ -1721,22 +1985,34 @@ export const syncCustomerFromCheckout = async (companyId: CompanyId, data: Parti
         neighborhood: data.neighborhood || '',
         totalSpent: 0,
         ordersCount: 0,
-        birthDate: ''
-      });
+        birthDate: '',
+      };
+      const addresses = normalizeCustomerAddresses(baseCustomer as Customer);
+      const legacy = syncAddressesToLegacy(addresses);
+
+      await addDoc(collection(db, path), sanitize({
+        ...baseCustomer,
+        ...legacy,
+        addresses,
+        code: customerCode,
+        createdAt: serverTimestamp(),
+      }));
     }
   } catch (error) {
-    console.error('Failed to sync customer from checkout:', error);
+    console.warn('Non-blocking customer sync warning from checkout:', error);
   }
 };
 export const addCustomer = async (data: Omit<Customer, 'id' | 'code' | 'createdAt'>, options?: { bypassCpfCheck?: boolean }) => {
-  const settings = await getCrmSettings(data.companyId);
+  const settings = await getCrmSettings(data.companyId || 'pallyra');
   
   if (!options?.bypassCpfCheck && settings.requireCpf && (!data.cpfCnpj || data.cpfCnpj.length < 11)) {
      throw new Error("CPF/CNPJ é obrigatório.");
   }
   
   if (settings.usePhoneId && data.contact) {
-     const q = query(collection(db, 'customers'), where('companyId', '==', data.companyId), where('contact', '==', data.contact));
+     const q = data.companyId
+       ? query(collection(db, 'customers'), where('companyId', '==', data.companyId), where('contact', '==', data.contact), limit(1))
+       : query(collection(db, 'customers'), where('contact', '==', data.contact), limit(1));
      const snap = await getDocs(q);
      if (!snap.empty) {
         // If checking phone ID, return existing customer ID instead of breaking
@@ -1927,52 +2203,141 @@ export const updateFinanceEntry = async (id: string, data: Partial<FinanceEntry>
 
 export const getOrderByCode = async (code: string): Promise<Order | null> => {
   try {
-    const uppercaseCode = code.toUpperCase();
-    
+    const rawCode = String(code || '').trim();
+    if (!rawCode) return null;
+    const uppercaseCode = rawCode.toUpperCase();
+
+    // 1. Direct document lookup by exact ID first, then uppercase ID
+    const candidates = rawCode === uppercaseCode ? [rawCode] : [rawCode, uppercaseCode];
+    for (const candidateId of candidates) {
+      try {
+        const docSnap = await getDoc(doc(db, 'orders', candidateId));
+        if (docSnap.exists()) {
+          const orderData = docSnap.data() as any;
+          if (orderData.status) {
+            orderData.status = normalizeStatus(orderData.status);
+          }
+          return { id: docSnap.id, ...orderData } as Order;
+        }
+      } catch {
+        // Guest users cannot call `getDoc` on orders due to `allow get` rules; continue to `code` query
+      }
+    }
+
+    // 2. Public query by order code (permitted by firestore.rules: `"code" in request.query.filters`)
     try {
-      const docSnap = await getDoc(doc(db, 'orders', uppercaseCode));
-      if (docSnap.exists()) {
+      const q = query(collection(db, 'orders'), where('code', '==', uppercaseCode), limit(1));
+      const snap = await getDocs(q);
+      if (!snap.empty) {
+        const docSnap = snap.docs[0];
         const orderData = docSnap.data() as any;
         if (orderData.status) {
           orderData.status = normalizeStatus(orderData.status);
         }
         return { id: docSnap.id, ...orderData } as Order;
       }
-      return null;
-    } catch (e) {
-      console.warn("getDoc on sales failed", e);
-      return null;
+    } catch (queryErr) {
+      console.warn('getOrderByCode query failed:', queryErr);
     }
+
+    // 3. Backend API fallback (for mixed-case doc IDs reopened by non-staff clients)
+    try {
+      const res = await fetch(`/api/orders/${encodeURIComponent(rawCode)}`);
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.success && json?.order) {
+          const orderData = json.order as any;
+          if (orderData.status) {
+            orderData.status = normalizeStatus(orderData.status);
+          }
+          return orderData as Order;
+        }
+      }
+    } catch (apiErr) {
+      console.warn('getOrderByCode API fallback failed:', apiErr);
+    }
+
+    return null;
   } catch (error: any) {
-    // Suppress error so it doesn't crash the application
     console.error('getOrderByCode error:', error);
     return null;
   }
 };
 
+const settingsCacheMap = new Map<string, { data: any; expiresAt: number }>();
+const settingsInflightMap = new Map<string, Promise<any>>();
+let cachedAllSettings: Record<string, SiteSettings> | null = null;
+const allSettingsSubscribers = new Set<(settings: Record<string, SiteSettings>) => void>();
+let unsubAllSettings: (() => void) | null = null;
+const SETTINGS_TTL_MS = 60_000;
+
+export const hydrateAllSettingsCache = (settingsMap: Record<string, any>) => {
+  if (!settingsMap || typeof settingsMap !== 'object') return;
+  cachedAllSettings = { ...(cachedAllSettings || {}), ...settingsMap };
+  const expiresAt = Date.now() + SETTINGS_TTL_MS;
+  Object.entries(settingsMap).forEach(([key, val]) => {
+    settingsCacheMap.set(`site_${key}`, { data: val, expiresAt });
+  });
+};
+
 export const getSiteSettings = async (companyId: CompanyId): Promise<SiteSettings | null> => {
-  try {
-    const docSnap = await getDoc(doc(db, 'settings', companyId));
-    if (docSnap.exists()) {
-      return { id: docSnap.id, ...docSnap.data() } as SiteSettings;
-    }
-    return null;
-  } catch (error) {
-    return null;
+  if (cachedAllSettings && cachedAllSettings[companyId]) {
+    return cachedAllSettings[companyId];
   }
+  const cacheKey = `site_${companyId}`;
+  const cached = settingsCacheMap.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
+  const inflight = settingsInflightMap.get(cacheKey);
+  if (inflight) return inflight;
+
+  const req = (async () => {
+    try {
+      const docSnap = await getDoc(doc(db, 'settings', companyId));
+      const result = docSnap.exists() ? ({ id: docSnap.id, ...docSnap.data() } as SiteSettings) : null;
+      settingsCacheMap.set(cacheKey, { data: result, expiresAt: Date.now() + SETTINGS_TTL_MS });
+      return result;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.GET, `settings/${companyId}`, false);
+      return null;
+    } finally {
+      settingsInflightMap.delete(cacheKey);
+    }
+  })();
+
+  settingsInflightMap.set(cacheKey, req);
+  return req;
 };
 
 export const getGlobalSettings = async (): Promise<any> => {
-  try {
-    const docSnap = await getDoc(doc(db, 'settings', 'global'));
-    if (docSnap.exists()) {
-      return { id: docSnap.id, ...docSnap.data() };
-    }
-    return null;
-  } catch (error) {
-    console.error('Error fetching global settings:', error);
-    return null;
+  if (cachedAllSettings && (cachedAllSettings as any)['global']) {
+    return (cachedAllSettings as any)['global'];
   }
+  const cacheKey = 'site_global';
+  const cached = settingsCacheMap.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
+  const inflight = settingsInflightMap.get(cacheKey);
+  if (inflight) return inflight;
+
+  const req = (async () => {
+    try {
+      const docSnap = await getDoc(doc(db, 'settings', 'global'));
+      const result = docSnap.exists() ? { id: docSnap.id, ...docSnap.data() } : null;
+      settingsCacheMap.set(cacheKey, { data: result, expiresAt: Date.now() + SETTINGS_TTL_MS });
+      return result;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.GET, 'settings/global', false);
+      return null;
+    } finally {
+      settingsInflightMap.delete(cacheKey);
+    }
+  })();
+
+  settingsInflightMap.set(cacheKey, req);
+  return req;
 };
 
 export const saveGlobalSettings = async (data: any) => {
@@ -1982,41 +2347,58 @@ export const saveGlobalSettings = async (data: any) => {
     const oldData = snap.exists() ? snap.data() : {};
     
     await setDoc(settingsRef, sanitize(data), { merge: true });
+    settingsCacheMap.delete('site_global');
     
     await createAuditLog('Configurações', 'Alteração', 'global', 'Configurações Globais', { oldData: oldData, newData: data });
   } catch (error) {
-    console.error('Error fetching global settings:', error);
+    handleFirestoreError(error, OperationType.WRITE, 'settings/global', false);
   }
 };
 
-export const getCrmSettings = async (companyId: CompanyId): Promise<CrmSettings> => {
-  try {
-    const docSnap = await getDoc(doc(db, 'crmSettings', companyId));
-    if (docSnap.exists()) {
-      return { id: docSnap.id, ...docSnap.data() } as CrmSettings;
-    }
-    return {
-      companyId,
-      usePhoneId: true,
-      requireCpf: false,
-      alertIncomplete: true,
-      allowEditCheckout: false
-    };
-  } catch (error) {
-    console.error('Error fetching CRM settings:', error);
-    return {
-      companyId,
-      usePhoneId: true,
-      requireCpf: false,
-      alertIncomplete: true,
-      allowEditCheckout: false
-    };
+export const getCrmSettings = async (companyId?: CompanyId): Promise<CrmSettings> => {
+  const fallback: CrmSettings = {
+    companyId: (companyId || 'pallyra') as CompanyId,
+    usePhoneId: true,
+    requireCpf: false,
+    alertIncomplete: true,
+    allowEditCheckout: false
+  };
+  if (!companyId || typeof companyId !== 'string') {
+    return fallback;
   }
+
+  const cacheKey = `crm_${companyId}`;
+  const cached = settingsCacheMap.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
+  const inflight = settingsInflightMap.get(cacheKey);
+  if (inflight) return inflight;
+
+  const req = (async () => {
+    try {
+      const docSnap = await getDoc(doc(db, 'crmSettings', companyId));
+      const result = docSnap.exists()
+        ? ({ id: docSnap.id, ...docSnap.data() } as CrmSettings)
+        : fallback;
+      settingsCacheMap.set(cacheKey, { data: result, expiresAt: Date.now() + SETTINGS_TTL_MS });
+      return result;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.GET, `crmSettings/${companyId}`, false);
+      return fallback;
+    } finally {
+      settingsInflightMap.delete(cacheKey);
+    }
+  })();
+
+  settingsInflightMap.set(cacheKey, req);
+  return req;
 };
 
 export const saveCrmSettings = async (companyId: CompanyId, settings: CrmSettings): Promise<void> => {
   try {
     await setDoc(doc(db, 'crmSettings', companyId), settings, { merge: true });
+    settingsCacheMap.delete(`crm_${companyId}`);
     await createAuditLog('Clientes', 'Atualização', companyId, 'Atualização de configurações de CRM', { details: settings });
   } catch (error) {
     console.error('Error saving CRM settings:', error);
@@ -2031,6 +2413,7 @@ export const saveSiteSettings = async (companyId: CompanyId, data: Partial<SiteS
     const oldData = snap.exists() ? snap.data() : {};
     
     await setDoc(settingsRef, sanitize(data), { merge: true });
+    settingsCacheMap.delete(`site_${companyId}`);
     
     await createAuditLog('Configurações', 'Alteração', companyId, `Configurações ${companyId}`, { oldData: oldData, newData: data }, companyId);
   } catch (error) {
@@ -2043,20 +2426,34 @@ export const subscribeToTelegramLogs = (callback: (logs: any[]) => void) => {
   const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(20));
   return onSnapshot(q, (snapshot) => {
     callback(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
-  });
+  }, (error) => handleFirestoreError(error, OperationType.LIST, path, false));
 };
 
 export const getSystemNotificationsConfig = async (): Promise<any> => {
-  try {
-    const docSnap = await getDoc(doc(db, 'system_notifications', 'settings'));
-    if (docSnap.exists()) {
-      return { id: docSnap.id, ...docSnap.data() };
-    }
-    return null;
-  } catch (error) {
-    console.error('Error fetching system notifications config:', error);
-    return null;
+  const cacheKey = 'sys_notifications_settings';
+  const cached = settingsCacheMap.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
   }
+  const inflight = settingsInflightMap.get(cacheKey);
+  if (inflight) return inflight;
+
+  const req = (async () => {
+    try {
+      const docSnap = await getDoc(doc(db, 'system_notifications', 'settings'));
+      const result = docSnap.exists() ? { id: docSnap.id, ...docSnap.data() } : null;
+      settingsCacheMap.set(cacheKey, { data: result, expiresAt: Date.now() + SETTINGS_TTL_MS });
+      return result;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.GET, 'system_notifications/settings', false);
+      return null;
+    } finally {
+      settingsInflightMap.delete(cacheKey);
+    }
+  })();
+
+  settingsInflightMap.set(cacheKey, req);
+  return req;
 };
 
 export const saveSystemNotificationsConfig = async (data: any) => {
@@ -2073,8 +2470,9 @@ export const saveSystemNotificationsConfig = async (data: any) => {
       }
     }
     await setDoc(docRef, updateData, { merge: true });
+    settingsCacheMap.delete('sys_notifications_settings');
   } catch (error) {
-    console.error('Error saving system notifications config:', error);
+    handleFirestoreError(error, OperationType.WRITE, 'system_notifications/settings', false);
   }
 };
 
@@ -2087,14 +2485,30 @@ export const deleteCompanyLogo = async (companyId: CompanyId) => {
 };
 
 export const subscribeToAllSettings = (callback: (settings: Record<string, SiteSettings>) => void) => {
-  const path = 'settings';
-  return onSnapshot(collection(db, path), (snapshot) => {
-    const results: Record<string, SiteSettings> = {};
-    snapshot.docs.forEach(doc => {
-      results[doc.id] = { id: doc.id, ...doc.data() } as SiteSettings;
-    });
-    callback(results);
-  }, (error) => handleFirestoreError(error, OperationType.LIST, path, false));
+  allSettingsSubscribers.add(callback);
+  if (cachedAllSettings !== null) {
+    callback(cachedAllSettings);
+  }
+  if (!unsubAllSettings) {
+    const path = 'settings';
+    unsubAllSettings = onSnapshot(query(collection(db, path), limit(50)), (snapshot) => {
+      const results: Record<string, SiteSettings> = {};
+      snapshot.docs.forEach(doc => {
+        results[doc.id] = { id: doc.id, ...doc.data() } as SiteSettings;
+      });
+      cachedAllSettings = results;
+      allSettingsSubscribers.forEach(cb => {
+        try {
+          cb(results);
+        } catch (e) {
+          console.error('Error notifying settings subscriber:', e);
+        }
+      });
+    }, (error) => handleFirestoreError(error, OperationType.LIST, path, false));
+  }
+  return () => {
+    allSettingsSubscribers.delete(callback);
+  };
 };
 
 export const saveAppConfig = async (data: Partial<AppConfig>) => {
@@ -2106,18 +2520,38 @@ export const saveAppConfig = async (data: Partial<AppConfig>) => {
   }
 };
 
+let cachedAppConfig: AppConfig | null = null;
+const appConfigSubscribers = new Set<(config: AppConfig) => void>();
+let unsubAppConfig: (() => void) | null = null;
+
 export const subscribeToAppConfig = (callback: (config: AppConfig) => void) => {
-  const path = 'appConfig/main';
-  return onSnapshot(doc(db, 'appConfig', 'main'), (snapshot) => {
-    if (snapshot.exists()) {
-      callback(snapshot.data() as AppConfig);
-    } else {
-      callback({} as AppConfig);
-    }
-  }, (error) => {
-    handleFirestoreError(error, OperationType.GET, path, false);
-    callback({} as AppConfig);
-  });
+  appConfigSubscribers.add(callback);
+  if (cachedAppConfig !== null) {
+    callback(cachedAppConfig);
+  }
+  if (!unsubAppConfig) {
+    const path = 'appConfig/main';
+    unsubAppConfig = onSnapshot(doc(db, 'appConfig', 'main'), (snapshot) => {
+      const cfg = snapshot.exists() ? (snapshot.data() as AppConfig) : ({} as AppConfig);
+      cachedAppConfig = cfg;
+      appConfigSubscribers.forEach(cb => {
+        try {
+          cb(cfg);
+        } catch (e) {
+          console.error('Error notifying appConfig subscriber:', e);
+        }
+      });
+    }, (error) => {
+      handleFirestoreError(error, OperationType.GET, path, false);
+      if (cachedAppConfig === null) {
+        cachedAppConfig = {} as AppConfig;
+      }
+      callback(cachedAppConfig);
+    });
+  }
+  return () => {
+    appConfigSubscribers.delete(callback);
+  };
 };
 
 export const saveGiftList = async (list: { code: string; items: Product[]; companyId: string }) => {
@@ -2276,8 +2710,8 @@ export const getGiftListWithStatus = async (code: string): Promise<{ data: any |
 export const subscribeToGiftLists = (callback: (lists: any[]) => void, companyId?: string) => {
   const path = 'giftLists';
   const q = companyId 
-    ? query(collection(db, path), where('companyId', '==', companyId))
-    : collection(db, path);
+    ? query(collection(db, path), where('companyId', '==', companyId), limit(200))
+    : query(collection(db, path), limit(200));
 
   return onSnapshot(q, (snapshot) => {
     const lists = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
@@ -2288,7 +2722,7 @@ export const subscribeToGiftLists = (callback: (lists: any[]) => void, companyId
       return timeB - timeA;
     });
     callback(sorted);
-  }, (error) => handleFirestoreError(error, OperationType.GET, path));
+  }, (error) => handleFirestoreError(error, OperationType.GET, path, false));
 };
 
 export const subscribeToSales = (callback: (sales: any[]) => void, companyId?: CompanyId) => {
@@ -2316,8 +2750,8 @@ export const addSuggestion = async (companyId: CompanyId, message: string) => {
 export const subscribeToSuggestions = (callback: (suggestions: any[]) => void, companyId?: CompanyId) => {
   const path = 'suggestions';
   const q = companyId 
-    ? query(collection(db, path), where('companyId', '==', companyId))
-    : collection(db, path);
+    ? query(collection(db, path), where('companyId', '==', companyId), limit(200))
+    : query(collection(db, path), limit(200));
 
   return onSnapshot(q, (snapshot) => {
     callback(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
@@ -2363,14 +2797,24 @@ export const deleteFeedback = async (id: string) => {
   }
 };
 
+let cachedApprovedFeedbacks: any[] | null = null;
+const approvedFeedbackSubscribers = new Set<(feedbacks: any[]) => void>();
+let unsubApprovedFeedbacks: (() => void) | null = null;
+let fallbackApprovedFeedbacks: (() => void) | null = null;
+
 export const subscribeToFeedbacks = (callback: (feedbacks: any[]) => void) => {
   const path = 'feedbacks';
-  const q = query(collection(db, path), orderBy('createdAt', 'desc'));
-  return onSnapshot(q, (snapshot) => {
+  const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(200));
+  let fallbackUnsub: (() => void) | null = null;
+  const primaryUnsub = onSnapshot(q, (snapshot) => {
     callback(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
-  }, (error) => {
+  }, (error: any) => {
+    if (error?.code !== 'failed-precondition') {
+      handleFirestoreError(error, OperationType.GET, path, false);
+      return;
+    }
     console.warn("Ordered feedbacks failed, falling back to unordered", error);
-    onSnapshot(collection(db, path), (fallbackSnap) => {
+    fallbackUnsub = onSnapshot(query(collection(db, path), limit(200)), (fallbackSnap) => {
       const results = fallbackSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
       results.sort((a: any, b: any) => {
         const timeA = a.createdAt?.toMillis ? a.createdAt.toMillis() : (a.createdAt?.seconds ? a.createdAt.seconds * 1000 : 0);
@@ -2382,37 +2826,66 @@ export const subscribeToFeedbacks = (callback: (feedbacks: any[]) => void) => {
       handleFirestoreError(fallbackError, OperationType.GET, path, false);
     });
   });
+  return () => {
+    primaryUnsub();
+    if (fallbackUnsub) fallbackUnsub();
+  };
 };
 
 export const subscribeToApprovedFeedbacks = (callback: (feedbacks: any[]) => void) => {
-  const path = 'feedbacks';
-  const q = query(collection(db, path), where('status', '==', 'approved'), orderBy('createdAt', 'desc'));
-  return onSnapshot(q, (snapshot) => {
-    callback(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
-  }, (error) => {
-    console.warn("Ordered approved feedbacks failed, falling back to client filter", error);
-    // If composite index is missing, we fallback to all and let client filter if needed, 
-    // but better to just try without order first
-    const fallbackQ = query(collection(db, path), where('status', '==', 'approved'));
-    onSnapshot(fallbackQ, (fallbackSnap) => {
-      const results = fallbackSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-      results.sort((a: any, b: any) => {
-        const timeA = a.createdAt?.toMillis ? a.createdAt.toMillis() : (a.createdAt?.seconds ? a.createdAt.seconds * 1000 : 0);
-        const timeB = b.createdAt?.toMillis ? b.createdAt.toMillis() : (b.createdAt?.seconds ? b.createdAt.seconds * 1000 : 0);
-        return timeB - timeA;
+  approvedFeedbackSubscribers.add(callback);
+  if (cachedApprovedFeedbacks !== null) {
+    callback(cachedApprovedFeedbacks);
+  }
+  if (!unsubApprovedFeedbacks) {
+    const path = 'feedbacks';
+    const q = query(collection(db, path), where('status', '==', 'approved'), orderBy('createdAt', 'desc'), limit(100));
+    const notify = (results: any[]) => {
+      cachedApprovedFeedbacks = results;
+      approvedFeedbackSubscribers.forEach(cb => {
+        try {
+          cb(results);
+        } catch (e) {
+          console.error('Error notifying approved feedbacks subscriber:', e);
+        }
       });
-      callback(results);
-    }, (fallbackError) => {
-      handleFirestoreError(fallbackError, OperationType.GET, path, false);
+    };
+    unsubApprovedFeedbacks = onSnapshot(q, (snapshot) => {
+      notify(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+    }, (error: any) => {
+      if (error?.code !== 'failed-precondition') {
+        handleFirestoreError(error, OperationType.GET, path, false);
+        return;
+      }
+      console.warn("Ordered approved feedbacks failed, falling back to client filter", error);
+      const fallbackQ = query(collection(db, path), where('status', '==', 'approved'), limit(100));
+      fallbackApprovedFeedbacks = onSnapshot(fallbackQ, (fallbackSnap) => {
+        const results = fallbackSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        results.sort((a: any, b: any) => {
+          const timeA = a.createdAt?.toMillis ? a.createdAt.toMillis() : (a.createdAt?.seconds ? a.createdAt.seconds * 1000 : 0);
+          const timeB = b.createdAt?.toMillis ? b.createdAt.toMillis() : (b.createdAt?.seconds ? b.createdAt.seconds * 1000 : 0);
+          return timeB - timeA;
+        });
+        notify(results);
+      }, (fallbackError) => {
+        handleFirestoreError(fallbackError, OperationType.GET, path, false);
+      });
     });
-  });
+  }
+  return () => {
+    approvedFeedbackSubscribers.delete(callback);
+    if (fallbackApprovedFeedbacks && approvedFeedbackSubscribers.size === 0) {
+      fallbackApprovedFeedbacks();
+      fallbackApprovedFeedbacks = null;
+    }
+  };
 };
 
 export const subscribeToAddons = (callback: (addons: any[]) => void, companyId?: CompanyId) => {
   const path = 'addons';
   const q = companyId && companyId !== ('all' as any)
-    ? query(collection(db, path), where('companyId', '==', companyId))
-    : collection(db, path);
+    ? query(collection(db, path), where('companyId', '==', companyId), limit(200))
+    : query(collection(db, path), limit(200));
   return onSnapshot(q, (snapshot) => {
     callback(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
   }, (error) => handleFirestoreError(error, OperationType.LIST, path, false));
@@ -2441,11 +2914,11 @@ export const getAddons = async (companyId?: CompanyId): Promise<any[]> => {
   const path = 'addons';
   try {
     const coll = collection(db, path);
-    const q = companyId ? query(coll, where('companyId', '==', companyId)) : coll;
+    const q = companyId ? query(coll, where('companyId', '==', companyId), limit(200)) : query(coll, limit(200));
     const snapshot = await getDocs(q);
     return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
   } catch (error) {
-    handleFirestoreError(error, OperationType.GET, path);
+    handleFirestoreError(error, OperationType.GET, path, false);
     return [];
   }
 };
@@ -2462,8 +2935,8 @@ export const deleteAddon = async (id: string) => {
 export const subscribeToPrizes = (callback: (prizes: any[]) => void, companyId?: CompanyId) => {
   const path = 'prizes';
   const q = companyId && companyId !== ('all' as any)
-    ? query(collection(db, path), where('companyId', '==', companyId))
-    : collection(db, path);
+    ? query(collection(db, path), where('companyId', '==', companyId), limit(100))
+    : query(collection(db, path), limit(100));
   return onSnapshot(q, (snapshot) => {
     callback(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
   }, (error) => handleFirestoreError(error, OperationType.LIST, path, false));
@@ -2544,8 +3017,8 @@ export const logCheckoutEvent = async (
 export const subscribeToCheckoutEvents = (callback: (events: any[]) => void, companyId?: string) => {
   const path = 'checkout_funnel_logs';
   const q = companyId 
-    ? query(collection(db, path), where('companyId', '==', companyId))
-    : collection(db, path);
+    ? query(collection(db, path), where('companyId', '==', companyId), limit(300))
+    : query(collection(db, path), limit(300));
     
   return onSnapshot(q, (snapshot) => {
     const list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
@@ -2560,38 +3033,142 @@ export const subscribeToCheckoutEvents = (callback: (events: any[]) => void, com
   });
 };
 
-export const performSystemReset = async (): Promise<void> => {
-  const collectionsToClear = [
+export interface SystemResetOptions {
+  includeMarketing?: boolean;
+  disableTestMode?: boolean;
+}
+
+export interface SystemResetResult {
+  totalDeleted: number;
+  clearedCollections: string[];
+  failedCollections: { collection: string; error: string }[];
+}
+
+export const performSystemReset = async (
+  options: SystemResetOptions = {}
+): Promise<SystemResetResult> => {
+  const { includeMarketing = true, disableTestMode = true } = options;
+
+  const coreCollections = [
     'customers',
+    'memories',
     'products',
     'insumos',
     'insumo_movements',
+    'componentes',
+    'componente_movements',
+    'suppliers',
+    'purchase_orders',
+    'productionBatches',
     'orders',
     'finance',
     'monthly_profit_history',
     'checkout_funnel_logs',
-    'giftLists'
+    'giftLists',
+    'feedbacks',
+    'suggestions',
+    'reviews',
+    'checklist',
+    'events',
+    'telegram_logs',
+    'audit_logs',
   ];
+
+  const marketingCollections = includeMarketing
+    ? [
+        'coupons',
+        'campaigns',
+        'promotional_campaigns',
+        'product_collections',
+        'product_campaigns',
+      ]
+    : [];
+
+  const collectionsToClear = [...coreCollections, ...marketingCollections];
+  const clearedCollections: string[] = [];
+  const failedCollections: { collection: string; error: string }[] = [];
+  let totalDeleted = 0;
+
+  // Delete nested order version snapshots before deleting parent orders
+  try {
+    const ordersSnap = await getDocs(collection(db, 'orders'));
+    for (const orderDoc of ordersSnap.docs) {
+      const versionsSnap = await getDocs(collection(db, 'orders', orderDoc.id, 'versions'));
+      if (!versionsSnap.empty) {
+        for (let i = 0; i < versionsSnap.docs.length; i += 400) {
+          const batch = writeBatch(db);
+          const chunk = versionsSnap.docs.slice(i, i + 400);
+          chunk.forEach((vDoc) => batch.delete(vDoc.ref));
+          await batch.commit();
+          totalDeleted += chunk.length;
+        }
+      }
+    }
+  } catch (err: any) {
+    console.warn('Skipped order versions cleanup:', err);
+  }
 
   for (const colName of collectionsToClear) {
     try {
-      const colRef = collection(db, colName);
-      const snapshot = await getDocs(colRef);
-      const deletePromises = snapshot.docs.map((docSnap) => 
-        deleteDoc(doc(db, colName, docSnap.id))
-      );
-      await Promise.all(deletePromises);
-      console.log(`Cleared collection: ${colName}`);
-    } catch (e) {
+      const snapshot = await getDocs(collection(db, colName));
+      if (!snapshot.empty) {
+        for (let i = 0; i < snapshot.docs.length; i += 400) {
+          const batch = writeBatch(db);
+          const chunk = snapshot.docs.slice(i, i + 400);
+          chunk.forEach((docSnap) => batch.delete(doc(db, colName, docSnap.id)));
+          await batch.commit();
+          totalDeleted += chunk.length;
+        }
+      }
+      clearedCollections.push(colName);
+    } catch (e: any) {
       console.error(`Error resetting collection ${colName}:`, e);
-      throw e;
+      failedCollections.push({
+        collection: colName,
+        error: e?.message || 'Erro desconhecido',
+      });
     }
   }
+
+  if (disableTestMode) {
+    const ateliers: CompanyId[] = ['pallyra', 'guennita', 'mimada', 'tuttymimo', 'madrinha'];
+    await Promise.all(
+      ateliers.map(async (id) => {
+        try {
+          await setDoc(doc(db, 'settings', id), { test_mode: false }, { merge: true });
+        } catch (err) {
+          console.warn(`Could not update test_mode for ${id}:`, err);
+        }
+      })
+    );
+  }
+
+  // Clear local caches left over from test sessions
+  try {
+    if (typeof localStorage !== 'undefined') {
+      [
+        'unified_cart_v2',
+        'unified_gift_list_v2',
+        'unified_favorites_v2',
+        'last_backup_date',
+      ].forEach((key) => localStorage.removeItem(key));
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+
+  if (failedCollections.length > 0 && clearedCollections.length === 0) {
+    throw new Error(
+      `Falha ao resetar o banco de dados: ${failedCollections.map((f) => `${f.collection} (${f.error})`).join(', ')}`
+    );
+  }
+
+  return { totalDeleted, clearedCollections, failedCollections };
 };
 
 export const subscribeToCollections = (callback: (collections: any[]) => void) => {
   const path = 'product_collections';
-  const q = query(collection(db, path));
+  const q = query(collection(db, path), limit(100));
   return onSnapshot(q, (snapshot) => {
     callback(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
   }, (error) => handleFirestoreError(error, OperationType.LIST, path, false));
@@ -2631,7 +3208,7 @@ export const deleteCollection = async (id: string) => {
 
 export const subscribeToMediaFolders = (callback: (folders: any[]) => void) => {
   const path = 'media_folders';
-  const q = query(collection(db, path));
+  const q = query(collection(db, path), limit(100));
   return onSnapshot(q, (snapshot) => {
     callback(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
   }, (error) => handleFirestoreError(error, OperationType.LIST, path, false));
@@ -2667,7 +3244,7 @@ export const deleteMediaFolder = async (id: string) => {
 
 export const subscribeToMediaFiles = (callback: (files: any[]) => void) => {
   const path = 'media_files';
-  const q = query(collection(db, path));
+  const q = query(collection(db, path), limit(200));
   return onSnapshot(q, (snapshot) => {
     callback(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
   }, (error) => handleFirestoreError(error, OperationType.LIST, path, false));
@@ -2705,20 +3282,44 @@ export const deleteMediaFile = async (id: string) => {
 // CAMPAIGNS (CAMPANHAS)
 // ----------------------------------------------------
 
+let cachedCampaigns: Campaign[] | null = null;
+const campaignSubscribers = new Set<(campaigns: Campaign[]) => void>();
+let unsubCampaigns: (() => void) | null = null;
+
 export const subscribeToCampaigns = (callback: (campaigns: Campaign[]) => void, companyId?: CompanyId) => {
-  const path = 'campaigns';
-  let q = query(collection(db, path));
-  
-  if (companyId && (companyId as string) !== 'all') {
-    q = query(collection(db, path), where('companyId', 'in', [companyId, 'all']));
+  const filteredCallback = (list: Campaign[]) => {
+    if (companyId && (companyId as string) !== 'all') {
+      callback(list.filter(c => c.companyId === companyId || c.companyId === ('all' as any)));
+    } else {
+      callback(list);
+    }
+  };
+
+  campaignSubscribers.add(filteredCallback);
+  if (cachedCampaigns !== null) {
+    filteredCallback(cachedCampaigns);
   }
-  
-  return onSnapshot(q, (snapshot) => {
-    const results = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Campaign));
-    // Sort manually if orderBy is suspected to cause issues
-    results.sort((a, b) => (b.priority || 0) - (a.priority || 0));
-    callback(results);
-  }, (error) => handleFirestoreError(error, OperationType.LIST, path, false));
+
+  if (!unsubCampaigns) {
+    const path = 'campaigns';
+    const q = query(collection(db, path), limit(100));
+    unsubCampaigns = onSnapshot(q, (snapshot) => {
+      const results = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Campaign));
+      results.sort((a, b) => (b.priority || 0) - (a.priority || 0));
+      cachedCampaigns = results;
+      campaignSubscribers.forEach(cb => {
+        try {
+          cb(results);
+        } catch (e) {
+          console.error('Error notifying campaigns subscriber:', e);
+        }
+      });
+    }, (error) => handleFirestoreError(error, OperationType.LIST, path, false));
+  }
+
+  return () => {
+    campaignSubscribers.delete(filteredCallback);
+  };
 };
 
 export const saveCampaign = async (data: Partial<Campaign>) => {
@@ -2763,8 +3364,8 @@ export const deleteCampaign = async (id: string) => {
 export const subscribeToCoupons = (callback: (coupons: Coupon[]) => void, companyId?: CompanyId) => {
   const path = 'coupons';
   const q = companyId && (companyId as string) !== 'all'
-    ? query(collection(db, path), where('companyId', '==', companyId))
-    : query(collection(db, path));
+    ? query(collection(db, path), where('companyId', '==', companyId), limit(100))
+    : query(collection(db, path), limit(100));
   
   return onSnapshot(q, (snapshot) => {
     callback(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Coupon)));
@@ -2809,12 +3410,12 @@ export const getCoupons = async (companyId?: CompanyId): Promise<Coupon[]> => {
   const path = 'coupons';
   try {
     const q = companyId && (companyId as string) !== 'all'
-      ? query(collection(db, path), where('companyId', '==', companyId))
-      : query(collection(db, path));
+      ? query(collection(db, path), where('companyId', '==', companyId), limit(100))
+      : query(collection(db, path), limit(100));
     const snap = await getDocs(q);
     return snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Coupon));
   } catch (error) {
-    console.error("Erro ao carregar cupons:", error);
+    handleFirestoreError(error, OperationType.LIST, path, false);
     return [];
   }
 };
@@ -2864,13 +3465,13 @@ export const updateProductionBatch = async (batchId: string, data: Partial<Produ
 
 export const subscribeToProductionBatches = (companyId: CompanyId, callback: (batches: ProductionBatch[]) => void) => {
   const q = companyId === 'all' as any 
-    ? collection(db, 'productionBatches')
-    : query(collection(db, 'productionBatches'), where('companyId', '==', companyId));
+    ? query(collection(db, 'productionBatches'), limit(150))
+    : query(collection(db, 'productionBatches'), where('companyId', '==', companyId), limit(150));
     
   return onSnapshot(q, (snapshot) => {
     const batches = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as ProductionBatch));
     callback(batches);
-  });
+  }, (error) => handleFirestoreError(error, OperationType.LIST, 'productionBatches', false));
 };
 
 export const subscribeToAuditLogs = (callback: (logs: AuditLog[]) => void, companyId?: CompanyId) => {

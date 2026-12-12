@@ -1,4 +1,4 @@
-import React, { lazy, Suspense } from 'react';
+import React, { Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './components/AuthProvider';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -7,8 +7,8 @@ import { SiteApp } from './components/Site/SiteApp';
 
 import { checkIsAdminDomain } from './lib/utils';
 import { LoadingScreen } from './components/LoadingScreen';
-
-const AdminApp = lazy(() => import('./components/Admin/AdminApp').then(m => ({ default: m.AdminApp })));
+import { AppDialogProvider } from './components/AppDialogProvider';
+import { AdminApp } from './components/Admin/AdminApp';
 
 function MainApp() {
   const isAdminDomain = checkIsAdminDomain();
@@ -37,11 +37,13 @@ export default function App() {
   return (
     <AuthProvider>
       <ErrorBoundary>
-        <BrowserRouter>
-          <AdminOrchestratorProvider>
-            <MainApp />
-          </AdminOrchestratorProvider>
-        </BrowserRouter>
+        <AppDialogProvider>
+          <BrowserRouter>
+            <AdminOrchestratorProvider>
+              <MainApp />
+            </AdminOrchestratorProvider>
+          </BrowserRouter>
+        </AppDialogProvider>
       </ErrorBoundary>
     </AuthProvider>
   );

@@ -1,118 +1,73 @@
+import "dotenv/config";
 import express from "express";
 import path from "node:path";
-import { MercadoPagoConfig, Preference } from "mercadopago";
-import { initializeApp, getApps } from "firebase-admin/app";
-import { getFirestore } from "firebase-admin/firestore";
+import { dbAdmin } from "./src/server/config/firebaseAdmin";
 import { apiRouter } from "./src/server/routes/api";
+import { trackableLinkController } from "./src/server/controllers/trackableLinkController";
 
-// Initialize Firebase Admin
-if (getApps().length === 0) {
-  initializeApp({
-    projectId: "gen-lang-client-0841512066",
-  });
+function isAllowedOrigin(origin: string, reqHost?: string): boolean {
+  try {
+    const url = new URL(origin);
+    const hostname = url.hostname.toLowerCase();
+    const requestHost = reqHost ? reqHost.split(":")[0].toLowerCase() : "";
+
+    if (requestHost && hostname === requestHost) return true;
+    if (hostname === "localhost" || hostname === "127.0.0.1") return true;
+    if (hostname === "byjuliaaleixo.online" || hostname.endsWith(".byjuliaaleixo.online")) return true;
+    if (hostname.endsWith(".vercel.app")) return true;
+    if (hostname.endsWith(".run.app")) return true;
+    if (hostname.endsWith(".aistudio.google.com") || hostname.endsWith(".googleusercontent.com")) return true;
+    if (hostname.endsWith(".web.app") || hostname.endsWith(".firebaseapp.com")) return true;
+    return false;
+  } catch {
+    return false;
+  }
 }
-const dbAdmin = getFirestore("ai-studio-c4cc2b71-da7b-4f2b-a88e-7badffe10d83");
 
 export async function createApp() {
   const app = express();
+  app.set("trust proxy", 1);
 
-  // Add JSON body parsing middleware
-  app.use(express.json());
-
-  // Mount Checkout and Payment modular routers
-  app.use("/api", apiRouter);
-
-  // Handle CORS and OPTIONS properly to prevent 405s
+  // Handle CORS and OPTIONS preflight BEFORE mounting API routers
   app.use((req, res, next) => {
-    res.header('Access-Control-Allow-Origin', '*');
-    res.header('Access-Control-Allow-Methods', 'GET,PUT,POST,DELETE,OPTIONS');
-    res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization, Content-Length, X-Requested-With');
-    if (req.method === 'OPTIONS') {
-      res.sendStatus(200);
+    const origin = req.headers.origin;
+    const forwardedHost = typeof req.headers["x-forwarded-host"] === "string"
+      ? req.headers["x-forwarded-host"]
+      : req.headers.host;
+
+    if (typeof origin === "string" && isAllowedOrigin(origin, forwardedHost)) {
+      res.header("Access-Control-Allow-Origin", origin);
+      res.header("Vary", "Origin");
+      res.header("Access-Control-Allow-Credentials", "true");
+    }
+
+    res.header("Access-Control-Allow-Methods", "GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS");
+    res.header(
+      "Access-Control-Allow-Headers",
+      "Content-Type, Authorization, Content-Length, X-Requested-With, Accept"
+    );
+
+    if (req.method === "OPTIONS") {
+      res.sendStatus(204);
       return;
     }
     next();
   });
 
-  app.post("/api/createPreference", async (req, res) => {
-    console.log("HIT /api/createPreference POST", req.body);
-    try {
-      let accessToken = req.body.accessToken || process.env.MERCADOPAGO_ACCESS_TOKEN || process.env.MP_ACCESS_TOKEN;
-      if (!accessToken) {
-        const companyId = req.body.companyId || "pallyra";
-        const settingsSnap = await dbAdmin.collection("settings").doc(companyId).get();
-        if (settingsSnap.exists) {
-          accessToken = settingsSnap.data()?.mercadopago_token;
-        }
-        if (!accessToken) {
-          const globalSnap = await dbAdmin.collection("settings").doc("global").get();
-          if (globalSnap.exists) {
-            accessToken = globalSnap.data()?.mercadopago_token;
-          }
-        }
-      }
+  // Add JSON body parsing middleware
+  app.use(express.json({ limit: "2mb" }));
 
-      if (!accessToken) {
-        throw new Error("MERCADOPAGO_ACCESS_TOKEN is missing. Please configure it in the Admin Settings.");
-      }
+  // Public Short Link Redirect Engine (registered before SPA / static fallbacks)
+  app.get("/r/:codigo", trackableLinkController.redirectByCode);
 
-      const client = new MercadoPagoConfig({
-        accessToken: accessToken,
-      });
-      const preference = new Preference(client);
-
-      const items = req.body.items || [];
-      // Make sure auto_return is correctly passed to Mercado Pago
-      const preferenceData = {
-        body: {
-          items: items.map((item: any) => ({
-            title: item.title,
-            quantity: item.quantity,
-            unit_price: item.unit_price,
-            currency_id: item.currency_id,
-          })),
-          payer: req.body.payer,
-          external_reference: req.body.orderId,
-          metadata: {
-            companyId: req.body.companyId,
-          },
-          back_urls: req.body.back_urls,
-          auto_return: req.body.auto_return,
-        },
-      };
-
-      const result = await preference.create(preferenceData);
-      
-      res.json({
-        id: result.id,
-        init_point: result.init_point,
-      });
-    } catch (e: any) {
-      console.error("========================");
-      console.error("API /createPreference Error Caught!");
-      console.error("Message:", e.message);
-      if (e.response) {
-         console.error("Response Data:", e.response.data);
-         console.error("Response Status:", e.response.status);
-      }
-      console.error("Stack:", e.stack);
-      console.error("========================");
-      const status = e.status || e.response?.status || 500;
-      const errMessage = (e.message || "").toLowerCase();
-
-      if (status === 401 || status === 403 || errMessage.includes("token") || errMessage.includes("unauthorized") || errMessage.includes("credentials")) {
-        res.status(401).json({ error: "Erro de autenticação com o provedor de pagamento. Verifique o token configurado." });
-        return;
-      }
-
-      if (status >= 500 || errMessage.includes("gateway") || errMessage.includes("timeout") || errMessage.includes("connection")) {
-        res.status(502).json({ error: "Falha na comunicação com o gateway de pagamento externo. Tente novamente." });
-        return;
-      }
-
-      res.status(500).json({ error: "Ocorreu um erro interno ao processar a preferência de pagamento." });
-    }
+  // Lightweight health/warmup endpoint for client connectivity checks
+  app.get("/api/health", (_req, res) => {
+    res.status(200).json({ ok: true });
   });
+
+  // Mount Checkout and Payment modular routers
+  app.use("/api", apiRouter);
+
 
   app.post("/api/telegram/send", async (req, res) => {
     try {
@@ -171,6 +126,23 @@ export async function createApp() {
     }
   });
 
+  app.use("/api", (_req, res) => {
+    res.status(404).json({ success: false, error: "Rota da API não encontrada." });
+  });
+
+  app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (req.originalUrl.startsWith("/api")) {
+      const status = typeof err?.status === "number" ? err.status : 500;
+      console.error("[API Error]", err);
+      res.status(status).json({
+        success: false,
+        error: status === 400 ? "Requisição inválida." : "Erro interno no servidor.",
+      });
+      return;
+    }
+    next(err);
+  });
+
   return app;
 }
 
@@ -190,8 +162,8 @@ if (!process.env.VERCEL) {
 
       // Fallback for SPA routing in development
       app.get('*all', async (req, res, next) => {
-        // Don't intercept API calls or static assets/file requests with extensions
-        if (req.originalUrl.startsWith("/api") || req.originalUrl.includes(".")) {
+        // Don't intercept API calls, short redirects, or static assets/file requests with extensions
+        if (req.originalUrl.startsWith("/api") || req.originalUrl.startsWith("/r/") || req.originalUrl.includes(".")) {
           return next();
         }
         try {

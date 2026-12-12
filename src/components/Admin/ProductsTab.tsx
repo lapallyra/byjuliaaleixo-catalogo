@@ -38,6 +38,7 @@ import { ImageWithFallback } from "../ImageWithFallback";
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
 import { matchesAtelierScope } from "../../services/atelierScopePolicy";
 import { AtelierBadge } from "./AtelierBadge";
+import { appToast } from "../AppDialogProvider";
 
 interface ProductsTabProps {
   products: Product[];
@@ -122,11 +123,11 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
     const paginatedProducts = result.slice((currentPage - 1) * rowsPerPage, currentPage * rowsPerPage);
 
     return { filteredProducts: result, paginatedProducts, totalPages };
-  }, [products, searchTerm, filterType, filterStatus, sortBy, insumos, currentPage, rowsPerPage]);
+  }, [products, searchTerm, filterType, filterStatus, filterAtelier, sortBy, insumos, currentPage, rowsPerPage]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, filterType, filterStatus, sortBy]);
+  }, [searchTerm, filterType, filterStatus, filterAtelier, sortBy]);
 
   const handleOpenDetails = (product: Product) => {
     setSelectedProduct(product);
@@ -143,6 +144,23 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
       createdAt: new Date(),
     });
   };
+
+  if (isFormOpen) {
+    return (
+      <NewProductForm
+        isPage={true}
+        companyId={companyId}
+        components={insumos}
+        onSave={onSaveProduct}
+        onClose={() => {
+          setIsFormOpen(false);
+          setEditingProduct(null);
+        }}
+        existingProducts={products}
+        editingProduct={editingProduct || undefined}
+      />
+    );
+  }
 
   return (
     <div className="space-y-8 animate-in fade-in duration-500 max-w-[1600px] mx-auto pb-24">
@@ -351,6 +369,17 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
                              <span className="text-[10px] font-black text-[#1C1C1E] uppercase tracking-widest">{(product as any).soldCount || 0} Vendas</span>
                           </div>
                           <div className="flex items-center gap-2">
+                             <button
+                               type="button"
+                               onClick={(e) => {
+                                 e.stopPropagation();
+                                 setProductToDelete(product.id!);
+                               }}
+                               title="Excluir Produto"
+                               className="p-2 rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-100 border border-rose-200/50 transition-all cursor-pointer"
+                             >
+                               <Trash2 size={14} />
+                             </button>
                              <Eye size={14} className="text-[#8E8E93]" />
                              <span className="text-[10px] font-black text-[#8E8E93] uppercase tracking-widest">Ver Detalhes</span>
                           </div>
@@ -449,18 +478,30 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
                           </span>
                         </td>
                         <td className="px-8 py-6 text-right">
-                           <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                              <button 
+                           <div className="flex items-center justify-end gap-2">
+                              <button
+                                type="button"
                                 onClick={(e) => { e.stopPropagation(); handleDuplicate(product); }}
-                                className="p-2.5 bg-white border border-[#E5E5EA] rounded-xl text-[#8E8E93] hover:text-[#1C1C1E] hover:border-[#1C1C1E]/20 transition-all shadow-sm"
+                                title="Duplicar"
+                                className="p-2.5 bg-white border border-[#E5E5EA] rounded-xl text-[#8E8E93] hover:text-[#1C1C1E] hover:border-[#1C1C1E]/20 transition-all shadow-sm cursor-pointer"
                               >
                                 <Copy size={14} />
                               </button>
-                              <button 
+                              <button
+                                type="button"
                                 onClick={(e) => { e.stopPropagation(); setEditingProduct(product); setIsFormOpen(true); }}
-                                className="p-2.5 bg-white border border-[#E5E5EA] rounded-xl text-[#8E8E93] hover:text-[#1C1C1E] hover:border-[#1C1C1E]/20 transition-all shadow-sm"
+                                title="Editar"
+                                className="p-2.5 bg-white border border-[#E5E5EA] rounded-xl text-[#8E8E93] hover:text-[#1C1C1E] hover:border-[#1C1C1E]/20 transition-all shadow-sm cursor-pointer"
                               >
                                 <Edit size={14} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => { e.stopPropagation(); setProductToDelete(product.id!); }}
+                                title="Excluir"
+                                className="p-2.5 bg-rose-50 border border-rose-200/70 rounded-xl text-rose-600 hover:bg-rose-100 transition-all shadow-sm cursor-pointer"
+                              >
+                                <Trash2 size={14} />
                               </button>
                            </div>
                         </td>
@@ -509,17 +550,7 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
         </div>
       )}
 
-      {/* MODALS */}
-      {isFormOpen && (
-        <NewProductForm
-          companyId={companyId}
-          components={insumos}
-          onSave={onSaveProduct}
-          onClose={() => setIsFormOpen(false)}
-          existingProducts={products}
-          editingProduct={editingProduct || undefined}
-        />
-      )}
+      {/* DRAWERS & CONFIRMAÇÕES (CONSULTA / RESUMO) */}
 
       {activeProduct && (
         <ProductDetailsView
@@ -565,12 +596,19 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
                 >
                   Cancelar
                 </button>
-                <button 
+                <button
+                  type="button"
                   onClick={async () => {
-                    await onDeleteProduct(productToDelete);
-                    setProductToDelete(null);
+                    try {
+                      await onDeleteProduct(productToDelete);
+                      appToast("Produto desativado/excluído com sucesso!", "success");
+                    } catch {
+                      appToast("Erro ao excluir produto. Tente novamente.", "error");
+                    } finally {
+                      setProductToDelete(null);
+                    }
                   }}
-                  className="flex-1 py-4 bg-rose-500 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest hover:bg-rose-600 shadow-lg shadow-rose-200 transition-all"
+                  className="flex-1 py-4 bg-rose-500 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest hover:bg-rose-600 shadow-lg shadow-rose-200 transition-all cursor-pointer"
                 >
                   Excluir
                 </button>

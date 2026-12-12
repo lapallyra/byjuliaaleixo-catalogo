@@ -101,11 +101,11 @@ export const KitConstructor: React.FC<KitConstructorProps> = ({ allProducts, set
   };
 
   return (
-    <div className="min-h-screen bg-[#FAF8F5] text-[#1B2537] pb-32">
+    <div className="min-h-screen bg-[#FAF8F5] text-[#1B2537] pb-44 sm:pb-32 overflow-x-clip">
       {/* Header Info */}
-      <div className="w-full px-2 sm:px-3 pt-6 sm:pt-8 pb-4 text-center">
-        <span className="text-[10px] font-bold uppercase tracking-[0.3em] text-[#D4AF37]">Personalização Total</span>
-        <h2 className="whitespace-nowrap overflow-visible text-[clamp(2rem,4.5vw,3.5rem)] font-mea-culpa text-[#0F2C59] mt-1.5 mb-2.5 leading-[1.42] py-1.5 px-1.5">Monte seu Kit</h2>
+      <div className="w-full px-2 sm:px-3 pt-5 sm:pt-8 pb-4 text-center">
+        <span className="text-[10px] font-bold uppercase tracking-[0.25em] sm:tracking-[0.3em] text-[#D4AF37]">Personalização Total</span>
+        <h2 className="whitespace-nowrap overflow-visible text-[clamp(1.65rem,5vw,3.5rem)] font-mea-culpa text-[#0F2C59] mt-1.5 mb-2.5 leading-[1.42] py-1.5 px-1.5">Monte seu Kit</h2>
         <p className="text-[#1B2537]/75 text-xs sm:text-sm font-light leading-relaxed max-w-lg mx-auto">
           Selecione os itens abaixo para criar uma composição exclusiva e cheia de afeto.
         </p>
@@ -114,10 +114,10 @@ export const KitConstructor: React.FC<KitConstructorProps> = ({ allProducts, set
 
       {/* CATEGORIAS COMO ABAS / FILTROS HORIZONTAIS */}
       <div className="w-full px-2 sm:px-3 mb-6">
-        <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-2.5 py-1">
+        <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2.5 py-1">
           <button
             onClick={() => setSelectedCategory('all')}
-            className={`px-4 sm:px-5 py-2 rounded-full text-xs font-semibold uppercase tracking-wider transition-all cursor-pointer ${
+            className={`px-3.5 sm:px-5 py-1.5 sm:py-2 rounded-full text-[11px] sm:text-xs font-semibold uppercase tracking-wider transition-all cursor-pointer ${
               selectedCategory === 'all'
                 ? 'bg-[#0F2C59] text-white shadow-xs scale-102'
                 : 'bg-white text-[#0F2C59] hover:bg-[#FAF8F5] border border-[#D4AF37]/35 hover:border-[#0F2C59]/40'
@@ -129,7 +129,7 @@ export const KitConstructor: React.FC<KitConstructorProps> = ({ allProducts, set
             <button
               key={cat}
               onClick={() => setSelectedCategory(cat)}
-              className={`px-4 sm:px-5 py-2 rounded-full text-xs font-semibold uppercase tracking-wider transition-all cursor-pointer ${
+              className={`px-3.5 sm:px-5 py-1.5 sm:py-2 rounded-full text-[11px] sm:text-xs font-semibold uppercase tracking-wider transition-all cursor-pointer ${
                 selectedCategory === cat
                   ? 'bg-[#0F2C59] text-white shadow-xs scale-102'
                   : 'bg-white text-[#0F2C59] hover:bg-[#FAF8F5] border border-[#D4AF37]/35 hover:border-[#0F2C59]/40'
@@ -232,19 +232,19 @@ export const KitConstructor: React.FC<KitConstructorProps> = ({ allProducts, set
             transition={{ type: "tween", duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
             className="fixed bottom-0 left-0 right-0 bg-[#FAF8F5]/95 backdrop-blur-md border-t border-[#D4AF37]/40 shadow-[0_-10px_30px_rgba(15,44,89,0.08)] z-30 pb-safe"
           >
-            <div className="w-full px-2 sm:px-3 py-3.5 flex items-center justify-between gap-4">
+            <div className="w-full px-2 sm:px-3 py-2.5 sm:py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4">
               
               {/* LADO ESQUERDO: LISTA DE MINI IMAGENS (IMG + IMG + IMG) */}
-              <div className="flex-1 min-w-0 flex items-center gap-2 overflow-x-auto py-1 scrollbar-none">
+              <div className="w-full sm:flex-1 min-w-0 flex items-center gap-1.5 sm:gap-2 overflow-x-auto py-0.5 sm:py-1 scrollbar-hide">
                 {flattenedSelectedItems.map((item, idx) => (
                   <React.Fragment key={item.key}>
                     {idx > 0 && (
-                      <span className="text-[#D4AF37] text-sm sm:text-base font-bold select-none px-0.5 shrink-0">
+                      <span className="text-[#D4AF37] text-xs sm:text-base font-bold select-none px-0.5 shrink-0">
                         +
                       </span>
                     )}
                     <div 
-                      className="relative w-10 h-10 sm:w-12 sm:h-12 rounded-xl overflow-hidden border border-[#D4AF37]/40 bg-white shadow-2xs shrink-0 group transition-transform hover:scale-105"
+                      className="relative w-9 h-9 sm:w-12 sm:h-12 rounded-lg sm:rounded-xl overflow-hidden border border-[#D4AF37]/40 bg-white shadow-2xs shrink-0 group transition-transform hover:scale-105"
                       title={item.product.product_name}
                     >
                       <ImageWithFallback 
@@ -259,22 +259,22 @@ export const KitConstructor: React.FC<KitConstructorProps> = ({ allProducts, set
               </div>
 
               {/* LADO DIREITO: VALOR TOTAL EM DESTAQUE + BOTÃO CONCLUIR KIT */}
-              <div className="flex items-center gap-4 sm:gap-6 justify-end shrink-0 pl-2">
-                <div className="text-right">
-                  <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-widest text-[#1B2537]/65 block leading-none mb-1">
-                    Total
+              <div className="w-full sm:w-auto flex items-center justify-between sm:justify-end gap-3 sm:gap-6 shrink-0 sm:pl-2">
+                <div className="text-left sm:text-right">
+                  <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-widest text-[#1B2537]/65 block leading-none mb-0.5 sm:mb-1">
+                    Total ({totalItemsCount} {totalItemsCount === 1 ? 'item' : 'itens'})
                   </span>
-                  <span className="text-xl sm:text-2xl md:text-3xl font-serif font-bold text-[#0F2C59] tracking-tight leading-none whitespace-nowrap">
+                  <span className="text-lg sm:text-2xl md:text-3xl font-serif font-bold text-[#0F2C59] tracking-tight leading-none whitespace-nowrap">
                     {formatCurrency(total)}
                   </span>
                 </div>
 
                 <button 
                   onClick={handleFinish}
-                  className="flex items-center justify-center gap-2 px-5 sm:px-8 py-3 sm:py-3.5 rounded-full text-xs sm:text-sm font-bold uppercase tracking-wider transition-all bg-[#0F2C59] hover:bg-[#1B3F7A] text-white border border-[#D4AF37]/40 shadow-md active:scale-95 cursor-pointer whitespace-nowrap"
+                  className="flex items-center justify-center gap-2 px-5 sm:px-8 py-2.5 sm:py-3.5 rounded-full text-[11px] sm:text-sm font-bold uppercase tracking-wider transition-all bg-[#0F2C59] hover:bg-[#1B3F7A] text-white border border-[#D4AF37]/40 shadow-md active:scale-95 cursor-pointer whitespace-nowrap"
                 >
                   Concluir Kit
-                  <Check size={16} strokeWidth={2.5} className="text-[#D4AF37]" />
+                  <Check size={15} strokeWidth={2.5} className="text-[#D4AF37]" />
                 </button>
               </div>
               

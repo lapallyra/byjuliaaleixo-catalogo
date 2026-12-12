@@ -64,13 +64,13 @@ export const GiftListInfoView: React.FC = () => {
   ];
 
   return (
-    <div className="bg-[#FAF8F5] min-h-screen text-[#1B2537] font-sans selection:bg-[#FAF0DC] selection:text-[#0F2C59] overflow-x-hidden">
+    <div className="bg-[#FAF8F5] min-h-screen text-[#1B2537] font-sans selection:bg-[#FAF0DC] selection:text-[#0F2C59] overflow-x-clip">
       {/* BACKGROUND GRAPHICS */}
       <div className="absolute top-0 left-0 w-full h-[600px] bg-gradient-to-b from-[#F3ECDF]/60 via-[#FAF8F5] to-transparent pointer-events-none -z-10" />
       
-      <div className="w-full px-2 sm:px-3 py-8 sm:py-12">
+      <div className="w-full px-2 sm:px-3 pt-14 pb-8 sm:py-12">
         {/* HERO SECTION */}
-        <div className="text-center w-full mb-20">
+        <div className="text-center w-full mb-12 sm:mb-20">
           <motion.div 
             initial={{ scale: 0.8, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
@@ -84,7 +84,7 @@ export const GiftListInfoView: React.FC = () => {
             initial={{ y: 20, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
             transition={{ delay: 0.1, duration: 0.5 }}
-            className="whitespace-nowrap overflow-visible font-mea-culpa text-[clamp(1.55rem,4vw,3.75rem)] text-[#0F2C59] tracking-tight leading-[1.42] py-1.5 px-1.5 mb-6"
+            className="whitespace-nowrap overflow-visible font-mea-culpa text-[clamp(1.05rem,4.3vw,3.75rem)] text-[#0F2C59] tracking-tight leading-[1.42] py-1.5 px-1.5 mb-5 sm:mb-6"
           >
             Sua Lista de Presentes com Afeto &amp; Sofisticação
           </motion.h1>
@@ -93,7 +93,7 @@ export const GiftListInfoView: React.FC = () => {
             initial={{ y: 20, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
             transition={{ delay: 0.2, duration: 0.5 }}
-            className="text-base sm:text-lg text-[#1B2537]/75 font-normal leading-relaxed max-w-2xl mx-auto mb-10"
+            className="text-sm sm:text-base md:text-lg text-[#1B2537]/75 font-normal leading-relaxed max-w-2xl mx-auto mb-8 sm:mb-10"
           >
             Reúna mimos apaixonantes de nossos quatro ateliês exclusivos em uma única página personalizada. Facilite a escolha de quem ama você com um sistema seguro e elegante.
           </motion.p>
@@ -120,15 +120,15 @@ export const GiftListInfoView: React.FC = () => {
         </div>
 
         {/* CONCEPT EXPLANATION */}
-        <section className="mb-24 py-16 border-t border-b border-[#D4AF37]/25 relative overflow-hidden">
+        <section className="mb-14 sm:mb-24 py-10 sm:py-16 border-t border-b border-[#D4AF37]/25 relative overflow-hidden">
           <div className="absolute top-0 right-0 w-48 h-48 bg-gradient-to-br from-[#F3ECDF]/40 to-transparent rounded-bl-full pointer-events-none" />
           
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
-            <div className="lg:col-span-5 space-y-6 min-w-0">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+            <div className="lg:col-span-5 space-y-5 sm:space-y-6 min-w-0">
               <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#0F2C59] bg-[#F3ECDF] px-3.5 py-1.5 rounded-full border border-[#D4AF37]/40 inline-block">
                 O que é?
               </span>
-              <h2 className="whitespace-nowrap overflow-hidden text-ellipsis font-serif text-[clamp(1.25rem,2vw,1.85rem)] text-[#0F2C59] leading-tight">
+              <h2 className="whitespace-nowrap overflow-visible font-serif text-[clamp(0.95rem,3.6vw,1.5rem)] lg:text-[clamp(1.15rem,1.8vw,1.85rem)] text-[#0F2C59] leading-tight">
                 Guia Único Para Quem Deseja Presentear
               </h2>
               <p className="text-[#1B2537]/80 leading-relaxed text-sm">
@@ -139,8 +139,8 @@ export const GiftListInfoView: React.FC = () => {
               </p>
             </div>
  
-            <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-6">
-              <div className="bg-white border border-[#D4AF37]/30 p-6 rounded-3xl space-y-3 shadow-xs">
+            <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
+              <div className="bg-white border border-[#D4AF37]/30 p-5 sm:p-6 rounded-2xl sm:rounded-3xl space-y-3 shadow-xs">
                 <div className="w-10 h-10 rounded-2xl bg-[#FAF8F5] flex items-center justify-center text-[#D4AF37] border border-[#D4AF37]/35 shadow-xs">
                   <Award size={20} />
                 </div>
@@ -150,7 +150,7 @@ export const GiftListInfoView: React.FC = () => {
                 </p>
               </div>
  
-              <div className="bg-white border border-[#D4AF37]/30 p-6 rounded-3xl space-y-3 shadow-xs">
+              <div className="bg-white border border-[#D4AF37]/30 p-5 sm:p-6 rounded-2xl sm:rounded-3xl space-y-3 shadow-xs">
                 <div className="w-10 h-10 rounded-2xl bg-[#FAF8F5] flex items-center justify-center text-[#D4AF37] border border-[#D4AF37]/35 shadow-xs">
                   <ShieldCheck size={20} />
                 </div>
@@ -160,7 +160,7 @@ export const GiftListInfoView: React.FC = () => {
                 </p>
               </div>
  
-              <div className="bg-white border border-[#D4AF37]/30 p-6 rounded-3xl space-y-3 shadow-xs">
+              <div className="bg-white border border-[#D4AF37]/30 p-5 sm:p-6 rounded-2xl sm:rounded-3xl space-y-3 shadow-xs">
                 <div className="w-10 h-10 rounded-2xl bg-[#FAF8F5] flex items-center justify-center text-[#D4AF37] border border-[#D4AF37]/35 shadow-xs">
                   <MessageSquare size={20} />
                 </div>
@@ -170,7 +170,7 @@ export const GiftListInfoView: React.FC = () => {
                 </p>
               </div>
  
-              <div className="bg-white border border-[#D4AF37]/30 p-6 rounded-3xl space-y-3 shadow-xs">
+              <div className="bg-white border border-[#D4AF37]/30 p-5 sm:p-6 rounded-2xl sm:rounded-3xl space-y-3 shadow-xs">
                 <div className="w-10 h-10 rounded-2xl bg-[#FAF8F5] flex items-center justify-center text-[#D4AF37] border border-[#D4AF37]/35 shadow-xs">
                   <Calendar size={20} />
                 </div>
@@ -184,19 +184,19 @@ export const GiftListInfoView: React.FC = () => {
         </section>
 
         {/* STEP BY STEP (ILLUSTRATED) */}
-        <section className="mb-28 text-center">
+        <section className="mb-16 sm:mb-28 text-center">
           <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#0F2C59] bg-[#F3ECDF] px-3.5 py-1.5 rounded-full border border-[#D4AF37]/40 inline-block mb-4">
             Simplicidade
           </span>
-          <h2 className="whitespace-nowrap overflow-visible font-mea-culpa text-[clamp(1.75rem,3.8vw,2.75rem)] text-[#0F2C59] mb-16 leading-[1.42] py-1 px-1.5">
+          <h2 className="whitespace-nowrap overflow-visible font-mea-culpa text-[clamp(1.45rem,4.5vw,2.75rem)] text-[#0F2C59] mb-10 sm:mb-16 leading-[1.42] py-1 px-1.5">
             Como funciona passo a passo
           </h2>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8 relative">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5 sm:gap-8 relative">
             {/* Steps connectors for desktop */}
             <div className="hidden md:block absolute top-16 left-[22%] right-[22%] h-[1px] border-t border-dashed border-[#D4AF37]/40 -z-10" />
 
-            <div className="bg-white border border-[#D4AF37]/30 p-8 rounded-3xl space-y-5 shadow-sm transition-transform hover:-translate-y-1">
+            <div className="bg-white border border-[#D4AF37]/30 p-6 sm:p-8 rounded-2xl sm:rounded-3xl space-y-4 sm:space-y-5 shadow-sm transition-transform hover:-translate-y-1">
               <div className="w-12 h-12 rounded-full bg-[#0F2C59] text-[#D4AF37] border border-[#D4AF37]/40 flex items-center justify-center text-sm font-bold mx-auto shadow-md">
                 01
               </div>
@@ -206,7 +206,7 @@ export const GiftListInfoView: React.FC = () => {
               </p>
             </div>
 
-            <div className="bg-white border border-[#D4AF37]/30 p-8 rounded-3xl space-y-5 shadow-sm transition-transform hover:-translate-y-1">
+            <div className="bg-white border border-[#D4AF37]/30 p-6 sm:p-8 rounded-2xl sm:rounded-3xl space-y-4 sm:space-y-5 shadow-sm transition-transform hover:-translate-y-1">
               <div className="w-12 h-12 rounded-full bg-[#0F2C59] text-[#D4AF37] border border-[#D4AF37]/40 flex items-center justify-center text-sm font-bold mx-auto shadow-md">
                 02
               </div>
@@ -216,7 +216,7 @@ export const GiftListInfoView: React.FC = () => {
               </p>
             </div>
 
-            <div className="bg-white border border-[#D4AF37]/30 p-8 rounded-3xl space-y-5 shadow-sm transition-transform hover:-translate-y-1">
+            <div className="bg-white border border-[#D4AF37]/30 p-6 sm:p-8 rounded-2xl sm:rounded-3xl space-y-4 sm:space-y-5 shadow-sm transition-transform hover:-translate-y-1">
               <div className="w-12 h-12 rounded-full bg-[#0F2C59] text-[#D4AF37] border border-[#D4AF37]/40 flex items-center justify-center text-sm font-bold mx-auto shadow-md">
                 03
               </div>
@@ -229,12 +229,12 @@ export const GiftListInfoView: React.FC = () => {
         </section>
 
         {/* DETAILED ADVANTAGES (SIDE-BY-SIDE) */}
-        <section className="mb-28 grid grid-cols-1 lg:grid-cols-2 gap-10">
+        <section className="mb-16 sm:mb-28 grid grid-cols-1 lg:grid-cols-2 gap-6 sm:gap-10">
           {/* ADVANTAGES FOR CREATORS */}
-          <div className="bg-gradient-to-b from-white to-[#FCF9F3] border border-[#D4AF37]/35 rounded-[2.5rem] p-8 sm:p-12 shadow-sm space-y-8">
+          <div className="bg-gradient-to-b from-white to-[#FCF9F3] border border-[#D4AF37]/35 rounded-3xl sm:rounded-[2.5rem] p-5 sm:p-8 md:p-12 shadow-sm space-y-6 sm:space-y-8">
             <div className="space-y-2">
               <span className="text-[9px] font-black uppercase tracking-widest text-[#D4AF37]">Para os Anfitriões</span>
-              <h3 className="font-serif text-2xl sm:text-3xl text-[#0F2C59]">Vantagens ao criar sua lista</h3>
+              <h3 className="whitespace-nowrap overflow-visible font-serif text-[clamp(1.1rem,3.6vw,1.875rem)] text-[#0F2C59]">Vantagens ao criar sua lista</h3>
             </div>
             
             <ul className="space-y-6">
@@ -277,10 +277,10 @@ export const GiftListInfoView: React.FC = () => {
           </div>
 
           {/* ADVANTAGES FOR GIFTERS */}
-          <div className="bg-gradient-to-b from-white to-[#FCF9F3] border border-[#D4AF37]/35 rounded-[2.5rem] p-8 sm:p-12 shadow-sm space-y-8">
+          <div className="bg-gradient-to-b from-white to-[#FCF9F3] border border-[#D4AF37]/35 rounded-3xl sm:rounded-[2.5rem] p-5 sm:p-8 md:p-12 shadow-sm space-y-6 sm:space-y-8">
             <div className="space-y-2">
               <span className="text-[9px] font-black uppercase tracking-widest text-[#D4AF37]">Para os Convidados</span>
-              <h3 className="font-serif text-2xl sm:text-3xl text-[#0F2C59]">Facilidade de presentear</h3>
+              <h3 className="whitespace-nowrap overflow-visible font-serif text-[clamp(1.15rem,4vw,1.875rem)] text-[#0F2C59]">Facilidade de presentear</h3>
             </div>
             
             <ul className="space-y-6">
@@ -324,16 +324,16 @@ export const GiftListInfoView: React.FC = () => {
         </section>
 
         {/* OCCASIONS EXAMPLES */}
-        <section className="mb-28 text-center">
+        <section className="mb-16 sm:mb-28 text-center">
           <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#0F2C59] bg-[#F3ECDF] px-3.5 py-1.5 rounded-full border border-[#D4AF37]/40 inline-block mb-4">
             Inspiração
           </span>
-          <h2 className="whitespace-nowrap overflow-visible font-mea-culpa text-[clamp(1.65rem,3.7vw,2.75rem)] text-[#0F2C59] mb-14 leading-[1.42] py-1 px-1.5">
+          <h2 className="whitespace-nowrap overflow-visible font-mea-culpa text-[clamp(1.2rem,4.2vw,2.75rem)] text-[#0F2C59] mb-10 sm:mb-14 leading-[1.42] py-1 px-1.5">
             Perfeito para todos os seus momentos
           </h2>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 text-left">
-            <div className="bg-white border border-[#D4AF37]/30 p-8 rounded-3xl space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 text-left">
+            <div className="bg-white border border-[#D4AF37]/30 p-5 sm:p-8 rounded-2xl sm:rounded-3xl space-y-3 sm:space-y-4">
               <span className="text-3xl">💍</span>
               <h3 className="font-bold text-sm text-[#0F2C59]">Casamentos &amp; Noivados</h3>
               <p className="text-xs text-[#1B2537]/75 leading-relaxed">
@@ -341,7 +341,7 @@ export const GiftListInfoView: React.FC = () => {
               </p>
             </div>
 
-            <div className="bg-white border border-[#D4AF37]/30 p-8 rounded-3xl space-y-4">
+            <div className="bg-white border border-[#D4AF37]/30 p-5 sm:p-8 rounded-2xl sm:rounded-3xl space-y-3 sm:space-y-4">
               <span className="text-3xl">🏡</span>
               <h3 className="font-bold text-sm text-[#0F2C59]">Chá de Casa Nova</h3>
               <p className="text-xs text-[#1B2537]/75 leading-relaxed">
@@ -349,7 +349,7 @@ export const GiftListInfoView: React.FC = () => {
               </p>
             </div>
 
-            <div className="bg-white border border-[#D4AF37]/30 p-8 rounded-3xl space-y-4">
+            <div className="bg-white border border-[#D4AF37]/30 p-5 sm:p-8 rounded-2xl sm:rounded-3xl space-y-3 sm:space-y-4">
               <span className="text-3xl">👶</span>
               <h3 className="font-bold text-sm text-[#0F2C59]">Maternidade &amp; Chás</h3>
               <p className="text-xs text-[#1B2537]/75 leading-relaxed">
@@ -357,7 +357,7 @@ export const GiftListInfoView: React.FC = () => {
               </p>
             </div>
 
-            <div className="bg-white border border-[#D4AF37]/30 p-8 rounded-3xl space-y-4">
+            <div className="bg-white border border-[#D4AF37]/30 p-5 sm:p-8 rounded-2xl sm:rounded-3xl space-y-3 sm:space-y-4">
               <Sparkles className="w-8 h-8 text-[#D4AF37]" />
               <h3 className="font-bold text-sm text-[#0F2C59]">Aniversários &amp; Ciclos</h3>
               <p className="text-xs text-[#1B2537]/75 leading-relaxed">
@@ -368,17 +368,17 @@ export const GiftListInfoView: React.FC = () => {
         </section>
 
         {/* FAQ SECTION */}
-        <section className="mb-28 w-full">
-          <div className="text-center mb-12">
+        <section className="mb-16 sm:mb-28 w-full">
+          <div className="text-center mb-8 sm:mb-12">
             <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#0F2C59] bg-[#F3ECDF] px-3.5 py-1.5 rounded-full border border-[#D4AF37]/40 inline-block mb-4">
               Dúvidas
             </span>
-            <h2 className="whitespace-nowrap overflow-visible font-mea-culpa text-[clamp(1.75rem,3.8vw,2.75rem)] text-[#0F2C59] leading-[1.42] py-1 px-1.5">
+            <h2 className="whitespace-nowrap overflow-visible font-mea-culpa text-[clamp(1.5rem,4.8vw,2.75rem)] text-[#0F2C59] leading-[1.42] py-1 px-1.5">
               Perguntas Frequentes
             </h2>
           </div>
 
-          <div className="space-y-4">
+          <div className="space-y-3 sm:space-y-4">
             {faqData.map((faq, idx) => (
               <div 
                 key={idx}
@@ -386,7 +386,7 @@ export const GiftListInfoView: React.FC = () => {
               >
                 <button
                   onClick={() => setActiveFaq(activeFaq === idx ? null : idx)}
-                  className="w-full px-6 py-5 text-left flex items-center justify-between gap-4 outline-none cursor-pointer"
+                  className="w-full px-4 sm:px-6 py-4 sm:py-5 text-left flex items-center justify-between gap-3 sm:gap-4 outline-none cursor-pointer"
                 >
                   <span className="font-bold text-xs sm:text-sm text-[#0F2C59] uppercase tracking-wider">{faq.question}</span>
                   <ChevronDown 
@@ -403,7 +403,7 @@ export const GiftListInfoView: React.FC = () => {
                       exit={{ height: 0, opacity: 0 }}
                       transition={{ duration: 0.2 }}
                     >
-                      <div className="px-6 pb-6 pt-1 text-xs text-[#1B2537]/75 leading-relaxed border-t border-[#D4AF37]/15">
+                      <div className="px-4 sm:px-6 pb-5 pt-2 text-xs text-[#1B2537]/75 leading-relaxed border-t border-[#D4AF37]/15">
                         {faq.answer}
                       </div>
                     </motion.div>
@@ -415,13 +415,13 @@ export const GiftListInfoView: React.FC = () => {
         </section>
 
         {/* BOTTOM CALL TO ACTION */}
-        <section className="text-center pt-12 border-t border-[#D4AF37]/25">
+        <section className="text-center pt-10 sm:pt-12 border-t border-[#D4AF37]/25">
           <div className="flex items-center justify-center w-full max-w-xs mx-auto mb-6 gap-3">
             <div className="h-[1px] flex-1 border-t border-dashed border-[#D4AF37]/50" />
             <Heart size={14} fill="currentColor" className="text-[#D4AF37]" />
             <div className="h-[1px] flex-1 border-t border-dashed border-[#D4AF37]/50" />
           </div>
-          <p className="font-serif italic text-2xl text-[#0F2C59] mb-6">
+          <p className="font-serif italic text-lg sm:text-2xl text-[#0F2C59] mb-6">
             Eternize seus momentos felizes com mimos selecionados.
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
@@ -449,7 +449,7 @@ export const GiftListInfoView: React.FC = () => {
               initial={{ scale: 0.95, opacity: 0, y: 15 }}
               animate={{ scale: 1, opacity: 1, y: 0 }}
               exit={{ scale: 0.95, opacity: 0, y: 15 }}
-              className="bg-white rounded-[2.5rem] p-8 md:p-10 max-w-md w-full shadow-2xl relative border border-pink-100/30 text-center"
+              className="bg-white rounded-3xl sm:rounded-[2.5rem] p-6 sm:p-8 md:p-10 max-w-md w-full shadow-2xl relative border border-pink-100/30 text-center"
             >
               <button 
                 onClick={() => {

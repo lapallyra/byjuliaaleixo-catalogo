@@ -24,9 +24,9 @@ import {
   Moon,
   Sparkles,
   Zap,
-  Target,
-  X
+  Target
 } from "lucide-react";
+import { AdminFormPageShell } from "./AdminFormPageShell";
 import { 
   format, 
   startOfDay, 
@@ -71,12 +71,13 @@ import {
   updateDoc,
   serverTimestamp,
   getDocs,
-  orderBy
+  orderBy,
+  limit
 } from "firebase/firestore";
 import { motion, AnimatePresence } from "framer-motion";
 import { HorizontalScroll } from "../shared/HorizontalScroll";
 import { commemorativeDateService } from "../../services/commemorativeDateService";
-import { subscribeToCampaigns } from "../../services/firebaseService";
+import { subscribeToCampaigns, handleFirestoreError, OperationType } from "../../services/firebaseService";
 import { eventBus } from "../../services/eventBus";
 import { matchesAtelierScope } from '../../services/atelierScopePolicy';
 import { AtelierBadge } from './AtelierBadge';
@@ -219,11 +220,14 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 
   // Fetch Checklist
   useEffect(() => {
+    if (!auth.currentUser) return;
     const q = companyId 
-      ? query(collection(db, "checklist"), where("companyId", "==", companyId))
-      : query(collection(db, "checklist"));
+      ? query(collection(db, "checklist"), where("companyId", "==", companyId), limit(100))
+      : query(collection(db, "checklist"), limit(100));
     const unsub = onSnapshot(q, (snap) => {
       setChecklist(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as ChecklistItem)));
+    }, (error) => {
+      handleFirestoreError(error, OperationType.LIST, "checklist", false);
     });
     return () => unsub();
   }, [companyId]);
@@ -237,28 +241,9 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   // Fetch Events (Mocked base + custom from Firestore + commemorative dates)
   useEffect(() => {
     let systemCommemorativeDates: any[] = [];
-    
-    // Subscribe to commemorative dates
-    const unsubCommemorative = commemorativeDateService.subscribe((dates) => {
-        systemCommemorativeDates = dates;
-        updateEvents();
-    });
-
     let customEvents: EventItem[] = [];
 
-    const q = companyId 
-      ? query(collection(db, "events"), where("companyId", "==", companyId))
-      : query(collection(db, "events"));
-    const unsubEvents = onSnapshot(q, (snap) => {
-      customEvents = snap.docs.map(doc => ({ 
-        id: doc.id, 
-        ...doc.data(),
-        date: doc.data().date?.toDate() ? doc.data().date.toDate() : new Date(doc.data().date)
-      } as EventItem));
-      updateEvents();
-    });
-
-    const updateEvents = () => {
+    function updateEvents() {
       const currentYear = new Date().getFullYear();
       
       const mapCommemorativeDates = (year: number) => {
@@ -331,7 +316,30 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         .sort((a, b) => a.date.getTime() - b.date.getTime());
 
       setEvents(allEvents);
-    };
+    }
+
+    // Subscribe to commemorative dates
+    const unsubCommemorative = commemorativeDateService.subscribe((dates) => {
+        systemCommemorativeDates = dates;
+        updateEvents();
+    });
+
+    let unsubEvents = () => {};
+    if (auth.currentUser) {
+      const q = companyId 
+        ? query(collection(db, "events"), where("companyId", "==", companyId), limit(100))
+        : query(collection(db, "events"), limit(100));
+      unsubEvents = onSnapshot(q, (snap) => {
+        customEvents = snap.docs.map(doc => ({ 
+          id: doc.id, 
+          ...doc.data(),
+          date: doc.data().date?.toDate() ? doc.data().date.toDate() : new Date(doc.data().date)
+        } as EventItem));
+        updateEvents();
+      }, (error) => {
+        handleFirestoreError(error, OperationType.LIST, "events", false);
+      });
+    }
 
     return () => {
         unsubCommemorative();
@@ -428,6 +436,71 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     setIsEventModalOpen(false);
   };
 
+
+  if (isEventModalOpen) {
+    return (
+      <AdminFormPageShell
+        title="Novo Evento"
+        subtitle="Cadastre uma data ou marco no calendário do ateliê"
+        breadcrumb="Dashboard / Novo Evento"
+        onBack={() => setIsEventModalOpen(false)}
+      >
+        <div className="bg-white rounded-2xl border border-[#D4AF37]/25 p-4 sm:p-6 shadow-sm space-y-5">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="md:col-span-3">
+              <label className="text-[10px] font-bold text-[#0F2C59] uppercase tracking-widest block mb-1.5">Título</label>
+              <input
+                type="text"
+                value={newEvent.title}
+                onChange={(e) => setNewEvent({ ...newEvent, title: e.target.value })}
+                className="w-full h-12 bg-[#FAF8F5] border border-[#D4AF37]/25 rounded-xl px-4 text-sm font-medium text-[#1B2537] focus:outline-none focus:border-[#0F2C59] focus:bg-white transition-all"
+                placeholder="Ex: Lançamento de Inverno"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-[#0F2C59] uppercase tracking-widest block mb-1.5">Data</label>
+              <input
+                type="date"
+                value={newEvent.date}
+                onChange={(e) => setNewEvent({ ...newEvent, date: e.target.value })}
+                className="w-full h-12 bg-[#FAF8F5] border border-[#D4AF37]/25 rounded-xl px-4 text-sm font-medium text-[#1B2537] focus:outline-none focus:border-[#0F2C59] focus:bg-white transition-all"
+              />
+            </div>
+            <div className="md:col-span-2">
+              <label className="text-[10px] font-bold text-[#0F2C59] uppercase tracking-widest block mb-1.5">Categoria</label>
+              <select
+                value={newEvent.category}
+                onChange={(e) => setNewEvent({ ...newEvent, category: e.target.value as any })}
+                className="w-full h-12 bg-[#FAF8F5] border border-[#D4AF37]/25 rounded-xl px-4 text-sm font-medium text-[#1B2537] focus:outline-none focus:border-[#0F2C59] focus:bg-white transition-all"
+              >
+                <option value="personalizado">Personalizado</option>
+                <option value="global">Global</option>
+                <option value="nacional">Nacional</option>
+                <option value="regional">Regional</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="flex flex-col-reverse sm:flex-row justify-end gap-3 pt-4 border-t border-[#D4AF37]/20">
+            <button
+              type="button"
+              onClick={() => setIsEventModalOpen(false)}
+              className="px-6 py-3 bg-[#F3ECDF] hover:bg-[#e9decb] text-[#1B2537] rounded-xl text-xs font-bold uppercase tracking-wider transition-all"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={handleCreateEvent}
+              className="px-8 py-3 bg-[#0F2C59] hover:bg-[#163b75] text-white rounded-xl text-xs font-bold uppercase tracking-wider shadow-sm transition-all"
+            >
+              Salvar Evento
+            </button>
+          </div>
+        </div>
+      </AdminFormPageShell>
+    );
+  }
 
   return (
     <div className="space-y-10 pb-12 font-sans selection:bg-pink-100 selection:text-pink-900 relative">
@@ -777,69 +850,6 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         ))}
       </section>
 
-      {/* EVENT MODAL */}
-      <AnimatePresence>
-        {isEventModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1F1F1F]/15 backdrop-blur-md">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="bg-white/90 backdrop-blur-2xl rounded-[28px] shadow-[0_20px_50px_-10px_rgba(0,0,0,0.05)] w-full max-w-md overflow-hidden border border-white/80"
-            >
-              <div className="p-6 border-b border-white/50 flex items-center justify-between">
-                <h2 className="text-lg font-bold text-gray-800">Novo Evento</h2>
-                <button
-                  onClick={() => setIsEventModalOpen(false)}
-                  className="w-8 h-8 rounded-full bg-gray-50 flex items-center justify-center text-gray-400 hover:bg-gray-100 transition-colors"
-                >
-                  <X size={16} />
-                </button>
-              </div>
-              <div className="p-6 space-y-4">
-                <div>
-                  <label className="text-[10px] font-bold text-gray-400 uppercase tracking-widest block mb-1">Título</label>
-                  <input
-                    type="text"
-                    value={newEvent.title}
-                    onChange={(e) => setNewEvent({ ...newEvent, title: e.target.value })}
-                    className="w-full h-12 bg-white/60 border border-white/70 rounded-xl px-4 text-sm font-medium focus:outline-none focus:border-pink-300 focus:bg-white transition-all shadow-inner"
-                    placeholder="Ex: Lançamento de Inverno"
-                  />
-                </div>
-                <div>
-                  <label className="text-[10px] font-bold text-gray-400 uppercase tracking-widest block mb-1">Data</label>
-                  <input
-                    type="date"
-                    value={newEvent.date}
-                    onChange={(e) => setNewEvent({ ...newEvent, date: e.target.value })}
-                    className="w-full h-12 bg-white/60 border border-white/70 rounded-xl px-4 text-sm font-medium focus:outline-none focus:border-pink-300 focus:bg-white transition-all shadow-inner text-gray-700"
-                  />
-                </div>
-                <div>
-                  <label className="text-[10px] font-bold text-gray-400 uppercase tracking-widest block mb-1">Categoria</label>
-                  <select
-                    value={newEvent.category}
-                    onChange={(e) => setNewEvent({ ...newEvent, category: e.target.value as any })}
-                    className="w-full h-12 bg-white/60 border border-white/70 rounded-xl px-4 text-sm font-medium focus:outline-none focus:border-pink-300 focus:bg-white transition-all shadow-inner text-gray-700"
-                  >
-                    <option value="personalizado">Personalizado</option>
-                    <option value="global">Global</option>
-                    <option value="nacional">Nacional</option>
-                    <option value="regional">Regional</option>
-                  </select>
-                </div>
-                <button
-                  onClick={handleCreateEvent}
-                  className="w-full h-12 bg-gradient-to-b from-pink-400 to-pink-500 text-white rounded-xl font-bold mt-4 shadow-md hover:from-pink-500 hover:to-pink-600 transition-colors"
-                >
-                  Salvar Evento
-                </button>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
     </div>
   );
 };

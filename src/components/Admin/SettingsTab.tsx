@@ -29,7 +29,15 @@ import {
   CheckCircle2,
   Settings,
   Keyboard,
+  Printer,
 } from "lucide-react";
+import { OrderReceiptModal } from "./OrderReceiptModal";
+import {
+  ThermalPrintConfig,
+  getThermalPrintConfig,
+  saveThermalPrintConfig,
+  createSampleThermalOrder,
+} from "../../utils/thermalPrint";
 import { ClientSettings } from "./Settings/ClientSettings";
 import { ProductSettings } from "./Settings/ProductSettings";
 import { PaymentSettings } from "./Settings/PaymentSettings";
@@ -56,9 +64,12 @@ import { ImageWithFallback } from "../ImageWithFallback";
 import { resendTelegramNotification } from "../../services/telegramService";
 
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
+import { appAlert, appConfirm, appToast } from "../AppDialogProvider";
+import { OFFICIAL_WHATSAPP_CONTACT } from "../../lib/whatsapp";
 
 interface SettingsTabProps {
   companyId?: CompanyId;
+  onNavigateTab?: (tab: string) => void;
 }
 
 interface BrandSettings {
@@ -68,7 +79,7 @@ interface BrandSettings {
   slogan: string;
 }
 
-export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId }) => {
+export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId, onNavigateTab }) => {
   const orchestrator = useAdminOrchestrator();
   const [selectedAtelier, setSelectedAtelier] = useState<CompanyId>(companyId || "pallyra");
   const [activeSubTab, setActiveSubTab] = useState<
@@ -77,7 +88,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId }
     | "pix"
     | "pricing"
     | "receipt"
-    | "roulette"
     | "notifications"
     | "reset"
     | "clients"
@@ -106,41 +116,55 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId }
 
   const [confirmInput, setConfirmInput] = useState("");
   const [resetProgress, setResetProgress] = useState<"idle" | "loading" | "success" | "error">("idle");
+  const [resetIncludeMarketing, setResetIncludeMarketing] = useState(true);
+  const [resetDisableTestMode, setResetDisableTestMode] = useState(true);
+  const [thermalConfig, setThermalConfig] = useState<ThermalPrintConfig>(() => getThermalPrintConfig());
+  const [isTestingThermalPrint, setIsTestingThermalPrint] = useState(false);
+
+  const updateThermalConfig = (patch: Partial<ThermalPrintConfig>) => {
+    const next = saveThermalPrintConfig(patch);
+    setThermalConfig(next);
+    appToast("Preferência da impressora térmica 58mm salva neste computador.", "success");
+  };
 
   const handleResetAction = async () => {
     if (confirmInput.trim().toUpperCase() !== "RESETAR SISTEMA") return;
 
-    if (!window.confirm("ATENÇÃO: Você confirma que deseja RESETAR COMPLETAMENTE OS DADOS operacionais? Essa ação apagará todos os Clientes, Produtos, Insumos e Pedidos em definitivo!")) {
+    if (!(await appConfirm({
+      title: "Resetar sistema para uso real",
+      message: "ATENÇÃO: Você confirma que deseja APAGAR os dados de teste e operacionais atuais? Clientes, Produtos, Insumos, Pedidos, Financeiro, Listas e Logs serão apagados em definitivo, mantendo suas marcas, usuários admin e configurações.",
+      danger: true,
+      confirmText: "Sim, Resetar Tudo"
+    }))) {
       return;
     }
 
     setResetProgress("loading");
     try {
-      await performSystemReset();
+      const result = await performSystemReset({
+        includeMarketing: resetIncludeMarketing,
+        disableTestMode: resetDisableTestMode,
+      });
       setResetProgress("success");
       setConfirmInput("");
-      orchestrator.dispatchEvent({
-      type: 'FEEDBACK',
-      message: "O sistema foi redefinido aos padrões iniciais de uso com sucesso!",
-      priority: 'HIGH',
-      customerName: '',
-      productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
-      data: { success: true, title: 'Sucesso' }
-    });
+      if (resetDisableTestMode) {
+        setSettings((prev) => ({ ...prev, test_mode: false }));
+      }
+      await appAlert({
+        title: "Sistema pronto para uso real",
+        variant: "success",
+        message: `Reset concluído com sucesso!\n\n• ${result.totalDeleted} registro(s) removido(s) em ${result.clearedCollections.length} coleção(ões).${resetDisableTestMode ? "\n• Modo teste do checkout desativado (modo real ativo)." : ""}${result.failedCollections.length > 0 ? `\n\nAvisos: ${result.failedCollections.map((f) => f.collection).join(", ")}` : ""}`
+      });
+      appToast("Reset concluído. Sistema pronto para uso real!", "success");
       setActiveSubTab("brand");
-    } catch (e) {
+    } catch (e: any) {
       console.error(e);
       setResetProgress("error");
-      orchestrator.dispatchEvent({
-      type: 'FEEDBACK',
-      message: "Erro ao redefinir o sistema. Consulte os logs no console.",
-      priority: 'HIGH',
-      customerName: '',
-      productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
-      data: { success: false, title: 'Erro' }
-    });
+      await appAlert({
+        title: "Erro ao resetar o sistema",
+        variant: "error",
+        message: e?.message || "Erro ao redefinir o sistema. Verifique se está logado como Administrador."
+      });
     } finally {
       setResetProgress("idle");
     }
@@ -158,46 +182,64 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId }
   });
 
   useEffect(() => {
+    let cancelled = false;
     const load = async () => {
-      const data = await getSiteSettings(selectedAtelier);
-      const globalData = await getGlobalSettings();
-      if (data) {
-         setSettings({ ...data, ...globalData });
-      } else if (globalData) {
-         setSettings(globalData);
-      }
-
-      const tgConfig = await getSystemNotificationsConfig();
-      if (tgConfig) {
-        setTelegramConfig({
-          ...tgConfig,
-          telegram_bot_token: tgConfig.telegram_bot_token ? decryptHex(tgConfig.telegram_bot_token) : ''
-        });
-        if (tgConfig.telegram_enabled && tgConfig.telegram_bot_token && tgConfig.telegram_chat_id) {
-           setTelegramStatus('success');
-        }
-      }
-
-      // Load others for branding overview
       const ids: CompanyId[] = ["pallyra", "guennita", "mimada", "tuttymimo", "madrinha"];
-      const multi: Record<string, Partial<SiteSettings>> = {};
-      for (const id of ids) {
-        const d = await getSiteSettings(id);
-        multi[id] = d || {};
+      const [data, globalData, ...atelierDocs] = await Promise.all([
+        getSiteSettings(selectedAtelier),
+        getGlobalSettings(),
+        ...ids.map((id) => getSiteSettings(id)),
+      ]);
+      if (cancelled) return;
+
+      if (data) {
+        setSettings({ ...data, ...globalData });
+      } else if (globalData) {
+        setSettings(globalData);
       }
+
+      const multi: Record<string, Partial<SiteSettings>> = {};
+      ids.forEach((id, idx) => {
+        multi[id] = atelierDocs[idx] || {};
+      });
       setAllAteliers(multi as any);
       setLoading(false);
     };
     load();
 
-    const unsubscribeTelegramLogs = subscribeToTelegramLogs((logs) => {
-      setTelegramLogs(logs);
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedAtelier]);
+
+  useEffect(() => {
+    if (activeSubTab !== "notifications") return;
+    let active = true;
+    let unsubscribeTelegramLogs: (() => void) | null = null;
+
+    import("../../lib/firebase").then(({ auth }) => {
+      if (!active || !auth.currentUser) return;
+      getSystemNotificationsConfig().then((tgConfig) => {
+        if (!active || !tgConfig) return;
+        setTelegramConfig({
+          ...tgConfig,
+          telegram_bot_token: tgConfig.telegram_bot_token ? decryptHex(tgConfig.telegram_bot_token) : ''
+        });
+        if (tgConfig.telegram_enabled && tgConfig.telegram_bot_token && tgConfig.telegram_chat_id) {
+          setTelegramStatus('success');
+        }
+      });
+
+      unsubscribeTelegramLogs = subscribeToTelegramLogs((logs) => {
+        setTelegramLogs(logs);
+      });
     });
 
     return () => {
-      unsubscribeTelegramLogs();
+      active = false;
+      if (unsubscribeTelegramLogs) unsubscribeTelegramLogs();
     };
-  }, [selectedAtelier]);
+  }, [activeSubTab]);
 
   const handleSave = async () => {
     setSaving(true);
@@ -232,7 +274,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId }
       } else if (activeSubTab === "pricing") {
         // Save pricing and shipping globally
         await saveGlobalSettings(settings);
-      } else if (['pix', 'receipt', 'roulette', 'notifications'].includes(activeSubTab)) {
+      } else if (['pix', 'receipt', 'notifications'].includes(activeSubTab)) {
         await saveGlobalSettings(settings);
       } else {
         await saveSiteSettings(selectedAtelier, settings);
@@ -383,7 +425,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId }
           { id: "approval", label: "Aprovação", icon: CheckCircle2 },
           { id: "pricing", label: "Formação de Preço", icon: Calculator },
           { id: "receipt", label: "Comprovantes", icon: FileText },
-          { id: "roulette", label: "Cards Surpresa", icon: Gift },
           { id: "notifications", label: "Notificações", icon: Bell },
           { id: "system", label: "Sistema", icon: Settings },
           { id: "shortcuts", label: "Atalhos", icon: Keyboard },
@@ -413,7 +454,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId }
         {activeSubTab === "products" && <ProductSettings />}
         {activeSubTab === "payments" && <PaymentSettings />}
         {activeSubTab === "approval" && <ApprovalSettings />}
-        {activeSubTab === "system" && <SystemSettings />}
+        {activeSubTab === "system" && <SystemSettings onNavigateTab={onNavigateTab} />}
         {activeSubTab === "shortcuts" && <ShortcutsView />}
         
         {activeSubTab === "brand" && (
@@ -665,7 +706,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId }
                       type="text"
                       value={settings.store_contact || ""}
                       onChange={(e) => updateField("store_contact", e.target.value)}
-                      placeholder="(00) 0 0000-0000"
+                      placeholder={OFFICIAL_WHATSAPP_CONTACT}
                       className="w-full bg-[#F5F5F7] border border-slate-100 rounded-xl px-4 py-3 text-xs font-mono font-bold outline-none focus:border-pink-500 transition-all shadow-sm"
                     />
                   </div>
@@ -1054,6 +1095,90 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId }
               </div>
             </div>
 
+            {/* Configuração de Entrega Local e Agenda de Retirada */}
+            <div className="border-t border-slate-100 pt-12 mt-12 space-y-8">
+              <div className="bg-white rounded-2xl p-8 border border-lilac/10 space-y-6">
+                <div>
+                  <h4 className="text-sm font-medium text-slate-900 uppercase tracking-wider">Cidade de Entrega Local (R$ 2,50) e Agenda de Retirada</h4>
+                  <p className="text-[10px] text-[#8E8E93] uppercase font-bold tracking-widest mt-1">
+                    Define a cidade atendida pela entrega fixa de R$ 2,50 e os dias/horários disponíveis para retirada agendada.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="md:col-span-2 space-y-1">
+                    <label className="text-[9px] font-bold text-[#8E8E93] uppercase">Cidade Permitida para Entrega Local</label>
+                    <input
+                      value={settings.store_city ?? "Querência do Norte"}
+                      onChange={(e) => updateField("store_city", e.target.value)}
+                      className="w-full bg-[#F8F5F2] border border-lilac/10 rounded-xl px-4 py-2.5 text-xs font-bold outline-none"
+                      placeholder="Ex: Querência do Norte"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[9px] font-bold text-[#8E8E93] uppercase">UF</label>
+                    <input
+                      maxLength={2}
+                      value={settings.store_state ?? "PR"}
+                      onChange={(e) => updateField("store_state", e.target.value.toUpperCase())}
+                      className="w-full bg-[#F8F5F2] border border-lilac/10 rounded-xl px-4 py-2.5 text-xs font-bold uppercase outline-none"
+                      placeholder="PR"
+                    />
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <label className="text-[9px] font-bold text-[#8E8E93] uppercase block">Dias Disponíveis para Retirada</label>
+                  <div className="flex flex-wrap gap-2">
+                    {[
+                      { day: 0, label: "Dom" },
+                      { day: 1, label: "Seg" },
+                      { day: 2, label: "Ter" },
+                      { day: 3, label: "Qua" },
+                      { day: 4, label: "Qui" },
+                      { day: 5, label: "Sex" },
+                      { day: 6, label: "Sáb" },
+                    ].map(({ day, label }) => {
+                      const activeDays = Array.isArray(settings.pickup_available_days) ? settings.pickup_available_days : [0, 1, 2, 4, 5];
+                      const isSelected = activeDays.includes(day);
+                      return (
+                        <button
+                          key={day}
+                          type="button"
+                          onClick={() => {
+                            const nextDays = isSelected
+                              ? activeDays.filter((d) => d !== day)
+                              : [...activeDays, day].sort((a, b) => a - b);
+                            updateField("pickup_available_days", nextDays);
+                          }}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                            isSelected ? "bg-slate-900 text-white border-slate-900" : "bg-[#F8F5F2] text-slate-600 border-lilac/10"
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[9px] font-bold text-[#8E8E93] uppercase">Horários de Retirada (separados por vírgula)</label>
+                  <input
+                    value={(Array.isArray(settings.pickup_available_hours) && settings.pickup_available_hours.length > 0
+                      ? settings.pickup_available_hours
+                      : ["14:00", "15:00", "16:00", "17:00", "18:00", "19:00", "20:00"]).join(", ")}
+                    onChange={(e) => {
+                      const parsed = e.target.value
+                        .split(",")
+                        .map((s) => s.trim())
+                        .filter(Boolean);
+                      updateField("pickup_available_hours", parsed);
+                    }}
+                    className="w-full bg-[#F8F5F2] border border-lilac/10 rounded-xl px-4 py-2.5 text-xs font-mono outline-none"
+                    placeholder="14:00, 15:00, 16:00, 17:00, 18:00, 19:00, 20:00"
+                  />
+                </div>
+              </div>
+            </div>
+
             {/* Configuração de Frete integrada */}
             <div className="border-t border-slate-100 pt-12 mt-12 space-y-10">
               <div className="flex items-center gap-4">
@@ -1157,9 +1282,18 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId }
                             {rule.active ? <CheckCircle size={14} /> : <X size={14} />} {rule.active ? 'Desativar' : 'Ativar'}
                           </button>
                           <button 
-                            onClick={() => {
-                              const newRules = (settings.shipping_rules || []).filter(r => r.id !== rule.id);
-                              updateField('shipping_rules', newRules);
+                            type="button"
+                            onClick={async () => {
+                              if (await appConfirm({
+                                title: "Excluir regra de frete",
+                                message: "Deseja remover esta regra de frete?",
+                                danger: true,
+                                confirmText: "Excluir"
+                              })) {
+                                const newRules = (settings.shipping_rules || []).filter(r => r.id !== rule.id);
+                                updateField('shipping_rules', newRules);
+                                appToast("Regra de frete removida. Clique em Salvar para persistir.", "info");
+                              }
                             }}
                             className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 text-slate-400 hover:text-white hover:bg-rose-500 rounded-xl transition-all text-[9px] font-medium tracking-normal"
                             title="Remover"
@@ -1264,94 +1398,136 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId }
                 </div>
               </div>
             </div>
-          </div>
-        )}
 
-
-        {activeSubTab === "roulette" && (
-          <div className="space-y-10">
-            <div className="flex items-center gap-4">
-              <div className="p-3 rounded-2xl bg-purple-100 text-purple-600">
-                <Gift size={24} />
+            {/* Impressora Térmica 58mm - Impressão Automática */}
+            <div className="border-t border-[#D4AF37]/25 pt-8 space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <div className="p-2.5 rounded-xl bg-[#0F2C59] text-white">
+                    <Printer size={20} />
+                  </div>
+                  <div>
+                    <h4 className="text-[clamp(0.875rem,2.4vw,1.05rem)] font-bold text-[#0F2C59] whitespace-nowrap">
+                      Impressora Térmica 58mm Automática
+                    </h4>
+                    <p className="text-xs text-[#1B2537]/70">
+                      Configuração salva para este computador ao gerar pedidos no Admin ou receber pedidos do site.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsTestingThermalPrint(true)}
+                  className="flex items-center gap-2 px-4 py-2.5 bg-[#0F2C59] hover:bg-[#163b75] text-white rounded-xl text-xs font-bold transition-all cursor-pointer shadow-sm"
+                >
+                  <Printer size={15} />
+                  Imprimir Teste 58mm
+                </button>
               </div>
-              <h3 className="text-2xl font-medium text-slate-900 tracking-normal">
-                Roleta de Brindes
-              </h3>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <label className="flex items-center justify-between gap-4 p-4 rounded-xl bg-[#FAF8F5] border border-[#D4AF37]/25 cursor-pointer">
+                  <div>
+                    <p className="text-xs font-bold text-[#1B2537]">Impressão automática ativa</p>
+                    <p className="text-[11px] text-[#1B2537]/65">Imprime cupom 58mm assim que o pedido é gerado.</p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={thermalConfig.autoPrintEnabled}
+                    onChange={(e) => updateThermalConfig({ autoPrintEnabled: e.target.checked })}
+                    className="w-4 h-4 accent-[#0F2C59]"
+                  />
+                </label>
+
+                <label className="flex items-center justify-between gap-4 p-4 rounded-xl bg-[#FAF8F5] border border-[#D4AF37]/25 cursor-pointer">
+                  <div>
+                    <p className="text-xs font-bold text-[#1B2537]">Pedidos cadastrados no Admin</p>
+                    <p className="text-[11px] text-[#1B2537]/65">Dispara ao concluir um novo pedido no painel.</p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={thermalConfig.autoPrintAdminOrders}
+                    disabled={!thermalConfig.autoPrintEnabled}
+                    onChange={(e) => updateThermalConfig({ autoPrintAdminOrders: e.target.checked })}
+                    className="w-4 h-4 accent-[#0F2C59] disabled:opacity-40"
+                  />
+                </label>
+
+                <label className="flex items-center justify-between gap-4 p-4 rounded-xl bg-[#FAF8F5] border border-[#D4AF37]/25 cursor-pointer">
+                  <div>
+                    <p className="text-xs font-bold text-[#1B2537]">Pedidos enviados pelo cliente no Site</p>
+                    <p className="text-[11px] text-[#1B2537]/65">Imprime em tempo real quando o painel está aberto.</p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={thermalConfig.autoPrintSiteOrders}
+                    disabled={!thermalConfig.autoPrintEnabled}
+                    onChange={(e) => updateThermalConfig({ autoPrintSiteOrders: e.target.checked })}
+                    className="w-4 h-4 accent-[#0F2C59] disabled:opacity-40"
+                  />
+                </label>
+
+                <label className="flex items-center justify-between gap-4 p-4 rounded-xl bg-[#FAF8F5] border border-[#D4AF37]/25 cursor-pointer">
+                  <div>
+                    <p className="text-xs font-bold text-[#1B2537]">Fechar janela após imprimir</p>
+                    <p className="text-[11px] text-[#1B2537]/65">Fecha o cupom automaticamente e avança a fila.</p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={thermalConfig.autoCloseAfterPrint}
+                    onChange={(e) => updateThermalConfig({ autoCloseAfterPrint: e.target.checked })}
+                    className="w-4 h-4 accent-[#0F2C59]"
+                  />
+                </label>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-xl bg-[#F3ECDF]/60 border border-[#D4AF37]/25">
+                <div>
+                  <p className="text-xs font-bold text-[#1B2537]">Quantidade de vias por pedido</p>
+                  <p className="text-[11px] text-[#1B2537]/70">Escolha entre 1 via (produção) ou 2 vias (produção + cliente).</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => updateThermalConfig({ copies: 1 })}
+                    className={`px-4 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                      thermalConfig.copies === 1
+                        ? "bg-[#0F2C59] text-white"
+                        : "bg-white text-[#1B2537] border border-[#D4AF37]/30"
+                    }`}
+                  >
+                    1 Via
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updateThermalConfig({ copies: 2 })}
+                    className={`px-4 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                      thermalConfig.copies === 2
+                        ? "bg-[#0F2C59] text-white"
+                        : "bg-white text-[#1B2537] border border-[#D4AF37]/30"
+                    }`}
+                  >
+                    2 Vias
+                  </button>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-xl bg-[#FAF8F5] border border-[#D4AF37]/20 text-xs text-[#1B2537]/80 leading-relaxed space-y-1">
+                <p className="font-bold text-[#0F2C59]">Dica para impressão 100% direta sem janela de confirmação:</p>
+                <p>
+                  Defina sua impressora térmica 58mm como padrão no Windows/macOS (margens: Nenhuma) e, no atalho do Chrome/Edge usado no caixa, adicione o parâmetro{" "}
+                  <code className="px-1.5 py-0.5 bg-white border border-slate-200 rounded font-mono text-[11px]">--kiosk-printing</code>.
+                </p>
+              </div>
             </div>
 
-            <div className="p-6 rounded-2xl bg-white border border-lilac/10">
-              <p className="text-xs text-gray-500 mb-6 tracking-normal font-medium">
-                Configure exatamente 5 opções para a roleta. Ela será exibida
-                no final de compras a partir de R$ 300,00.
-              </p>
-
-              <div className="space-y-4">
-                {(() => {
-                  const prizesToRender = (settings.roulette_prizes && settings.roulette_prizes.length === 5)
-                    ? settings.roulette_prizes
-                    : Array.from({ length: 5 }).map((_, i) => {
-                        const existing = settings.roulette_prizes?.[i];
-                        return {
-                          id: existing?.id || `prize-${i}`,
-                          name: existing?.name || `Brinde ${i + 1}`,
-                          active: existing?.active !== undefined ? existing.active : true,
-                          weight: existing?.weight || 20,
-                        };
-                      });
-
-                  return prizesToRender.map((prize, idx) => (
-                    <div
-                      key={prize.id}
-                      className="flex items-center gap-4 p-4 bg-white rounded-xl border border-lilac/20 shadow-sm"
-                    >
-                      <span className="w-6 font-mono font-bold text-[#8E8E93]">
-                        {idx + 1}.
-                      </span>
-                      <input
-                        type="text"
-                        value={prize.name}
-                        onChange={(e) => {
-                          const newPrizes = [...prizesToRender];
-                          newPrizes[idx].name = e.target.value;
-                          updateField("roulette_prizes", newPrizes);
-                        }}
-                        className="flex-1 bg-white border border-lilac/20 rounded-xl px-4 py-3 text-xs font-bold outline-none focus:border-lilac"
-                        placeholder="Ex: 10% de Desconto, Brinde Surpresa..."
-                      />
-
-                      <div className="flex items-center gap-2">
-                        <label className="text-[10px] uppercase font-medium text-[#8E8E93]">
-                          Peso (1 a 100):
-                        </label>
-                        <input
-                          type="number"
-                          min="1"
-                          max="100"
-                          value={prize.weight}
-                          onChange={(e) => {
-                            const newPrizes = [...prizesToRender];
-                            newPrizes[idx].weight = Number(e.target.value);
-                            updateField("roulette_prizes", newPrizes);
-                          }}
-                          className="w-16 bg-white border border-lilac/20 rounded-xl px-2 py-3 text-xs font-bold outline-none focus:border-lilac text-center"
-                        />
-                      </div>
-
-                      <button
-                        onClick={() => {
-                          const newPrizes = [...prizesToRender];
-                          newPrizes[idx].active = !newPrizes[idx].active;
-                          updateField("roulette_prizes", newPrizes);
-                        }}
-                        className={`w-24 py-3 rounded-xl text-[10px] font-medium tracking-normal transition-all ${prize.active ? "bg-emerald-100 text-emerald-600" : "bg-slate-100 text-rose-600"}`}
-                      >
-                        {prize.active ? "Ativo" : "Inativo"}
-                      </button>
-                    </div>
-                  ));
-                })()}
-              </div>
-            </div>
+            {isTestingThermalPrint && (
+              <OrderReceiptModal
+                order={createSampleThermalOrder(selectedAtelier)}
+                autoPrint={true}
+                onClose={() => setIsTestingThermalPrint(false)}
+              />
+            )}
           </div>
         )}
 
@@ -1616,11 +1792,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId }
                     🔴 APAGAR COMPLETAMENTE
                   </h5>
                   <ul className="text-[10px] space-y-2 text-slate-600 font-medium tracking-wide leading-relaxed">
-                    <li>❌ <strong>Clientes</strong>: todos os cadastros, histórico e relacionamentos vinculados.</li>
-                    <li>❌ <strong>Produtos</strong>: catálogo completo, variações, links de imagens e estoques.</li>
-                    <li>❌ <strong>Insumos</strong>: inventário de materiais, movimentos e históricos de insumos.</li>
-                    <li>❌ <strong>Pedidos</strong>: todas as vendas, histórico de produção e status de entrega.</li>
-                    <li>❌ <strong>Histórico Financeiro</strong>: fluxo de caixa e lucros mensais originados dos pedidos.</li>
+                    <li>❌ <strong>Clientes & Memórias</strong>: todos os cadastros, histórico e relacionamentos vinculados.</li>
+                    <li>❌ <strong>Produtos & Kits</strong>: catálogo completo, variações, links de imagens e estoques.</li>
+                    <li>❌ <strong>Insumos, Componentes & Compras</strong>: materiais, fornecedores, pedidos de compra e lotes.</li>
+                    <li>❌ <strong>Pedidos, Listas & Funil</strong>: todas as vendas, produção, listas de presentes e logs.</li>
+                    <li>❌ <strong>Financeiro & Avaliações</strong>: fluxo de caixa, lucros, feedbacks, sugestões e auditoria.</li>
                   </ul>
                 </div>
 
@@ -1629,7 +1805,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId }
                     🟢 MANTER INTACTO (NÃO SERÁ ALTERADO)
                   </h5>
                   <ul className="text-[10px] space-y-2 text-slate-600 font-medium tracking-wide leading-relaxed">
-                    <li>✅ <strong>Empresas</strong>: definições de marca, WhatsApp, pixel do Facebook, contatos.</li>
+                    <li>✅ <strong>Empresas & Acessos</strong>: definições de marca, WhatsApp, pixel e usuários admin.</li>
                     <li>✅ <strong>Estrutura de Frete</strong>: faixas de frete estabelecidas e taxas gerais.</li>
                     <li>✅ <strong>Formação de Preço</strong>: fórmulas, tarifas de transações, custos de mão de obra.</li>
                     <li>✅ <strong>Aparência & Layout</strong>: cores de background, slogans e layouts de páginas.</li>
@@ -1637,6 +1813,34 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId }
                     <li>✅ <strong>Metas Financeiras</strong>: metas mensais cadastradas no painel.</li>
                   </ul>
                 </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+                <label className="flex items-center justify-between gap-3 p-4 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
+                  <div>
+                    <p className="text-xs font-bold text-slate-800">Limpar Cupons, Campanhas e Coleções</p>
+                    <p className="text-[10px] text-slate-500">Remove itens promocionais criados durante testes.</p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={resetIncludeMarketing}
+                    onChange={(e) => setResetIncludeMarketing(e.target.checked)}
+                    className="w-4 h-4 accent-[#0F2C59]"
+                  />
+                </label>
+
+                <label className="flex items-center justify-between gap-3 p-4 rounded-xl bg-amber-50/60 border border-amber-200 cursor-pointer">
+                  <div>
+                    <p className="text-xs font-bold text-amber-900">Desativar Modo Teste no Checkout</p>
+                    <p className="text-[10px] text-amber-700">Alterna todos os ateliês para operação real.</p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={resetDisableTestMode}
+                    onChange={(e) => setResetDisableTestMode(e.target.checked)}
+                    className="w-4 h-4 accent-[#0F2C59]"
+                  />
+                </label>
               </div>
 
               <div className="pt-6 border-t border-slate-100 space-y-4">
@@ -1669,21 +1873,23 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId }
         )}
 
         {/* Global Save Button */}
-        <div className="mt-12 pt-8 border-t border-lilac/10 flex justify-end">
-          <button
-            disabled={saving}
-            onClick={handleSave}
-            className="flex items-center gap-3 px-10 py-5 bg-black text-white rounded-2xl font-medium font-sans text-[10px] tracking-tight hover:scale-105 active:scale-95 transition-all shadow-xl disabled:opacity-50"
-          >
-            {saving ? (
-              "Gravando..."
-            ) : (
-              <>
-                <Save size={16} /> Salvar Alterações
-              </>
-            )}
-          </button>
-        </div>
+        {activeSubTab !== "reset" && activeSubTab !== "shortcuts" && (
+          <div className="mt-12 pt-8 border-t border-lilac/10 flex justify-end">
+            <button
+              disabled={saving}
+              onClick={handleSave}
+              className="flex items-center gap-3 px-10 py-5 bg-black text-white rounded-2xl font-medium font-sans text-[10px] tracking-tight hover:scale-105 active:scale-95 transition-all shadow-xl disabled:opacity-50"
+            >
+              {saving ? (
+                "Gravando..."
+              ) : (
+                <>
+                  <Save size={16} /> Salvar Alterações
+                </>
+              )}
+            </button>
+          </div>
+        )}
 
         {/* Quick Lite Editor Modal */}
         {showEditor && tempLogo && (

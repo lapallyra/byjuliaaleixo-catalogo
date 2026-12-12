@@ -88,28 +88,28 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
         className="w-full max-w-4xl h-full bg-[#F5F5F7] shadow-3d-deep flex flex-col relative overflow-hidden"
       >
         {/* Header Actions */}
-        <div className="absolute top-6 left-6 flex items-center gap-2 z-50">
+        <div className="absolute top-4 left-4 sm:top-6 sm:left-6 flex items-center gap-2 z-50">
            <button onClick={onClose} className="w-10 h-10 rounded-full bg-white border border-[#E5E5EA] shadow-3d-soft flex items-center justify-center text-[#8E8E93] hover:text-[#1C1C1E] transition-all elevated-3d">
              <X size={20} />
            </button>
         </div>
 
-        <div className="absolute top-6 right-6 flex items-center gap-3 z-50">
+        <div className="absolute top-4 right-4 sm:top-6 sm:right-6 flex flex-wrap items-center justify-end gap-2 sm:gap-3 z-50 max-w-[calc(100%-5rem)]">
           <button 
             onClick={() => onEdit(product)}
-            className="flex items-center gap-2 bg-white border border-[#E5E5EA] px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest text-[#1C1C1E] shadow-3d-soft elevated-3d hover:bg-[#F5F5F7] transition-all"
+            className="flex items-center gap-1.5 sm:gap-2 bg-white border border-[#E5E5EA] px-3 sm:px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest text-[#1C1C1E] shadow-3d-soft elevated-3d hover:bg-[#F5F5F7] transition-all"
           >
             <Edit size={14} strokeWidth={2.5} /> Editar
           </button>
           <button 
             onClick={() => onDuplicate(product)}
-            className="flex items-center gap-2 bg-white border border-[#E5E5EA] px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest text-[#1C1C1E] shadow-3d-soft elevated-3d hover:bg-[#F5F5F7] transition-all"
+            className="flex items-center gap-1.5 sm:gap-2 bg-white border border-[#E5E5EA] px-3 sm:px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest text-[#1C1C1E] shadow-3d-soft elevated-3d hover:bg-[#F5F5F7] transition-all"
           >
             <Copy size={14} strokeWidth={2.5} /> Duplicar
           </button>
           <button 
             onClick={() => onStatusToggle(product.id, !(product.isVisible !== false))}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest shadow-3d-soft elevated-3d transition-all ${
+            className={`flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest shadow-3d-soft elevated-3d transition-all ${
               product.isVisible !== false 
                 ? 'bg-rose-50 text-rose-600 border border-rose-100' 
                 : 'bg-emerald-50 text-emerald-600 border border-emerald-100'
@@ -122,14 +122,14 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
         {/* Content Area */}
         <div className="flex-1 overflow-y-auto scrollbar-hide">
           {/* Top Banner / Hero */}
-          <div className="h-64 bg-[#1C1C1E] relative overflow-hidden flex items-end p-10">
+          <div className="min-h-[15rem] sm:h-64 bg-[#1C1C1E] relative overflow-hidden flex items-end px-5 pb-6 pt-20 sm:p-10 sm:pt-16">
             <div className="absolute inset-0 opacity-20 pointer-events-none">
               <div className="absolute top-0 right-0 w-96 h-96 bg-indigo-500 rounded-full blur-[120px] -mr-48 -mt-48" />
               <div className="absolute bottom-0 left-0 w-64 h-64 bg-emerald-500 rounded-full blur-[100px] -ml-32 -mb-32" />
             </div>
 
-            <div className="flex items-center gap-8 relative z-10 w-full">
-              <div className="w-40 h-40 rounded-[2.5rem] bg-white border-4 border-white shadow-3d-deep overflow-hidden shrink-0 elevated-3d">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-8 relative z-10 w-full">
+              <div className="w-24 h-24 sm:w-36 sm:h-36 lg:w-40 lg:h-40 rounded-[1.75rem] sm:rounded-[2.5rem] bg-white border-4 border-white shadow-3d-deep overflow-hidden shrink-0 elevated-3d">
                 {product.image ? (
                   <img src={product.image} alt={product.product_name} className="w-full h-full object-cover" />
                 ) : (
@@ -138,24 +138,24 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                   </div>
                 )}
               </div>
-              <div className="flex-1 pb-4">
-                <div className="flex items-center gap-3 mb-2">
+              <div className="flex-1 min-w-0 pb-1 sm:pb-4">
+                <div className="flex flex-wrap items-center gap-2 sm:gap-3 mb-2">
                   <span className="px-3 py-1 bg-white/10 backdrop-blur-md text-white text-[9px] font-black uppercase tracking-widest rounded-full border border-white/10">
                     {product.category || "Sem Categoria"}
                   </span>
                   <span className="text-[10px] font-mono font-bold text-white/40">#{product.code}</span>
                 </div>
-                <h1 className="text-4xl font-black text-white tracking-tighter uppercase leading-none mb-1">
+                <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black text-white tracking-tighter uppercase leading-tight mb-1 break-words">
                   {product.product_name}
                 </h1>
-                <p className="text-sm font-bold text-white/50 uppercase tracking-widest">{product.subcategory || "Linha Padrão"}</p>
+                <p className="text-xs sm:text-sm font-bold text-white/50 uppercase tracking-widest">{product.subcategory || "Linha Padrão"}</p>
               </div>
             </div>
           </div>
 
           {/* Navigation Tabs */}
-          <div className="bg-white border-b border-[#E5E5EA] px-10 sticky top-0 z-40">
-            <div className="flex gap-10">
+          <div className="bg-white border-b border-[#E5E5EA] px-4 sm:px-8 lg:px-10 sticky top-0 z-40">
+            <div className="flex gap-5 sm:gap-10 overflow-x-auto scrollbar-hide">
               {[
                 { id: "geral", label: "Visão Geral", icon: <Layers size={14} /> },
                 { id: "producao", label: "Produção & Custos", icon: <Calculator size={14} /> },
@@ -165,7 +165,7 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                 <button
                   key={tab.id}
                   onClick={() => setActiveTab(tab.id as any)}
-                  className={`py-6 text-[10px] font-black uppercase tracking-[0.2em] flex items-center gap-2 transition-all relative ${
+                  className={`py-4 sm:py-6 text-[10px] font-black uppercase tracking-[0.15em] sm:tracking-[0.2em] flex items-center gap-2 transition-all relative whitespace-nowrap shrink-0 ${
                     activeTab === tab.id ? 'text-[#1C1C1E]' : 'text-[#AEAEB2] hover:text-[#1C1C1E]'
                   }`}
                 >
@@ -183,7 +183,7 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
           </div>
 
           {/* Tab Panels */}
-          <div className="p-10">
+          <div className="p-4 sm:p-6 lg:p-10">
             <AnimatePresence mode="wait">
               {activeTab === "geral" && (
                 <motion.div 
@@ -505,7 +505,15 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                                     </span>
                                   </td>
                                   <td className="px-8 py-4 text-right">
-                                    <button className="p-2 text-[#AEAEB2] hover:text-[#1C1C1E] hover:bg-white rounded-xl shadow-xs border border-transparent hover:border-[#E5E5EA] transition-all">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        onClose();
+                                        window.dispatchEvent(new CustomEvent('edit-order', { detail: order.id }));
+                                      }}
+                                      title="Abrir pedido"
+                                      className="p-2 text-[#AEAEB2] hover:text-[#1C1C1E] hover:bg-white rounded-xl shadow-xs border border-transparent hover:border-[#E5E5EA] transition-all cursor-pointer"
+                                    >
                                       <ChevronRight size={16} />
                                     </button>
                                   </td>

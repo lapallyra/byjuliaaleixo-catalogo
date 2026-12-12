@@ -36,6 +36,7 @@ import { Componente, Product, ComponenteMovement, CompanyId } from "../../types"
 import { matchesAtelierScope } from "../../services/atelierScopePolicy";
 import { formatCurrency } from "../../lib/currencyUtils";
 import { InsumoFormModal } from "./InsumoFormModal";
+import { AdminFormPageShell } from "./AdminFormPageShell";
 import { db } from "../../lib/firebase";
 import { 
   collection, 
@@ -43,6 +44,7 @@ import {
   where, 
   onSnapshot
 } from "firebase/firestore";
+import { appConfirm, appToast } from "../AppDialogProvider";
 
 interface ComponentsTabProps {
   companyId?: CompanyId;
@@ -282,12 +284,20 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
         ? `Deseja reativar o item "${item.name}"?` 
         : `Deseja inativar o item "${item.name}"? Ele continuará no histórico de forma segura.`;
 
-      if (confirm(confirmMsg)) {
+      const confirmed = await appConfirm({
+        title: nextActive ? "Reativar Insumo?" : "Inativar Insumo?",
+        message: confirmMsg,
+        confirmLabel: nextActive ? "Sim, Reativar" : "Sim, Inativar",
+        destructive: !nextActive,
+      });
+
+      if (confirmed) {
         await onSaveComponente({ id: item.id, isActive: nextActive });
         
         if (selectedItem?.id === item.id) {
           setSelectedItem({ ...selectedItem, isActive: nextActive });
         }
+        appToast(nextActive ? "Insumo reativado!" : "Insumo inativado!", "success");
       }
     } catch (err) {
       console.error("Error toggling active status: ", err);
@@ -300,6 +310,27 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
       companyId,
       data: { success: false, title: 'Erro' }
     });
+    }
+  };
+
+  const handleDeleteItem = async (item: Componente) => {
+    const confirmed = await appConfirm({
+      title: "Excluir Insumo?",
+      message: `Deseja realmente excluir "${item.name}"? Esta ação não pode ser desfeita.`,
+      confirmLabel: "Sim, Excluir",
+      destructive: true,
+    });
+    if (!confirmed) return;
+
+    try {
+      await onDeleteComponente(item.id);
+      if (selectedItem?.id === item.id) {
+        setSelectedItem(null);
+      }
+      appToast("Insumo excluído com sucesso!", "success");
+    } catch (err) {
+      console.error("Error deleting insumo:", err);
+      appToast("Erro ao excluir insumo.", "error");
     }
   };
 
@@ -340,6 +371,128 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
   const lastPurchases = useMemo(() => {
     return itemMovements.filter(m => m.type === "entrada");
   }, [itemMovements]);
+
+  if (isModalOpen && editingComponente) {
+    return (
+      <InsumoFormModal
+        isPage={true}
+        companyId={companyId}
+        editing={editingComponente}
+        onClose={() => { setIsModalOpen(false); setEditingComponente(null); }}
+        onSave={async (data) => {
+          await onSaveComponente(data);
+          setIsModalOpen(false);
+          setEditingComponente(null);
+        }}
+      />
+    );
+  }
+
+  if (quickAction.type && quickAction.item) {
+    const isEntrada = quickAction.type === "entrada";
+    return (
+      <AdminFormPageShell
+        title={`Nova ${isEntrada ? "Entrada" : "Saída"} de Estoque`}
+        subtitle={`${quickAction.item.name} • Movimentação de estoque`}
+        breadcrumb={`Estoque / ${isEntrada ? "Nova Entrada" : "Nova Saída"}`}
+        onBack={() => setQuickAction({ type: null, item: null })}
+      >
+        <form
+          onSubmit={handleQuickActionSubmit}
+          className="bg-white rounded-2xl border border-[#D4AF37]/25 p-4 sm:p-6 shadow-sm space-y-5"
+        >
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[10px] font-bold uppercase tracking-wider text-[#0F2C59]">Quantidade</label>
+              <div className="relative">
+                <input
+                  type="number"
+                  step="any"
+                  min="0.01"
+                  required
+                  className="w-full p-3 bg-[#FAF8F5] border border-[#D4AF37]/25 rounded-xl text-xs font-bold text-[#1B2537] outline-none focus:border-[#0F2C59] focus:bg-white"
+                  placeholder="0"
+                  value={quickQty}
+                  onChange={(e) => setQuickQty(e.target.value)}
+                />
+                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-[#0F2C59]/60 font-bold uppercase">
+                  {quickAction.item.unit}
+                </span>
+              </div>
+            </div>
+
+            {isEntrada ? (
+              <div className="flex flex-col gap-1.5">
+                <label className="text-[10px] font-bold uppercase tracking-wider text-[#0F2C59]">Custo Unitário (Opcional)</label>
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-[#0F2C59]/60">R$</span>
+                  <input
+                    type="number"
+                    step="0.0001"
+                    min="0"
+                    className="w-full pl-8 pr-3 p-3 bg-[#FAF8F5] border border-[#D4AF37]/25 rounded-xl text-xs font-bold text-[#1B2537] outline-none focus:border-[#0F2C59] focus:bg-white"
+                    placeholder="0,00"
+                    value={quickCost}
+                    onChange={(e) => setQuickCost(e.target.value)}
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                <label className="text-[10px] font-bold uppercase tracking-wider text-[#0F2C59]">Estoque Atual</label>
+                <div className="w-full p-3 bg-[#F3ECDF] border border-[#D4AF37]/25 rounded-xl text-xs font-bold text-[#1B2537] font-mono">
+                  {quickAction.item.quantity} {quickAction.item.unit}
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[10px] font-bold uppercase tracking-wider text-[#0F2C59]">Motivo / Descrição</label>
+              <input
+                type="text"
+                required
+                placeholder={isEntrada ? "Ex: Compra com fornecedor, Ajuste de balanço" : "Ex: Consumo de produção, Perda"}
+                className="w-full p-3 bg-[#FAF8F5] border border-[#D4AF37]/25 rounded-xl text-xs font-semibold text-[#1B2537] outline-none focus:border-[#0F2C59] focus:bg-white"
+                value={quickReason}
+                onChange={(e) => setQuickReason(e.target.value)}
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[10px] font-bold uppercase tracking-wider text-[#0F2C59]">
+                {isEntrada ? "Origem / Fornecedor" : "Origem / Destino"} (Opcional)
+              </label>
+              <input
+                type="text"
+                placeholder="Ex: Ateliê Central, Setor de Costura"
+                className="w-full p-3 bg-[#FAF8F5] border border-[#D4AF37]/25 rounded-xl text-xs font-semibold text-[#1B2537] outline-none focus:border-[#0F2C59] focus:bg-white"
+                value={quickOrigin}
+                onChange={(e) => setQuickOrigin(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-col-reverse sm:flex-row justify-end gap-3 pt-4 border-t border-[#D4AF37]/20">
+            <button
+              type="button"
+              onClick={() => setQuickAction({ type: null, item: null })}
+              className="px-6 py-3 bg-[#F3ECDF] hover:bg-[#e9decb] text-[#1B2537] rounded-xl text-xs font-bold uppercase tracking-wider transition-all"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className={`px-8 py-3 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 shadow-sm ${
+                isEntrada ? "bg-emerald-600 hover:bg-emerald-500" : "bg-rose-600 hover:bg-rose-500"
+              }`}
+            >
+              Confirmar <Save size={14} />
+            </button>
+          </div>
+        </form>
+      </AdminFormPageShell>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -618,15 +771,26 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
 
                           {/* Inativar/Reativar Toggle */}
                           <button
+                            type="button"
                             onClick={() => handleToggleActive(item)}
                             title={isItemActive ? "Inativar" : "Reativar"}
-                            className={`p-2 rounded-xl transition-all active:scale-95 border ${
+                            className={`p-2 rounded-xl transition-all active:scale-95 border cursor-pointer ${
                               isItemActive 
                                 ? "bg-amber-50 hover:bg-amber-100 text-amber-600 border-amber-200/30" 
                                 : "bg-teal-50 hover:bg-teal-100 text-teal-600 border-teal-200/30"
                             }`}
                           >
                             {isItemActive ? <Power size={15} /> : <RotateCcw size={15} />}
+                          </button>
+
+                          {/* Excluir */}
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteItem(item)}
+                            title="Excluir"
+                            className="p-2 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-xl transition-all active:scale-95 border border-rose-200/40 cursor-pointer"
+                          >
+                            <Trash2 size={15} />
                           </button>
                         </div>
                       </td>
@@ -638,135 +802,6 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
           </table>
         </div>
       </div>
-
-      {/* QUICK ENTRADA / SAÍDA FORM MODAL */}
-      <AnimatePresence>
-        {quickAction.type && quickAction.item && (
-          <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-md">
-            <motion.div
-              initial={{ scale: 0.95, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              transition={{ duration: 0.2 }}
-              className="bg-white rounded-3xl w-full max-w-md shadow-2xl border border-slate-200 overflow-hidden"
-            >
-              <div className={`p-6 text-white flex justify-between items-center ${
-                quickAction.type === "entrada" ? "bg-emerald-600" : "bg-rose-600"
-              }`}>
-                <div>
-                  <h3 className="text-base font-black uppercase tracking-wider flex items-center gap-2">
-                    {quickAction.type === "entrada" ? <ArrowUpRight size={18} /> : <ArrowDownLeft size={18} />}
-                    Nova {quickAction.type === "entrada" ? "Entrada" : "Saída"} de Estoque
-                  </h3>
-                  <span className="text-[10px] text-white/80 font-bold block mt-0.5">{quickAction.item.name}</span>
-                </div>
-                <button
-                  onClick={() => setQuickAction({ type: null, item: null })}
-                  className="p-1.5 hover:bg-white/15 rounded-full text-white transition-all"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-
-              <form onSubmit={handleQuickActionSubmit} className="p-6 space-y-4">
-                <div className="grid grid-cols-2 gap-3">
-                  {/* Quantity */}
-                  <div className="flex flex-col gap-1.5">
-                    <label className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Quantidade</label>
-                    <div className="relative">
-                      <input
-                        type="number"
-                        step="any"
-                        min="0.01"
-                        required
-                        className="w-full p-3 bg-pink-50/10 border border-pink-100/20 rounded-xl text-xs font-bold outline-none focus:border-pink-300"
-                        placeholder="0"
-                        value={quickQty}
-                        onChange={(e) => setQuickQty(e.target.value)}
-                      />
-                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-gray-400 font-bold uppercase">
-                        {quickAction.item.unit}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Optional Cost/Investment (Only on Entry) */}
-                  {quickAction.type === "entrada" ? (
-                    <div className="flex flex-col gap-1.5">
-                      <label className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Custo Unitário (Opcional)</label>
-                      <div className="relative">
-                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-gray-400">R$</span>
-                        <input
-                          type="number"
-                          step="0.0001"
-                          min="0"
-                          className="w-full pl-8 pr-3 p-3 bg-pink-50/10 border border-pink-100/20 rounded-xl text-xs font-bold outline-none focus:border-pink-300"
-                          placeholder="0,00"
-                          value={quickCost}
-                          onChange={(e) => setQuickCost(e.target.value)}
-                        />
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex flex-col gap-1.5">
-                      <label className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Estoque Atual</label>
-                      <div className="w-full p-3 bg-gray-100 border border-gray-200 rounded-xl text-xs font-bold text-gray-600 font-mono">
-                        {quickAction.item.quantity} {quickAction.item.unit}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* Reason */}
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Motivo / Descrição</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder={quickAction.type === "entrada" ? "Ex: Compra com fornecedor, Ajuste de balanço" : "Ex: Consumo de produção, Perda"}
-                    className="w-full p-3 bg-pink-50/10 border border-pink-100/20 rounded-xl text-xs font-semibold outline-none focus:border-pink-300"
-                    value={quickReason}
-                    onChange={(e) => setQuickReason(e.target.value)}
-                  />
-                </div>
-
-                {/* Origin/Destination */}
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
-                    {quickAction.type === "entrada" ? "Origem / Fornecedor" : "Origem / Destino"} (Opcional)
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Ex: Ateliê Central, Setor de Costura"
-                    className="w-full p-3 bg-pink-50/10 border border-pink-100/20 rounded-xl text-xs font-semibold outline-none focus:border-pink-300"
-                    value={quickOrigin}
-                    onChange={(e) => setQuickOrigin(e.target.value)}
-                  />
-                </div>
-
-                {/* Buttons */}
-                <div className="flex gap-2 pt-2 border-t border-pink-50">
-                  <button
-                    type="button"
-                    onClick={() => setQuickAction({ type: null, item: null })}
-                    className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold uppercase tracking-wider transition-all"
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    type="submit"
-                    className={`flex-1 py-3 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 shadow-md ${
-                      quickAction.type === "entrada" ? "bg-emerald-600 hover:bg-emerald-500" : "bg-rose-600 hover:bg-rose-500"
-                    }`}
-                  >
-                    Confirmar <Save size={14} />
-                  </button>
-                </div>
-              </form>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
 
       {/* ITEM SUMMARY DETAIL MODAL (RESUMO DO ITEM) */}
       <AnimatePresence>
@@ -799,7 +834,7 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
 
                 <div className="flex items-center gap-2">
                   <button
-                    onClick={() => { setEditingComponente(selectedItem); setIsModalOpen(true); }}
+                    onClick={() => { setEditingComponente(selectedItem); setSelectedItem(null); setIsModalOpen(true); }}
                     className="flex items-center gap-1.5 px-4 py-2 border border-slate-200 rounded-xl text-[10px] font-black uppercase text-slate-600 hover:bg-slate-50"
                   >
                     <Edit size={14} /> Editar
@@ -996,26 +1031,6 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
               </div>
             </motion.div>
           </div>
-        )}
-      </AnimatePresence>
-
-      {/* STEPPED CREATE / EDIT FORM MODAL */}
-      <AnimatePresence>
-        {isModalOpen && editingComponente && (
-          <InsumoFormModal
-            companyId={companyId}
-            editing={editingComponente}
-            onClose={() => { setIsModalOpen(false); setEditingComponente(null); }}
-            onSave={async (data) => {
-              await onSaveComponente(data);
-              setIsModalOpen(false);
-              setEditingComponente(null);
-              // Update selected details if edited item is selected
-              if (selectedItem?.id === data.id) {
-                setSelectedItem({ ...selectedItem, ...data } as Componente);
-              }
-            }}
-          />
         )}
       </AnimatePresence>
 

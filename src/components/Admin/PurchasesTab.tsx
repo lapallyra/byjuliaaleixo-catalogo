@@ -32,7 +32,7 @@ import {
   ComponenteMovement
 } from "../../types";
 import { formatCurrency } from "../../lib/currencyUtils";
-import { db } from "../../lib/firebase";
+import { db, auth } from "../../lib/firebase";
 import { 
   collection, 
   query, 
@@ -55,6 +55,7 @@ import { matchesAtelierScope } from "../../services/atelierScopePolicy";
 import { AtelierBadge } from "./AtelierBadge";
 
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
+import { appConfirm, appToast } from "../AppDialogProvider";
 
 interface PurchasesTabProps {
   orders: Order[];
@@ -77,6 +78,9 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
+  const [historySearch, setHistorySearch] = useState("");
+  const [historyStatusFilter, setHistoryStatusFilter] = useState<'all' | 'pendente' | 'comprado' | 'recebido' | 'cancelado'>('all');
+  const [preselectedPurchaseItem, setPreselectedPurchaseItem] = useState<{ insumo: Componente; quantity?: number } | null>(null);
   
   // Modal states
   const [isSupplierModalOpen, setIsSupplierModalOpen] = useState(false);
@@ -86,10 +90,29 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
   const [selectedPurchase, setSelectedPurchase] = useState<PurchaseOrder | null>(null);
   const activePurchase = useMemo(() => purchaseOrders.find(p => p.id === selectedPurchase?.id) || selectedPurchase, [purchaseOrders, selectedPurchase]);
 
+  const filteredPurchaseOrders = useMemo(() => {
+    const q = historySearch.trim().toLowerCase();
+    return purchaseOrders.filter(order => {
+      const matchesStatus = historyStatusFilter === 'all' || order.status === historyStatusFilter;
+      const matchesSearch = !q ||
+        (order.code || '').toLowerCase().includes(q) ||
+        (order.supplierName || '').toLowerCase().includes(q) ||
+        (order.status || '').toLowerCase().includes(q);
+      return matchesStatus && matchesSearch;
+    });
+  }, [purchaseOrders, historySearch, historyStatusFilter]);
+
   useEffect(() => {
+    if (!auth.currentUser) {
+      setLoading(false);
+      return;
+    }
+
     const qInsumos = query(collection(db, "componentes"));
     const unsubInsumos = onSnapshot(qInsumos, (snap) => {
       setInsumos(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Componente)));
+    }, (err) => {
+      console.error("Error loading componentes:", err);
     });
 
     const qProducts = companyId && companyId !== ('all' as any)
@@ -97,6 +120,8 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
       : query(collection(db, "products"));
     const unsubProducts = onSnapshot(qProducts, (snap) => {
       setProducts(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Product)));
+    }, (err) => {
+      console.error("Error loading products:", err);
     });
 
     const qPurchases = query(collection(db, "purchase_orders"));
@@ -107,11 +132,15 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
       } else {
         setPurchaseOrders(allPurchases);
       }
+    }, (err) => {
+      console.error("Error loading purchase_orders:", err);
     });
 
     const qSuppliers = query(collection(db, "suppliers"));
     const unsubSuppliers = onSnapshot(qSuppliers, (snap) => {
       setSuppliers(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Supplier)));
+    }, (err) => {
+      console.error("Error loading suppliers:", err);
     });
 
     setLoading(false);
@@ -185,8 +214,9 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
   };
 
   const handleDeleteSupplier = async (id: string) => {
-    if (confirm("Deseja realmente excluir este fornecedor?")) {
+    if (await appConfirm({ title: "Excluir fornecedor", message: "Deseja realmente excluir este fornecedor?", danger: true, confirmText: "Excluir" })) {
       await deleteDoc(doc(db, "suppliers", id));
+      appToast("Fornecedor excluído.", "success");
     }
   };
 
@@ -207,6 +237,64 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
       default: return null;
     }
   };
+
+  if (isSupplierModalOpen) {
+    return (
+      <SupplierForm
+        isPage={true}
+        companyId={companyId}
+        editingSupplier={editingSupplier}
+        onClose={() => {
+          setIsSupplierModalOpen(false);
+          setEditingSupplier(null);
+        }}
+      />
+    );
+  }
+
+  if (isPurchaseModalOpen) {
+    return (
+      <PurchaseOrderForm
+        isPage={true}
+        companyId={companyId}
+        suppliers={suppliers}
+        insumos={insumos}
+        initialItem={preselectedPurchaseItem}
+        onClose={() => {
+          setIsPurchaseModalOpen(false);
+          setPreselectedPurchaseItem(null);
+        }}
+      />
+    );
+  }
+
+  if (isInsumoModalOpen) {
+    return (
+      <InsumoFormModal
+        isPage={true}
+        companyId={companyId}
+        editing={null}
+        onClose={() => setIsInsumoModalOpen(false)}
+        onSave={async (data) => {
+          try {
+            await addInsumo(data);
+            setIsInsumoModalOpen(false);
+          } catch (err) {
+            console.error("Error adding insumo: ", err);
+            orchestrator.dispatchEvent({
+              type: 'FEEDBACK',
+              message: "Erro ao cadastrar insumo. Tente novamente.",
+              priority: 'HIGH',
+              customerName: '',
+              productName: '',
+              companyId: companyId,
+              data: { success: false, title: 'Erro' }
+            });
+          }
+        }}
+      />
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -312,8 +400,9 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
             }}
             onDeleteComponente={async (id) => {
               try {
-                if (confirm("Tem certeza que deseja excluir este insumo?")) {
+                if (await appConfirm({ title: "Excluir insumo", message: "Tem certeza que deseja excluir este insumo?", danger: true, confirmText: "Excluir" })) {
                   await deleteInsumo(id);
+                  appToast("Insumo excluído.", "success");
                 }
               } catch (err) {
                 console.error("Error deleting insumo: ", err);
@@ -421,7 +510,15 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
                           </div>
                         </td>
                         <td className="px-6 py-4 text-right">
-                          <button className="text-slate-400 hover:text-slate-900 transition-colors">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPreselectedPurchaseItem({ insumo: item, quantity: item.suggestedQty || 1 });
+                              setIsPurchaseModalOpen(true);
+                            }}
+                            title="Criar pedido de compra para este item"
+                            className="text-slate-400 hover:text-slate-900 transition-colors cursor-pointer"
+                          >
                             <Plus size={18} />
                           </button>
                         </td>
@@ -436,16 +533,33 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
 
         {activeTab === 'history' && (
           <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
-            <div className="p-4 border-b border-slate-100 flex items-center justify-between">
+            <div className="p-4 border-b border-slate-100 flex items-center justify-between gap-3 flex-wrap">
               <h3 className="font-bold text-slate-900">Histórico de Pedidos de Compra</h3>
               <div className="flex items-center gap-2">
-                <button className="p-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-500">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const order: Array<'all' | 'pendente' | 'comprado' | 'recebido' | 'cancelado'> = ['all', 'pendente', 'comprado', 'recebido', 'cancelado'];
+                    const next = order[(order.indexOf(historyStatusFilter) + 1) % order.length];
+                    setHistoryStatusFilter(next);
+                    appToast(next === 'all' ? 'Mostrando todos os status' : `Filtro: ${next.toUpperCase()}`, 'info');
+                  }}
+                  title="Alternar filtro por status"
+                  className={`p-2 border rounded-lg transition-colors flex items-center gap-1.5 text-xs font-bold cursor-pointer ${
+                    historyStatusFilter !== 'all'
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-slate-50 border-slate-200 text-slate-500 hover:text-slate-900'
+                  }`}
+                >
                   <Filter size={16} />
+                  {historyStatusFilter !== 'all' && <span className="uppercase">{historyStatusFilter}</span>}
                 </button>
                 <div className="relative">
                   <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                   <input 
-                    type="text" 
+                    type="text"
+                    value={historySearch}
+                    onChange={(e) => setHistorySearch(e.target.value)}
                     placeholder="Buscar pedido..." 
                     className="pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm outline-none focus:border-slate-400"
                   />
@@ -466,7 +580,7 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-50">
-                  {purchaseOrders.map((order) => (
+                  {filteredPurchaseOrders.map((order) => (
                     <tr key={order.id} className="hover:bg-slate-50/50 transition-colors">
                       <td className="px-6 py-4">
                         <div className="flex items-center gap-2">
@@ -518,9 +632,9 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
                       </td>
                     </tr>
                   ))}
-                  {purchaseOrders.length === 0 && (
+                  {filteredPurchaseOrders.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="px-6 py-12 text-center text-slate-400 text-sm">
+                      <td colSpan={7} className="px-6 py-12 text-center text-slate-400 text-sm">
                         Nenhum pedido de compra encontrado.
                       </td>
                     </tr>
@@ -571,12 +685,26 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
                   </div>
                 </div>
 
-                <button className="w-full flex items-center justify-center gap-2 py-2 bg-slate-50 text-slate-700 rounded-xl text-xs font-bold hover:bg-slate-100 transition-all">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingSupplier(supplier);
+                    setIsSupplierModalOpen(true);
+                  }}
+                  className="w-full flex items-center justify-center gap-2 py-2 bg-slate-50 text-slate-700 rounded-xl text-xs font-bold hover:bg-slate-100 transition-all cursor-pointer"
+                >
                   Ver detalhes <ArrowRight size={14} />
                 </button>
               </div>
             ))}
-            <button className="bg-slate-50 border-2 border-dashed border-slate-200 p-6 rounded-2xl flex flex-col items-center justify-center gap-3 text-slate-400 hover:text-slate-600 hover:border-slate-300 transition-all">
+            <button
+              type="button"
+              onClick={() => {
+                setEditingSupplier(null);
+                setIsSupplierModalOpen(true);
+              }}
+              className="bg-slate-50 border-2 border-dashed border-slate-200 p-6 rounded-2xl flex flex-col items-center justify-center gap-3 text-slate-400 hover:text-slate-600 hover:border-slate-300 transition-all cursor-pointer"
+            >
                <div className="w-12 h-12 rounded-full bg-white flex items-center justify-center shadow-sm">
                   <Plus size={24} />
                </div>
@@ -586,52 +714,7 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
         )}
       </div>
 
-      {/* Modals */}
-      {isSupplierModalOpen && (
-        <SupplierForm 
-          companyId={companyId}
-          editingSupplier={editingSupplier}
-          onClose={() => {
-            setIsSupplierModalOpen(false);
-            setEditingSupplier(null);
-          }}
-        />
-      )}
-
-      {isPurchaseModalOpen && (
-        <PurchaseOrderForm 
-          companyId={companyId}
-          suppliers={suppliers}
-          insumos={insumos}
-          onClose={() => setIsPurchaseModalOpen(false)}
-        />
-      )}
-
-      {isInsumoModalOpen && (
-        <InsumoFormModal
-          companyId={companyId}
-          editing={null}
-          onClose={() => setIsInsumoModalOpen(false)}
-          onSave={async (data) => {
-            try {
-              await addInsumo(data);
-              setIsInsumoModalOpen(false);
-            } catch (err) {
-              console.error("Error adding insumo: ", err);
-              orchestrator.dispatchEvent({
-      type: 'FEEDBACK',
-      message: "Erro ao cadastrar insumo. Tente novamente.",
-      priority: 'HIGH',
-      customerName: '',
-      productName: '',
-      companyId: companyId,
-      data: { success: false, title: 'Erro' }
-    });
-            }
-          }}
-        />
-      )}
-
+      {/* Consultation Modal */}
       {activePurchase && (
         <div className="fixed inset-0 bg-black/50 z-[200] flex items-center justify-center p-4 backdrop-blur-sm">
           <div className="bg-white rounded-3xl w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">

@@ -3,6 +3,8 @@ import { Plus, User, Shield, CheckCircle2, XCircle, Search, Edit2 } from "lucide
 import { collection, query, getDocs, doc, setDoc, deleteDoc, updateDoc } from "firebase/firestore";
 import { db } from "../../lib/firebase";
 import { AdminUser, UserRole } from "../../types";
+import { AdminFormPageShell } from "./AdminFormPageShell";
+import { appToast } from "../AppDialogProvider";
 
 export const UsersTab: React.FC = () => {
   const [users, setUsers] = useState<AdminUser[]>([]);
@@ -55,10 +57,11 @@ export const UsersTab: React.FC = () => {
         });
       }
       setIsModalOpen(false);
+      appToast("Usuário salvo com sucesso.", "success");
       fetchUsers();
     } catch (error) {
       console.error("Error saving user:", error);
-      alert("Erro ao salvar usuário");
+      appToast("Erro ao salvar usuário.", "error");
     }
   };
 
@@ -84,6 +87,88 @@ export const UsersTab: React.FC = () => {
     u.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
     u.email.toLowerCase().includes(searchTerm.toLowerCase())
   );
+
+  if (isModalOpen) {
+    return (
+      <AdminFormPageShell
+        title={editingUser ? "Editar Usuário" : "Novo Usuário"}
+        subtitle="Gerencie os dados e o perfil de acesso ao painel"
+        breadcrumb={editingUser ? "Usuários / Editar Usuário" : "Usuários / Novo Usuário"}
+        onBack={() => setIsModalOpen(false)}
+        icon={<User size={18} />}
+      >
+        <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
+          <form onSubmit={handleSave} className="p-4 sm:p-6 md:p-8 space-y-5">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Nome Completo</label>
+                <input
+                  type="text"
+                  required
+                  value={name}
+                  onChange={e => setName(e.target.value)}
+                  className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-sm outline-none focus:border-pink-500 focus:ring-1 focus:ring-pink-500 transition-all text-slate-800 font-medium"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">E-mail de Acesso (Google)</label>
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  disabled={!!editingUser}
+                  onChange={e => setEmail(e.target.value)}
+                  className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-sm outline-none focus:border-pink-500 focus:ring-1 focus:ring-pink-500 transition-all text-slate-800 font-medium disabled:bg-slate-50 disabled:text-slate-500"
+                />
+                {!editingUser && <p className="text-[10px] text-slate-400">O usuário precisará usar este e-mail do Google para fazer login.</p>}
+              </div>
+
+              <div className="space-y-1.5 md:col-span-2">
+                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Perfil de Acesso</label>
+                <select
+                  value={role}
+                  onChange={e => setRole(e.target.value as UserRole)}
+                  className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-sm outline-none focus:border-pink-500 focus:ring-1 focus:ring-pink-500 transition-all text-slate-800 font-medium"
+                >
+                  <option value="ADMINISTRADOR">Administrador (Acesso Total)</option>
+                  <option value="ATENDIMENTO">Atendimento (Clientes, Pedidos, Orçamentos)</option>
+                  <option value="PRODUCAO">Produção (Pedidos em Produção, Estoque)</option>
+                  <option value="FINANCEIRO">Financeiro (Pagamentos, Relatórios)</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="pt-2">
+              <label className="flex items-center gap-3 cursor-pointer">
+                <div className={`w-10 h-6 rounded-full p-1 transition-colors ${active ? 'bg-emerald-500' : 'bg-slate-300'}`}>
+                  <div className={`w-4 h-4 bg-white rounded-full shadow-sm transition-transform ${active ? 'translate-x-4' : 'translate-x-0'}`} />
+                </div>
+                <span className="text-sm font-bold text-slate-700">Usuário Ativo</span>
+                <input type="checkbox" className="hidden" checked={active} onChange={e => setActive(e.target.checked)} />
+              </label>
+            </div>
+
+            <div className="pt-6 border-t border-slate-100 flex flex-wrap justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setIsModalOpen(false)}
+                className="px-5 py-2.5 text-slate-500 hover:bg-slate-100 rounded-xl text-xs font-bold transition-colors"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="px-6 py-2.5 bg-[#0F2C59] hover:bg-[#091d3d] text-white rounded-xl text-xs font-bold transition-colors shadow-sm"
+              >
+                Salvar Usuário
+              </button>
+            </div>
+          </form>
+        </div>
+      </AdminFormPageShell>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -184,88 +269,6 @@ export const UsersTab: React.FC = () => {
         )}
       </div>
 
-      {isModalOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-            <div className="p-6 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
-              <h3 className="text-lg font-bold text-slate-800">
-                {editingUser ? "Editar Usuário" : "Novo Usuário"}
-              </h3>
-              <button 
-                onClick={() => setIsModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 transition-colors"
-              >
-                <XCircle size={24} />
-              </button>
-            </div>
-            <form onSubmit={handleSave} className="p-6 space-y-5">
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Nome Completo</label>
-                <input
-                  type="text"
-                  required
-                  value={name}
-                  onChange={e => setName(e.target.value)}
-                  className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-sm outline-none focus:border-pink-500 focus:ring-1 focus:ring-pink-500 transition-all text-slate-800 font-medium"
-                />
-              </div>
-              
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">E-mail de Acesso (Google)</label>
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  disabled={!!editingUser}
-                  onChange={e => setEmail(e.target.value)}
-                  className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-sm outline-none focus:border-pink-500 focus:ring-1 focus:ring-pink-500 transition-all text-slate-800 font-medium disabled:bg-slate-50 disabled:text-slate-500"
-                />
-                {!editingUser && <p className="text-[10px] text-slate-400">O usuário precisará usar este e-mail do Google para fazer login.</p>}
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Perfil de Acesso</label>
-                <select
-                  value={role}
-                  onChange={e => setRole(e.target.value as UserRole)}
-                  className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-sm outline-none focus:border-pink-500 focus:ring-1 focus:ring-pink-500 transition-all text-slate-800 font-medium"
-                >
-                  <option value="ADMINISTRADOR">Administrador (Acesso Total)</option>
-                  <option value="ATENDIMENTO">Atendimento (Clientes, Pedidos, Orçamentos)</option>
-                  <option value="PRODUCAO">Produção (Pedidos em Produção, Estoque)</option>
-                  <option value="FINANCEIRO">Financeiro (Pagamentos, Relatórios)</option>
-                </select>
-              </div>
-
-              <div className="pt-2">
-                <label className="flex items-center gap-3 cursor-pointer">
-                  <div className={`w-10 h-6 rounded-full p-1 transition-colors ${active ? 'bg-emerald-500' : 'bg-slate-300'}`}>
-                    <div className={`w-4 h-4 bg-white rounded-full shadow-sm transition-transform ${active ? 'translate-x-4' : 'translate-x-0'}`} />
-                  </div>
-                  <span className="text-sm font-bold text-slate-700">Usuário Ativo</span>
-                  <input type="checkbox" className="hidden" checked={active} onChange={e => setActive(e.target.checked)} />
-                </label>
-              </div>
-
-              <div className="pt-6 flex justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="px-5 py-2.5 text-slate-500 hover:bg-slate-100 rounded-xl text-xs font-bold transition-colors"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  className="px-6 py-2.5 bg-pink-500 hover:bg-pink-600 text-white rounded-xl text-xs font-bold transition-colors shadow-sm"
-                >
-                  Salvar Usuário
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

@@ -47,7 +47,7 @@ interface AdminOrchestratorContextType {
 const AdminOrchestratorContext = createContext<AdminOrchestratorContextType | undefined>(undefined);
 
 export const AdminOrchestratorProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { isAdmin } = useAuth();
+  const { isAdmin, firebaseUser, isTempTestSession } = useAuth();
   
   // State variables
   const [hoverActive, setHoverActiveState] = useState(false);
@@ -196,9 +196,15 @@ export const AdminOrchestratorProvider: React.FC<{ children: React.ReactNode }> 
     let unsubscribeSales = () => {};
     let simulationInterval: NodeJS.Timeout | null = null;
 
-    if (!isAdmin) {
-      console.log('[Orchestrator] User is not Admin. Firestore live feed subscription is blocked.');
+    if (!isAdmin || !firebaseUser) {
+      console.log('[Orchestrator] User is not Firebase Admin. Firestore live feed subscription is blocked.');
       setFirestoreStatus('blocked');
+      return;
+    }
+
+    // [TEMPORÁRIO PARA TESTE] Evita permission-denied no listener de pedidos durante testes locais sem auth Google
+    if (isTempTestSession && import.meta.env.DEV) {
+      setFirestoreStatus('connected');
       return;
     }
 
@@ -248,7 +254,7 @@ export const AdminOrchestratorProvider: React.FC<{ children: React.ReactNode }> 
       unsubscribeSales();
       if (simulationInterval) clearInterval(simulationInterval);
     };
-  }, [isAdmin, performanceMode]);
+  }, [isAdmin, firebaseUser, performanceMode]);
 
   // Expose context properties
   const value = useMemo(() => ({

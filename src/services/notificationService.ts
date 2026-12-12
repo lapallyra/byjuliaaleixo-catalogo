@@ -1,4 +1,5 @@
 import { AppConfig, CartItem, CheckoutData } from '../types';
+import { buildWhatsappUrl, normalizeWhatsappLinkDigits } from '../lib/whatsapp';
 
 export const sendNotifications = async (
   config: AppConfig,
@@ -46,10 +47,7 @@ export const sendNotifications = async (
     ? `Pagamento via PIX Parcelado (${checkoutData.installments}x)`
     : `Pagamento em Dinheiro${checkoutData.needsChange === 'SIM' ? ` (Troco para R$ ${checkoutData.changeAmount})` : ''}`;
 
-  let phoneNumber = (config.whatsapp_number || "5544999999999").replace(/\D/g, "");
-  if (phoneNumber.length === 11 && phoneNumber.startsWith("44")) {
-    phoneNumber = "55" + phoneNumber;
-  }
+  const phoneNumber = normalizeWhatsappLinkDigits(config.whatsapp_number);
 
   const message = `Olá, vim pelo Catálogo ${selectedCompany.toUpperCase()} e gostaria de finalizar meu pedido:\n\n` +
     `DETALHES DO PEDIDO\n` +
@@ -58,7 +56,7 @@ export const sendNotifications = async (
     `Nome: ${checkoutData.name}\n` +
     `Contato: ${checkoutData.contact}\n\n` +
     `PRODUTOS\n${itemsSummary}\n` +
-    (checkoutData.roulettePrize || checkoutData.wonPrize ? `🎁 Brinde ganho na roleta: ${checkoutData.roulettePrize || checkoutData.wonPrize}\n` : '') +
+    (checkoutData.roulettePrize || checkoutData.wonPrize ? `🎁 Brinde Cards Surpresa: ${checkoutData.roulettePrize || checkoutData.wonPrize}\n` : '') +
     `\nTOTAL DO PEDIDO: R$ ${total.toFixed(2)}\n\n` +
     `FORMA DE ENTREGA\n${deliveryInfo}\n\n` +
     `FORMA DE PAGAMENTO\n${paymentInfo}\n\n` +
@@ -69,6 +67,6 @@ export const sendNotifications = async (
   console.log('✅ Notification ready for WhatsApp:', phoneNumber);
 
   // Return WhatsApp URL for the client to open
-  const waUrl = `https://wa.me/${phoneNumber}?text=${encodeURIComponent(message)}`;
+  const waUrl = buildWhatsappUrl(config.whatsapp_number, message);
   return waUrl;
 };

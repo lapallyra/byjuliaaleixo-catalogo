@@ -201,15 +201,15 @@ export const ColecoesView: React.FC<ColecoesViewProps> = ({ allProducts = [] }) 
   );
 
   return (
-    <div className="bg-[#FAF8F5] min-h-screen text-[#1B2537] font-sans selection:bg-[#FAF0DC] selection:text-[#0F2C59] py-8 sm:py-12 select-none overflow-x-hidden relative">
+    <div className="bg-[#FAF8F5] min-h-screen text-[#1B2537] font-sans selection:bg-[#FAF0DC] selection:text-[#0F2C59] pt-14 pb-8 sm:py-12 select-none overflow-x-clip relative">
       {/* BACKGROUND GRAPHICS */}
       <div className="absolute top-0 left-0 w-full h-[400px] bg-gradient-to-b from-[#F3ECDF]/60 to-transparent pointer-events-none -z-10" />
       
       <div className="w-full px-2 sm:px-3">
         
         {/* HEADER */}
-        <div className="text-center mb-12 sm:mb-16">
-          <h1 className="whitespace-nowrap overflow-visible font-mea-culpa text-[clamp(2rem,4.5vw,3.75rem)] text-[#0F2C59] mb-3 leading-[1.42] py-1.5 px-1.5">
+        <div className="text-center mb-10 sm:mb-16">
+          <h1 className="whitespace-nowrap overflow-visible font-mea-culpa text-[clamp(1.65rem,5.5vw,3.75rem)] text-[#0F2C59] mb-3 leading-[1.42] py-1.5 px-1.5">
             Coleções por Ateliê
           </h1>
           <p className="text-xs sm:text-sm font-semibold uppercase tracking-widest text-[#D4AF37]">
@@ -250,7 +250,7 @@ export const ColecoesView: React.FC<ColecoesViewProps> = ({ allProducts = [] }) 
         {/* CUTE SEPARATOR */}
         <div className="text-center mt-12">
           <HeartDivider />
-          <p className="font-cursive text-3xl text-[#6d5443] mt-4 mb-2 leading-[1.42] py-1 px-2 overflow-visible">
+          <p className="font-cursive text-2xl sm:text-3xl text-[#6d5443] mt-4 mb-2 leading-[1.42] py-1 px-2 overflow-visible">
             Cada coleção é um pedaço de sentimento costurado e criado à mão.
           </p>
           <p className="text-[10px] text-gray-500 uppercase tracking-widest font-bold">

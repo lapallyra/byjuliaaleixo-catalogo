@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { Plus, Trash2, Edit2, Check, X } from "lucide-react";
+import { appConfirm, appToast } from "../AppDialogProvider";
 
 interface ListItem {
   id: string;
@@ -53,8 +54,11 @@ export const DynamicPricingList: React.FC<DynamicPricingListProps> = ({
     setShowNewCatInput(false);
   };
 
-  const handleRemove = (id: string) => {
-    onChange(items.filter((i) => i.id !== id));
+  const handleRemove = async (id: string) => {
+    if (await appConfirm({ title: "Excluir item", message: "Deseja excluir este item de precificação?", danger: true, confirmText: "Excluir" })) {
+      onChange(items.filter((i) => i.id !== id));
+      appToast("Item removido.", "info");
+    }
   };
 
   const handleUpdate = (id: string, newName: string, newValue: number) => {
@@ -143,16 +147,18 @@ export const DynamicPricingList: React.FC<DynamicPricingListProps> = ({
                     {!isPercentage && "R$"} {item.value.toFixed(2)}{" "}
                     {isPercentage && "%"}
                   </div>
-                  <div className="flex flex-wrap items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <div className="flex flex-wrap items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
                     <button
+                      type="button"
                       onClick={() => setEditingId(item.id)}
                       className="flex items-center gap-1.5 px-3 py-1.5 text-[#D1CACA] hover:text-lilac hover:bg-lilac/5 rounded-lg transition-all text-[9px] font-black uppercase tracking-widest"
                     >
                       <Edit2 size={14} /> Editar
                     </button>
                     <button
+                      type="button"
                       onClick={() => handleRemove(item.id)}
-                      className="flex items-center gap-1.5 px-3 py-1.5 text-[#D1CACA] hover:text-slate-9000 hover:bg-slate-50 rounded-lg transition-all text-[9px] font-black uppercase tracking-widest"
+                      className="flex items-center gap-1.5 px-3 py-1.5 text-rose-400 sm:text-[#D1CACA] hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all text-[9px] font-black uppercase tracking-widest"
                     >
                       <Trash2 size={14} /> Excluir
                     </button>

@@ -140,30 +140,30 @@ export const ProductCard: React.FC<ProductCardProps> = ({
         </div>
                 
         {/* MEIO: Fundo Botânico Champanhe, Preço Serifado e Botões */}
-        <div className="flex-1 relative bg-[#FCF9F3] flex flex-col items-center justify-center px-2 py-3 sm:px-3 sm:py-3.5 overflow-hidden border-t border-[#ECE4D6]/80">
+        <div className="flex-1 relative bg-[#FCF9F3] flex flex-col items-center justify-center px-1.5 py-2.5 sm:px-3 sm:py-3.5 overflow-hidden border-t border-[#ECE4D6]/80">
           {/* Ramos Botânicos Sutis nos 4 Cantos */}
-          <CornerBotanicalLeaf className="absolute -top-1 -left-1 w-9 h-9 sm:w-11 sm:h-11" />
-          <CornerBotanicalLeaf className="absolute -top-1 -right-1 w-9 h-9 sm:w-11 sm:h-11 -scale-x-100" />
-          <CornerBotanicalLeaf className="absolute -bottom-1 -left-1 w-9 h-9 sm:w-11 sm:h-11 -scale-y-100" />
-          <CornerBotanicalLeaf className="absolute -bottom-1 -right-1 w-9 h-9 sm:w-11 sm:h-11 scale-[-1]" />
+          <CornerBotanicalLeaf className="absolute -top-1 -left-1 w-8 h-8 sm:w-11 sm:h-11" />
+          <CornerBotanicalLeaf className="absolute -top-1 -right-1 w-8 h-8 sm:w-11 sm:h-11 -scale-x-100" />
+          <CornerBotanicalLeaf className="absolute -bottom-1 -left-1 w-8 h-8 sm:w-11 sm:h-11 -scale-y-100" />
+          <CornerBotanicalLeaf className="absolute -bottom-1 -right-1 w-8 h-8 sm:w-11 sm:h-11 scale-[-1]" />
 
           <div className="relative z-10 flex flex-col items-center text-center w-full">
-            <span className="text-[8px] sm:text-[9px] font-semibold uppercase tracking-[0.2em] text-[#4E3F2E]/90 leading-none mb-1">
+            <span className="text-[7.5px] sm:text-[9px] font-semibold uppercase tracking-[0.16em] sm:tracking-[0.2em] text-[#4E3F2E]/90 leading-none mb-1">
               Por apenas
             </span>
 
             {product.original_price > displayPrice && (
-              <span className="text-[9.5px] sm:text-[10px] text-[#8C7D6B] line-through font-medium leading-none mb-0.5 tabular-nums">
+              <span className="text-[9px] sm:text-[10px] text-[#8C7D6B] line-through font-medium leading-none mb-0.5 tabular-nums">
                 {formatCurrency(product.original_price)}
               </span>
             )}
 
-            <span className="font-serif font-bold text-lg sm:text-xl lg:text-2xl text-[#A88334] tracking-tight leading-none tabular-nums">
+            <span className="font-serif font-bold text-base sm:text-xl lg:text-2xl text-[#A88334] tracking-tight leading-none tabular-nums">
               {formatCurrency(displayPrice)}
             </span>
 
             {displayPrice > 0 && (
-              <span className="text-[9.5px] sm:text-[10.5px] font-medium text-[#1B2537]/85 mt-1 mb-2 tabular-nums whitespace-nowrap">
+              <span className="text-[8.5px] sm:text-[10.5px] font-medium text-[#1B2537]/85 mt-1 mb-2 tabular-nums whitespace-nowrap">
                 ou 10x de {formatCurrency(installmentValue)}
               </span>
             )}
@@ -182,7 +182,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                   setIsDrawerOpen(true);
                 }
               }}
-              className={`w-full max-w-[156px] py-1.5 px-3 rounded-full border-[1.5px] text-[9.5px] sm:text-[10.5px] font-bold uppercase tracking-[0.14em] inline-flex items-center justify-center gap-1.5 transition-all duration-200 active:scale-95 cursor-pointer ${
+              className={`w-full max-w-[156px] py-1.5 px-2 sm:px-3 rounded-full border-[1.5px] text-[9px] sm:text-[10.5px] font-bold uppercase tracking-[0.12em] sm:tracking-[0.14em] inline-flex items-center justify-center gap-1 sm:gap-1.5 transition-all duration-200 active:scale-95 cursor-pointer ${
                 addedCart
                   ? 'bg-emerald-600 border-emerald-600 text-white'
                   : 'bg-white/95 hover:bg-[#0F2C59] text-[#111D33] hover:text-[#FAF8F5] border-[#111D33] hover:border-[#0F2C59]'
@@ -190,12 +190,12 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             >
               {addedCart ? (
                 <>
-                  <Check size={12} strokeWidth={2.2} />
+                  <Check size={11} strokeWidth={2.2} />
                   <span>No Carrinho</span>
                 </>
               ) : (
                 <>
-                  <ShoppingCart size={12} strokeWidth={1.75} />
+                  <ShoppingCart size={11} strokeWidth={1.75} />
                   <span>Comprar</span>
                 </>
               )}
@@ -214,11 +214,11 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                     setTimeout(() => setAddedFavorite(false), 1800);
                   }
                 }}
-                className="flex-1 sm:flex-initial px-1.5 sm:px-2.5 py-1 rounded-full bg-white/90 hover:bg-rose-50/70 text-[#1B2537] border border-[#D8CEBE] hover:border-[#C5A467] inline-flex items-center justify-center gap-1 text-[9px] sm:text-[9.5px] font-medium transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                className="min-w-0 flex-1 sm:flex-initial px-1 sm:px-2.5 py-1 rounded-full bg-white/90 hover:bg-rose-50/70 text-[#1B2537] border border-[#D8CEBE] hover:border-[#C5A467] inline-flex items-center justify-center gap-0.5 sm:gap-1 text-[8.5px] sm:text-[9.5px] font-medium transition-all active:scale-95 cursor-pointer whitespace-nowrap"
                 title="Favoritar"
               >
-                <Heart size={10} strokeWidth={1.75} className={addedFavorite ? 'text-rose-500 fill-rose-500' : 'text-[#1B2537]'} />
-                <span>Favorito</span>
+                <Heart size={9} strokeWidth={1.75} className={`shrink-0 ${addedFavorite ? 'text-rose-500 fill-rose-500' : 'text-[#1B2537]'}`} />
+                <span className="truncate">Favorito</span>
               </button>
 
               <button
@@ -234,23 +234,23 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                     setIsDrawerOpen(true);
                   }
                 }}
-                className="flex-1 sm:flex-initial px-1.5 sm:px-2.5 py-1 rounded-full bg-white/90 hover:bg-[#FAF0DC]/70 text-[#1B2537] border border-[#D8CEBE] hover:border-[#C5A467] inline-flex items-center justify-center gap-1 text-[9px] sm:text-[9.5px] font-medium transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                className="min-w-0 flex-1 sm:flex-initial px-1 sm:px-2.5 py-1 rounded-full bg-white/90 hover:bg-[#FAF0DC]/70 text-[#1B2537] border border-[#D8CEBE] hover:border-[#C5A467] inline-flex items-center justify-center gap-0.5 sm:gap-1 text-[8.5px] sm:text-[9.5px] font-medium transition-all active:scale-95 cursor-pointer whitespace-nowrap"
                 title="Adicionar à lista de presentes"
               >
                 {addedGift ? (
-                  <Check size={10} className="text-emerald-600" />
+                  <Check size={9} className="text-emerald-600 shrink-0" />
                 ) : (
-                  <Gift size={10} strokeWidth={1.75} className="text-[#1B2537]" />
+                  <Gift size={9} strokeWidth={1.75} className="text-[#1B2537] shrink-0" />
                 )}
-                <span>Presente</span>
+                <span className="truncate">Presente</span>
               </button>
             </div>
           </div>
         </div>
 
         {/* FAIXA INFERIOR: Nome do Produto em Caixa Alta */}
-        <div className="w-full py-2 sm:py-2.5 px-2.5 sm:px-3 bg-[#EFE9DC] border-t border-[#E1D8C7] transition-colors duration-300 group-hover:bg-[#0F2C59] group-hover:border-[#0F2C59]">
-          <h3 className="text-[9.5px] sm:text-[10.5px] font-bold uppercase tracking-[0.12em] sm:tracking-[0.16em] text-[#111D33] truncate text-center transition-colors duration-300 group-hover:text-[#FAF8F5]">
+        <div className="w-full py-2 sm:py-2.5 px-2 sm:px-3 bg-[#EFE9DC] border-t border-[#E1D8C7] transition-colors duration-300 group-hover:bg-[#0F2C59] group-hover:border-[#0F2C59]">
+          <h3 className="text-[9px] sm:text-[10.5px] font-bold uppercase tracking-[0.08em] sm:tracking-[0.16em] text-[#111D33] truncate text-center transition-colors duration-300 group-hover:text-[#FAF8F5]">
             {product.product_name}
           </h3>
         </div>

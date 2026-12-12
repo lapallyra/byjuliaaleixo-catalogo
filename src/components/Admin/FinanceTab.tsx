@@ -43,6 +43,7 @@ import {
   ResponsiveContainer,
   Legend,
 } from "recharts";
+import { appConfirm, appToast } from "../AppDialogProvider";
 import { Order, Product, Componente, CompanyId, FinanceEntry, AuditLog } from "../../types";
 import { formatCurrency } from "../../lib/currencyUtils";
 import { calculateProductCost } from "../../lib/finance";
@@ -56,6 +57,7 @@ import {
   updateOrder,
   subscribeToAuditLogs,
 } from "../../services/firebaseService";
+import { AdminFormPageShell } from "./AdminFormPageShell";
 
 interface FinanceTabProps {
   auditLogs: AuditLog[];
@@ -579,9 +581,10 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
 
   // Delete manual entry action
   const handleDeleteEntry = async (id: string) => {
-    if (confirm("Deseja realmente excluir este lançamento financeiro?")) {
+    if (await appConfirm({ title: "Excluir lançamento", message: "Deseja realmente excluir este lançamento financeiro?", danger: true, confirmText: "Excluir" })) {
       await deleteFinanceEntry(id, companyId);
       setSelectedItem(null);
+      appToast("Lançamento financeiro excluído.", "success");
     }
   };
 
@@ -694,6 +697,172 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
       return true;
     });
   }, [unifiedTransactions, dateFilter, customStartDate, customEndDate, typeFilter, statusFilter, originFilter, searchQuery]);
+
+  if (isNewEntryOpen) {
+    return (
+      <AdminFormPageShell
+        title="Novo Lançamento Financeiro"
+        subtitle="Registrar receita ou despesa manual no fluxo de caixa"
+        breadcrumb="Financeiro / Novo Lançamento"
+        onBack={() => setIsNewEntryOpen(false)}
+        icon={<DollarSign size={18} />}
+      >
+        <div className="bg-white w-full rounded-2xl sm:rounded-3xl p-4 sm:p-6 md:p-8 shadow-sm border border-slate-200 space-y-6">
+          <div className="space-y-4">
+            {/* Type selector */}
+            <div className="grid grid-cols-2 gap-2 bg-slate-100 p-1.5 rounded-2xl max-w-md">
+              <button
+                type="button"
+                onClick={() => {
+                  setNewEntryType("revenue");
+                  setNewEntryCategory("Venda de Produto");
+                }}
+                className={`py-2.5 text-xs font-black rounded-xl transition-all ${
+                  newEntryType === "revenue" ? "bg-white text-slate-950 shadow-sm border border-slate-200/40" : "text-slate-500"
+                }`}
+              >
+                Receita
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setNewEntryType("expense");
+                  setNewEntryCategory("Compra de Insumos");
+                }}
+                className={`py-2.5 text-xs font-black rounded-xl transition-all ${
+                  newEntryType === "expense" ? "bg-white text-slate-950 shadow-sm border border-slate-200/40" : "text-slate-500"
+                }`}
+              >
+                Despesa
+              </button>
+            </div>
+
+            {/* Description */}
+            <div className="space-y-1.5">
+              <label className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Descrição</label>
+              <input
+                type="text"
+                placeholder="Ex: Compra de embalagens, Aluguel"
+                value={newEntryDesc}
+                onChange={(e) => setNewEntryDesc(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs font-semibold outline-none focus:bg-white focus:border-slate-850 focus:ring-2 focus:ring-slate-100 transition-all text-slate-800 shadow-inner"
+              />
+            </div>
+
+            {/* Value & Category */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Valor (R$)</label>
+                <input
+                  type="text"
+                  placeholder="0,00"
+                  value={newEntryValue}
+                  onChange={(e) => setNewEntryValue(e.target.value)}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs font-semibold outline-none focus:bg-white focus:border-slate-850 focus:ring-2 focus:ring-slate-100 transition-all text-slate-800 shadow-inner"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Categoria</label>
+                <select
+                  value={newEntryCategory}
+                  onChange={(e) => setNewEntryCategory(e.target.value)}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs font-semibold outline-none focus:bg-white focus:border-slate-850 focus:ring-2 focus:ring-slate-100 transition-all text-slate-700 shadow-inner"
+                >
+                  {newEntryType === "revenue" ? (
+                    <>
+                      <option value="Venda de Produto">Venda de Produto</option>
+                      <option value="Investimento">Investimento</option>
+                      <option value="Ajuste de Caixa">Ajuste de Caixa</option>
+                      <option value="Outro">Outro</option>
+                    </>
+                  ) : (
+                    <>
+                      <option value="Compra de Insumos">Compra de Insumos</option>
+                      <option value="Marketing/Anúncios">Marketing/Anúncios</option>
+                      <option value="Manutenção/Serviços">Manutenção/Serviços</option>
+                      <option value="Salários/Pró-labore">Salários/Pró-labore</option>
+                      <option value="Impostos">Impostos</option>
+                      <option value="Outro">Outro</option>
+                    </>
+                  )}
+                </select>
+              </div>
+            </div>
+
+            {/* Date & Payment Method */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Data</label>
+                <input
+                  type="date"
+                  value={newEntryDate}
+                  onChange={(e) => setNewEntryDate(e.target.value)}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs font-semibold outline-none focus:bg-white focus:border-slate-850 focus:ring-2 focus:ring-slate-100 transition-all text-slate-800 shadow-inner"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Forma de pagamento</label>
+                <select
+                  value={newEntryPaymentMethod}
+                  onChange={(e) => setNewEntryPaymentMethod(e.target.value)}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs font-semibold outline-none focus:bg-white focus:border-slate-850 focus:ring-2 focus:ring-slate-100 transition-all text-slate-700 shadow-inner"
+                >
+                  <option value="pix">PIX</option>
+                  <option value="dinheiro">Dinheiro</option>
+                  <option value="credito">Cartão de Crédito</option>
+                  <option value="debito">Cartão de Débito</option>
+                  <option value="transferencia">Transferência</option>
+                  <option value="boleto">Boleto</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Status */}
+            <div className="space-y-1.5">
+              <label className="text-[10px] font-black text-slate-400 uppercase tracking-wider block">Status</label>
+              <div className="flex flex-wrap gap-4">
+                <label className="flex items-center gap-2 cursor-pointer font-bold text-xs text-slate-700">
+                  <input
+                    type="radio"
+                    checked={newEntryStatus === "paid"}
+                    onChange={() => setNewEntryStatus("paid")}
+                    className="w-4 h-4 text-slate-900 focus:ring-slate-900 border-slate-200"
+                  />
+                  Conciliado (Pago/Recebido)
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer font-bold text-xs text-slate-700">
+                  <input
+                    type="radio"
+                    checked={newEntryStatus === "pending"}
+                    onChange={() => setNewEntryStatus("pending")}
+                    className="w-4 h-4 text-slate-900 focus:ring-slate-900 border-slate-200"
+                  />
+                  Pendente
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap justify-end gap-3 border-t border-slate-100 pt-5">
+            <button
+              type="button"
+              onClick={() => setIsNewEntryOpen(false)}
+              className="px-6 py-3 bg-slate-100 text-slate-800 rounded-xl font-bold text-xs hover:bg-slate-200 transition-colors cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={handleCreateManualEntry}
+              className="px-8 py-3 bg-[#0F2C59] text-white rounded-xl font-bold text-xs hover:bg-[#091d3d] transition-colors cursor-pointer"
+            >
+              Salvar Lançamento
+            </button>
+          </div>
+        </div>
+      </AdminFormPageShell>
+    );
+  }
 
   return (
     <div className="space-y-8 pb-24 animate-in fade-in duration-200">
@@ -1651,171 +1820,6 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
                   </div>
                 </div>
               </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL: REGISTRAR NOVO LANÇAMENTO (MANUAL REVENUE/EXPENSE) */}
-      {isNewEntryOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white w-full max-w-md rounded-3xl p-6 shadow-2xl border border-slate-200 animate-in zoom-in-95 duration-200">
-            <div className="flex justify-between items-center mb-6 border-b border-slate-100 pb-3">
-              <h3 className="text-sm font-black text-slate-900 uppercase tracking-wider">Novo Lançamento Financeiro</h3>
-              <button
-                onClick={() => setIsNewEntryOpen(false)}
-                className="text-slate-400 hover:text-slate-900 transition-colors p-1"
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <div className="space-y-4">
-              {/* Type selector */}
-              <div className="grid grid-cols-2 gap-2 bg-slate-100 p-1.5 rounded-2xl">
-                <button
-                  onClick={() => {
-                    setNewEntryType("revenue");
-                    setNewEntryCategory("Venda de Produto");
-                  }}
-                  className={`py-2 text-xs font-black rounded-xl transition-all ${
-                    newEntryType === "revenue" ? "bg-white text-slate-950 shadow-sm border border-slate-200/40" : "text-slate-500"
-                  }`}
-                >
-                  Receita
-                </button>
-                <button
-                  onClick={() => {
-                    setNewEntryType("expense");
-                    setNewEntryCategory("Compra de Insumos");
-                  }}
-                  className={`py-2 text-xs font-black rounded-xl transition-all ${
-                    newEntryType === "expense" ? "bg-white text-slate-950 shadow-sm border border-slate-200/40" : "text-slate-500"
-                  }`}
-                >
-                  Despesa
-                </button>
-              </div>
-
-              {/* Description */}
-              <div className="space-y-1.5">
-                <label className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Descrição</label>
-                <input
-                  type="text"
-                  placeholder="Ex: Compra de embalagens, Aluguel"
-                  value={newEntryDesc}
-                  onChange={(e) => setNewEntryDesc(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs font-semibold outline-none focus:bg-white focus:border-slate-850 focus:ring-2 focus:ring-slate-100 transition-all text-slate-800 shadow-inner"
-                />
-              </div>
-
-              {/* Value & Category */}
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Valor (R$)</label>
-                  <input
-                    type="text"
-                    placeholder="0,00"
-                    value={newEntryValue}
-                    onChange={(e) => setNewEntryValue(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs font-semibold outline-none focus:bg-white focus:border-slate-850 focus:ring-2 focus:ring-slate-100 transition-all text-slate-800 shadow-inner"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Categoria</label>
-                  <select
-                    value={newEntryCategory}
-                    onChange={(e) => setNewEntryCategory(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs font-semibold outline-none focus:bg-white focus:border-slate-850 focus:ring-2 focus:ring-slate-100 transition-all text-slate-700 shadow-inner"
-                  >
-                    {newEntryType === "revenue" ? (
-                      <>
-                        <option value="Venda de Produto">Venda de Produto</option>
-                        <option value="Investimento">Investimento</option>
-                        <option value="Ajuste de Caixa">Ajuste de Caixa</option>
-                        <option value="Outro">Outro</option>
-                      </>
-                    ) : (
-                      <>
-                        <option value="Compra de Insumos">Compra de Insumos</option>
-                        <option value="Marketing/Anúncios">Marketing/Anúncios</option>
-                        <option value="Manutenção/Serviços">Manutenção/Serviços</option>
-                        <option value="Salários/Pró-labore">Salários/Pró-labore</option>
-                        <option value="Impostos">Impostos</option>
-                        <option value="Outro">Outro</option>
-                      </>
-                    )}
-                  </select>
-                </div>
-              </div>
-
-              {/* Date & Payment Method */}
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Data</label>
-                  <input
-                    type="date"
-                    value={newEntryDate}
-                    onChange={(e) => setNewEntryDate(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs font-semibold outline-none focus:bg-white focus:border-slate-850 focus:ring-2 focus:ring-slate-100 transition-all text-slate-800 shadow-inner"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Forma de pagamento</label>
-                  <select
-                    value={newEntryPaymentMethod}
-                    onChange={(e) => setNewEntryPaymentMethod(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs font-semibold outline-none focus:bg-white focus:border-slate-850 focus:ring-2 focus:ring-slate-100 transition-all text-slate-700 shadow-inner"
-                  >
-                    <option value="pix">PIX</option>
-                    <option value="dinheiro">Dinheiro</option>
-                    <option value="credito">Cartão de Crédito</option>
-                    <option value="debito">Cartão de Débito</option>
-                    <option value="transferencia">Transferência</option>
-                    <option value="boleto">Boleto</option>
-                  </select>
-                </div>
-              </div>
-
-              {/* Status */}
-              <div className="space-y-1.5">
-                <label className="text-[10px] font-black text-slate-400 uppercase tracking-wider block">Status</label>
-                <div className="flex gap-4">
-                  <label className="flex items-center gap-2 cursor-pointer font-bold text-xs text-slate-700">
-                    <input
-                      type="radio"
-                      checked={newEntryStatus === "paid"}
-                      onChange={() => setNewEntryStatus("paid")}
-                      className="w-4 h-4 text-slate-900 focus:ring-slate-900 border-slate-200"
-                    />
-                    Conciliado (Pago/Recebido)
-                  </label>
-                  <label className="flex items-center gap-2 cursor-pointer font-bold text-xs text-slate-700">
-                    <input
-                      type="radio"
-                      checked={newEntryStatus === "pending"}
-                      onChange={() => setNewEntryStatus("pending")}
-                      className="w-4 h-4 text-slate-900 focus:ring-slate-900 border-slate-200"
-                    />
-                    Pendente
-                  </label>
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-8 flex gap-3 border-t border-slate-100 pt-4">
-              <button
-                onClick={() => setIsNewEntryOpen(false)}
-                className="flex-1 py-3 bg-slate-100 text-slate-850 rounded-xl font-bold text-xs hover:bg-slate-200 transition-colors cursor-pointer border-b-[2px] border-b-slate-300"
-              >
-                Cancelar
-              </button>
-              <button
-                onClick={handleCreateManualEntry}
-                className="flex-1 py-3 bg-slate-900 text-white rounded-xl font-bold text-xs hover:bg-black transition-colors cursor-pointer border-b-[2px] border-b-slate-955"
-              >
-                Salvar Lançamento
-              </button>
             </div>
           </div>
         </div>

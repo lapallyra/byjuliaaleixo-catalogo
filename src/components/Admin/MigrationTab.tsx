@@ -6,6 +6,7 @@ import { createAuditLog } from "../../services/auditService";
 import { useAuth } from "../AuthProvider";
 import { Customer, Order } from "../../types";
 import { normalizePhone, resolveOrderCustomer } from "../../utils/customerUtils";
+import { appConfirm } from "../AppDialogProvider";
 
 export const MigrationTab: React.FC = () => {
   const { user } = useAuth();
@@ -19,7 +20,7 @@ export const MigrationTab: React.FC = () => {
   };
 
   const handleMigration = async () => {
-    if (!window.confirm("Iniciar migração de pedidos sem customerId?")) return;
+    if (!(await appConfirm({ title: "Iniciar migração", message: "Iniciar migração de pedidos sem customerId?", confirmText: "Iniciar" }))) return;
     setLoading(true);
     setLogs([]);
     

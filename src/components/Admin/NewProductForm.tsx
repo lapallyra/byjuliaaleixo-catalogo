@@ -26,6 +26,7 @@ import { motion, AnimatePresence } from "motion/react";
 
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
 import { ImageUpload } from "./ImageUpload";
+import { AdminFormPageShell } from "./AdminFormPageShell";
 
 interface NewProductFormProps {
   companyId?: CompanyId;
@@ -34,6 +35,7 @@ interface NewProductFormProps {
   onClose: () => void;
   existingProducts: Product[];
   editingProduct?: Partial<Product> | null;
+  isPage?: boolean;
 }
 
 export const NewProductForm: React.FC<NewProductFormProps> = ({ 
@@ -42,7 +44,8 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
   onSave, 
   onClose,
   existingProducts,
-  editingProduct
+  editingProduct,
+  isPage = false
 }) => {
   const orchestrator = useAdminOrchestrator();
   const [activeSection, setActiveSection] = useState<number>(1);
@@ -207,52 +210,31 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
     { id: 4, label: "Informações Adicionais", icon: <Info size={14} /> }
   ];
 
-  return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[160] flex items-center justify-center p-4 animate-in fade-in duration-300">
-      <motion.div 
-        initial={{ scale: 0.95, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        className="bg-[#F5F5F7] rounded-[2.5rem] w-full max-w-4xl shadow-3d-deep overflow-hidden flex flex-col max-h-[90vh] border border-[#E5E5EA] elevated-3d"
-      >
-        {/* Header */}
-        <div className="px-8 py-6 bg-white border-b border-[#E5E5EA] flex justify-between items-center relative z-10 shadow-3d-soft">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-2xl bg-[#1C1C1E] text-white flex items-center justify-center shadow-3d-soft elevated-3d">
-                <Box size={20} strokeWidth={2.5} />
-              </div>
-              <div>
-                <h2 className="text-base font-black text-[#1C1C1E] uppercase tracking-widest">{editingProduct ? "Editar Produto" : "Novo Produto"}</h2>
-                <p className="text-[10px] font-bold text-[#8E8E93] uppercase tracking-widest mt-1">Configuração Avançada de Item</p>
-              </div>
-            </div>
-            <button onClick={onClose} className="p-2.5 rounded-full hover:bg-[#F5F5F7] text-[#8E8E93] hover:text-[#1C1C1E] transition-all border border-transparent hover:border-[#E5E5EA]">
-              <X size={20} strokeWidth={3} />
-            </button>
-        </div>
-        
-        <div className="flex-1 flex overflow-hidden">
+  const formContent = (
+    <>
+        <div className={`flex-1 flex flex-col md:flex-row ${isPage ? "" : "overflow-hidden"}`}>
           {/* Sidebar Nav */}
-          <div className="w-64 bg-white border-r border-[#E5E5EA] p-6 space-y-2 shrink-0">
+          <div className="w-full md:w-64 bg-white border-b md:border-b-0 md:border-r border-[#E5E5EA] p-3 md:p-6 flex md:flex-col gap-2 overflow-x-auto md:overflow-visible scrollbar-hide shrink-0">
             {sections.map(section => (
               <button
                 key={section.id}
                 type="button"
                 onClick={() => setActiveSection(section.id)}
-                className={`w-full flex items-center justify-between px-4 py-3.5 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all ${
+                className={`flex items-center justify-between px-3.5 py-2.5 md:px-4 md:py-3.5 md:w-full rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all whitespace-nowrap shrink-0 ${
                   activeSection === section.id 
                     ? 'bg-[#1C1C1E] text-white shadow-3d-soft elevated-3d' 
                     : 'text-[#8E8E93] hover:bg-[#F5F5F7] hover:text-[#1C1C1E]'
                 }`}
               >
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2.5 md:gap-3">
                   {section.icon}
                   {section.label}
                 </div>
-                <ChevronRight size={12} className={activeSection === section.id ? "opacity-100" : "opacity-0"} />
+                <ChevronRight size={12} className={`hidden md:block ${activeSection === section.id ? "opacity-100" : "opacity-0"}`} />
               </button>
             ))}
 
-            <div className="mt-10 p-6 bg-[#1C1C1E] rounded-[2rem] text-white space-y-4 shadow-3d-soft elevated-3d">
+            <div className="hidden md:block mt-10 p-6 bg-[#1C1C1E] rounded-[2rem] text-white space-y-4 shadow-3d-soft elevated-3d">
                <div className="flex items-center gap-2 text-indigo-400">
                  <Zap size={14} fill="currentColor" />
                  <span className="text-[9px] font-black uppercase tracking-widest">Resumo Comercial</span>
@@ -269,7 +251,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
           </div>
 
           {/* Form Content */}
-          <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-10 space-y-10 scrollbar-hide">
+          <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 sm:p-6 md:p-10 space-y-8 md:space-y-10 scrollbar-hide">
             <AnimatePresence mode="wait">
               {activeSection === 1 && (
                 <motion.div 
@@ -280,8 +262,8 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                   className="space-y-8"
                 >
                   <h3 className="text-xs font-black text-[#1C1C1E] uppercase tracking-[0.3em] border-b border-[#E5E5EA] pb-3">Identificação do Produto</h3>
-                  <div className="grid grid-cols-2 gap-6">
-                    <div className="col-span-2 space-y-2">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div className="md:col-span-2 space-y-2">
                       <label className="text-[9px] font-black text-[#8E8E93] uppercase tracking-widest ml-1">Imagem do Produto</label>
                       <ImageUpload 
                         label="Upload de Imagem"
@@ -291,7 +273,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                         onRemove={() => setFormData({...formData, image: ""})}
                       />
                     </div>
-                    <div className="col-span-2 space-y-2">
+                    <div className="md:col-span-2 space-y-2">
                       <label className="text-[9px] font-black text-[#8E8E93] uppercase tracking-widest ml-1">Ateliê Responsável *</label>
                       <select
                         value={selectedCompany}
@@ -305,7 +287,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                         <option value="madrinha">Madrinha</option>
                       </select>
                     </div>
-                    <div className="col-span-2 space-y-2">
+                    <div className="md:col-span-2 space-y-2">
                       <label className="text-[9px] font-black text-[#8E8E93] uppercase tracking-widest ml-1">Nome do Produto *</label>
                       <input required value={formData.name} onChange={e => setFormData({...formData, name: e.target.value})} placeholder="Ex: Planner Anual 2024" className="w-full bg-white border border-[#E5E5EA] rounded-2xl p-4 text-xs font-bold text-[#1C1C1E] outline-none focus:border-[#1C1C1E]/20 shadow-inner transition-all"/>
                     </div>
@@ -317,7 +299,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                       <label className="text-[9px] font-black text-[#8E8E93] uppercase tracking-widest ml-1">Categoria *</label>
                       <input required value={formData.category} onChange={e => setFormData({...formData, category: e.target.value})} placeholder="Ex: Papelaria" className="w-full bg-white border border-[#E5E5EA] rounded-2xl p-4 text-xs font-bold text-[#1C1C1E] outline-none focus:border-[#1C1C1E]/20 shadow-inner transition-all"/>
                     </div>
-                    <div className="col-span-2 space-y-2">
+                    <div className="md:col-span-2 space-y-2">
                       <label className="text-[9px] font-black text-[#8E8E93] uppercase tracking-widest ml-1">Tags do Produto (separadas por vírgula)</label>
                       <input 
                         value={formData.tags} 
@@ -342,7 +324,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                   className="space-y-8"
                 >
                   <h3 className="text-xs font-black text-[#1C1C1E] uppercase tracking-[0.3em] border-b border-[#E5E5EA] pb-3">Posicionamento Comercial</h3>
-                  <div className="grid grid-cols-2 gap-8">
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
                     <div className="space-y-6">
                       <div className="space-y-2">
                         <label className="text-[9px] font-black text-[#8E8E93] uppercase tracking-widest ml-1">Preço de Venda (R$)</label>
@@ -491,8 +473,8 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                   className="space-y-8"
                 >
                   <h3 className="text-xs font-black text-[#1C1C1E] uppercase tracking-[0.3em] border-b border-[#E5E5EA] pb-3">Informações de Suporte</h3>
-                  <div className="grid grid-cols-2 gap-6">
-                    <div className="col-span-2 space-y-2">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div className="md:col-span-2 space-y-2">
                       <label className="text-[9px] font-black text-[#8E8E93] uppercase tracking-widest ml-1">Observações Internas</label>
                       <textarea value={formData.description} onChange={e => setFormData({...formData, description: e.target.value})} placeholder="Instruções de embalagem, cuidados especiais..." rows={3} className="w-full bg-white border border-[#E5E5EA] rounded-2xl p-4 text-xs font-bold text-[#1C1C1E] outline-none focus:border-[#1C1C1E]/20 shadow-inner transition-all"/>
                     </div>
@@ -505,7 +487,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                       <input type="number" value={formData.weight} onChange={e => setFormData({...formData, weight: Number(e.target.value)})} className="w-full bg-white border border-[#E5E5EA] rounded-2xl p-4 text-xs font-bold text-[#1C1C1E] outline-none focus:border-[#1C1C1E]/20 shadow-inner transition-all"/>
                     </div>
                     
-                    <div className="col-span-2 p-6 bg-white border border-[#E5E5EA] rounded-[2rem] shadow-3d-soft elevated-3d">
+                    <div className="md:col-span-2 p-6 bg-white border border-[#E5E5EA] rounded-[2rem] shadow-3d-soft elevated-3d">
                        <div className="flex items-center gap-2 mb-6">
                          <Maximize2 size={14} className="text-[#8E8E93]" />
                          <span className="text-[10px] font-black uppercase tracking-widest text-[#1C1C1E]">Dimensões do Produto (cm)</span>
@@ -533,21 +515,21 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="px-10 py-8 bg-white border-t border-[#E5E5EA] flex justify-between items-center relative z-10 shadow-3d-soft">
+        <div className="px-4 sm:px-8 py-4 sm:py-6 bg-white border-t border-[#E5E5EA] flex flex-wrap justify-between items-center gap-3 relative z-10 shadow-3d-soft">
            <button 
              type="button" 
              onClick={onClose}
-             className="px-8 py-4 bg-[#F5F5F7] text-[#8E8E93] rounded-2xl text-[10px] font-black uppercase tracking-widest hover:bg-[#E5E5EA] transition-all"
+             className="px-5 sm:px-7 py-3 bg-[#F5F5F7] text-[#8E8E93] rounded-2xl text-[10px] font-black uppercase tracking-widest hover:bg-[#E5E5EA] transition-all cursor-pointer"
            >
              Descartar
            </button>
 
-           <div className="flex gap-4">
+           <div className="flex flex-wrap gap-2 sm:gap-3">
              {activeSection > 1 && (
                <button 
                  type="button" 
                  onClick={() => setActiveSection(s => s - 1)}
-                 className="px-6 py-4 border border-[#E5E5EA] text-[#1C1C1E] rounded-2xl text-[10px] font-black uppercase tracking-widest hover:bg-[#F5F5F7] transition-all"
+                 className="px-5 py-3 border border-[#E5E5EA] text-[#1C1C1E] rounded-2xl text-[10px] font-black uppercase tracking-widest hover:bg-[#F5F5F7] transition-all cursor-pointer"
                >
                  Anterior
                </button>
@@ -557,7 +539,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                <button 
                  type="button" 
                  onClick={() => setActiveSection(s => s + 1)}
-                 className="px-10 py-4 bg-[#1C1C1E] text-white rounded-2xl text-[10px] font-black uppercase tracking-widest hover:bg-black shadow-3d-soft elevated-3d transition-all flex items-center gap-2"
+                 className="px-6 sm:px-8 py-3 bg-[#1C1C1E] text-white rounded-2xl text-[10px] font-black uppercase tracking-widest hover:bg-black shadow-3d-soft elevated-3d transition-all flex items-center gap-2 cursor-pointer"
                >
                  Próximo Passo <ChevronRight size={14} strokeWidth={3} />
                </button>
@@ -566,13 +548,56 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                  disabled={loading} 
                  type="submit" 
                  onClick={handleSubmit}
-                 className="px-12 py-4 bg-indigo-600 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest hover:bg-indigo-700 shadow-3d-deep elevated-3d transition-all flex items-center gap-2"
+                 className="px-8 sm:px-10 py-3 bg-indigo-600 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest hover:bg-indigo-700 shadow-3d-deep elevated-3d transition-all flex items-center gap-2 cursor-pointer"
                >
                 {loading ? "Processando..." : editingProduct ? "Salvar Alterações" : "Confirmar Cadastro"}
                </button>
              )}
            </div>
         </div>
+    </>
+  );
+
+  if (isPage) {
+    return (
+      <AdminFormPageShell
+        title={editingProduct ? "Editar Produto" : "Novo Produto"}
+        subtitle="Configuração avançada do item e composição de ficha técnica"
+        breadcrumb={`Produtos / ${editingProduct ? "Editar Produto" : "Novo Cadastro"}`}
+        backLabel="Voltar para Produtos"
+        icon={<Box size={18} />}
+        onBack={onClose}
+      >
+        <div className="bg-[#F5F5F7]/60 flex-1 flex flex-col">
+          {formContent}
+        </div>
+      </AdminFormPageShell>
+    );
+  }
+
+  return (
+    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[160] flex items-center justify-center p-2 sm:p-4 animate-in fade-in duration-300">
+      <motion.div 
+        initial={{ scale: 0.95, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        className="bg-[#F5F5F7] rounded-[1.75rem] sm:rounded-[2.5rem] w-full max-w-4xl shadow-3d-deep overflow-hidden flex flex-col max-h-[92vh] border border-[#E5E5EA] elevated-3d"
+      >
+        {/* Header */}
+        <div className="px-5 py-4 sm:px-8 sm:py-6 bg-white border-b border-[#E5E5EA] flex justify-between items-center relative z-10 shadow-3d-soft shrink-0">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-[#1C1C1E] text-white flex items-center justify-center shadow-3d-soft elevated-3d shrink-0">
+                <Box size={20} strokeWidth={2.5} />
+              </div>
+              <div>
+                <h2 className="text-sm sm:text-base font-black text-[#1C1C1E] uppercase tracking-widest">{editingProduct ? "Editar Produto" : "Novo Produto"}</h2>
+                <p className="text-[10px] font-bold text-[#8E8E93] uppercase tracking-widest mt-1">Configuração Avançada de Item</p>
+              </div>
+            </div>
+            <button onClick={onClose} className="p-2.5 rounded-full hover:bg-[#F5F5F7] text-[#8E8E93] hover:text-[#1C1C1E] transition-all border border-transparent hover:border-[#E5E5EA]">
+              <X size={20} strokeWidth={3} />
+            </button>
+        </div>
+        {formContent}
       </motion.div>
     </div>
   );

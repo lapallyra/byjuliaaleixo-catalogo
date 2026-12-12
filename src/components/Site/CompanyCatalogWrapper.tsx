@@ -4,7 +4,6 @@ import { Product, AppConfig, CompanyId, CartItem } from '../../types';
 import { CatalogView } from '../CatalogView';
 import { SuccessOverlay } from '../SuccessOverlay';
 import { checkIsAdminDomain } from '../../lib/utils';
-import { PrizeRouletteModal } from '../PrizeRouletteModal';
 
 export function CompanyCatalogWrapper({ 
   companyId, 

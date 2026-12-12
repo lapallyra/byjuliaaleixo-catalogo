@@ -16,15 +16,15 @@ const FAQItem = ({ question, answer }: { question: string, answer: string }) => 
     <div className="border-b border-[#E8DCC8]/40">
       <button 
         onClick={() => setIsOpen(!isOpen)}
-        className="w-full py-8 flex items-center justify-between text-left group"
+        className="w-full py-5 sm:py-8 flex items-center justify-between gap-3 text-left group"
       >
-        <span className="text-[#3D2E24] font-serif text-lg md:text-xl uppercase tracking-wide transition-colors group-hover:text-[#CCA062]">
+        <span className="text-[#3D2E24] font-serif text-base sm:text-lg md:text-xl uppercase tracking-wide transition-colors group-hover:text-[#CCA062]">
           {question}
         </span>
         <motion.div
           animate={{ rotate: isOpen ? 180 : 0 }}
           transition={{ duration: 0.3 }}
-          className="text-[#CCA062]"
+          className="text-[#CCA062] shrink-0"
         >
           <ChevronDown size={20} />
         </motion.div>
@@ -38,7 +38,7 @@ const FAQItem = ({ question, answer }: { question: string, answer: string }) => 
             transition={{ duration: 0.3, ease: "easeInOut" }}
             className="overflow-hidden"
           >
-            <p className="pb-8 text-[#8E8E93] text-base font-light leading-relaxed max-w-3xl">
+            <p className="pb-5 sm:pb-8 text-[#8E8E93] text-sm sm:text-base font-light leading-relaxed max-w-3xl">
               {answer}
             </p>
           </motion.div>
@@ -110,10 +110,10 @@ export const GiftListHowItWorksView: React.FC = () => {
   ];
 
   return (
-    <div className="bg-[#FCFAF7] min-h-screen font-sans selection:bg-[#E8DCC8] selection:text-[#3A312D] overflow-x-hidden relative">
+    <div className="bg-[#FCFAF7] min-h-screen font-sans selection:bg-[#E8DCC8] selection:text-[#3A312D] overflow-x-clip relative">
       
       {/* 1. HERO SECTION */}
-      <section className="relative h-[85vh] flex items-center justify-center overflow-hidden">
+      <section className="relative min-h-[70vh] sm:h-[85vh] py-16 flex items-center justify-center overflow-hidden">
         <motion.div 
           style={{ opacity: heroOpacity, scale: heroScale }}
           className="absolute inset-0 z-0"
@@ -126,7 +126,7 @@ export const GiftListHowItWorksView: React.FC = () => {
           <div className="absolute inset-0 bg-black/20" />
         </motion.div>
 
-        <div className="relative z-10 text-center px-4 max-w-4xl">
+        <div className="relative z-10 text-center px-3 sm:px-4 max-w-4xl">
           <motion.div
             initial={{ opacity: 0, y: 30 }}
             animate={{ opacity: 1, y: 0 }}
@@ -135,17 +135,17 @@ export const GiftListHowItWorksView: React.FC = () => {
             <span className="inline-block mb-6 text-white/80 uppercase tracking-[0.4em] text-[10px] font-medium bg-black/20 backdrop-blur-md px-4 py-1.5 rounded-full border border-white/10">
               Emoção & Celebração
             </span>
-            <h1 className="text-white font-mea-culpa text-[clamp(2.25rem,5.5vw,5rem)] mb-6 tracking-tight drop-shadow-sm whitespace-nowrap overflow-visible leading-[1.42] py-1.5 px-2">
+            <h1 className="text-white font-mea-culpa text-[clamp(1.85rem,6vw,5rem)] mb-5 sm:mb-6 tracking-tight drop-shadow-sm whitespace-nowrap overflow-visible leading-[1.42] py-1.5 px-2">
               Lista de Presentes
             </h1>
-            <p className="text-white/90 text-lg md:text-xl font-light tracking-wide max-w-2xl mx-auto leading-relaxed mb-12">
+            <p className="text-white/90 text-base md:text-xl font-light tracking-wide max-w-2xl mx-auto leading-relaxed mb-8 sm:mb-12">
               Crie sua lista personalizada, selecione seus produtos favoritos e compartilhe a alegria de presentear com quem você ama.
             </p>
             <motion.button
               whileHover={{ scale: 1.05 }}
               whileTap={{ scale: 0.95 }}
-              onClick={() => navigate('/listapresentes')}
-              className="bg-white text-black px-10 py-4 rounded-full text-xs uppercase tracking-[0.2em] font-bold shadow-xl hover:shadow-2xl transition-all"
+              onClick={() => navigate('/listadepresentes')}
+              className="w-full sm:w-auto bg-white text-black px-8 sm:px-10 py-3.5 sm:py-4 rounded-full text-xs uppercase tracking-[0.2em] font-bold shadow-xl hover:shadow-2xl transition-all"
             >
               Criar minha lista
             </motion.button>
@@ -156,7 +156,7 @@ export const GiftListHowItWorksView: React.FC = () => {
         <motion.div 
           animate={{ y: [0, 10, 0] }}
           transition={{ duration: 2, repeat: Infinity }}
-          className="absolute bottom-10 left-1/2 -translate-x-1/2 text-white/50 flex flex-col items-center gap-2"
+          className="hidden sm:flex absolute bottom-10 left-1/2 -translate-x-1/2 text-white/50 flex-col items-center gap-2"
         >
           <span className="text-[9px] uppercase tracking-[0.3em]">Como funciona</span>
           <div className="w-[1px] h-12 bg-gradient-to-b from-white/50 to-transparent" />
@@ -164,9 +164,9 @@ export const GiftListHowItWorksView: React.FC = () => {
       </section>
 
       {/* 2. COMO FUNCIONA - JORNADA VISUAL */}
-      <section className="py-16 md:py-24 px-2 sm:px-3 w-full bg-[#FAF8F5]">
-        <div className="text-center mb-24 md:mb-32">
-          <h2 className="whitespace-nowrap overflow-visible text-[#0F2C59] font-mea-culpa text-[clamp(1.75rem,4vw,3.5rem)] mb-6 leading-[1.42] py-1 px-1.5">
+      <section className="py-12 md:py-24 px-2 sm:px-3 w-full bg-[#FAF8F5]">
+        <div className="text-center mb-14 sm:mb-24 md:mb-32">
+          <h2 className="whitespace-nowrap overflow-visible text-[#0F2C59] font-mea-culpa text-[clamp(1.55rem,5vw,3.5rem)] mb-6 leading-[1.42] py-1 px-1.5">
             Sua lista em quatro atos
           </h2>
           <div className="w-16 h-[1px] bg-[#D4AF37] mx-auto" />
@@ -176,7 +176,7 @@ export const GiftListHowItWorksView: React.FC = () => {
           {/* Horizontal line connector for desktop */}
           <div className="hidden lg:block absolute left-0 right-0 top-1/2 h-[1px] bg-gradient-to-r from-transparent via-[#CCA062]/30 to-transparent -translate-y-1/2" />
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-16 relative">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10 sm:gap-12 lg:gap-16 relative">
             {steps.map((step, index) => (
               <motion.div 
                 key={step.number}
@@ -209,17 +209,17 @@ export const GiftListHowItWorksView: React.FC = () => {
       </section>
 
       {/* 3. EXPERIÊNCIA DA LISTA */}
-      <section className="bg-white py-20 md:py-28 px-2 sm:px-3 overflow-hidden">
-        <div className="w-full space-y-20 md:space-y-28">
+      <section className="bg-white py-14 md:py-28 px-2 sm:px-3 overflow-hidden">
+        <div className="w-full space-y-14 md:space-y-28">
           
           {/* Block 1 */}
-          <div className="flex flex-col md:flex-row items-center gap-16 md:gap-32">
+          <div className="flex flex-col md:flex-row items-center gap-8 md:gap-16 lg:gap-24">
             <motion.div 
               initial={{ opacity: 0, x: -50 }}
               whileInView={{ opacity: 1, x: 0 }}
               viewport={{ once: true }}
               transition={{ duration: 1 }}
-              className="w-full md:w-1/2 aspect-[4/5] rounded-[2rem] overflow-hidden shadow-2xl"
+              className="w-full md:w-1/2 aspect-[4/3] sm:aspect-[4/5] rounded-3xl sm:rounded-[2rem] overflow-hidden shadow-2xl"
             >
               <img src={EXPERIENCE_IMAGE} alt="Organização da lista" className="w-full h-full object-cover" />
             </motion.div>
@@ -228,24 +228,24 @@ export const GiftListHowItWorksView: React.FC = () => {
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
               transition={{ duration: 0.8, delay: 0.2 }}
-              className="w-full md:w-1/2 space-y-8 min-w-0"
+              className="w-full md:w-1/2 space-y-5 sm:space-y-8 text-center md:text-left min-w-0"
             >
               <span className="text-[#D4AF37] text-[10px] font-bold uppercase tracking-[0.5em]">Curadoria Digital</span>
-              <h2 className="whitespace-nowrap overflow-visible text-[#0F2C59] font-mea-culpa text-[clamp(1.45rem,2.8vw,2.7rem)] leading-[1.42] py-1 px-1.5">Organize seus desejos com elegância</h2>
-              <p className="text-[#1B2537]/75 text-lg font-light leading-relaxed max-w-lg">
+              <h2 className="whitespace-nowrap overflow-visible text-[#0F2C59] font-mea-culpa text-[clamp(1.15rem,4.3vw,2.2rem)] md:text-[clamp(1.35rem,2.4vw,2.7rem)] leading-[1.42] py-1 px-1.5">Organize seus desejos com elegância</h2>
+              <p className="text-[#1B2537]/75 text-sm sm:text-lg font-light leading-relaxed max-w-lg mx-auto md:mx-0">
                 Nossa interface foi pensada para ser tão bela quanto os produtos que você escolhe. Visualize sua lista, organize por prioridade e veja o carinho dos seus convidados se transformar em mimos reais.
               </p>
             </motion.div>
           </div>
 
           {/* Block 2 */}
-          <div className="flex flex-col md:flex-row-reverse items-center gap-16 md:gap-32">
+          <div className="flex flex-col md:flex-row-reverse items-center gap-8 md:gap-16 lg:gap-24">
             <motion.div 
               initial={{ opacity: 0, x: 50 }}
               whileInView={{ opacity: 1, x: 0 }}
               viewport={{ once: true }}
               transition={{ duration: 1 }}
-              className="w-full md:w-1/2 aspect-[4/5] rounded-[2rem] overflow-hidden shadow-2xl"
+              className="w-full md:w-1/2 aspect-[4/3] sm:aspect-[4/5] rounded-3xl sm:rounded-[2rem] overflow-hidden shadow-2xl"
             >
               <img src={CELEBRATION_IMAGE} alt="Compartilhamento e celebração" className="w-full h-full object-cover" />
             </motion.div>
@@ -254,11 +254,11 @@ export const GiftListHowItWorksView: React.FC = () => {
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
               transition={{ duration: 0.8, delay: 0.2 }}
-              className="w-full md:w-1/2 space-y-8 text-center md:text-left min-w-0"
+              className="w-full md:w-1/2 space-y-5 sm:space-y-8 text-center md:text-left min-w-0"
             >
               <span className="text-[#D4AF37] text-[10px] font-bold uppercase tracking-[0.5em]">Conexão Real</span>
-              <h2 className="whitespace-nowrap overflow-visible text-[#0F2C59] font-mea-culpa text-[clamp(1.45rem,2.8vw,2.7rem)] leading-[1.42] py-1 px-1.5">Compartilhe a alegria de presentear</h2>
-              <p className="text-[#1B2537]/75 text-lg font-light leading-relaxed max-w-lg mx-auto md:mx-0">
+              <h2 className="whitespace-nowrap overflow-visible text-[#0F2C59] font-mea-culpa text-[clamp(1.15rem,4.3vw,2.2rem)] md:text-[clamp(1.35rem,2.4vw,2.7rem)] leading-[1.42] py-1 px-1.5">Compartilhe a alegria de presentear</h2>
+              <p className="text-[#1B2537]/75 text-sm sm:text-lg font-light leading-relaxed max-w-lg mx-auto md:mx-0">
                 Facilite a escolha de quem te ama. Seus convidados acessam uma página exclusiva, escolhem os produtos e podem até deixar mensagens personalizadas. Uma ponte de afeto em cada presente.
               </p>
             </motion.div>
@@ -268,16 +268,16 @@ export const GiftListHowItWorksView: React.FC = () => {
       </section>
 
       {/* 4. PERGUNTAS FREQUENTES (FAQ) */}
-      <section className="py-24 md:py-32 px-2 sm:px-3 bg-[#FAF8F5]">
+      <section className="py-14 md:py-28 px-2 sm:px-3 bg-[#FAF8F5]">
         <div className="w-full">
-          <div className="text-center mb-24">
-            <Sparkles className="w-10 h-10 text-[#D4AF37]/40 mx-auto mb-8" />
-            <h2 className="whitespace-nowrap overflow-visible text-[#0F2C59] font-mea-culpa text-[clamp(1.85rem,4vw,3.5rem)] tracking-tight leading-[1.42] py-1 px-1.5">
+          <div className="text-center mb-12 sm:mb-20">
+            <Sparkles className="w-10 h-10 text-[#D4AF37]/40 mx-auto mb-6 sm:mb-8" />
+            <h2 className="whitespace-nowrap overflow-visible text-[#0F2C59] font-mea-culpa text-[clamp(1.55rem,5vw,3.5rem)] tracking-tight leading-[1.42] py-1 px-1.5">
               Dúvidas Frequentes
             </h2>
           </div>
           
-          <div className="space-y-4">
+          <div className="space-y-2 sm:space-y-4">
             {faqs.map((faq, index) => (
               <FAQItem key={index} question={faq.question} answer={faq.answer} />
             ))}
@@ -289,7 +289,7 @@ export const GiftListHowItWorksView: React.FC = () => {
       <ContinueExploring currentPath="/comofunciona-lp" />
 
       {/* 5. CTA FINAL */}
-      <section className="py-24 md:py-32 px-2 sm:px-3 bg-[#FAF8F5] text-center relative overflow-hidden">
+      <section className="py-14 md:py-28 px-2 sm:px-3 bg-[#FAF8F5] text-center relative overflow-hidden">
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[800px] bg-[#F3ECDF]/50 rounded-full blur-[120px] -z-10" />
         
         <motion.div
@@ -298,18 +298,18 @@ export const GiftListHowItWorksView: React.FC = () => {
           viewport={{ once: true }}
           className="w-full"
         >
-          <Heart className="w-8 h-8 text-[#D4AF37]/50 mx-auto mb-8" />
-          <h2 className="whitespace-nowrap overflow-visible text-[#0F2C59] font-mea-culpa text-[clamp(1.45rem,3.4vw,3.1rem)] mb-8 leading-[1.42] py-1 px-1.5">
+          <Heart className="w-8 h-8 text-[#D4AF37]/50 mx-auto mb-6 sm:mb-8" />
+          <h2 className="whitespace-nowrap overflow-visible text-[#0F2C59] font-mea-culpa text-[clamp(1.05rem,3.8vw,3.1rem)] mb-6 sm:mb-8 leading-[1.42] py-1 px-1.5">
             Crie sua lista e compartilhe momentos especiais
           </h2>
-          <p className="text-[#1B2537]/70 text-sm md:text-base font-light tracking-[0.2em] mb-12 uppercase leading-relaxed max-w-lg mx-auto">
+          <p className="text-[#1B2537]/70 text-xs sm:text-sm md:text-base font-light tracking-[0.15em] sm:tracking-[0.2em] mb-8 sm:mb-12 uppercase leading-relaxed max-w-lg mx-auto">
             Comece agora a organizar seu evento e proporcione uma experiência única para seus convidados.
           </p>
           <motion.button
             whileHover={{ scale: 1.05 }}
             whileTap={{ scale: 0.95 }}
-            onClick={() => navigate('/listapresentes')}
-            className="bg-[#0F2C59] text-white px-12 py-5 rounded-full text-[10px] uppercase tracking-[0.4em] font-bold shadow-2xl border border-[#D4AF37]/40 hover:bg-[#1B3F7A] transition-all cursor-pointer"
+            onClick={() => navigate('/listadepresentes')}
+            className="w-full sm:w-auto bg-[#0F2C59] text-white px-8 sm:px-12 py-4 sm:py-5 rounded-full text-[10px] uppercase tracking-[0.4em] font-bold shadow-2xl border border-[#D4AF37]/40 hover:bg-[#1B3F7A] transition-all cursor-pointer"
           >
             Criar minha lista
           </motion.button>

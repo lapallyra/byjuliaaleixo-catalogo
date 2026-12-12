@@ -6,6 +6,8 @@ import { SiteSettings } from '../types';
 import { useAdminOrchestrator } from './AdminOrchestratorSystem';
 import { eventBus, ERPEventType, ERPEventPayloads } from '../services/eventBus';
 
+import { useAuth } from './AuthProvider';
+
 interface GlassToast {
   id: string;
   type: 'success' | 'alert' | 'info' | 'error';
@@ -21,11 +23,13 @@ interface GlassToast {
 
 export const AdminNotificationPortal: React.FC = () => {
   const orchestrator = useAdminOrchestrator();
+  const { isTempTestSession } = useAuth();
   const [toasts, setToasts] = useState<GlassToast[]>([]);
   const [siteSettings, setSiteSettings] = useState<Record<string, SiteSettings>>({});
   const lastProcessedEventId = useRef<string | null>(null);
 
   useEffect(() => {
+    if (isTempTestSession && import.meta.env.DEV) return;
     // Subscribe to settings for design references if needed
     const unsubSettings = subscribeToAllSettings((data) => {
       setSiteSettings(data);
@@ -33,7 +37,7 @@ export const AdminNotificationPortal: React.FC = () => {
     return () => {
       unsubSettings();
     };
-  }, []);
+  }, [isTempTestSession]);
 
   // Helpers to add toasts
   const addToast = (toast: Omit<GlassToast, 'id' | 'time'>) => {

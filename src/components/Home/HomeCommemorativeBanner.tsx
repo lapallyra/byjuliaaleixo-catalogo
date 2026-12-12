@@ -90,12 +90,12 @@ export const HomeCommemorativeBanner: React.FC<HomeCommemorativeBannerProps> = (
   return (
     <section 
       id="home-commemorative-banner"
-      className="w-full px-2 sm:px-3 pt-3 sm:pt-4 pb-6 sm:pb-8 select-none"
+      className="w-full px-2 sm:px-3 pt-2.5 sm:pt-4 pb-5 sm:pb-8 select-none"
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
     >
       {/* Faixa Horizontal Ampla e Delicada em Bege com Borda Dourada Fina */}
-      <div className="relative rounded-2xl bg-gradient-to-r from-[#FAF8F5] via-white/75 to-[#FAF8F5] border border-[#D4AF37]/30 px-4 py-6 sm:px-7 sm:py-7 overflow-visible transition-all duration-300">
+      <div className="relative rounded-2xl bg-gradient-to-r from-[#FAF8F5] via-white/75 to-[#FAF8F5] border border-[#D4AF37]/30 px-4 py-5 sm:px-7 sm:py-7 overflow-visible transition-all duration-300">
         
         {/* Detalhes decorativos sutis em dourado nos quatro cantos */}
         <div className="absolute top-3 left-3 w-4 h-4 border-t border-l border-[#D4AF37]/60 pointer-events-none" />
@@ -117,7 +117,7 @@ export const HomeCommemorativeBanner: React.FC<HomeCommemorativeBannerProps> = (
               
               {/* Esquerda: Título em Dourado livre sem corte + Selo da Data abaixo */}
               <div className="flex-1 min-w-0 flex flex-col items-start gap-2 text-left overflow-visible">
-                <h2 className="font-mea-culpa text-[clamp(1.9rem,4vw,3.35rem)] font-normal text-[#D4AF37] leading-[1.45] py-1.5 px-1.5 select-none tracking-normal whitespace-nowrap overflow-visible">
+                <h2 className="font-mea-culpa text-[clamp(1.35rem,5vw,3.35rem)] font-normal text-[#D4AF37] leading-[1.45] py-1 px-1.5 select-none tracking-normal whitespace-nowrap overflow-visible">
                   {activeDate.name}
                 </h2>
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/90 border border-[#E8E2D5] text-[#1B2537] text-[10px] font-semibold tracking-wide">
@@ -127,8 +127,8 @@ export const HomeCommemorativeBanner: React.FC<HomeCommemorativeBannerProps> = (
               </div>
 
               {/* Direita: Controles de Navegação + CTA + Selo de Contagem abaixo */}
-              <div className="flex flex-col items-start md:items-end gap-2.5 shrink-0">
-                <div className="flex items-center justify-between md:justify-end gap-4 w-full md:w-auto">
+              <div className="flex flex-col items-start md:items-end gap-2.5 shrink-0 w-full md:w-auto">
+                <div className="flex flex-wrap items-center justify-between md:justify-end gap-3 sm:gap-4 w-full md:w-auto">
                   {processedDates.length > 1 && (
                     <div className="flex items-center gap-1.5">
                       <button
@@ -150,13 +150,13 @@ export const HomeCommemorativeBanner: React.FC<HomeCommemorativeBannerProps> = (
 
                   <button
                     onClick={() => navigate(`/comemorativas/${slug}`)}
-                    className="group inline-flex items-center gap-2 text-[#0F2C59] hover:text-[#D4AF37] py-1 transition-colors cursor-pointer"
+                    className="group inline-flex items-center gap-1.5 sm:gap-2 text-[#0F2C59] hover:text-[#D4AF37] py-1 transition-colors cursor-pointer"
                   >
-                    <Gift size={14} strokeWidth={1.6} className="text-[#D4AF37] group-hover:scale-105 transition-transform" />
-                    <span className="text-[11px] sm:text-xs font-semibold tracking-wider uppercase underline underline-offset-4 decoration-[#D4AF37]/50 group-hover:decoration-[#D4AF37]">
+                    <Gift size={14} strokeWidth={1.6} className="text-[#D4AF37] group-hover:scale-105 transition-transform shrink-0" />
+                    <span className="text-[10px] sm:text-xs font-semibold tracking-wide sm:tracking-wider uppercase underline underline-offset-4 decoration-[#D4AF37]/50 group-hover:decoration-[#D4AF37] text-left">
                       Garantir Encomendas com Antecedência
                     </span>
-                    <ArrowRight size={14} strokeWidth={2} className="text-[#D4AF37] group-hover:translate-x-1 transition-transform" />
+                    <ArrowRight size={14} strokeWidth={2} className="text-[#D4AF37] group-hover:translate-x-1 transition-transform shrink-0" />
                   </button>
                 </div>
 

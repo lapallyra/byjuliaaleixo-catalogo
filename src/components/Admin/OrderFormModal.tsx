@@ -3,9 +3,10 @@ import { Order, Product, CompanyId, OrderOperationType, OrderPayment } from "../
 import { formatCurrency } from "../../lib/currencyUtils";
 import { safeFormat, addBusinessDays } from "../../lib/dateUtils";
 import { formatPhone, formatCPFOrCNPJ } from "../../utils/masks";
-import { X, CheckCircle, Trash2, Plus } from "lucide-react";
+import { X, CheckCircle, Trash2, Plus, ShoppingBag } from "lucide-react";
 
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
+import { AdminFormPageShell } from "./AdminFormPageShell";
 
 export interface OrderFormModalProps {
   editingOrder: Partial<Order> | null;
@@ -13,6 +14,7 @@ export interface OrderFormModalProps {
   companyId: string;
   onClose: () => void;
   onSave: (data: Partial<Order>) => void;
+  isPage?: boolean;
 }
 
 export const OrderFormModal: React.FC<OrderFormModalProps> = ({
@@ -21,6 +23,7 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
   companyId,
   onClose,
   onSave,
+  isPage = false,
 }) => {
   const orchestrator = useAdminOrchestrator();
   const [loading, setLoading] = useState(false);
@@ -80,7 +83,7 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
   const [customizationNotes, setCustomizationNotes] = useState(editingOrder?.customizationNotes || "");
 
   const subtotal = items.reduce(
-    (sum, it) => sum + (it.retail_price || it.current_price || 0) * it.quantity,
+    (sum, it) => sum + Number(it.current_price ?? it.retail_price ?? it.price ?? 0) * (Number(it.quantity) || 0),
     0,
   );
   const totalWithShipping = Math.max(0, subtotal - discount + shipping);
@@ -138,33 +141,15 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
     return () => window.removeEventListener("keydown", handleEsc);
   }, [onClose]);
 
-  return (
-    <div
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-md"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="bg-white w-full max-w-4xl rounded-2xl border border-gray-200 p-8 md:p-10 shadow-2xl relative max-h-[90vh] overflow-y-auto">
-        <button
-          type="button"
-          onClick={onClose}
-          className="absolute top-8 right-8 p-2 rounded-full hover:bg-slate-100 text-[#8E8E93] transition-all"
-        >
-          <X size={24} />
-        </button>
+  const formBody = (
+    <>
+      {formError && (
+        <div className="mb-6 p-4 rounded-xl bg-rose-50 border border-rose-100 text-rose-700 text-xs font-semibold animate-in fade-in slide-in-from-top-2">
+          {formError}
+        </div>
+      )}
 
-        <h2 className="text-xl font-medium text-slate-900 tracking-normal mb-8">
-          {editingOrder?.id ? "Editar Pedido" : "Novo Pedido"}
-        </h2>
-
-        {formError && (
-          <div className="mb-6 p-4 rounded-xl bg-rose-50 border border-rose-100 text-rose-700 text-xs font-semibold animate-in fade-in slide-in-from-top-2">
-            {formError}
-          </div>
-        )}
-
-        <form
+      <form
           onSubmit={async (e) => {
             e.preventDefault();
             if (loading || isSavingRef.current) return;
@@ -509,7 +494,7 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
               >
                 <option value="">+ Adicionar Produto do Catálogo...</option>
                 {products
-                  .filter((p) => p.company === selectedAtelier)
+                  .filter((p) => (p.company || p.companyId) === selectedAtelier)
                   .map((p, pIdx) => (
                     <option key={`prod-opt-${p.id}-${pIdx}`} value={p.id}>
                       {p.product_name} - {formatCurrency(p.retail_price)}
@@ -518,24 +503,49 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
               </select>
             </div>
 
-            {items.map((item, idx) => (
+            {items.map((item, idx) => {
+              const unitPrice = Number(item.current_price ?? item.retail_price ?? item.price ?? 0);
+              return (
               <div
                 key={`edit-cart-item-${item.id || "new"}-${idx}`}
-                className="flex items-center gap-4 bg-white p-3 rounded-xl border border-gray-100 shadow-sm"
+                className="flex flex-wrap items-center gap-3 sm:gap-4 bg-white p-3 rounded-xl border border-gray-100 shadow-sm"
               >
-                <span className="flex-1 text-[11px] font-bold text-gray-700">
+                <span className="flex-1 min-w-[140px] text-[11px] font-bold text-gray-700">
                   {item.product_name}
                 </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[9px] font-bold text-[#8E8E93]">
+                    UNIT (R$):
+                  </span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={unitPrice}
+                    onChange={(e) => {
+                      const val = Math.max(0, parseFloat(e.target.value) || 0);
+                      const newItems = [...items];
+                      newItems[idx] = {
+                        ...newItems[idx],
+                        retail_price: val,
+                        current_price: val,
+                      };
+                      setItems(newItems);
+                    }}
+                    className="w-20 bg-white border border-gray-100 rounded-lg px-2 py-1 text-[11px] font-medium text-right"
+                  />
+                </div>
                 <div className="flex items-center gap-2">
                   <span className="text-[9px] font-bold text-[#8E8E93]">
                     QTD:
                   </span>
                   <input
                     type="number"
+                    min="1"
                     value={item.quantity}
                     onChange={(e) => {
                       const newItems = [...items];
-                      newItems[idx].quantity = Number(e.target.value);
+                      newItems[idx].quantity = Math.max(1, Number(e.target.value) || 1);
                       setItems(newItems);
                     }}
                     className="w-16 bg-white border border-gray-100 rounded-lg px-2 py-1 text-[11px] font-medium text-center"
@@ -543,7 +553,7 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                 </div>
                 <span className="text-[11px] font-mono font-medium text-slate-900 w-24 text-right">
                   {formatCurrency(
-                    (item.retail_price || item.current_price || 0) * (item.quantity || 0),
+                    unitPrice * (Number(item.quantity) || 0),
                   )}
                 </span>
                 <button
@@ -554,7 +564,8 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                   <Trash2 size={16} />
                 </button>
               </div>
-            ))}
+              );
+            })}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -591,7 +602,8 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                 <option value="conferencing">CONFERÊNCIA</option>
                 <option value="packaging">EMBALAGEM</option>
                 <option value="ready">PRONTO PARA ENTREGAR</option>
-                <option value="delivery">ENVIADO/ENTREGA</option>
+                <option value="waiting_delivery_release">AGUARDANDO LIBERAÇÃO DE ENTREGA</option>
+                <option value="delivery">À CAMINHO</option>
                 <option value="delivered">ENTREGUE/RECEBIDO</option>
                 <option value="cancelled">CANCELADO</option>
               </select>
@@ -1023,7 +1035,47 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
               {loading ? "Salvando..." : "Salvar Pedido"}
             </button>
           </div>
-        </form>
+      </form>
+    </>
+  );
+
+  if (isPage) {
+    return (
+      <AdminFormPageShell
+        title={editingOrder?.id ? "Editar Pedido" : "Novo Pedido"}
+        subtitle="Cadastro e atualização completa de itens, entrega e financeiro"
+        breadcrumb={editingOrder?.id ? "Pedidos / Editar Pedido" : "Pedidos / Novo Pedido"}
+        onBack={onClose}
+        icon={<ShoppingBag size={18} />}
+      >
+        <div className="bg-white w-full rounded-2xl border border-gray-200 p-4 sm:p-6 md:p-8 shadow-sm">
+          {formBody}
+        </div>
+      </AdminFormPageShell>
+    );
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-md"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="bg-white w-full max-w-4xl rounded-2xl border border-gray-200 p-8 md:p-10 shadow-2xl relative max-h-[90vh] overflow-y-auto">
+        <button
+          type="button"
+          onClick={onClose}
+          className="absolute top-8 right-8 p-2 rounded-full hover:bg-slate-100 text-[#8E8E93] transition-all"
+        >
+          <X size={24} />
+        </button>
+
+        <h2 className="text-xl font-medium text-slate-900 tracking-normal mb-8">
+          {editingOrder?.id ? "Editar Pedido" : "Novo Pedido"}
+        </h2>
+
+        {formBody}
       </div>
     </div>
   );

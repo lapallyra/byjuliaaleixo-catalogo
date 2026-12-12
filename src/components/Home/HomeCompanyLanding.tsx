@@ -43,29 +43,29 @@ export const HomeCompanyLanding: React.FC<HomeCompanyLandingProps> = () => {
   ];
 
   return (
-    <div className="w-full text-[#1B2537] select-none overflow-x-hidden">
+    <div className="w-full text-[#1B2537] select-none overflow-x-clip">
       
       {/* 4A. SEÇÃO EDITORIAL 1 (TEXTO + IMAGEM): MONTE SEU KIT */}
-      <section className="w-full bg-[linear-gradient(180deg,#FAF8F5_0%,rgba(244,237,225,0.48)_50%,#FAF8F5_100%)] px-4 sm:px-8 md:px-[2.5cm] py-12 sm:py-16">
+      <section className="w-full bg-[linear-gradient(180deg,#FAF8F5_0%,rgba(244,237,225,0.48)_50%,#FAF8F5_100%)] px-3 sm:px-6 md:px-[2.5cm] py-10 sm:py-16">
         <div className="w-full flex flex-col lg:flex-row items-center justify-between gap-6 lg:gap-8">
-          <div className="w-full lg:flex-1 space-y-5 text-left">
-            <div className="inline-flex items-center gap-2.5 text-[10px] font-semibold uppercase tracking-[0.3em] text-[#0F2C59]/75">
+          <div className="w-full lg:flex-1 min-w-0 space-y-4 sm:space-y-5 text-left">
+            <div className="inline-flex items-center gap-2.5 text-[10px] font-semibold uppercase tracking-[0.25em] sm:tracking-[0.3em] text-[#0F2C59]/75">
               <span className="w-5 h-px bg-[#D4AF37]" />
               <span>Curadoria Sob Medida</span>
             </div>
 
-            <h2 className="whitespace-nowrap overflow-visible text-[clamp(1.65rem,3vw,2.8rem)] font-mea-culpa text-[#0F2C59] tracking-tight leading-[1.42] py-1 px-1.5">
+            <h2 className="whitespace-nowrap overflow-visible text-[clamp(1.35rem,4.5vw,2.8rem)] font-mea-culpa text-[#0F2C59] tracking-tight leading-[1.42] py-1 px-1.5">
               Monte Seu Kit Exclusivo
             </h2>
 
-            <p className="text-xs sm:text-sm md:text-base text-[#1B2537]/75 font-light leading-[1.85]">
+            <p className="text-xs sm:text-sm md:text-base text-[#1B2537]/75 font-light leading-[1.8]">
               Você escolhe a caixa cartonada de luxo, combina itens de papelaria fina, lembranças perfumadas e mimos delicados da Madrinha dos Personalizados. Nossa equipe cuida de toda a harmonização visual, laços e personalização.
             </p>
 
-            <div className="pt-2 flex flex-wrap items-center gap-5">
+            <div className="pt-2 flex flex-wrap items-center gap-4 sm:gap-5">
               <button
                 onClick={() => navigate('/monte-seu-kit')}
-                className="group px-6 py-3 rounded-full bg-[#D4AF37]/14 hover:bg-[#0F2C59] text-[#0F2C59] hover:text-[#FAF8F5] border border-[#D4AF37] font-semibold text-[10.5px] uppercase tracking-[0.22em] transition-all duration-300 cursor-pointer inline-flex items-center gap-2.5"
+                className="group w-full sm:w-auto px-5 sm:px-6 py-3 rounded-full bg-[#D4AF37]/14 hover:bg-[#0F2C59] text-[#0F2C59] hover:text-[#FAF8F5] border border-[#D4AF37] font-semibold text-[10px] sm:text-[10.5px] uppercase tracking-[0.2em] transition-all duration-300 cursor-pointer inline-flex items-center justify-center gap-2.5"
               >
                 <span>Iniciar Montagem Interativa</span>
                 <ArrowRight size={13} className="text-[#D4AF37] group-hover:translate-x-0.5 transition-transform" />
@@ -79,8 +79,8 @@ export const HomeCompanyLanding: React.FC<HomeCompanyLandingProps> = () => {
             </div>
           </div>
 
-          <div className="shrink-0 flex justify-center">
-            <div className="w-[260px] sm:w-[280px] p-[1.5px] rounded-3xl bg-[linear-gradient(145deg,rgba(212,175,55,0.42)_0%,rgba(250,248,245,0.65)_50%,rgba(212,175,55,0.30)_100%)] shadow-[0_6px_22px_rgba(15,44,89,0.03)] group">
+          <div className="shrink-0 w-full max-w-[240px] sm:max-w-[280px] flex justify-center">
+            <div className="w-full p-[1.5px] rounded-3xl bg-[linear-gradient(145deg,rgba(212,175,55,0.42)_0%,rgba(250,248,245,0.65)_50%,rgba(212,175,55,0.30)_100%)] shadow-[0_6px_22px_rgba(15,44,89,0.03)] group">
               <div className="aspect-square w-full rounded-[22px] overflow-hidden bg-[#FAF8F5] relative">
                 <img
                   src="/src/assets/images/final_kit_celebration_1784214717534.jpg"
@@ -98,10 +98,10 @@ export const HomeCompanyLanding: React.FC<HomeCompanyLandingProps> = () => {
       </section>
 
       {/* 4B. SEÇÃO EDITORIAL 2 (IMAGEM + TEXTO): PERSONALIZAÇÃO DE ALTO PADRÃO */}
-      <section className="w-full bg-[#FAF8F5] px-4 sm:px-8 md:px-[2.5cm] py-12 sm:py-16">
+      <section className="w-full bg-[#FAF8F5] px-3 sm:px-6 md:px-[2.5cm] py-10 sm:py-16">
         <div className="w-full flex flex-col-reverse lg:flex-row items-center justify-between gap-6 lg:gap-8">
-          <div className="shrink-0 flex justify-center">
-            <div className="w-[245px] sm:w-[265px] p-[1.5px] rounded-3xl bg-[linear-gradient(145deg,rgba(212,175,55,0.42)_0%,rgba(250,248,245,0.65)_50%,rgba(212,175,55,0.30)_100%)] shadow-[0_6px_22px_rgba(15,44,89,0.03)] group">
+          <div className="shrink-0 w-full max-w-[235px] sm:max-w-[265px] flex justify-center">
+            <div className="w-full p-[1.5px] rounded-3xl bg-[linear-gradient(145deg,rgba(212,175,55,0.42)_0%,rgba(250,248,245,0.65)_50%,rgba(212,175,55,0.30)_100%)] shadow-[0_6px_22px_rgba(15,44,89,0.03)] group">
               <div className="aspect-[4/5] w-full rounded-[22px] overflow-hidden bg-[#FAF8F5] relative">
                 <img
                   src="/src/assets/images/mug_after_personalized_1788055350285.jpg"
@@ -116,17 +116,17 @@ export const HomeCompanyLanding: React.FC<HomeCompanyLandingProps> = () => {
             </div>
           </div>
 
-          <div className="w-full lg:flex-1 space-y-5 text-left">
-            <div className="inline-flex items-center gap-2.5 text-[10px] font-semibold uppercase tracking-[0.3em] text-[#0F2C59]/75">
+          <div className="w-full lg:flex-1 min-w-0 space-y-4 sm:space-y-5 text-left">
+            <div className="inline-flex items-center gap-2.5 text-[10px] font-semibold uppercase tracking-[0.25em] sm:tracking-[0.3em] text-[#0F2C59]/75">
               <span className="w-5 h-px bg-[#D4AF37]" />
               <span>Garantia de Perfeição</span>
             </div>
 
-            <h2 className="whitespace-nowrap overflow-visible text-[clamp(1.5rem,2.7vw,2.55rem)] font-mea-culpa text-[#0F2C59] tracking-tight leading-[1.42] py-1 px-1.5">
+            <h2 className="whitespace-nowrap overflow-visible text-[clamp(1.25rem,4.2vw,2.55rem)] font-mea-culpa text-[#0F2C59] tracking-tight leading-[1.42] py-1 px-1.5">
               Personalização de Alto Padrão
             </h2>
 
-            <p className="text-xs sm:text-sm md:text-base text-[#1B2537]/75 font-light leading-[1.85]">
+            <p className="text-xs sm:text-sm md:text-base text-[#1B2537]/75 font-light leading-[1.8]">
               Nenhum produto sai do ateliê sem antes ser aprovado por você. Elaboramos a prova digital da arte com caligrafia artística, monogramas, florais e mensagens para garantir que tudo fique exatamente como sonhado.
             </p>
 
@@ -148,7 +148,7 @@ export const HomeCompanyLanding: React.FC<HomeCompanyLandingProps> = () => {
             <div className="pt-2">
               <button
                 onClick={() => navigate('/personalize')}
-                className="group px-6 py-3 rounded-full bg-transparent hover:bg-[#D4AF37]/12 text-[#0F2C59] border border-[#D4AF37]/60 hover:border-[#D4AF37] text-[10.5px] font-semibold uppercase tracking-[0.22em] transition-all duration-300 cursor-pointer inline-flex items-center gap-2.5"
+                className="group w-full sm:w-auto px-5 sm:px-6 py-3 rounded-full bg-transparent hover:bg-[#D4AF37]/12 text-[#0F2C59] border border-[#D4AF37]/60 hover:border-[#D4AF37] text-[10px] sm:text-[10.5px] font-semibold uppercase tracking-[0.2em] transition-all duration-300 cursor-pointer inline-flex items-center justify-center gap-2.5"
               >
                 <span>Ver Galeria de Personalizações</span>
                 <ArrowRight size={13} className="text-[#D4AF37] group-hover:translate-x-0.5 transition-transform" />
@@ -159,24 +159,24 @@ export const HomeCompanyLanding: React.FC<HomeCompanyLandingProps> = () => {
       </section>
 
       {/* 4C. SEÇÃO EDITORIAL 3 (TEXTO + IMAGEM): POR TRÁS DA MADRINHA */}
-      <section className="w-full bg-[linear-gradient(180deg,#FAF8F5_0%,rgba(244,237,225,0.48)_50%,#FAF8F5_100%)] px-4 sm:px-8 md:px-[2.5cm] py-12 sm:py-16">
+      <section className="w-full bg-[linear-gradient(180deg,#FAF8F5_0%,rgba(244,237,225,0.48)_50%,#FAF8F5_100%)] px-3 sm:px-6 md:px-[2.5cm] py-10 sm:py-16">
         <div className="w-full flex flex-col lg:flex-row items-center justify-between gap-6 lg:gap-8">
-          <div className="w-full lg:flex-1 space-y-5 text-center lg:text-left">
-            <div className="inline-flex items-center gap-2.5 text-[10px] font-semibold uppercase tracking-[0.3em] text-[#0F2C59]/75">
+          <div className="w-full lg:flex-1 min-w-0 space-y-4 sm:space-y-5 text-center lg:text-left">
+            <div className="inline-flex items-center gap-2.5 text-[10px] font-semibold uppercase tracking-[0.25em] sm:tracking-[0.3em] text-[#0F2C59]/75">
               <span className="w-5 h-px bg-[#D4AF37]" />
               <span>Nossa Essência</span>
             </div>
 
-            <h2 className="whitespace-nowrap overflow-visible text-[clamp(1.7rem,3vw,2.8rem)] font-mea-culpa text-[#0F2C59] tracking-tight leading-[1.42] py-1 px-1.5">
+            <h2 className="whitespace-nowrap overflow-visible text-[clamp(1.4rem,4.5vw,2.8rem)] font-mea-culpa text-[#0F2C59] tracking-tight leading-[1.42] py-1 px-1.5">
               Por Trás da Madrinha
             </h2>
 
-            <p className="text-xs sm:text-sm md:text-base text-[#1B2537]/75 font-light leading-[1.85] italic mx-auto lg:mx-0">
+            <p className="text-xs sm:text-sm md:text-base text-[#1B2537]/75 font-light leading-[1.8] italic mx-auto lg:mx-0">
               "A Madrinha nasceu do desejo de desacelerar o mundo através de peças feitas à mão, com calma, intenção e perfeição estética. Cada laço, cada fragrância e cada costura têm um único propósito: fazer quem recebe se sentir profundamente amado."
             </p>
 
             <div className="pt-1 flex flex-col items-center lg:items-start space-y-0.5 overflow-visible">
-              <span className="font-meaculpa text-4xl text-[#D4AF37] leading-[1.42] py-1 px-1.5 overflow-visible" style={{ fontFamily: "'Mea Culpa', cursive" }}>
+              <span className="font-meaculpa text-3xl sm:text-4xl text-[#D4AF37] leading-[1.42] py-1 px-1.5 overflow-visible" style={{ fontFamily: "'Mea Culpa', cursive" }}>
                 Júlia Aleixo
               </span>
               <span className="text-[10px] uppercase tracking-[0.22em] text-[#1B2537]/65 font-semibold">
@@ -187,7 +187,7 @@ export const HomeCompanyLanding: React.FC<HomeCompanyLandingProps> = () => {
             <div className="pt-2">
               <button
                 onClick={() => navigate('/sobrenos')}
-                className="group px-6 py-3 rounded-full bg-transparent hover:bg-[#D4AF37]/12 text-[#0F2C59] border border-[#D4AF37]/60 hover:border-[#D4AF37] text-[10.5px] font-semibold tracking-[0.22em] uppercase transition-all duration-300 cursor-pointer inline-flex items-center gap-2.5"
+                className="group w-full sm:w-auto px-5 sm:px-6 py-3 rounded-full bg-transparent hover:bg-[#D4AF37]/12 text-[#0F2C59] border border-[#D4AF37]/60 hover:border-[#D4AF37] text-[10px] sm:text-[10.5px] font-semibold tracking-[0.2em] uppercase transition-all duration-300 cursor-pointer inline-flex items-center justify-center gap-2.5"
               >
                 <span>Conhecer Nossa História</span>
                 <ArrowRight size={13} className="text-[#D4AF37] group-hover:translate-x-0.5 transition-transform" />
@@ -195,8 +195,8 @@ export const HomeCompanyLanding: React.FC<HomeCompanyLandingProps> = () => {
             </div>
           </div>
 
-          <div className="shrink-0 flex justify-center">
-            <div className="w-[215px] sm:w-[225px] p-[1.5px] rounded-3xl bg-[linear-gradient(145deg,rgba(212,175,55,0.45)_0%,rgba(250,248,245,0.65)_50%,rgba(212,175,55,0.32)_100%)] shadow-[0_8px_24px_rgba(15,44,89,0.04)] group">
+          <div className="shrink-0 w-full max-w-[205px] sm:max-w-[225px] flex justify-center">
+            <div className="w-full p-[1.5px] rounded-3xl bg-[linear-gradient(145deg,rgba(212,175,55,0.45)_0%,rgba(250,248,245,0.65)_50%,rgba(212,175,55,0.32)_100%)] shadow-[0_8px_24px_rgba(15,44,89,0.04)] group">
               <div className="aspect-[4/5] w-full rounded-[22px] overflow-hidden bg-[#FAF8F5] relative">
                 <img
                   src={JULIA_PHOTO}
@@ -214,14 +214,14 @@ export const HomeCompanyLanding: React.FC<HomeCompanyLandingProps> = () => {
       </section>
 
       {/* 4D. PROVA SOCIAL EDITORIAL: DEPOIMENTOS */}
-      <section className="w-full bg-[#FAF8F5] px-2 sm:px-3 py-12 sm:py-16">
-        <div className="text-center max-w-2xl mx-auto mb-10">
-          <div className="inline-flex items-center gap-2.5 text-[10px] font-semibold uppercase tracking-[0.3em] text-[#0F2C59]/75 mb-3">
+      <section className="w-full bg-[#FAF8F5] px-2 sm:px-3 py-10 sm:py-16">
+        <div className="text-center max-w-2xl mx-auto mb-8 sm:mb-10">
+          <div className="inline-flex items-center gap-2.5 text-[10px] font-semibold uppercase tracking-[0.25em] sm:tracking-[0.3em] text-[#0F2C59]/75 mb-3">
             <span className="w-5 h-px bg-[#D4AF37]" />
             <span>Experiências Reais</span>
             <span className="w-5 h-px bg-[#D4AF37]" />
           </div>
-          <h2 className="whitespace-nowrap overflow-visible text-[clamp(1.6rem,3.6vw,2.95rem)] font-mea-culpa text-[#0F2C59] tracking-tight leading-[1.42] py-1 px-1.5">
+          <h2 className="whitespace-nowrap overflow-visible text-[clamp(1.25rem,4.2vw,2.95rem)] font-mea-culpa text-[#0F2C59] tracking-tight leading-[1.42] py-1 px-1.5">
             Amor em Forma de Depoimentos
           </h2>
         </div>
@@ -230,7 +230,7 @@ export const HomeCompanyLanding: React.FC<HomeCompanyLandingProps> = () => {
           {feedbackTestimonials.map((fb, idx) => (
             <div
               key={idx}
-              className="bg-white/75 border border-[#E8E2D5]/75 rounded-2xl p-6 space-y-4 flex flex-col justify-between text-left"
+              className="bg-white/75 border border-[#E8E2D5]/75 rounded-2xl p-4 sm:p-6 space-y-4 flex flex-col justify-between text-left"
             >
               <div className="space-y-3">
                 <div className="flex items-center gap-1 text-[#D4AF37]">
@@ -263,10 +263,10 @@ export const HomeCompanyLanding: React.FC<HomeCompanyLandingProps> = () => {
       </section>
 
       {/* 4E. SEÇÃO EDITORIAL 4 (IMAGEM + TEXTO): LISTA DE PRESENTES AFETIVA */}
-      <section className="w-full bg-[linear-gradient(180deg,#FAF8F5_0%,rgba(244,237,225,0.48)_50%,#FAF8F5_100%)] px-4 sm:px-8 md:px-[2.5cm] py-12 sm:py-16">
+      <section className="w-full bg-[linear-gradient(180deg,#FAF8F5_0%,rgba(244,237,225,0.48)_50%,#FAF8F5_100%)] px-3 sm:px-6 md:px-[2.5cm] py-10 sm:py-16">
         <div className="w-full flex flex-col-reverse lg:flex-row items-center justify-between gap-6 lg:gap-8">
-          <div className="shrink-0 flex justify-center">
-            <div className="w-[245px] sm:w-[265px] p-[1.5px] rounded-3xl bg-[linear-gradient(145deg,rgba(212,175,55,0.42)_0%,rgba(250,248,245,0.65)_50%,rgba(212,175,55,0.30)_100%)] shadow-[0_6px_22px_rgba(15,44,89,0.03)] group">
+          <div className="shrink-0 w-full max-w-[235px] sm:max-w-[265px] flex justify-center">
+            <div className="w-full p-[1.5px] rounded-3xl bg-[linear-gradient(145deg,rgba(212,175,55,0.42)_0%,rgba(250,248,245,0.65)_50%,rgba(212,175,55,0.30)_100%)] shadow-[0_6px_22px_rgba(15,44,89,0.03)] group">
               <div className="aspect-square w-full rounded-[22px] overflow-hidden bg-[#FAF8F5] relative">
                 <img
                   src={GIFT_LIST_IMAGE}
@@ -281,17 +281,17 @@ export const HomeCompanyLanding: React.FC<HomeCompanyLandingProps> = () => {
             </div>
           </div>
 
-          <div className="w-full lg:flex-1 space-y-5 text-left">
-            <div className="inline-flex items-center gap-2.5 text-[10px] font-semibold uppercase tracking-[0.3em] text-[#0F2C59]/75">
+          <div className="w-full lg:flex-1 min-w-0 space-y-4 sm:space-y-5 text-left">
+            <div className="inline-flex items-center gap-2.5 text-[10px] font-semibold uppercase tracking-[0.25em] sm:tracking-[0.3em] text-[#0F2C59]/75">
               <span className="w-5 h-px bg-[#D4AF37]" />
               <span>Eventos &amp; Celebrações</span>
             </div>
 
-            <h2 className="whitespace-nowrap overflow-visible text-[clamp(1.6rem,2.9vw,2.65rem)] font-mea-culpa text-[#0F2C59] tracking-tight leading-[1.42] py-1 px-1.5">
+            <h2 className="whitespace-nowrap overflow-visible text-[clamp(1.3rem,4.3vw,2.65rem)] font-mea-culpa text-[#0F2C59] tracking-tight leading-[1.42] py-1 px-1.5">
               Lista de Presentes Afetiva
             </h2>
 
-            <p className="text-xs sm:text-sm md:text-base text-[#1B2537]/75 font-light leading-[1.85]">
+            <p className="text-xs sm:text-sm md:text-base text-[#1B2537]/75 font-light leading-[1.8]">
               Crie uma lista de presentes personalizada com itens artesanais da Madrinha dos Personalizados. Seus convidados escolhem e compram online com facilidade, e você recebe tudo embalado com elegância no conforto da sua casa.
             </p>
 
@@ -314,10 +314,10 @@ export const HomeCompanyLanding: React.FC<HomeCompanyLandingProps> = () => {
               </div>
             </div>
 
-            <div className="pt-2 flex flex-wrap items-center gap-5">
+            <div className="pt-2 flex flex-wrap items-center gap-4 sm:gap-5">
               <button
                 onClick={() => navigate('/listadepresentes')}
-                className="group px-6 py-3 rounded-full bg-[#D4AF37]/14 hover:bg-[#0F2C59] text-[#0F2C59] hover:text-[#FAF8F5] border border-[#D4AF37] font-semibold text-[10.5px] uppercase tracking-[0.22em] transition-all duration-300 cursor-pointer inline-flex items-center gap-2.5"
+                className="group w-full sm:w-auto px-5 sm:px-6 py-3 rounded-full bg-[#D4AF37]/14 hover:bg-[#0F2C59] text-[#0F2C59] hover:text-[#FAF8F5] border border-[#D4AF37] font-semibold text-[10px] sm:text-[10.5px] uppercase tracking-[0.2em] transition-all duration-300 cursor-pointer inline-flex items-center justify-center gap-2.5"
               >
                 <span>Criar ou Consultar Lista</span>
                 <ArrowRight size={13} className="text-[#D4AF37] group-hover:translate-x-0.5 transition-transform" />

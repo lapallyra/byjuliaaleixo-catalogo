@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Star, MessageSquare, Plus, X, Trash2, Send, CheckCircle2, AlertCircle } from 'lucide-react';
 import { addFeedback, deleteFeedback, updateFeedbackStatus } from '../../services/firebaseService';
 import { motion, AnimatePresence } from 'framer-motion';
+import { appConfirm, appToast } from '../AppDialogProvider';
 
 interface FeedbacksTabProps {
   feedbacks: any[];
@@ -75,11 +76,19 @@ export const FeedbacksTab: React.FC<FeedbacksTabProps> = ({ feedbacks = [] }) =>
   };
 
   const handleDelete = async (id: string) => {
-    if (!window.confirm("Tem certeza que deseja excluir este depoimento?")) return;
+    const confirmed = await appConfirm({
+      title: "Excluir Depoimento?",
+      message: "Tem certeza que deseja excluir este depoimento?",
+      confirmLabel: "Sim, Excluir",
+      destructive: true,
+    });
+    if (!confirmed) return;
     try {
       await deleteFeedback(id);
+      appToast("Depoimento excluído com sucesso!", "success");
     } catch (error) {
       console.error("Error deleting feedback:", error);
+      appToast("Erro ao excluir depoimento.", "error");
     }
   };
 

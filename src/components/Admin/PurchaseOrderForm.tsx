@@ -11,6 +11,7 @@ interface PurchaseOrderFormProps {
   companyId?: CompanyId;
   suppliers?: Supplier[];
   insumos?: Componente[];
+  initialItem?: { insumo: Componente; quantity?: number } | null;
   onClose: () => void;
   onSave?: (data: any) => Promise<any>;
   isPage?: boolean;
@@ -20,6 +21,7 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
   companyId, 
   suppliers = [], 
   insumos = [],
+  initialItem = null,
   onClose,
   onSave,
   isPage = false,
@@ -29,7 +31,19 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
   const [internalSuppliers, setInternalSuppliers] = useState<Supplier[]>(suppliers);
   const [internalInsumos, setInternalInsumos] = useState<Componente[]>(insumos);
   const [selectedSupplierId, setSelectedSupplierId] = useState("");
-  const [items, setItems] = useState<PurchaseItem[]>([]);
+  const [items, setItems] = useState<PurchaseItem[]>(() => {
+    if (!initialItem?.insumo) return [];
+    const qty = Math.max(1, Math.ceil(initialItem.quantity || 1));
+    const unitPrice = initialItem.insumo.unitCost || 0;
+    return [{
+      insumoId: initialItem.insumo.id,
+      name: initialItem.insumo.name,
+      quantity: qty,
+      unitPrice,
+      totalPrice: qty * unitPrice,
+      unit: initialItem.insumo.unit
+    }];
+  });
   const [notes, setNotes] = useState("");
   const [loading, setLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");

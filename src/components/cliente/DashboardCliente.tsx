@@ -28,6 +28,7 @@ import { useOrders } from '../../hooks/useOrders';
 import { useMemories } from '../../hooks/useMemories';
 import { useAuth } from '../AuthProvider';
 import { useNavigate } from 'react-router-dom';
+import { buildWhatsappUrl, OFFICIAL_WHATSAPP_CONTACT } from '../../lib/whatsapp';
 
 export const DashboardCliente: React.FC = () => {
   const { customer, loading: customerLoading } = useCustomer();
@@ -99,7 +100,7 @@ export const DashboardCliente: React.FC = () => {
                 <p><span className="text-stone-400">País, Cidade:</span> <strong className="text-[#2A2421] font-semibold">Brasil, São Paulo</strong></p>
                 <p><span className="text-stone-400">Data de nascimento:</span> <strong className="text-[#2A2421] font-semibold">08.04.1993</strong></p>
                 <p className="truncate"><span className="text-stone-400">E-mail:</span> <strong className="text-[#2A2421] font-semibold">{email}</strong></p>
-                <p><span className="text-stone-400">Telefone:</span> <strong className="text-[#2A2421] font-semibold">+55 (11) 98888-7777</strong></p>
+                <p><span className="text-stone-400">Telefone:</span> <strong className="text-[#2A2421] font-semibold">{customer?.phone || OFFICIAL_WHATSAPP_CONTACT}</strong></p>
               </div>
 
               {/* Social & Contact Pill Buttons Row */}
@@ -107,7 +108,7 @@ export const DashboardCliente: React.FC = () => {
                 <a href="https://instagram.com" target="_blank" rel="noreferrer" className="w-8 h-8 rounded-full bg-[#F5F1EB] hover:bg-[#8C6D37] text-[#3D3531] hover:text-white flex items-center justify-center transition-all border border-stone-200/80 shadow-2xs">
                   <Instagram size={14} />
                 </a>
-                <a href="https://wa.me/5511988887777" target="_blank" rel="noreferrer" className="w-8 h-8 rounded-full bg-[#F5F1EB] hover:bg-[#8C6D37] text-[#3D3531] hover:text-white flex items-center justify-center transition-all border border-stone-200/80 shadow-2xs">
+                <a href={buildWhatsappUrl()} target="_blank" rel="noreferrer" className="w-8 h-8 rounded-full bg-[#F5F1EB] hover:bg-[#8C6D37] text-[#3D3531] hover:text-white flex items-center justify-center transition-all border border-stone-200/80 shadow-2xs">
                   <Phone size={14} />
                 </a>
                 <a href={`mailto:${email}`} className="w-8 h-8 rounded-full bg-[#F5F1EB] hover:bg-[#8C6D37] text-[#3D3531] hover:text-white flex items-center justify-center transition-all border border-stone-200/80 shadow-2xs">
@@ -310,7 +311,7 @@ export const DashboardCliente: React.FC = () => {
               </p>
             </div>
             <a 
-              href="https://wa.me/5511988887777" 
+              href={buildWhatsappUrl()} 
               target="_blank" 
               rel="noreferrer"
               className="text-xs font-bold text-[#8C6D37] hover:text-[#2A2421] flex items-center gap-1 pt-1 transition-colors cursor-pointer"

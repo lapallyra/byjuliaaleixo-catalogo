@@ -37,7 +37,6 @@ import {
 } from 'lucide-react';
 import { CompanyId, AppConfig, Product, CartItem, SiteSettings, Campaign } from '../types';
 import { CartSidebar } from './CartSidebar';
-import { PrizeRouletteModal } from './PrizeRouletteModal';
 import { GiftListSidebar } from './GiftListSidebar';
 import { SuggestionBox } from './SuggestionBox';
 import { ProductDetailPage } from './ProductDetailPage';
@@ -59,6 +58,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { themes, getTheme } from '../lib/theme';
 import { formatCurrency } from '../lib/currencyUtils';
 import { ImageWithFallback } from './ImageWithFallback';
+import { buildWhatsappUrl } from '../lib/whatsapp';
 import { matchesAtelierScope } from '../services/atelierScopePolicy';
 
 interface CatalogViewProps {
@@ -213,10 +213,6 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [isReadOnlyProduct, setIsReadOnlyProduct] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
-
-  // Surprise Cards State
-  const [showSurpriseCards, setShowSurpriseCards] = useState(false);
-  const [wonPrize, setWonPrize] = useState<string | null>(null);
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
@@ -474,12 +470,9 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   };
 
   const handleCategoryClick = (category: string | null) => {
-    setIsFiltering(true);
+    setIsFiltering(false);
     setSelectedCategory(category);
     setCurrentPage(1);
-    setTimeout(() => {
-      setIsFiltering(false);
-    }, 400);
   };
 
   const companyName = isLoja 
@@ -631,7 +624,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                     <span className="text-[9px] font-sans font-black tracking-[0.3em] uppercase text-[#D4AF37]">
                       Lançamentos
                     </span>
-                    <h2 className="whitespace-nowrap overflow-visible text-[clamp(1.65rem,2.8vw,2.25rem)] font-mea-culpa text-[#0F2C59] tracking-tight leading-[1.42] py-1 px-1.5 mt-1">
+                    <h2 className="whitespace-nowrap overflow-visible text-[clamp(1.45rem,4.5vw,2.25rem)] font-mea-culpa text-[#0F2C59] tracking-tight leading-[1.42] py-1 px-1.5 mt-1">
                       Novidades
                     </h2>
                   </div>
@@ -658,7 +651,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                         <span className="text-[9px] font-sans font-black tracking-[0.3em] uppercase text-[#D4AF37]">
                           {camp.subtitle || "Seleção Exclusiva"}
                         </span>
-                        <h2 className="whitespace-nowrap overflow-visible text-[clamp(1.45rem,2.6vw,2.2rem)] font-mea-culpa text-[#0F2C59] tracking-tight leading-[1.42] py-1 px-1.5 mt-1">
+                        <h2 className="whitespace-nowrap overflow-visible text-[clamp(1.35rem,4.2vw,2.2rem)] font-mea-culpa text-[#0F2C59] tracking-tight leading-[1.42] py-1 px-1.5 mt-1">
                           {camp.title}
                         </h2>
                         {camp.description && (
@@ -685,7 +678,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                   if (!highlightProd) return null;
                   return (
                     <div key={camp.id} className="w-full px-2 sm:px-3 py-8 border-b border-[#D4AF37]/15">
-                      <div className="bg-white rounded-3xl p-5 sm:p-8 border border-[#D4AF37]/30 shadow-xs flex flex-col md:flex-row items-center gap-6 md:gap-10">
+                      <div className="bg-white rounded-3xl p-4 sm:p-8 border border-[#D4AF37]/30 shadow-xs flex flex-col md:flex-row items-center gap-5 md:gap-10">
                         <div className="w-full md:w-1/2 aspect-square rounded-2xl overflow-hidden bg-[#FAF8F5] border border-[#E8E2D5]">
                           <img src={highlightProd.image} className="w-full h-full object-cover hover:scale-103 transition-transform duration-500" referrerPolicy="no-referrer" />
                         </div>
@@ -693,7 +686,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                           <span className="text-[9px] font-sans font-black tracking-[0.3em] uppercase text-[#D4AF37]">
                             {camp.subtitle || "Destaque do Ateliê"}
                           </span>
-                          <h2 className="whitespace-nowrap overflow-visible text-[clamp(1.55rem,2.7vw,2.35rem)] font-mea-culpa text-[#0F2C59] tracking-tight leading-[1.42] py-1 px-1.5">
+                          <h2 className="whitespace-nowrap overflow-visible text-[clamp(1.3rem,4vw,2.35rem)] font-mea-culpa text-[#0F2C59] tracking-tight leading-[1.42] py-1 px-1.5">
                             {highlightProd.product_name}
                           </h2>
                           {highlightProd.description && (
@@ -718,7 +711,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                               );
                             })()}
                           </div>
-                          <div className="flex gap-4 pt-2">
+                          <div className="flex flex-wrap gap-2.5 sm:gap-4 pt-2">
                             <button 
                               onClick={() => setSelectedProduct(highlightProd)}
                               className="px-4 py-3 bg-[#0F2C59] text-white rounded-full text-[10px] font-sans font-bold uppercase tracking-widest hover:bg-[#1B3F7A] transition-all shadow-sm cursor-pointer"
@@ -909,7 +902,8 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
 
     <AnimatePresence>
         {isCartOpen && (
-          <CartSidebar 
+          <CartSidebar
+            key="cart-sidebar"
             cart={cart}
             onClose={() => setIsCartOpen(false)}
             onRemove={onRemoveFromCart}
@@ -918,21 +912,10 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
             companyId={companyId}
           />
         )}
-        
-        <PrizeRouletteModal 
-          isOpen={showSurpriseCards}
-          onClose={() => {
-            setShowSurpriseCards(false);
-          }}
-          onResult={(prize) => {
-            setWonPrize(prize);
-          }}
-          prizes={siteSettings?.roulette_prizes || []}
-          theme={theme}
-        />
 
         {isGiftListOpen && (
-          <GiftListSidebar 
+          <GiftListSidebar
+            key="gift-list-sidebar"
             giftList={giftList}
             onClose={() => setIsGiftListOpen(false)}
             onRemove={onRemoveFromGiftList}
@@ -941,15 +924,16 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
           />
         )}
 
-        <SuggestionBox 
-           companyId={companyId} 
-           hideTrigger 
-           isOpenExternal={isSuggestionOpen} 
-           onCloseExternal={() => setIsSuggestionOpen(false)} 
+        <SuggestionBox
+           key="suggestion-box"
+           companyId={companyId}
+           hideTrigger
+           isOpenExternal={isSuggestionOpen}
+           onCloseExternal={() => setIsSuggestionOpen(false)}
         />
         
         {isSearchingList && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 select-none">
+          <div key="gift-list-search-modal" className="fixed inset-0 z-50 flex items-center justify-center p-4 select-none">
             {/* Backdrop style */}
             <div 
               onClick={() => setIsSearchingList(false)}
@@ -994,10 +978,11 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
 
         {toast && (
           <motion.div
+            key="catalog-toast"
             initial={{ opacity: 0, y: 50, x: '-50%' }}
             animate={{ opacity: 1, y: 0, x: '-50%' }}
             exit={{ opacity: 0, y: 50, x: '-50%' }}
-            className="fixed bottom-32 left-1/2 -translate-x-1/2 z-[5000] px-8 py-5 bg-black text-white text-xs font-black uppercase tracking-widest rounded-full shadow-[0_20px_50px_rgba(0,0,0,0.5)] border border-white/20 flex items-center gap-4 min-w-[300px] justify-center"
+            className="fixed bottom-6 sm:bottom-32 left-1/2 -translate-x-1/2 z-[5000] px-5 sm:px-8 py-4 sm:py-5 bg-black text-white text-xs font-black uppercase tracking-widest rounded-full shadow-[0_20px_50px_rgba(0,0,0,0.5)] border border-white/20 flex items-center gap-3 sm:gap-4 w-[calc(100vw-1.5rem)] max-w-sm justify-center"
           >
             {toast.type === 'gift' ? (
               <div className="p-2 rounded-full bg-pink-500 text-white">
@@ -1021,7 +1006,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
           onCartClick={() => setIsCartOpen(true)}
           onGiftListClick={() => setIsGiftListOpen(true)}
           onSuggestionClick={() => setIsSuggestionOpen(true)}
-          whatsappUrl={`https://wa.me/${(config.whatsapp_number || "").replace(/\D/g, '')}`}
+          whatsappUrl={buildWhatsappUrl(config.whatsapp_number)}
           theme={theme}
         />
         

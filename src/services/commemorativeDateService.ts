@@ -9,7 +9,8 @@ import {
   where, 
   serverTimestamp, 
   getDocs,
-  setDoc
+  setDoc,
+  limit
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { CommemorativeDate } from '../types';
@@ -17,13 +18,44 @@ import { handleFirestoreError, OperationType } from './firebaseService';
 
 const COLLECTION_NAME = 'datas_comemorativas';
 
+let cachedDates: CommemorativeDate[] | null = null;
+const dateSubscribers = new Set<(dates: CommemorativeDate[]) => void>();
+let unsubscribeDates: (() => void) | null = null;
+
 export const commemorativeDateService = {
   subscribe(callback: (dates: CommemorativeDate[]) => void) {
-    const q = query(collection(db, COLLECTION_NAME));
-    return onSnapshot(q, (snapshot) => {
-      const dates = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as CommemorativeDate));
-      callback(dates);
-    }, (error) => handleFirestoreError(error, OperationType.LIST, COLLECTION_NAME));
+    let active = true;
+    const wrappedCallback = (dates: CommemorativeDate[]) => {
+      if (active) callback(dates);
+    };
+    dateSubscribers.add(wrappedCallback);
+    if (cachedDates !== null) {
+      const snapshot = cachedDates;
+      queueMicrotask(() => wrappedCallback(snapshot));
+    }
+    if (!unsubscribeDates) {
+      const q = query(collection(db, COLLECTION_NAME), limit(100));
+      unsubscribeDates = onSnapshot(
+        q,
+        (snapshot) => {
+          cachedDates = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() } as CommemorativeDate));
+          dateSubscribers.forEach((cb) => {
+            try {
+              cb(cachedDates!);
+            } catch (e) {
+              console.error('Error notifying commemorativeDates subscriber:', e);
+            }
+          });
+        },
+        (error) => {
+          handleFirestoreError(error, OperationType.LIST, COLLECTION_NAME, false);
+        }
+      );
+    }
+    return () => {
+      active = false;
+      dateSubscribers.delete(wrappedCallback);
+    };
   },
 
   async addDate(date: Omit<CommemorativeDate, 'id' | 'createdAt' | 'updatedAt'>) {

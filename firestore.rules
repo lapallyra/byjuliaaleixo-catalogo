@@ -181,6 +181,25 @@ service cloud.firestore {
       allow write: if isStaff();
     }
 
+    match /crmSettings/{companyId} {
+      function isValidCrmSettings(data) {
+        return data.keys().hasAll(['companyId', 'usePhoneId', 'requireCpf', 'alertIncomplete', 'allowEditCheckout']) &&
+               data.keys().hasOnly(['id', 'companyId', 'usePhoneId', 'requireCpf', 'alertIncomplete', 'allowEditCheckout']) &&
+               data.companyId is string && data.companyId in ['pallyra', 'guennita', 'mimada', 'tuttymimo', 'madrinha'] &&
+               data.usePhoneId is bool &&
+               data.requireCpf is bool &&
+               data.alertIncomplete is bool &&
+               data.allowEditCheckout is bool &&
+               (!('id' in data) || (data.id is string && data.id.size() <= 128));
+      }
+
+      allow get: if isValidId(companyId);
+      allow list: if isStaff();
+      allow create: if isStaff() && isValidId(companyId) && isValidCrmSettings(incoming());
+      allow update: if isStaff() && isValidId(companyId) && isValidCrmSettings(incoming()) && incoming().companyId == existing().companyId;
+      allow delete: if isStaff() && isValidId(companyId);
+    }
+
     // ----------------------------------------------------
     // SUGGESTIONS
     // ----------------------------------------------------
@@ -398,6 +417,25 @@ service cloud.firestore {
     match /promotional_campaigns/{campaignId} {
       allow list, get: if true;
       allow write: if isStaff();
+    }
+
+    // ----------------------------------------------------
+    // TRACKABLE LINKS (BACKEND ADMIN SDK ONLY)
+    // ----------------------------------------------------
+    match /trackable_links/{code} {
+      allow read, write: if false;
+
+      match /events/{eventId} {
+        allow read, write: if false;
+      }
+
+      match /daily_uniques/{dailyHashId} {
+        allow read, write: if false;
+      }
+
+      match /{subcollection=**} {
+        allow read, write: if false;
+      }
     }
 
     // ----------------------------------------------------

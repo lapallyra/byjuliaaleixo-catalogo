@@ -4,6 +4,7 @@ import { collection, getDocs, doc, setDoc, writeBatch } from "firebase/firestore
 import { db } from "../../lib/firebase";
 import { createAuditLog } from "../../services/auditService";
 import { useAuth } from "../AuthProvider";
+import { appConfirm, appPrompt, appAlert, appToast } from "../AppDialogProvider";
 
 export const BackupTab: React.FC = () => {
   const { user } = useAuth();
@@ -30,7 +31,7 @@ export const BackupTab: React.FC = () => {
   ];
 
   const handleExport = async () => {
-    if (!window.confirm("Iniciar backup completo do banco de dados? Isso pode levar alguns instantes.")) return;
+    if (!(await appConfirm({ title: "Backup completo", message: "Iniciar backup completo do banco de dados? Isso pode levar alguns instantes.", confirmText: "Iniciar backup" }))) return;
     
     setLoading(true);
     try {
@@ -64,10 +65,10 @@ export const BackupTab: React.FC = () => {
         details: `Backup completo realizado. Coleções: ${COLLECTIONS.join(', ')}` 
       });
 
-      alert("Backup realizado com sucesso!");
+      appToast("Backup realizado com sucesso!", "success");
     } catch (error) {
       console.error("Erro ao realizar backup:", error);
-      alert("Erro ao realizar backup. Consulte o console para mais detalhes.");
+      await appAlert({ title: "Erro no backup", message: "Erro ao realizar backup. Consulte o console para mais detalhes." });
     } finally {
       setLoading(false);
     }
@@ -75,16 +76,27 @@ export const BackupTab: React.FC = () => {
 
   const handleRestore = async () => {
     if (!restoreFile) {
-      alert("Selecione um arquivo de backup (.json) primeiro.");
+      appToast("Selecione um arquivo de backup (.json) primeiro.", "warning");
       return;
     }
 
-    if (!window.confirm("⚠️ ATENÇÃO EXTREMA ⚠️\n\nIsso irá SOBRESCREVER os dados atuais com o conteúdo do arquivo de backup.\nTem certeza absoluta que deseja prosseguir?")) {
+    if (!(await appConfirm({
+      title: "Restaurar backup",
+      message: "ATENÇÃO EXTREMA: Isso irá SOBRESCREVER os dados atuais com o conteúdo do arquivo de backup. Tem certeza absoluta que deseja prosseguir?",
+      danger: true,
+      confirmText: "Continuar"
+    }))) {
       return;
     }
 
-    if (prompt("Digite 'RESTAURAR' para confirmar:") !== "RESTAURAR") {
-      alert("Operação cancelada.");
+    const typed = await appPrompt({
+      title: "Confirmação final de restauração",
+      message: "Digite 'RESTAURAR' para confirmar a sobrescrita dos dados:",
+      placeholder: "RESTAURAR",
+      confirmText: "Restaurar"
+    });
+    if (typed !== "RESTAURAR") {
+      appToast("Operação cancelada.", "info");
       return;
     }
 
@@ -127,11 +139,11 @@ export const BackupTab: React.FC = () => {
         details: `Restauração realizada a partir do arquivo: ${restoreFile.name}` 
       });
 
-      alert("Restauração concluída com sucesso!");
+      appToast("Restauração concluída com sucesso!", "success");
       setRestoreFile(null);
     } catch (error) {
       console.error("Erro ao restaurar backup:", error);
-      alert("Erro ao restaurar backup. Verifique se o arquivo é válido.");
+      await appAlert({ title: "Erro na restauração", message: "Erro ao restaurar backup. Verifique se o arquivo é válido." });
     } finally {
       setRestoreLoading(false);
     }

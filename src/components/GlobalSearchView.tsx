@@ -56,8 +56,7 @@ export const GlobalSearchView: React.FC<GlobalSearchViewProps> = ({ isOpen, onCl
 
   const handleProductClick = (product: Product) => {
     onClose();
-    // Navigate to the company catalog with the product selected or just to the catalog
-    navigate(`/${product.company}?search=${encodeURIComponent(product.product_name)}`);
+    navigate(`/loja?search=${encodeURIComponent(product.product_name)}`);
   };
 
   return (

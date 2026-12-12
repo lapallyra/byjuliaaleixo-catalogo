@@ -4,6 +4,8 @@ import { Mail, Search, User, Info, ShieldCheck, QrCode, CreditCard } from 'lucid
 import { AppConfig } from '../types';
 import { ATELIERS } from '../constants';
 import { checkIsAdminDomain } from '../lib/utils';
+import { appAlert } from './AppDialogProvider';
+import { buildWhatsappUrl, OFFICIAL_WHATSAPP_CONTACT } from '../lib/whatsapp';
 
 interface FooterProps {
   config: AppConfig;
@@ -14,16 +16,16 @@ export const Footer: React.FC<FooterProps> = ({ config }) => {
 
   return (
     <footer className="bg-[#FAF8F5] border-t border-[#D4AF37]/25 pt-8 pb-5 sm:pt-10 sm:pb-6 px-2 sm:px-3 font-sans overflow-hidden mt-auto select-none">
-      <div className="w-full grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-6 sm:gap-8 mb-6">
+      <div className="w-full grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-x-4 gap-y-6 sm:gap-8 mb-6">
         
         {/* Col 1: Bio & Quick Icons */}
-        <div className="col-span-2 sm:col-span-1 lg:col-span-1 flex flex-col items-start text-left">
-          <p className="text-[11px] text-[#6d5443]/85 mb-4 max-w-[220px] leading-relaxed font-light font-tahoma">
+        <div className="col-span-2 sm:col-span-1 lg:col-span-1 min-w-0 flex flex-col items-start text-left">
+          <p className="text-[11px] text-[#6d5443]/85 mb-4 max-w-[240px] leading-relaxed font-light font-tahoma">
             Kits afetivos luxuosos e presentes exclusivos sob medida para demonstrar carinho em momentos memoráveis.
           </p>
           <div className="flex items-center gap-3.5 text-[#cca062]">
-            <a href="/#ateliers" className="hover:text-[#3A312D] transition-colors" title="Nossos ateliês"><Info size={15} /></a>
-            <a href={`https://wa.me/${(config.whatsapp_number || "").replace(/\D/g, '')}`} className="hover:text-[#3A312D] transition-colors" title="Fale pelo WhatsApp"><Mail size={15} /></a>
+            <button type="button" onClick={() => navigate('/colecoes')} className="hover:text-[#3A312D] transition-colors outline-none cursor-pointer" title="Nossos ateliês"><Info size={15} /></button>
+            <a href={buildWhatsappUrl(config.whatsapp_number)} target="_blank" rel="noopener noreferrer" className="hover:text-[#3A312D] transition-colors" title="Fale pelo WhatsApp"><Mail size={15} /></a>
             <button onClick={() => navigate('/document')} className="hover:text-[#3A312D] transition-colors outline-none cursor-pointer" title="Verificar documentos"><Search size={15} /></button>
             <button onClick={() => {
               const isAdminDomain = checkIsAdminDomain();
@@ -33,11 +35,11 @@ export const Footer: React.FC<FooterProps> = ({ config }) => {
         </div>
 
         {/* Col 2: Contato & Horário de Atendimento (Movido para frente de Ateliês) */}
-        <div>
+        <div className="min-w-0">
            <h4 className="text-[9.5px] font-bold tracking-[0.2em] text-[#3A312D] uppercase mb-3 font-poppins">Contato</h4>
            <ul className="space-y-1.5 text-[11px] font-light text-[#6d5443]/80 font-tahoma">
-               <li>E-mail: lapallyra@gmail.com</li>
-               <li>Contato: 44 9 7400 2857</li>
+               <li className="break-words">E-mail: lapallyra@gmail.com</li>
+               <li>Contato: {OFFICIAL_WHATSAPP_CONTACT}</li>
                <li className="pt-1.5">
                    <span className="font-bold text-[#3A312D] block mb-1">Horário de atendimento</span>
                    <span className="inline-block bg-[#e8dcc8]/40 px-2 py-0.5 rounded text-[10px] font-bold text-[#3A312D]">14:00 às 20:00</span>
@@ -48,7 +50,7 @@ export const Footer: React.FC<FooterProps> = ({ config }) => {
         </div>
         
         {/* Col 3: Áreas Principais */}
-        <div>
+        <div className="min-w-0">
            <h4 className="text-[9.5px] font-bold tracking-[0.2em] text-[#3A312D] uppercase mb-3 font-poppins">Loja & Criação</h4>
            <ul className="space-y-2 text-[11px] font-light text-[#6d5443]/80 font-tahoma">
              <li><button onClick={() => navigate('/')} className="hover:text-[#cca062] transition-colors outline-none cursor-pointer text-left">Início (LandingPage)</button></li>
@@ -60,7 +62,7 @@ export const Footer: React.FC<FooterProps> = ({ config }) => {
         </div>
 
         {/* Col 4: Institucional */}
-        <div>
+        <div className="min-w-0">
            <h4 className="text-[9.5px] font-bold tracking-[0.2em] text-[#3A312D] uppercase mb-3 font-poppins">Institucional</h4>
            <ul className="space-y-2 text-[11px] font-light text-[#6d5443]/80 font-tahoma">
              <li><button onClick={() => navigate('/sobrenos')} className="hover:text-[#cca062] transition-colors outline-none cursor-pointer text-left">Sobre a Madrinha</button></li>
@@ -71,17 +73,39 @@ export const Footer: React.FC<FooterProps> = ({ config }) => {
         </div>
 
         {/* Col 5: Suporte */}
-        <div>
+        <div className="min-w-0">
            <h4 className="text-[9.5px] font-bold tracking-[0.2em] text-[#3A312D] uppercase mb-3 font-poppins">Suporte</h4>
            <ul className="space-y-2 text-[11px] font-light text-[#6d5443]/80 font-tahoma">
-              <li><button onClick={() => navigate('/rastreamento')} className="hover:text-[#cca062] transition-colors outline-none cursor-pointer">Rastreamento de Pedido</button></li>
-              <li><a href="#" className="hover:text-[#cca062] transition-colors">Prazos e Entregas</a></li>
-              <li><a href="#" className="hover:text-[#cca062] transition-colors">Trocas e devoluções</a></li>
+              <li><button onClick={() => navigate('/rastreamento')} className="hover:text-[#cca062] transition-colors outline-none cursor-pointer text-left">Rastreamento de Pedido</button></li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => appAlert({
+                    title: 'Prazos e Entregas',
+                    message: 'Cada peça artesanal é produzida sob medida após aprovação da arte.\n\n• Produção padrão: 5 a 12 dias úteis conforme o item e quantidade.\n• Retirada no ateliê ou envio pelos Correios/Transportadora conforme o CEP informado no checkout.\n• Acompanhe cada etapa em tempo real pelo código de rastreamento do seu pedido.'
+                  })}
+                  className="hover:text-[#cca062] transition-colors outline-none cursor-pointer text-left"
+                >
+                  Prazos e Entregas
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => appAlert({
+                    title: 'Trocas e Devoluções',
+                    message: `Produtos personalizados sob encomenda possuem conferência prévia da arte com o cliente antes da produção.\n\n• Em caso de avaria no transporte ou defeito de fabricação, entre em contato pelo WhatsApp ${OFFICIAL_WHATSAPP_CONTACT} em até 7 dias corridos após o recebimento.\n• Itens sem personalização seguem o prazo legal de troca/arrependimento em até 7 dias corridos com embalagem intacta.`
+                  })}
+                  className="hover:text-[#cca062] transition-colors outline-none cursor-pointer text-left"
+                >
+                  Trocas e devoluções
+                </button>
+              </li>
            </ul>
         </div>
 
         {/* Col 6: Pagamento */}
-        <div className="flex flex-col items-start">
+        <div className="min-w-0 flex flex-col items-start">
            <h4 className="text-[9.5px] font-bold tracking-[0.2em] text-[#3A312D] uppercase mb-3 font-poppins">Pagamento</h4>
            <div className="flex flex-col gap-2 w-full max-w-[170px]">
               

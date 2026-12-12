@@ -71,14 +71,14 @@ export function PromotionalCampaignPage({ allProducts }: PromotionalCampaignPage
   }
 
   return (
-    <div className="min-h-screen bg-[#FCFAF7] selection:bg-[#EAE4DC] selection:text-[#1F1F1F] relative overflow-x-hidden select-none">
+    <div className="min-h-screen bg-[#FCFAF7] selection:bg-[#EAE4DC] selection:text-[#1F1F1F] relative overflow-x-clip select-none">
       {/* BACKGROUND GRAPHICS */}
       <div className="absolute top-0 left-0 w-full h-[600px] bg-gradient-to-b from-[#E8DCC8]/10 via-[#FCFAF7] to-transparent pointer-events-none -z-10" />
 
       <main className="pb-24 relative z-10">
         {/* Banner Section */}
         <section 
-          className="relative min-h-[40vh] md:min-h-[50vh] flex flex-col items-center justify-center p-8 overflow-hidden text-center"
+          className="relative min-h-[40vh] md:min-h-[50vh] flex flex-col items-center justify-center p-4 sm:p-8 pt-14 sm:pt-10 overflow-hidden text-center"
           style={{ backgroundColor: campaign.theme_color || '#1F1F1F' }}
         >
           {campaign.banner && (
@@ -99,7 +99,7 @@ export function PromotionalCampaignPage({ allProducts }: PromotionalCampaignPage
             <motion.h1 
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
-              className="text-[clamp(2rem,5vw,4.5rem)] font-mea-culpa font-normal mb-4 leading-[1.45] py-1.5 px-2 whitespace-nowrap overflow-visible"
+              className="text-[clamp(1.5rem,5.2vw,4.5rem)] font-mea-culpa font-normal mb-4 leading-[1.45] py-1.5 px-2 whitespace-nowrap overflow-visible"
             >
               {campaign.name}
             </motion.h1>
@@ -129,7 +129,7 @@ export function PromotionalCampaignPage({ allProducts }: PromotionalCampaignPage
         </section>
 
         {!isActive ? (
-          <div className="max-w-xl mx-auto mt-16 p-8 bg-white border border-[#EAE4DC] rounded-3xl text-center shadow-xs">
+          <div className="max-w-xl mx-3 sm:mx-auto mt-12 sm:mt-16 p-5 sm:p-8 bg-white border border-[#EAE4DC] rounded-3xl text-center shadow-xs">
             <div className="w-16 h-16 bg-[#F4EFE8] rounded-full flex items-center justify-center mx-auto mb-6 text-[#8A8A8A]">
               <Info size={24} />
             </div>

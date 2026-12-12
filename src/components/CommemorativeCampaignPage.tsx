@@ -253,6 +253,18 @@ export function CommemorativeCampaignPage({ allProducts = [] }: CommemorativeCam
     });
   }, [regularProducts, searchQuery, sortBy]);
 
+  // Exclusive Product resolution (must run before any early returns to satisfy Rules of Hooks)
+  const exclusiveProduct = useMemo(() => {
+    if (!commemorativeDate) return null;
+    if (commemorativeDate.exclusive_product_id) {
+      const found = allProducts.find(p => p.id === commemorativeDate.exclusive_product_id);
+      if (found) return found;
+    }
+    const foundFlagged = campaignProducts.find(p => p.isExclusive);
+    if (foundFlagged) return foundFlagged;
+    return null;
+  }, [commemorativeDate, allProducts, campaignProducts]);
+
   // Helper to open product summary modal with exclusive edition badges
   const handleProductClick = (product: Product) => {
     setSelectedModalProduct(product);
@@ -289,18 +301,6 @@ export function CommemorativeCampaignPage({ allProducts = [] }: CommemorativeCam
   const today = startOfToday();
   const daysTo = differenceInDays(eventDate, today);
 
-  // Exclusive Product resolution
-  const exclusiveProduct = useMemo(() => {
-    if (!commemorativeDate) return null;
-    if (commemorativeDate.exclusive_product_id) {
-      const found = allProducts.find(p => p.id === commemorativeDate.exclusive_product_id);
-      if (found) return found;
-    }
-    const foundFlagged = campaignProducts.find(p => p.isExclusive);
-    if (foundFlagged) return foundFlagged;
-    return null;
-  }, [commemorativeDate, allProducts, campaignProducts]);
-
   // Define countdown description text
   let countdownText = '';
   if (daysTo === 0) {
@@ -318,16 +318,16 @@ export function CommemorativeCampaignPage({ allProducts = [] }: CommemorativeCam
     (campaignProducts.length > 0 ? (campaignProducts[0].image || campaignProducts[0].main_image) : null);
 
   return (
-    <div className="min-h-screen bg-[#FDFCFA] pb-20 relative overflow-x-hidden select-none font-sans">
+    <div className="min-h-screen bg-[#FDFCFA] pb-20 relative overflow-x-clip select-none font-sans">
       {/* BACKGROUND GRAPHICS */}
       <div className="absolute top-0 left-0 w-full h-[600px] bg-gradient-to-b from-[#FAF6F0] via-[#FDFCFA] to-transparent pointer-events-none -z-10" />
       
       {/* Hero seguindo exatamente a identidade visual do banner da Home (versão expandida, unboxed) */}
-      <header className="w-full px-2 sm:px-3 pt-10 sm:pt-14 md:pt-16 relative">
-        <div className="relative w-full flex flex-col md:flex-row min-h-[380px] md:min-h-[400px] select-none items-center gap-6 py-2">
+      <header className="w-full px-2 sm:px-3 pt-14 md:pt-16 relative">
+        <div className="relative w-full flex flex-col md:flex-row min-h-[340px] md:min-h-[400px] select-none items-center gap-6 py-2">
           
           {/* Lado Esquerdo: Conteúdo Editorial */}
-          <div className="w-full md:w-[48%] flex flex-col justify-between py-2 sm:py-4 relative z-10">
+          <div className="w-full md:w-[48%] flex flex-col justify-between py-2 sm:py-4 relative z-10 min-w-0">
             
             {/* Bubble Hearts Background floating exclusively in left half */}
             <div className="absolute inset-0 z-0 overflow-hidden">
@@ -345,7 +345,7 @@ export function CommemorativeCampaignPage({ allProducts = [] }: CommemorativeCam
 
               {/* Nome da Campanha (1 linha elegante, sem quebra e sem corte da fonte) */}
               <h1 
-                className="font-mea-culpa text-[clamp(1.85rem,3.6vw,3.15rem)] leading-[1.45] py-1.5 px-1.5 select-none tracking-normal drop-shadow-[0_1px_2px_rgba(0,0,0,0.01)] mb-2 sm:mb-3 whitespace-nowrap overflow-visible"
+                className="font-mea-culpa text-[clamp(1.35rem,4.8vw,2.6rem)] md:text-[clamp(1.5rem,3vw,3.15rem)] leading-[1.45] py-1.5 px-1.5 select-none tracking-normal drop-shadow-[0_1px_2px_rgba(0,0,0,0.01)] mb-2 sm:mb-3 whitespace-nowrap overflow-visible"
                 style={{ color: themeColor }}
               >
                 {commemorativeDate.name}
@@ -357,7 +357,7 @@ export function CommemorativeCampaignPage({ allProducts = [] }: CommemorativeCam
                   Contagem Regressiva
                 </span>
                 <span 
-                  className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tighter leading-tight mt-0.5"
+                  className="text-2xl sm:text-4xl lg:text-5xl font-black tracking-tighter leading-tight mt-0.5"
                   style={{ color: themeColor }}
                 >
                   {countdownText}
@@ -443,7 +443,7 @@ export function CommemorativeCampaignPage({ allProducts = [] }: CommemorativeCam
               </div>
             </div>
           ) : (
-            <div className="w-full md:w-[52%] relative min-h-[260px] sm:min-h-[320px] md:h-[390px] overflow-hidden rounded-[2rem] border border-[#EAE4DC] shadow-sm flex flex-col justify-center items-center p-8 bg-[#FAF7F2] text-center">
+            <div className="w-full md:w-[52%] relative min-h-[260px] sm:min-h-[320px] md:h-[390px] overflow-hidden rounded-[2rem] border border-[#EAE4DC] shadow-sm flex flex-col justify-center items-center p-5 sm:p-8 bg-[#FAF7F2] text-center">
               {bannerImage ? (
                 <>
                   <ImageWithFallback 
@@ -500,7 +500,7 @@ export function CommemorativeCampaignPage({ allProducts = [] }: CommemorativeCam
               <span className="text-[10px] font-bold tracking-[0.3em] uppercase text-[#8C7864] block mb-1 font-sans">
                 Edições Especiais
               </span>
-              <h2 className="whitespace-nowrap overflow-visible text-3xl sm:text-4xl font-mea-culpa font-normal text-[#3A312D] leading-[1.42] py-1 px-1.5 mb-1">
+              <h2 className="whitespace-nowrap overflow-visible text-[clamp(1.5rem,5vw,2.25rem)] font-mea-culpa font-normal text-[#3A312D] leading-[1.42] py-1 px-1.5 mb-1">
                 Kits Comemorativos
               </h2>
               <div className="h-[1px] w-12 bg-[#cca062] mx-auto sm:mx-0 mb-3"></div>
@@ -608,11 +608,11 @@ export function CommemorativeCampaignPage({ allProducts = [] }: CommemorativeCam
               try {
                 const saved = localStorage.getItem('unified_cart_v2');
                 const cart = saved ? JSON.parse(saved) : [];
-                const existing = cart.find((i: any) => i.product.id === prod.id);
-                if (existing) {
-                  existing.quantity += qty;
+                const existingIdx = cart.findIndex((i: any) => i.id === prod.id);
+                if (existingIdx > -1) {
+                  cart[existingIdx].quantity = (cart[existingIdx].quantity || 1) + qty;
                 } else {
-                  cart.push({ product: prod, quantity: qty });
+                  cart.push({ ...prod, productId: prod.id, quantity: qty });
                 }
                 localStorage.setItem('unified_cart_v2', JSON.stringify(cart));
                 window.dispatchEvent(new Event('cart-updated'));

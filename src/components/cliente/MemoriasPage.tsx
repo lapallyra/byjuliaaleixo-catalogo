@@ -4,6 +4,7 @@ import { useMemories } from '../../hooks/useMemories';
 import { addMemory, updateMemory, deleteMemory } from '../../services/firebaseService';
 import { Calendar, Heart, Gift, Trash2, Edit2, Plus, X, Save, Sparkles } from 'lucide-react';
 import { Memory } from '../../types';
+import { appConfirm, appToast } from '../AppDialogProvider';
 
 export const MemoriasPage: React.FC = () => {
   const { customer } = useCustomer();
@@ -154,7 +155,17 @@ export const MemoriasPage: React.FC = () => {
                     <button onClick={() => startEdit(m)} className="p-1.5 rounded-lg text-stone-600 hover:bg-stone-100 transition-colors" title="Editar">
                       <Edit2 size={14}/>
                     </button>
-                    <button onClick={() => deleteMemory(m.id!)} className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 transition-colors" title="Excluir">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (m.id && await appConfirm({ title: 'Excluir memória', message: 'Deseja excluir esta memória afetiva?', danger: true, confirmText: 'Excluir' })) {
+                          await deleteMemory(m.id);
+                          appToast('Memória excluída.', 'success');
+                        }
+                      }}
+                      className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 transition-colors"
+                      title="Excluir"
+                    >
                       <Trash2 size={14}/>
                     </button>
                   </div>

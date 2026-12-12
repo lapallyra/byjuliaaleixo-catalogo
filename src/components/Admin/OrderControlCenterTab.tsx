@@ -21,7 +21,8 @@ import {
   CompanyId 
 } from "../../types";
 import { HorizontalScroll } from "../shared/HorizontalScroll";
-import { db } from "../../lib/firebase";
+import { db, auth } from "../../lib/firebase";
+import { handleFirestoreError, OperationType } from "../../services/firebaseService";
 import { 
   collection, 
   query, 
@@ -37,6 +38,7 @@ import { calculateOrderPriority, getPriorityStyles, PriorityResult } from "../..
 interface OrderControlCenterTabProps {
   companyId?: CompanyId;
   onOpenOrder: (order: Order) => void;
+  onViewProductionPlan?: () => void;
 }
 
 // Map requested statuses to actual order statuses
@@ -61,13 +63,17 @@ const STATUS_FLOW: Record<string, string> = {
   'delivery': 'delivered'
 };
 
-export const OrderControlCenterTab: React.FC<OrderControlCenterTabProps> = React.memo(({ companyId, onOpenOrder }) => {
+export const OrderControlCenterTab: React.FC<OrderControlCenterTabProps> = React.memo(({ companyId, onOpenOrder, onViewProductionPlan }) => {
   const [filterAtelier, setFilterAtelier] = useState<string>(companyId || 'all');
   const [orders, setOrders] = useState<(Order & { priorityInfo: PriorityResult })[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (!auth.currentUser) {
+      setLoading(false);
+      return;
+    }
     const q = (filterAtelier && filterAtelier !== 'all')
       ? query(
           collection(db, "orders"), 
@@ -89,6 +95,9 @@ export const OrderControlCenterTab: React.FC<OrderControlCenterTabProps> = React
       });
       setOrders(ordersData);
       setLoading(false);
+    }, (error) => {
+      setLoading(false);
+      handleFirestoreError(error, OperationType.LIST, "orders", false);
     });
 
     return () => unsub();
@@ -334,7 +343,11 @@ export const OrderControlCenterTab: React.FC<OrderControlCenterTabProps> = React
                     )}
                  </div>
 
-                 <button className="w-full mt-6 py-3 bg-slate-800 hover:bg-slate-700 text-white rounded-2xl text-[10px] font-black flex items-center justify-center gap-2 transition-all">
+                 <button
+                   type="button"
+                   onClick={() => onViewProductionPlan?.()}
+                   className="w-full mt-6 py-3 bg-slate-800 hover:bg-slate-700 text-white rounded-2xl text-[10px] font-black flex items-center justify-center gap-2 transition-all cursor-pointer"
+                 >
                     Ver Plano de Produção <ArrowUpRight size={14} />
                  </button>
               </div>

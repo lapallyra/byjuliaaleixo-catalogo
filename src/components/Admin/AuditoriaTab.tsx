@@ -35,6 +35,9 @@ import { addInsumo, updateInsumo } from '../../services/firebaseService';
 import { filterByAtelierScope, matchesAtelierScope } from '../../services/atelierScopePolicy';
 
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
+import { AdminFormPageShell } from './AdminFormPageShell';
+import { appConfirm, appToast } from '../AppDialogProvider';
+import { openExternalUrl } from '../../lib/openExternal';
 
 interface AuditoriaTabProps {
   companyId?: CompanyId;
@@ -554,12 +557,14 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
   };
 
   const handleDeleteSupplier = async (id: string) => {
-    if (confirm('Tem certeza que deseja remover este fornecedor?')) {
+    if (await appConfirm({ title: 'Remover fornecedor', message: 'Tem certeza que deseja remover este fornecedor?', danger: true, confirmText: 'Excluir' })) {
       try {
         await deleteDoc(doc(db, 'suppliers', id));
         fetchSuppliers();
+        appToast('Fornecedor removido com sucesso.', 'success');
       } catch (err) {
         console.error('Error deleting supplier:', err);
+        appToast('Erro ao remover fornecedor.', 'error');
       }
     }
   };
@@ -740,11 +745,214 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
 
     const pdfBlob = doc.output('blob');
     const pdfUrl = URL.createObjectURL(pdfBlob);
-    window.open(pdfUrl, '_blank');
+    openExternalUrl(pdfUrl, `auditoria_${prd.product_name.toLowerCase().replace(/ /g, "_")}.pdf`);
 
     // Save
     doc.save(`auditoria_${prd.product_name.toLowerCase().replace(/ /g, "_")}.pdf`);
   };
+
+  if (isMaterialModalOpen) {
+    return (
+      <AdminFormPageShell
+        title={editingMaterial?.id ? "Editar Material / Insumo" : "Novo Material / Insumo"}
+        subtitle="Cadastro técnico para composição de custos e engenharia"
+        breadcrumb={editingMaterial?.id ? "Auditoria / Editar Material" : "Auditoria / Novo Material"}
+        onBack={() => setIsMaterialModalOpen(false)}
+        icon={<Package size={18} />}
+      >
+        <div className="w-full bg-white rounded-2xl sm:rounded-3xl border border-[#E5E5EA] shadow-sm p-4 sm:p-6 md:p-8">
+          <form onSubmit={handleSaveMaterial} className="space-y-5">
+            <div>
+              <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Nome do Material/Insumo *</label>
+              <input
+                type="text"
+                required
+                placeholder="Ex: Papel 75g"
+                value={editingMaterial?.name || ''}
+                onChange={(e) => setEditingMaterial(prev => ({ ...prev, name: e.target.value }))}
+                className="w-full bg-[#F5F5F7] border border-[#E5E5EA] text-xs rounded-xl px-4 py-3 outline-none uppercase font-bold"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Unidade de Compra *</label>
+                <select
+                  value={editingMaterial?.unit || 'pct'}
+                  onChange={(e) => setEditingMaterial(prev => ({ ...prev, unit: e.target.value as any }))}
+                  className="w-full bg-[#F5F5F7] border border-[#E5E5EA] text-xs rounded-xl px-4 py-3 outline-none font-bold uppercase"
+                >
+                  <option value="pct">Pacote (pct)</option>
+                  <option value="unid">Unidades (unid)</option>
+                  <option value="mt">Metros (mt)</option>
+                  <option value="cx">Caixa (cx)</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Categoria</label>
+                <input
+                  type="text"
+                  placeholder="Ex: Papéis"
+                  value={editingMaterial?.category || ''}
+                  onChange={(e) => setEditingMaterial(prev => ({ ...prev, category: e.target.value }))}
+                  className="w-full bg-[#F5F5F7] border border-[#E5E5EA] text-xs rounded-xl px-4 py-3 outline-none uppercase font-bold"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Preço Pago Total (R$)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  placeholder="0.00"
+                  value={editingMaterial?.costPrice || ''}
+                  onChange={(e) => setEditingMaterial(prev => ({ ...prev, costPrice: parseFloat(e.target.value) || 0 }))}
+                  className="w-full bg-[#F5F5F7] border border-[#E5E5EA] text-xs rounded-xl px-4 py-3 outline-none font-bold"
+                />
+              </div>
+              <div>
+                <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Quantidade de Compra</label>
+                <input
+                  type="number"
+                  placeholder="500"
+                  value={editingMaterial?.quantity || ''}
+                  onChange={(e) => setEditingMaterial(prev => ({ ...prev, quantity: parseFloat(e.target.value) || 0 }))}
+                  className="w-full bg-[#F5F5F7] border border-[#E5E5EA] text-xs rounded-xl px-4 py-3 outline-none font-bold"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Estoque Mínimo Crítico (Aviso)</label>
+              <input
+                type="number"
+                placeholder="20"
+                value={editingMaterial?.criticalLimit || ''}
+                onChange={(e) => setEditingMaterial(prev => ({ ...prev, criticalLimit: parseFloat(e.target.value) || 0 }))}
+                className="w-full bg-[#F5F5F7] border border-[#E5E5EA] text-xs rounded-xl px-4 py-3 outline-none font-bold"
+              />
+            </div>
+
+            <div>
+              <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Observações escritas</label>
+              <textarea
+                placeholder="Especifique dimensões, gramatura, etc."
+                value={editingMaterial?.description || ''}
+                onChange={(e) => setEditingMaterial(prev => ({ ...prev, description: e.target.value }))}
+                className="w-full bg-[#F5F5F7] border border-[#E5E5EA] text-xs rounded-xl px-4 py-3 outline-none h-24"
+              />
+            </div>
+
+            <div className="flex flex-wrap gap-3 justify-end pt-4 border-t border-[#E5E5EA]">
+              <button
+                type="button"
+                onClick={() => setIsMaterialModalOpen(false)}
+                className="px-5 py-3 border border-[#E5E5EA] text-[#8E8E93] rounded-xl text-[10px] font-medium uppercase tracking-wider hover:bg-[#F5F5F7] transition-colors cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="px-6 py-3 bg-[#0F2C59] text-white rounded-xl text-[10px] font-medium uppercase tracking-wider hover:bg-[#091d3d] transition-all cursor-pointer"
+              >
+                Salvar Material
+              </button>
+            </div>
+          </form>
+        </div>
+      </AdminFormPageShell>
+    );
+  }
+
+  if (isSupplierModalOpen) {
+    return (
+      <AdminFormPageShell
+        title={editingSupplier?.id ? "Editar Fornecedor" : "Novo Fornecedor"}
+        subtitle="Parceiro de suprimentos e condições comerciais"
+        breadcrumb={editingSupplier?.id ? "Auditoria / Editar Fornecedor" : "Auditoria / Novo Fornecedor"}
+        onBack={() => setIsSupplierModalOpen(false)}
+        icon={<Briefcase size={18} />}
+      >
+        <div className="w-full bg-white rounded-2xl sm:rounded-3xl border border-[#E5E5EA] shadow-sm p-4 sm:p-6 md:p-8">
+          <form onSubmit={handleSaveSupplier} className="space-y-5">
+            <div>
+              <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Nome do Fornecedor *</label>
+              <input
+                type="text"
+                required
+                placeholder="Ex: Kalunga Distribuidores"
+                value={editingSupplier?.name || ''}
+                onChange={(e) => setEditingSupplier(prev => ({ ...prev, name: e.target.value }))}
+                className="w-full bg-[#F5F5F7] border border-[#E5E5EA] text-xs rounded-xl px-4 py-3 outline-none uppercase font-bold"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Tipo de Insumos fornecidos</label>
+                <input
+                  type="text"
+                  placeholder="Ex: Papelaria"
+                  value={editingSupplier?.type || ''}
+                  onChange={(e) => setEditingSupplier(prev => ({ ...prev, type: e.target.value }))}
+                  className="w-full bg-[#F5F5F7] border border-[#E5E5EA] text-xs rounded-xl px-4 py-3 outline-none uppercase font-bold"
+                />
+              </div>
+              <div>
+                <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Contato do Fornecedor</label>
+                <input
+                  type="text"
+                  placeholder="Ex: sac@kalunga.com"
+                  value={editingSupplier?.contact || ''}
+                  onChange={(e) => setEditingSupplier(prev => ({ ...prev, contact: e.target.value }))}
+                  className="w-full bg-[#F5F5F7] border border-[#E5E5EA] text-xs rounded-xl px-4 py-3 outline-none font-bold"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Desconto Padrão Aplicado (%)</label>
+              <input
+                type="number"
+                placeholder="5"
+                value={editingSupplier?.defaultDiscount ?? ''}
+                onChange={(e) => setEditingSupplier(prev => ({ ...prev, defaultDiscount: parseFloat(e.target.value) || 0 }))}
+                className="w-full bg-[#F5F5F7] border border-[#E5E5EA] text-xs rounded-xl px-4 py-3 outline-none font-bold"
+              />
+            </div>
+
+            <div>
+              <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Histórico e Observações</label>
+              <textarea
+                placeholder="Especifique canais de compra favoritos ou prazos de entrega..."
+                value={editingSupplier?.notes || ''}
+                onChange={(e) => setEditingSupplier(prev => ({ ...prev, notes: e.target.value }))}
+                className="w-full bg-[#F5F5F7] border border-[#E5E5EA] text-xs rounded-xl px-4 py-3 outline-none h-24"
+              />
+            </div>
+
+            <div className="flex flex-wrap gap-3 justify-end pt-4 border-t border-[#E5E5EA]">
+              <button
+                type="button"
+                onClick={() => setIsSupplierModalOpen(false)}
+                className="px-5 py-3 border border-[#E5E5EA] text-[#8E8E93] rounded-xl text-[10px] font-medium uppercase tracking-wider hover:bg-[#F5F5F7] transition-colors cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="px-6 py-3 bg-[#0F2C59] text-white rounded-xl text-[10px] font-medium uppercase tracking-wider hover:bg-[#091d3d] transition-all cursor-pointer"
+              >
+                Salvar Fornecedor
+              </button>
+            </div>
+          </form>
+        </div>
+      </AdminFormPageShell>
+    );
+  }
 
   return (
     <div className="bg-[#F5F5F7] text-[#1C1C1E] space-y-8 ">
@@ -1474,215 +1682,6 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
           )}
         </motion.div>
       </AnimatePresence>
-
-      {/* MODAL 1: Material/Insumo registration */}
-      {isMaterialModalOpen && (
-        <div className="fixed inset-0 z-[250] flex items-center justify-center p-4">
-          <div onClick={() => setIsMaterialModalOpen(false)} className="absolute inset-0 bg-black/60 backdrop-blur-md" />
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.95 }}
-            className="w-full max-w-lg bg-white rounded-2xl border border-[#E5E5EA] shadow-2xl relative p-8 z-50 max-h-[90vh] overflow-y-auto scrollbar-hide"
-          >
-            <h4 className="text-sm font-medium uppercase text-slate-900 tracking-widest mb-6">
-              {editingMaterial?.id ? '✏️ Editar Material' : '✨ Novo Material'}
-            </h4>
-
-            <form onSubmit={handleSaveMaterial} className="space-y-5">
-              <div>
-                <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Nome do Material/Insumo *</label>
-                <input 
-                  type="text"
-                  required
-                  placeholder="Ex: Papel 75g"
-                  value={editingMaterial?.name || ''}
-                  onChange={(e) => setEditingMaterial(prev => ({ ...prev, name: e.target.value }))}
-                  className="w-full bg-[#F5F5F7] border border-[#E5E5EA] text-xs rounded-xl px-4 py-3 outline-none uppercase font-bold"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Unidade de Compra *</label>
-                  <select 
-                    value={editingMaterial?.unit || 'pct'}
-                    onChange={(e) => setEditingMaterial(prev => ({ ...prev, unit: e.target.value as any }))}
-                    className="w-full bg-[#F5F5F7] border border-[#E5E5EA] text-xs rounded-xl px-4 py-3 outline-none font-bold uppercase"
-                  >
-                    <option value="pct">Pacote (pct)</option>
-                    <option value="unid">Unidades (unid)</option>
-                    <option value="mt">Metros (mt)</option>
-                    <option value="cx">Caixa (cx)</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Categoria</label>
-                  <input 
-                    type="text"
-                    placeholder="Ex: Papéis"
-                    value={editingMaterial?.category || ''}
-                    onChange={(e) => setEditingMaterial(prev => ({ ...prev, category: e.target.value }))}
-                    className="w-full bg-[#F5F5F7] border border-[#E5E5EA] text-xs rounded-xl px-4 py-3 outline-none uppercase font-bold"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Preço Pago Total (R$)</label>
-                  <input 
-                    type="number"
-                    step="0.01"
-                    placeholder="0.00"
-                    value={editingMaterial?.costPrice || ''}
-                    onChange={(e) => setEditingMaterial(prev => ({ ...prev, costPrice: parseFloat(e.target.value) || 0 }))}
-                    className="w-full bg-[#F5F5F7] border border-[#E5E5EA] text-xs rounded-xl px-4 py-3 outline-none font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Quantidade de Compra</label>
-                  <input 
-                    type="number"
-                    placeholder="500"
-                    value={editingMaterial?.quantity || ''}
-                    onChange={(e) => setEditingMaterial(prev => ({ ...prev, quantity: parseFloat(e.target.value) || 0 }))}
-                    className="w-full bg-[#F5F5F7] border border-[#E5E5EA] text-xs rounded-xl px-4 py-3 outline-none font-bold"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Estoque Mínimo Crítico (Aviso)</label>
-                <input 
-                  type="number"
-                  placeholder="20"
-                  value={editingMaterial?.criticalLimit || ''}
-                  onChange={(e) => setEditingMaterial(prev => ({ ...prev, criticalLimit: parseFloat(e.target.value) || 0 }))}
-                  className="w-full bg-[#F5F5F7] border border-[#E5E5EA] text-xs rounded-xl px-4 py-3 outline-none font-bold"
-                />
-              </div>
-
-              <div>
-                <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Observações escritas</label>
-                <textarea 
-                  placeholder="Especifique dimensões, gramatura, etc."
-                  value={editingMaterial?.description || ''}
-                  onChange={(e) => setEditingMaterial(prev => ({ ...prev, description: e.target.value }))}
-                  className="w-full bg-[#F5F5F7] border border-[#E5E5EA] text-xs rounded-xl px-4 py-3 outline-none h-20"
-                />
-              </div>
-
-              <div className="flex gap-3 justify-end pt-4">
-                <button
-                  type="button"
-                  onClick={() => setIsMaterialModalOpen(false)}
-                  className="px-5 py-3 border border-[#E5E5EA] text-[#8E8E93] rounded-xl text-[10px] font-medium uppercase tracking-wider hover:bg-[#F5F5F7] transition-colors cursor-pointer"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-3 bg-[#1C1C1E] text-white rounded-xl text-[10px] font-medium uppercase tracking-wider hover:bg-black transition-all cursor-pointer"
-                >
-                  Salvar Material
-                </button>
-              </div>
-            </form>
-          </motion.div>
-        </div>
-      )}
-
-      {/* MODAL 2: Supplier registration */}
-      {isSupplierModalOpen && (
-        <div className="fixed inset-0 z-[250] flex items-center justify-center p-4">
-          <div onClick={() => setIsSupplierModalOpen(false)} className="absolute inset-0 bg-black/60 backdrop-blur-md" />
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.95 }}
-            className="w-full max-w-lg bg-white rounded-2xl border border-[#E5E5EA] shadow-2xl relative p-8 z-50 max-h-[90vh] overflow-y-auto scrollbar-hide"
-          >
-            <h4 className="text-sm font-medium uppercase text-slate-900 tracking-widest mb-6">
-              {editingSupplier?.id ? '✏️ Editar Fornecedor' : '✨ Novo Fornecedor'}
-            </h4>
-
-            <form onSubmit={handleSaveSupplier} className="space-y-5">
-              <div>
-                <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Nome do Fornecedor *</label>
-                <input 
-                  type="text"
-                  required
-                  placeholder="Ex: Kalunga Distribuidores"
-                  value={editingSupplier?.name || ''}
-                  onChange={(e) => setEditingSupplier(prev => ({ ...prev, name: e.target.value }))}
-                  className="w-full bg-[#F5F5F7] border border-[#E5E5EA] text-xs rounded-xl px-4 py-3 outline-none uppercase font-bold"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Tipo de Insumos fornecidos</label>
-                  <input 
-                    type="text"
-                    placeholder="Ex: Papelaria"
-                    value={editingSupplier?.type || ''}
-                    onChange={(e) => setEditingSupplier(prev => ({ ...prev, type: e.target.value }))}
-                    className="w-full bg-[#F5F5F7] border border-[#E5E5EA] text-xs rounded-xl px-4 py-3 outline-none uppercase font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Contato do Fornecedor</label>
-                  <input 
-                    type="text"
-                    placeholder="Ex: sac@kalunga.com"
-                    value={editingSupplier?.contact || ''}
-                    onChange={(e) => setEditingSupplier(prev => ({ ...prev, contact: e.target.value }))}
-                    className="w-full bg-[#F5F5F7] border border-[#E5E5EA] text-xs rounded-xl px-4 py-3 outline-none font-bold"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Desconto Padrão Aplicado (%)</label>
-                <input 
-                  type="number"
-                  placeholder="5"
-                  value={editingSupplier?.defaultDiscount ?? ''}
-                  onChange={(e) => setEditingSupplier(prev => ({ ...prev, defaultDiscount: parseFloat(e.target.value) || 0 }))}
-                  className="w-full bg-[#F5F5F7] border border-[#E5E5EA] text-xs rounded-xl px-4 py-3 outline-none font-bold"
-                />
-              </div>
-
-              <div>
-                <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Histórico e Observações</label>
-                <textarea 
-                  placeholder="Especifique canais de compra favoritos ou prazos de entrega..."
-                  value={editingSupplier?.notes || ''}
-                  onChange={(e) => setEditingSupplier(prev => ({ ...prev, notes: e.target.value }))}
-                  className="w-full bg-[#F5F5F7] border border-[#E5E5EA] text-xs rounded-xl px-4 py-3 outline-none h-20"
-                />
-              </div>
-
-              <div className="flex gap-3 justify-end pt-4">
-                <button
-                  type="button"
-                  onClick={() => setIsSupplierModalOpen(false)}
-                  className="px-5 py-3 border border-[#E5E5EA] text-[#8E8E93] rounded-xl text-[10px] font-medium uppercase tracking-wider hover:bg-[#F5F5F7] transition-colors cursor-pointer"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-3 bg-[#1C1C1E] text-white rounded-xl text-[10px] font-medium uppercase tracking-wider hover:bg-black transition-all cursor-pointer"
-                >
-                  Salvar Fornecedor
-                </button>
-              </div>
-            </form>
-          </motion.div>
-        </div>
-      )}
 
     </div>
   );

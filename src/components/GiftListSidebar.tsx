@@ -4,6 +4,7 @@ import { X, Gift, Trash2, Share2, Copy, Save, Loader2 } from 'lucide-react';
 import { Product } from '../types';
 import { saveGiftList } from '../services/firebaseService';
 import { ImageWithFallback } from './ImageWithFallback';
+import { openExternalUrl } from '../lib/openExternal';
 
 export const GiftListSidebar: React.FC<{
   giftList: Product[];
@@ -48,7 +49,7 @@ export const GiftListSidebar: React.FC<{
 
   const handleWhatsAppShare = () => {
     handleSave(); // Auto save when sharing
-    window.open(`https://wa.me/?text=${generateShareMessage(true)}`, '_blank');
+    openExternalUrl(`https://wa.me/?text=${generateShareMessage(true)}`);
   };
 
   const handleCopy = () => {

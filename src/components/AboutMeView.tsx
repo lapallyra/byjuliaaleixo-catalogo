@@ -33,15 +33,15 @@ export const AboutMeView: React.FC = () => {
   const photo = aboutSettings?.about_me_photo || "https://images.unsplash.com/photo-1544717297-fa95b6ee9643?q=80&w=800&auto=format&fit=crop";
 
   return (
-    <div className="bg-[#FAF8F5] min-h-screen text-[#1B2537] font-sans selection:bg-[#FAF0DC] selection:text-[#0F2C59] py-8 sm:py-12 select-none overflow-x-hidden relative">
+    <div className="bg-[#FAF8F5] min-h-screen text-[#1B2537] font-sans selection:bg-[#FAF0DC] selection:text-[#0F2C59] pt-14 pb-8 sm:py-12 select-none overflow-x-clip relative">
       {/* BACKGROUND GRAPHICS */}
       <div className="absolute top-0 left-0 w-full h-[400px] bg-gradient-to-b from-[#F3ECDF]/60 to-transparent pointer-events-none -z-10" />
       
       <div className="w-full px-2 sm:px-3">
         
         {/* HEADER */}
-        <div className="text-center mb-12 sm:mb-16">
-          <h1 id="about-us-title" className="whitespace-nowrap overflow-visible font-mea-culpa text-[clamp(2rem,4.5vw,3.75rem)] text-[#0F2C59] mb-3 leading-[1.42] py-1.5 px-1.5">
+        <div className="text-center mb-10 sm:mb-16">
+          <h1 id="about-us-title" className="whitespace-nowrap overflow-visible font-mea-culpa text-[clamp(1.65rem,5.5vw,3.75rem)] text-[#0F2C59] mb-3 leading-[1.42] py-1.5 px-1.5">
             Quem Faz Acontecer
           </h1>
           <p id="about-us-subtitle" className="text-xs sm:text-sm font-semibold uppercase tracking-widest text-[#D4AF37] flex items-center justify-center gap-2">
@@ -52,7 +52,7 @@ export const AboutMeView: React.FC = () => {
         {loading ? (
           <LoadingScreen fullScreen={false} />
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-10 md:gap-16 items-start mb-16">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-8 md:gap-16 items-start mb-12 sm:mb-16">
             
             {/* LEFT: PERSONAL PHOTO */}
             <motion.div 
@@ -84,7 +84,7 @@ export const AboutMeView: React.FC = () => {
               >
                 <div className="flex items-center gap-3 text-[#D4AF37] min-w-0">
                   <Smile size={24} className="shrink-0" />
-                  <h2 id="about-me-greeting" className="whitespace-nowrap overflow-hidden text-ellipsis font-serif text-[clamp(1.15rem,2.2vw,1.5rem)] text-[#0F2C59] tracking-wide font-normal">
+                  <h2 id="about-me-greeting" className="whitespace-nowrap overflow-visible font-serif text-[clamp(1.05rem,3.6vw,1.5rem)] md:text-[clamp(1.1rem,1.8vw,1.5rem)] text-[#0F2C59] tracking-wide font-normal">
                     {title}
                   </h2>
                 </div>
@@ -134,7 +134,7 @@ export const AboutMeView: React.FC = () => {
             <Heart size={14} fill="currentColor" strokeWidth={1.5} className="text-[#D4AF37]" />
             <div className="h-[1px] flex-1 border-t border-dashed border-[#D4AF37]/40"></div>
           </div>
-          <p id="about-us-signature" className="font-cursive text-5xl text-[#0F2C59] mb-2 leading-[1.42] py-1 px-2 overflow-visible">
+          <p id="about-us-signature" className="font-cursive text-4xl sm:text-5xl text-[#0F2C59] mb-2 leading-[1.42] py-1 px-2 overflow-visible">
             Julia Aleixo
           </p>
           <span className="text-[9px] uppercase tracking-[0.25em] text-[#D4AF37] font-black">

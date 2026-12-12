@@ -22,6 +22,7 @@ import { ImageUpload } from "./ImageUpload";
 import { formatCurrency } from "../../lib/currencyUtils";
 
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
+import { appConfirm, appToast } from "../AppDialogProvider";
 
 interface AddonsTabProps {
   companyId?: CompanyId;
@@ -75,9 +76,16 @@ export const AddonsTab: React.FC<AddonsTabProps> = React.memo(({ companyId: prop
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm("Deseja realmente excluir este adicional?")) return;
+    const confirmed = await appConfirm({
+      title: "Excluir Adicional?",
+      message: "Deseja realmente excluir este adicional?",
+      confirmLabel: "Sim, Excluir",
+      destructive: true,
+    });
+    if (!confirmed) return;
     try {
       await deleteAddon(id);
+      appToast("Adicional excluído com sucesso!", "success");
     } catch (err) {
       orchestrator.dispatchEvent({
       type: 'FEEDBACK',

@@ -44,12 +44,13 @@ interface DeliveriesTabProps {
   orders: Order[];
 }
 
-type DeliveryStage = 'ready' | 'packaging' | 'delivery' | 'delivered';
+type DeliveryStage = 'ready' | 'waiting_delivery_release' | 'packaging' | 'delivery' | 'delivered';
 
 const STAGES: { id: DeliveryStage; label: string; color: string; icon: any }[] = [
   { id: 'ready', label: 'Pronto p/ Envio', color: 'indigo', icon: Box },
+  { id: 'waiting_delivery_release', label: 'Aguardando Liberação de Entrega', color: 'amber', icon: Clock },
   { id: 'packaging', label: 'Em Separação', color: 'orange', icon: ClipboardList },
-  { id: 'delivery', label: 'Em Transporte', color: 'sky', icon: Truck },
+  { id: 'delivery', label: 'À Caminho', color: 'sky', icon: Truck },
   { id: 'delivered', label: 'Entregue', color: 'emerald', icon: CheckCircle2 }
 ];
 
@@ -77,7 +78,7 @@ export const DeliveriesTab: React.FC<DeliveriesTabProps> = ({ companyId, orders 
     return orders.filter(order => {
       if (filterAtelier !== 'all' && order.companyId !== filterAtelier) return false;
       
-      const relevantStatuses: Order['status'][] = ['ready', 'packaging', 'delivery', 'delivered', 'finalized'];
+      const relevantStatuses: Order['status'][] = ['ready', 'waiting_delivery_release', 'packaging', 'delivery', 'delivered', 'finalized'];
       if (!relevantStatuses.includes(order.status)) return false;
 
       if (searchTerm) {
@@ -132,6 +133,7 @@ export const DeliveriesTab: React.FC<DeliveriesTabProps> = ({ companyId, orders 
 
     const nextStatusMap: Record<string, Order['status']> = {
       'ready': 'packaging',
+      'waiting_delivery_release': 'delivery',
       'packaging': 'delivery',
       'delivery': 'delivered'
     };
@@ -280,6 +282,7 @@ export const DeliveriesTab: React.FC<DeliveriesTabProps> = ({ companyId, orders 
                           onClick={() => setSelectedOrderId(order.id)}
                           className={`bg-white p-4 rounded-2xl border transition-all hover:shadow-lg hover:border-emerald-300 group cursor-pointer relative overflow-hidden border-l-4 ${
                             stage.id === 'ready' ? 'border-l-indigo-500' : 
+                            stage.id === 'waiting_delivery_release' ? 'border-l-amber-500' :
                             stage.id === 'packaging' ? 'border-l-orange-500' : 
                             stage.id === 'delivery' ? 'border-l-sky-500' : 'border-l-emerald-500'
                           } ${isFinalized ? 'opacity-60 grayscale-[0.5]' : ''}`}

@@ -89,7 +89,7 @@ export const CustomerSocialProofToast: React.FC<
   }, [currentCompany, products]);
 
   return (
-    <div className="fixed bottom-10 left-1/2 -translate-x-1/2 z-[9999] pointer-events-none w-max flex flex-col gap-3 items-center">
+    <div className="fixed bottom-6 sm:bottom-10 left-1/2 -translate-x-1/2 z-[9999] pointer-events-none w-[calc(100vw-1.5rem)] max-w-sm flex flex-col gap-3 items-center">
       <AnimatePresence mode="popLayout">
         {notifications.map((notification) => (
           <motion.div

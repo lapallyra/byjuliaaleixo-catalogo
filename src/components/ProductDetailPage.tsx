@@ -90,7 +90,12 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     setSelectedVariations({});
     setImageIndex(0);
     setIsWholesaleActive(false);
-    setIsFavorite(false);
+    try {
+      const savedFavs = JSON.parse(localStorage.getItem('unified_favorites_v2') || '[]');
+      setIsFavorite(savedFavs.some((f: any) => f.id === product.id));
+    } catch {
+      setIsFavorite(false);
+    }
     setPersonalizationValues({});
     setSelectedAddons([]);
     setUploadError(null);
@@ -166,7 +171,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         
         {/* BLOCO 01 - LADO ESQUERDO: Imagem 15x15 + Miniaturas */}
         <div className="w-full lg:w-auto shrink-0 flex flex-col items-center space-y-3">
-          <div className="w-[15rem] h-[15rem] bg-white rounded-2xl overflow-hidden relative shadow-sm border border-[#E8E2D5] group shrink-0">
+          <div className="w-full max-w-[15rem] aspect-square bg-white rounded-2xl overflow-hidden relative shadow-sm border border-[#E8E2D5] group shrink-0">
             <AnimatePresence mode="wait">
               <motion.div
                 key={imageIndex}
@@ -594,7 +599,20 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             {/* Ícones Secundários */}
             <div className="flex items-center gap-4">
               <button 
-                onClick={() => setIsFavorite(!isFavorite)}
+                onClick={() => {
+                  const nextFav = !isFavorite;
+                  setIsFavorite(nextFav);
+                  try {
+                    const saved = JSON.parse(localStorage.getItem('unified_favorites_v2') || '[]');
+                    const updated = nextFav
+                      ? (saved.some((f: any) => f.id === product.id) ? saved : [...saved, product])
+                      : saved.filter((f: any) => f.id !== product.id);
+                    localStorage.setItem('unified_favorites_v2', JSON.stringify(updated));
+                    window.dispatchEvent(new Event('favorites-updated'));
+                  } catch (e) {
+                    console.error(e);
+                  }
+                }}
                 title="Favoritar"
                 className={`w-14 h-14 rounded-2xl flex items-center justify-center transition-all border group relative ${
                   isFavorite ? 'bg-rose-50 border-rose-100 text-rose-500' : 'bg-white border-neutral-100 text-neutral-400 hover:text-neutral-900 hover:border-neutral-200 shadow-sm'

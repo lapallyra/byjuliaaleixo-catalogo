@@ -37,6 +37,7 @@ import { db } from "../../lib/firebase";
 import { doc, setDoc, deleteDoc, updateDoc } from "firebase/firestore";
 import { Product } from "../../types";
 import { safeRandomUUID } from "../../lib/utils";
+import { appConfirm, appPrompt, appToast } from "../AppDialogProvider";
 
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
 
@@ -383,7 +384,7 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
 
       await setDoc(docRef, payload, { merge: true });
       setIsFormOpen(false);
-      alert(isEditMode ? "Lista atualizada com sucesso!" : "Lista criada com sucesso!");
+      appToast(isEditMode ? "Lista atualizada com sucesso!" : "Lista criada com sucesso!", "success");
     } catch (err) {
       console.error("Erro ao salvar lista de presentes:", err);
       orchestrator.dispatchEvent({
@@ -502,10 +503,16 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
   };
 
   const handleDelete = async (list: GiftList) => {
-    if (confirm(`Deseja realmente deletar a lista de presentes "${list.listName}"? Esta ação não poderá ser desfeita.`)) {
+    if (await appConfirm({
+      title: "Excluir lista de presentes",
+      message: `Deseja realmente deletar a lista de presentes "${list.listName}"? Esta ação não poderá ser desfeita.`,
+      danger: true,
+      confirmText: "Excluir"
+    })) {
       const path = `giftLists/${list.code}`;
       try {
         await deleteDoc(doc(db, "giftLists", list.code));
+        appToast("Lista excluída com sucesso.", "success");
         orchestrator.dispatchEvent({
       type: 'FEEDBACK',
       message: "Lista excluída com sucesso.",
@@ -578,7 +585,12 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
 
   const handleRemoveProductFromSelectedList = async (itemId: string, productName: string) => {
     if (!activeSelectedList) return;
-    if (!confirm(`Tem certeza de que deseja remover "${productName}" da lista?`)) return;
+    if (!(await appConfirm({
+      title: "Remover presente",
+      message: `Tem certeza de que deseja remover "${productName}" da lista?`,
+      danger: true,
+      confirmText: "Remover"
+    }))) return;
 
     const newHistoryEntry: GiftListHistoryEntry = {
       id: safeRandomUUID(),
@@ -1816,17 +1828,24 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
                                       <span className="text-xs font-black text-amber-500">{item.qtyReserved}</span>
                                       <button
                                         type="button"
-                                        onClick={() => {
+                                        onClick={async () => {
                                           const nextCount = item.qtyReserved + 1;
-                                          const name = prompt("Insira o nome do convidado que deseja reservar este presente:", item.reservedBy || "");
+                                          const name = await appPrompt({
+                                            title: "Reservar presente",
+                                            message: "Insira o nome do convidado que deseja reservar este presente:",
+                                            defaultValue: item.reservedBy || "",
+                                            placeholder: "Nome do convidado",
+                                            confirmText: "Confirmar reserva"
+                                          });
+                                          if (name === null) return;
                                           handleUpdateItemQuantities(
                                             item.id,
                                             { 
                                               qtyReserved: nextCount,
-                                              reservedBy: name || item.reservedBy || "Convidado"
+                                              reservedBy: name.trim() || item.reservedBy || "Convidado"
                                             },
                                             "Reserva Efetuada",
-                                            `Uma nova unidade do presente "${item.product_name}" foi reservada por "${name || 'Convidado'}".`,
+                                            `Uma nova unidade do presente "${item.product_name}" foi reservada por "${name.trim() || 'Convidado'}".`,
                                             "reservation"
                                           );
                                         }}
@@ -1859,17 +1878,24 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
                                       <span className="text-xs font-black text-blue-500">{item.qtyDelivered}</span>
                                       <button
                                         type="button"
-                                        onClick={() => {
+                                        onClick={async () => {
                                           const nextCount = item.qtyDelivered + 1;
-                                          const name = prompt("Insira o nome do comprador que adquiriu este presente:", item.giftedBy || "");
+                                          const name = await appPrompt({
+                                            title: "Registrar entrega / compra",
+                                            message: "Insira o nome do comprador que adquiriu este presente:",
+                                            defaultValue: item.giftedBy || "",
+                                            placeholder: "Nome do comprador",
+                                            confirmText: "Confirmar"
+                                          });
+                                          if (name === null) return;
                                           handleUpdateItemQuantities(
                                             item.id,
                                             { 
                                               qtyDelivered: nextCount,
-                                              giftedBy: name || item.giftedBy || "Convidado"
+                                              giftedBy: name.trim() || item.giftedBy || "Convidado"
                                             },
                                             "Presente Entregue",
-                                            `Uma unidade do presente "${item.product_name}" foi marcada como comprada/entregue por "${name || 'Convidado'}".`,
+                                            `Uma unidade do presente "${item.product_name}" foi marcada como comprada/entregue por "${name.trim() || 'Convidado'}".`,
                                             "delivery"
                                           );
                                         }}

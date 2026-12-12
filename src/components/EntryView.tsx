@@ -43,7 +43,7 @@ export const EntryView: React.FC<EntryViewProps> = ({ allProducts = [] }) => {
   return (
     <div
       id="home-landing-view"
-      className="home-root bg-[#FAF8F5] min-h-[100dvh] w-full relative text-[#1B2537] selection:bg-[#FAF0DC] selection:text-[#1B2537] overflow-x-hidden antialiased"
+      className="home-root bg-[#FAF8F5] min-h-[100dvh] w-full relative text-[#1B2537] selection:bg-[#FAF0DC] selection:text-[#1B2537] overflow-x-clip antialiased"
     >
       {/* 1. Banner Comemorativo Sazonal no Topo (Subido 2 blocos, integrado logo abaixo do Header) */}
       <HomeCommemorativeBanner 
@@ -52,7 +52,7 @@ export const EntryView: React.FC<EntryViewProps> = ({ allProducts = [] }) => {
       />
 
       {/* 2. Hero Editorial de Luxo — Corpo Contínuo com o Header */}
-      <section className="w-full bg-[#FAF8F5] relative overflow-visible pt-4 pb-12 sm:pt-6 sm:pb-16 md:pt-8 md:pb-18 px-2 sm:px-3">
+      <section className="w-full bg-[#FAF8F5] relative overflow-visible pt-3 pb-10 sm:pt-6 sm:pb-16 md:pt-8 md:pb-18 px-2 sm:px-3">
         {/* Aura champanhe extremamente sutil ao fundo */}
         <div
           aria-hidden="true"
@@ -61,49 +61,49 @@ export const EntryView: React.FC<EntryViewProps> = ({ allProducts = [] }) => {
 
         <div className="relative z-10 w-full">
           <div className="w-full flex flex-col items-center text-center">
-            <div className="inline-flex items-center gap-3 text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.32em] text-[#0F2C59]/75 mb-5 sm:mb-7">
-              <span className="w-6 h-px bg-[#D4AF37]/80" />
+            <div className="inline-flex items-center gap-2 sm:gap-3 text-[9.5px] sm:text-[11px] font-semibold uppercase tracking-[0.22em] sm:tracking-[0.32em] text-[#0F2C59]/75 mb-4 sm:mb-7">
+              <span className="w-4 sm:w-6 h-px bg-[#D4AF37]/80" />
               <span>Ateliê Exclusivo · Desde 2025</span>
-              <span className="w-6 h-px bg-[#D4AF37]/80" />
+              <span className="w-4 sm:w-6 h-px bg-[#D4AF37]/80" />
             </div>
 
-            <h1 className="whitespace-nowrap overflow-visible text-[clamp(1.6rem,4.3vw,4rem)] font-mea-culpa text-[#0F2C59] tracking-tight leading-[1.42] py-1.5 px-1.5 mb-4 sm:mb-5">
+            <h1 className="whitespace-nowrap overflow-visible text-[clamp(1.15rem,4.9vw,4rem)] font-mea-culpa text-[#0F2C59] tracking-tight leading-[1.42] py-1.5 px-1.5 mb-3 sm:mb-5">
               Lembranças Afetivas &amp; Papelaria Nobre
             </h1>
 
-            <p className="text-sm sm:text-base text-[#1B2537]/75 font-light max-w-xl leading-[1.85] mb-8 sm:mb-9">
+            <p className="text-xs sm:text-base text-[#1B2537]/75 font-light max-w-xl leading-[1.75] sm:leading-[1.85] mb-6 sm:mb-9 px-1">
               Eternizamos casamentos, batizados e celebrações através de peças artesanais criadas à mão sob demanda, com aprovação prévia de arte, hot stamping dourado e acabamentos em tecidos nobres.
             </p>
 
             {/* CTAs Delicados com Alta Conversão */}
-            <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4 mb-8">
+            <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center justify-center gap-2.5 sm:gap-4 mb-7 sm:mb-8 w-full sm:w-auto max-w-sm sm:max-w-none">
               <button
                 onClick={() => navigate('/loja')}
-                className="group px-6 py-3 rounded-full bg-[#D4AF37]/14 hover:bg-[#0F2C59] text-[#0F2C59] hover:text-[#FAF8F5] border border-[#D4AF37] text-[10.5px] font-semibold uppercase tracking-[0.22em] transition-all duration-300 cursor-pointer flex items-center gap-2.5"
+                className="group w-full sm:w-auto px-5 sm:px-6 py-3 rounded-full bg-[#D4AF37]/14 hover:bg-[#0F2C59] text-[#0F2C59] hover:text-[#FAF8F5] border border-[#D4AF37] text-[10px] sm:text-[10.5px] font-semibold uppercase tracking-[0.18em] sm:tracking-[0.22em] transition-all duration-300 cursor-pointer flex items-center justify-center gap-2.5"
               >
                 <span>Explorar Catálogo Completo</span>
                 <ArrowRight size={13} className="text-[#D4AF37] transition-transform duration-300 group-hover:translate-x-0.5" />
               </button>
               <button
                 onClick={() => navigate('/monte-seu-kit')}
-                className="px-6 py-3 rounded-full bg-transparent hover:bg-[#D4AF37]/10 text-[#0F2C59]/90 hover:text-[#0F2C59] border border-[#D4AF37]/45 hover:border-[#D4AF37] text-[10.5px] font-semibold uppercase tracking-[0.22em] transition-all duration-300 cursor-pointer"
+                className="w-full sm:w-auto px-5 sm:px-6 py-3 rounded-full bg-transparent hover:bg-[#D4AF37]/10 text-[#0F2C59]/90 hover:text-[#0F2C59] border border-[#D4AF37]/45 hover:border-[#D4AF37] text-[10px] sm:text-[10.5px] font-semibold uppercase tracking-[0.18em] sm:tracking-[0.22em] transition-all duration-300 cursor-pointer flex items-center justify-center"
               >
                 Monte Seu Kit Personalizado
               </button>
             </div>
 
             {/* Micro Barra de Confiança para Conversão */}
-            <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-[11px] text-[#1B2537]/70 font-light">
+            <div className="flex flex-wrap items-center justify-center gap-x-4 sm:gap-x-6 gap-y-2 text-[10.5px] sm:text-[11px] text-[#1B2537]/70 font-light">
               <span className="inline-flex items-center gap-1.5">
-                <Check size={12} className="text-[#D4AF37]" />
+                <Check size={12} className="text-[#D4AF37] shrink-0" />
                 Arte aprovada antes da produção
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <Sparkles size={12} className="text-[#D4AF37]" />
+                <Sparkles size={12} className="text-[#D4AF37] shrink-0" />
                 Hot stamping &amp; selos artesanais
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <ShieldCheck size={12} className="text-[#D4AF37]" />
+                <ShieldCheck size={12} className="text-[#D4AF37] shrink-0" />
                 Envio seguro para todo o Brasil
               </span>
             </div>
@@ -113,18 +113,18 @@ export const EntryView: React.FC<EntryViewProps> = ({ allProducts = [] }) => {
 
       {/* 3. Vitrine Curada de Alta Conversão — Peças Mais Desejadas */}
       {featuredLuxuryProducts.length > 0 && (
-        <section className="w-full bg-[linear-gradient(180deg,#FAF8F5_0%,rgba(243,236,223,0.55)_50%,#FAF8F5_100%)] py-12 sm:py-14 px-2 sm:px-3">
+        <section className="w-full bg-[linear-gradient(180deg,#FAF8F5_0%,rgba(243,236,223,0.55)_50%,#FAF8F5_100%)] py-10 sm:py-14 px-2 sm:px-3">
           <div className="w-full">
-            <div className="text-center max-w-3xl mx-auto mb-9 sm:mb-10">
-              <div className="inline-flex items-center gap-2.5 text-[10px] font-semibold uppercase tracking-[0.3em] text-[#0F2C59]/75 mb-3">
+            <div className="text-center max-w-3xl mx-auto mb-7 sm:mb-10">
+              <div className="inline-flex items-center gap-2.5 text-[10px] font-semibold uppercase tracking-[0.25em] sm:tracking-[0.3em] text-[#0F2C59]/75 mb-2.5 sm:mb-3">
                 <span className="w-5 h-px bg-[#D4AF37]/70" />
                 <span>Seleção do Ateliê</span>
                 <span className="w-5 h-px bg-[#D4AF37]/70" />
               </div>
-              <h2 className="whitespace-nowrap overflow-visible text-[clamp(1.9rem,4vw,3rem)] font-mea-culpa text-[#0F2C59] tracking-tight leading-[1.42] py-1 px-1.5">
+              <h2 className="whitespace-nowrap overflow-visible text-[clamp(1.55rem,4.5vw,3rem)] font-mea-culpa text-[#0F2C59] tracking-tight leading-[1.42] py-1 px-1.5">
                 Peças Mais Desejadas
               </h2>
-              <p className="text-xs sm:text-sm text-[#1B2537]/70 mt-2 font-light">
+              <p className="text-xs sm:text-sm text-[#1B2537]/70 mt-1.5 sm:mt-2 font-light">
                 Criações assinadas prontas para receber a sua identidade e história
               </p>
             </div>
@@ -157,6 +157,20 @@ export const EntryView: React.FC<EntryViewProps> = ({ allProducts = [] }) => {
                         localStorage.setItem('unified_gift_list_v2', JSON.stringify([...parsed, item]));
                         window.dispatchEvent(new Event('giftlist-updated'));
                       }
+                    } catch (e) {
+                      console.error(e);
+                    }
+                  }}
+                  onAddToFavorite={(item) => {
+                    try {
+                      const saved = localStorage.getItem('unified_favorites_v2');
+                      const parsed = saved ? JSON.parse(saved) : [];
+                      const exists = parsed.find((i: any) => i.id === item.id);
+                      const updated = exists
+                        ? parsed.filter((i: any) => i.id !== item.id)
+                        : [...parsed, item];
+                      localStorage.setItem('unified_favorites_v2', JSON.stringify(updated));
+                      window.dispatchEvent(new Event('favorites-updated'));
                     } catch (e) {
                       console.error(e);
                     }

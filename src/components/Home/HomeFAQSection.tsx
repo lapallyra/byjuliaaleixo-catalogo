@@ -47,21 +47,21 @@ export const HomeFAQSection: React.FC = () => {
   };
 
   return (
-    <section className="w-full px-2 sm:px-3 py-12 sm:py-14">
+    <section className="w-full px-2 sm:px-3 py-10 sm:py-14">
       {/* Section Title */}
-      <div className="text-center max-w-2xl mx-auto mb-10">
-        <div className="inline-flex items-center gap-2.5 text-[10px] font-semibold uppercase tracking-[0.3em] text-[#0F2C59]/75 mb-3">
+      <div className="text-center max-w-2xl mx-auto mb-7 sm:mb-10">
+        <div className="inline-flex items-center gap-2.5 text-[10px] font-semibold uppercase tracking-[0.25em] sm:tracking-[0.3em] text-[#0F2C59]/75 mb-2.5 sm:mb-3">
           <span className="w-5 h-px bg-[#D4AF37]" />
           <span>Dúvidas Frequentes</span>
           <span className="w-5 h-px bg-[#D4AF37]" />
         </div>
-        <h2 className="whitespace-nowrap overflow-visible text-[clamp(1.85rem,4vw,3rem)] font-mea-culpa text-[#0F2C59] tracking-tight leading-[1.42] py-1 px-1.5">
+        <h2 className="whitespace-nowrap overflow-visible text-[clamp(1.5rem,4.5vw,3rem)] font-mea-culpa text-[#0F2C59] tracking-tight leading-[1.42] py-1 px-1.5">
           Perguntas &amp; Respostas
         </h2>
       </div>
 
       {/* Accordion List */}
-      <div className="w-full space-y-3">
+      <div className="w-full space-y-2.5 sm:space-y-3">
         {faqs.map((faq, idx) => {
           const isOpen = openIndex === idx;
 
@@ -77,9 +77,9 @@ export const HomeFAQSection: React.FC = () => {
               <button
                 type="button"
                 onClick={() => toggleAccordion(idx)}
-                className="w-full flex items-center justify-between p-5 text-left cursor-pointer gap-4 select-none"
+                className="w-full flex items-center justify-between p-4 sm:p-5 text-left cursor-pointer gap-3 sm:gap-4 select-none"
               >
-                <span className="text-sm sm:text-base font-medium text-[#1B2537] leading-snug">
+                <span className="text-xs sm:text-base font-medium text-[#1B2537] leading-snug">
                   {faq.question}
                 </span>
                 <span
@@ -92,7 +92,7 @@ export const HomeFAQSection: React.FC = () => {
               </button>
 
               {isOpen && (
-                <div className="px-5 pb-5 pt-2 text-xs sm:text-sm text-[#1B2537]/75 font-light leading-relaxed border-t border-[#E8E2D5]/50">
+                <div className="px-4 sm:px-5 pb-4 sm:pb-5 pt-2 text-xs sm:text-sm text-[#1B2537]/75 font-light leading-relaxed border-t border-[#E8E2D5]/50">
                   <p>{faq.answer}</p>
                 </div>
               )}

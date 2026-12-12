@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect } from "react";
 import { Order, Product, Insumo, OrderPayment, OrderTimelineEvent } from "../../types";
 import { formatCurrency } from "../../lib/currencyUtils";
 import { calculateProductCost } from "../../lib/finance";
-import { safeFormatISO } from "../../lib/dateUtils";
+import { safeFormatISO, safeParseDate, safeToISODate } from "../../lib/dateUtils";
 import { formatPhone, formatCPFOrCNPJ } from "../../utils/masks";
 import { 
   ArrowLeft, Edit, FileText, MoreVertical, MessageSquare, History, 
@@ -13,6 +13,9 @@ import { OrderPrintA6Modal } from "./OrderPrintA6Modal";
 
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
 import { useAuth } from "../AuthProvider";
+import { appConfirm, appToast } from "../AppDialogProvider";
+import { openExternalUrl } from "../../lib/openExternal";
+import { buildWhatsappUrl } from "../../lib/whatsapp";
 
 interface OrderDetailsViewProps {
   order: Order;
@@ -68,6 +71,8 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
     'conferencing',
     'packaging',
     'ready',
+    'waiting_delivery_release',
+    'delivery',
     'delivered'
   ];
 
@@ -91,10 +96,11 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
       return order.payments;
     }
     const list: OrderPayment[] = [];
+    const fallbackOrderDate = safeToISODate(order.createdAt);
     if (order.hasSignal && typeof order.signalValue === 'number' && order.signalValue > 0) {
       list.push({
         id: 'initial',
-        date: order.createdAt ? (new Date(order.createdAt?.toMillis?.() || (order.createdAt as any)?.seconds * 1000 || order.createdAt).toISOString().split('T')[0]) : new Date().toISOString().split('T')[0],
+        date: fallbackOrderDate,
         amount: order.signalValue,
         method: order.paymentMethod || 'Não informado',
         notes: 'Sinal Pago (Legado)'
@@ -102,7 +108,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
     } else if (order.paymentStatus === "paid" || order.status === "fully_paid") {
       list.push({
         id: 'initial',
-        date: order.createdAt ? (new Date(order.createdAt?.toMillis?.() || (order.createdAt as any)?.seconds * 1000 || order.createdAt).toISOString().split('T')[0]) : new Date().toISOString().split('T')[0],
+        date: fallbackOrderDate,
         amount: total,
         method: order.paymentMethod || 'Não informado',
         notes: 'Pagamento Integral (Legado)'
@@ -110,7 +116,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
     } else if (order.payAmount && order.payAmount > 0) {
       list.push({
         id: 'initial',
-        date: order.createdAt ? (new Date(order.createdAt?.toMillis?.() || (order.createdAt as any)?.seconds * 1000 || order.createdAt).toISOString().split('T')[0]) : new Date().toISOString().split('T')[0],
+        date: fallbackOrderDate,
         amount: order.payAmount,
         method: order.paymentMethod || 'Não informado',
         notes: 'Pagamento (Legado)'
@@ -195,12 +201,15 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
   const timelineEvents = useMemo(() => {
     let list = order.timeline || [];
     if (!Array.isArray(list) || list.length === 0) {
-      const createdTime = order.createdAt ? (order.createdAt.seconds ? order.createdAt.seconds * 1000 : new Date(order.createdAt).getTime()) : Date.now();
+      const parsedCreated = safeParseDate(order.createdAt);
+      const createdTime = parsedCreated ? parsedCreated.getTime() : Date.now();
+      const formattedDate = parsedCreated ? safeFormatISO(parsedCreated, "yyyy-MM-dd") : "---";
+      const formattedTime = parsedCreated ? safeFormatISO(parsedCreated, "HH:mm") : "---";
       list = [
         {
           id: 'imported_fallback',
-          date: order.createdAt ? safeFormatISO(order.createdAt, "yyyy-MM-dd") : new Date().toISOString().split('T')[0],
-          time: order.createdAt ? safeFormatISO(order.createdAt, "HH:mm") : new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+          date: formattedDate !== "---" ? formattedDate : safeToISODate(new Date()),
+          time: formattedTime !== "---" ? formattedTime : new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
           description: "Pedido importado para o novo sistema de Timeline",
           user: "Sistema",
           timestamp: createdTime
@@ -208,8 +217,8 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
       ];
     }
     return [...list].sort((a, b) => {
-      const timeA = a.timestamp ? (typeof a.timestamp === 'number' ? a.timestamp : a.timestamp.seconds * 1000) : 0;
-      const timeB = b.timestamp ? (typeof b.timestamp === 'number' ? b.timestamp : b.timestamp.seconds * 1000) : 0;
+      const timeA = safeParseDate(a.timestamp)?.getTime() ?? 0;
+      const timeB = safeParseDate(b.timestamp)?.getTime() ?? 0;
       return timeB - timeA;
     });
   }, [order.timeline, order.createdAt]);
@@ -249,8 +258,11 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
       "packaging": { label: "EMBALAGEM", color: "bg-purple-100 text-purple-700", border: "border-purple-200" },
       "ready": { label: "PRONTO PARA ENTREGAR", color: "bg-purple-100 text-purple-700", border: "border-purple-200" },
       "pronto para entregar": { label: "PRONTO PARA ENTREGAR", color: "bg-purple-100 text-purple-700", border: "border-purple-200" },
-      "delivery": { label: "ENVIADO/ENTREGA", color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
-      "enviado": { label: "ENVIADO/ENTREGA", color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
+      "waiting_delivery_release": { label: "AGUARDANDO LIBERAÇÃO DE ENTREGA", color: "bg-amber-100 text-amber-800", border: "border-amber-200" },
+      "aguardando liberação de entrega": { label: "AGUARDANDO LIBERAÇÃO DE ENTREGA", color: "bg-amber-100 text-amber-800", border: "border-amber-200" },
+      "delivery": { label: "À CAMINHO", color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
+      "à caminho": { label: "À CAMINHO", color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
+      "enviado": { label: "À CAMINHO", color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
       "delivered": { label: "ENTREGUE/RECEBIDO", color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
       "recebido": { label: "ENTREGUE/RECEBIDO", color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
       "fully_paid": { label: "ENTREGUE/RECEBIDO", color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
@@ -270,19 +282,22 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
   };
 
   const handleWhatsApp = () => {
-    if (!order.contact) return;
-    const phone = order.contact.replace(/\D/g, "");
-    const text = encodeURIComponent(`Olá ${order.customerName}, sobre o seu pedido #${order.code}...`);
-    window.open(`https://wa.me/${phone}?text=${text}`, "_blank");
+    const url = buildWhatsappUrl(
+      order.contact,
+      `Olá ${order.customerName}, sobre o seu pedido #${order.code}...`,
+      { fallbackToOfficial: false }
+    );
+    if (url) openExternalUrl(url);
   };
 
   // Chronological timeline steps derived from order status
-  const timelineSteps = ["Pedido", "Pagamento", "Produção", "Pronto", "Entregue"];
+  const timelineSteps = ["Pedido", "Pagamento", "Produção", "Pronto / Liberação", "À Caminho", "Entregue"];
   let currentStepIndex = 0;
-  if (["delivered", "fully_paid"].includes(order.status)) currentStepIndex = 4;
-  else if (["ready"].includes(order.status)) currentStepIndex = 3;
-  else if (["production", "assembly", "approval"].includes(order.status)) currentStepIndex = 2;
-  else if (["paid"].includes(order.status) || order.paymentStatus === "paid") currentStepIndex = 1;
+  if (["delivered", "fully_paid"].includes(order.status)) currentStepIndex = 5;
+  else if (["delivery"].includes(order.status)) currentStepIndex = 4;
+  else if (["ready", "waiting_delivery_release"].includes(order.status)) currentStepIndex = 3;
+  else if (["production", "assembly", "approval", "waiting_production", "conferencing", "packaging"].includes(order.status)) currentStepIndex = 2;
+  else if (["paid"].includes(order.status) || order.paymentStatus === "paid" || order.paymentStatus === "partial") currentStepIndex = 1;
 
   const currentStatusInfo = getStatusInfo(order.status);
 
@@ -423,14 +438,26 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                   </button>
                 )}
                 {onDelete && (
-                  <button 
-                    onClick={() => { 
-                      setIsMenuOpen(false); 
-                      if (window.confirm("Deseja realmente excluir este pedido permanentemente?")) {
-                        onDelete(order.id);
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setIsMenuOpen(false);
+                      const confirmed = await appConfirm({
+                        title: "Excluir Pedido?",
+                        message: "Deseja realmente excluir este pedido permanentemente?",
+                        confirmLabel: "Sim, Excluir",
+                        destructive: true,
+                      });
+                      if (confirmed) {
+                        try {
+                          await onDelete(order.id);
+                          appToast("Pedido excluído com sucesso!", "success");
+                        } catch {
+                          appToast("Erro ao excluir o pedido.", "error");
+                        }
                       }
                     }}
-                    className="w-full text-left px-4 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50 flex items-center gap-2 border-t border-slate-100 pt-1.5"
+                    className="w-full text-left px-4 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50 flex items-center gap-2 border-t border-slate-100 pt-1.5 cursor-pointer"
                   >
                     <Trash2 size={14} />
                     <span>Excluir pedido</span>
@@ -548,7 +575,11 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                     <div>
                       <span className="text-gray-400 font-medium block">Tipo de Entrega</span>
                       <span className="font-bold text-gray-700 capitalize">
-                        {order.deliveryType === 'retirada' ? 'Retirada' : order.deliveryType === 'delivery' ? 'Delivery' : 'Correios/Envio'}
+                        {order.deliveryType === 'retirada'
+                          ? `Retirada Agendada${order.retiradaDate && order.retiradaTime ? ` (${safeFormatISO(order.retiradaDate, "dd/MM/yyyy")} às ${order.retiradaTime})` : ''}`
+                          : order.deliveryType === 'delivery'
+                            ? 'Entrega Local'
+                            : 'Correios/Envio'}
                       </span>
                     </div>
                     <div>
@@ -565,6 +596,42 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                       <span className="text-gray-400 font-medium block">Prioridade</span>
                       <span className="font-bold text-gray-700 capitalize">{order.priority || order.productionPriority || "Normal"}</span>
                     </div>
+                    {(order.roulettePrize || order.giftInfo) && (
+                      <div className="col-span-2 bg-amber-50/80 border border-amber-200 rounded-xl p-2.5">
+                        <span className="text-amber-800 font-bold text-[10px] uppercase block">Brinde Cards Surpresa</span>
+                        <span className="font-bold text-amber-950">{order.roulettePrize || order.giftInfo}</span>
+                      </div>
+                    )}
+                    {order.remainingPaymentUrl && remaining > 0 && (
+                      <div className="col-span-2 bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1.5">
+                        <span className="text-[10px] font-bold uppercase text-amber-700 block">
+                          Link Público de Pagamento Restante ({formatCurrency(remaining)})
+                        </span>
+                        <div className="flex items-center justify-between gap-2">
+                          <code className="text-[11px] font-mono text-slate-700 truncate">
+                            {`${window.location.origin}${order.remainingPaymentUrl}`}
+                          </code>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard.writeText(`${window.location.origin}${order.remainingPaymentUrl}`);
+                              orchestrator.dispatchEvent({
+                                type: 'FEEDBACK',
+                                message: "Link de pagamento restante copiado!",
+                                priority: 'HIGH',
+                                customerName: '',
+                                productName: '',
+                                companyId: (order.companyId || 'pallyra') as any,
+                                data: { success: true, title: 'Link Copiado' }
+                              });
+                            }}
+                            className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-[10px] font-bold text-slate-700 hover:bg-slate-100 shrink-0 flex items-center gap-1"
+                          >
+                            <Copy size={11} /> Copiar
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
 

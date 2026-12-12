@@ -7,6 +7,7 @@ import { formatCurrency } from '../lib/currencyUtils';
 import { ImageWithFallback } from './ImageWithFallback';
 import { themes, getTheme } from '../lib/theme';
 import { getCoupons } from '../services/firebaseService';
+import { appToast } from './AppDialogProvider';
 
 interface CartSidebarProps {
   cart: CartItem[];
@@ -210,13 +211,14 @@ export const CartSidebar: React.FC<CartSidebarProps> = ({
       navigate('/checkout?mode=new');
     } catch (err) {
       console.error('Falha ao preparar novo checkout via sessionStorage:', err);
-      alert('Não foi possível carregar o checkout no momento. Por favor, tente novamente.');
+      appToast('Não foi possível carregar o checkout no momento. Tente novamente.', 'error');
     }
   };
 
   return (
     <>
-      <motion.div 
+      <motion.div
+        key="cart-backdrop"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
@@ -224,6 +226,7 @@ export const CartSidebar: React.FC<CartSidebarProps> = ({
         className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[1900]"
       />
       <motion.aside
+        key="cart-drawer"
         initial={{ x: '100%' }}
         animate={{ 
           x: 0,

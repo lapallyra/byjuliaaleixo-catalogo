@@ -6,8 +6,42 @@ import { orderController } from "../controllers/orderController";
 import { inventoryController } from "../controllers/inventoryController";
 import { productController } from "../controllers/productController";
 import { productionController } from "../controllers/productionController";
+import { trackableLinkController } from "../controllers/trackableLinkController";
+import {
+  createAdminSessionHandler,
+  getAdminSessionHandler,
+  requireAdminAuth,
+} from "../middleware/adminSession";
+// [TEMPORÁRIO PARA TESTE] Importação exclusiva de ambiente local/dev — remover após testes.
+import {
+  createDevTestSessionHandler,
+  getDevTestBootstrapHandler,
+  createDevTestOrderHandler,
+  updateDevTestOrderHandler,
+  deleteDevTestOrderHandler,
+  createDevTestCustomerHandler,
+} from "../middleware/tempAdminTestAccess";
 
 const apiRouter = Router();
+
+// Admin Session & Protected Trackable Links Routes
+apiRouter.post("/admin/session", createAdminSessionHandler);
+apiRouter.get("/admin/session", requireAdminAuth, getAdminSessionHandler);
+
+// [TEMPORÁRIO PARA TESTE] Rotas exclusivas para testes locais em ambiente de desenvolvimento
+if (process.env.NODE_ENV !== "production" && !process.env.VERCEL) {
+  apiRouter.post("/admin/dev-test-session", createDevTestSessionHandler);
+  apiRouter.get("/admin/dev-test-bootstrap", requireAdminAuth, getDevTestBootstrapHandler);
+  apiRouter.post("/admin/dev-test-orders", requireAdminAuth, createDevTestOrderHandler);
+  apiRouter.patch("/admin/dev-test-orders/:id", requireAdminAuth, updateDevTestOrderHandler);
+  apiRouter.delete("/admin/dev-test-orders/:id", requireAdminAuth, deleteDevTestOrderHandler);
+  apiRouter.post("/admin/dev-test-customers", requireAdminAuth, createDevTestCustomerHandler);
+}
+
+apiRouter.get("/admin/links", requireAdminAuth, trackableLinkController.listLinks);
+apiRouter.post("/admin/links", requireAdminAuth, trackableLinkController.createLink);
+apiRouter.patch("/admin/links/:code", requireAdminAuth, trackableLinkController.updateLink);
+apiRouter.get("/admin/links/:code/events", requireAdminAuth, trackableLinkController.getLinkEvents);
 
 // Checkout Routes
 apiRouter.post("/checkout/create-order", checkoutController.createOrder);
@@ -15,6 +49,7 @@ apiRouter.post("/checkout/update-order", checkoutController.updateOrder);
 
 // Order Routes
 apiRouter.get("/orders", orderController.listOrders);
+apiRouter.get("/orders/public/:slug", orderController.getPublicOrderBySlug);
 apiRouter.get("/orders/:id", orderController.getOrder);
 apiRouter.post("/orders/:id/update", orderController.updateOrder);
 apiRouter.post("/orders/:id/version", orderController.addVersion);
@@ -22,9 +57,11 @@ apiRouter.post("/orders/:id/version", orderController.addVersion);
 // Payment Routes
 apiRouter.post("/payment/create-preference", paymentController.createPreference);
 apiRouter.post("/payment/webhook", paymentController.webhook);
+apiRouter.post("/payment/verify-return", paymentController.verifyReturn);
 
 // Data Helper Routes
 apiRouter.get("/data/pickup-slots", dataController.getPickupSlots);
+apiRouter.get("/data/prizes", dataController.getPrizes);
 apiRouter.get("/data/customer-by-cpf", dataController.getCustomerByCPF);
 apiRouter.post("/data/sync-customer", dataController.syncCustomer);
 

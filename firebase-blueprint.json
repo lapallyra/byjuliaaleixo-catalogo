@@ -131,7 +131,8 @@
         "facebook": { "type": "string" },
         "store_contact": { "type": "string" },
         "about": { "type": "string" },
-        "logoUrl": { "type": "string" }
+        "logoUrl": { "type": "string" },
+        "surprise_card_back_image": { "type": "string" }
       }
     },
     "CommemorativeDate": {
@@ -314,6 +315,65 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["title", "type", "active", "priority", "companyId"]
+    },
+    "TrackableLink": {
+      "title": "Trackable Link",
+      "description": "Short trackable link managed in Admin for multi-channel distribution (NFC, QR Code, Instagram, WhatsApp, print)",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 4, "maxLength": 24, "pattern": "^[A-Z0-9][A-Z0-9_-]{2,23}$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "destinationUrl": { "type": "string", "minLength": 1, "maxLength": 2048 },
+        "campaign": { "type": "string", "maxLength": 100 },
+        "channelHint": { "type": "string", "enum": ["general", "nfc", "qrcode", "instagram", "whatsapp", "print"] },
+        "active": { "type": "boolean" },
+        "totalClicks": { "type": "number" },
+        "uniqueVisitorsEstimate": { "type": "number" },
+        "lastAccessedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "name", "destinationUrl", "active", "totalClicks", "uniqueVisitorsEstimate", "createdAt", "updatedAt"]
+    },
+    "TrackableLinkEvent": {
+      "title": "Trackable Link Event",
+      "description": "Privacy-minimized redirect access event without raw IP storage",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 4, "maxLength": 24 },
+        "accessedAt": { "type": "string", "format": "date-time" },
+        "deviceType": { "type": "string", "enum": ["mobile", "tablet", "desktop", "bot", "unknown"] },
+        "os": { "type": "string", "maxLength": 50 },
+        "browser": { "type": "string", "maxLength": 50 },
+        "referrerDomain": { "type": "string", "maxLength": 255 },
+        "geo": { "type": "object" },
+        "visitorDailyHash": { "type": "string", "minLength": 16, "maxLength": 64 }
+      },
+      "required": ["code", "accessedAt", "deviceType", "os", "browser", "visitorDailyHash"]
+    },
+    "TrackableLinkDailyUnique": {
+      "title": "Trackable Link Daily Unique",
+      "description": "Atomic daily deduplication marker keyed by YYYY-MM-DD and daily HMAC hash",
+      "type": "object",
+      "properties": {
+        "dateKey": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dateKey", "createdAt"]
+    },
+    "CrmSettings": {
+      "title": "CRM Settings",
+      "description": "Client identification and checkout validation rules per atelier",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "companyId": { "type": "string", "enum": ["pallyra", "guennita", "mimada", "tuttymimo", "madrinha"] },
+        "usePhoneId": { "type": "boolean" },
+        "requireCpf": { "type": "boolean" },
+        "alertIncomplete": { "type": "boolean" },
+        "allowEditCheckout": { "type": "boolean" }
+      },
+      "required": ["companyId", "usePhoneId", "requireCpf", "alertIncomplete", "allowEditCheckout"]
     }
   },
   "firestore": {
@@ -373,6 +433,10 @@
       "schema": "SiteSettings",
       "description": "Company specific settings"
     },
+    "/crmSettings/{companyId}": {
+      "schema": "CrmSettings",
+      "description": "Company specific CRM and customer validation settings"
+    },
     "/finance/{entryId}": {
       "schema": "FinanceEntry",
       "description": "Financial bookkeeping"
@@ -388,6 +452,18 @@
     "/reviews/{reviewId}": {
       "schema": "Review",
       "description": "Product reviews"
+    },
+    "/trackable_links/{code}": {
+      "schema": "TrackableLink",
+      "description": "Short trackable links keyed by uppercase short code"
+    },
+    "/trackable_links/{code}/events/{eventId}": {
+      "schema": "TrackableLinkEvent",
+      "description": "Aggregated access logs per trackable link"
+    },
+    "/trackable_links/{code}/daily_uniques/{dailyHashId}": {
+      "schema": "TrackableLinkDailyUnique",
+      "description": "Daily visitor deduplication markers per trackable link"
     }
   }
 }

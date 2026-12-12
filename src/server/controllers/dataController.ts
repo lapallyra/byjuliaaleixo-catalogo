@@ -1,21 +1,121 @@
 import { Request, Response } from "express";
 import { dbAdmin } from "../config/firebaseAdmin";
+import { getStoreCheckoutConfig } from "../utils/orderPaymentRules";
+import {
+  DEFAULT_PICKUP_DAYS,
+  DEFAULT_PICKUP_HOURS,
+  DEFAULT_STORE_CITY,
+  DEFAULT_STORE_STATE,
+  LOCAL_DELIVERY_FEE,
+} from "../../utils/orderRules";
+
+const isQuotaError = (error: any): boolean => {
+  const msg = String(error?.message || "");
+  return (
+    error?.code === 8 ||
+    msg.includes("RESOURCE_EXHAUSTED") ||
+    msg.includes("Quota exceeded") ||
+    msg.includes("Quota limit exceeded")
+  );
+};
+
+const pickupSlotsCache = new Map<string, { expiresAt: number; payload: any }>();
+const prizesCache = new Map<string, { expiresAt: number; payload: any }>();
+const CACHE_TTL_MS = 60_000;
 
 export const dataController = {
   getPickupSlots: async (req: Request, res: Response): Promise<void> => {
+    const companyId = typeof req.query.companyId === "string" ? req.query.companyId : undefined;
+    const cacheKey = companyId || "__default__";
+    const cached = pickupSlotsCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      res.json(cached.payload);
+      return;
+    }
     try {
-      const ordersSnap = await dbAdmin.collection("orders").get();
+      const [ordersSnap, storeConfig] = await Promise.all([
+        dbAdmin.collection("orders").where("deliveryType", "==", "retirada").limit(200).get(),
+        getStoreCheckoutConfig(companyId),
+      ]);
       const slots: string[] = [];
       ordersSnap.forEach((doc) => {
         const ms = doc.data();
-        if (ms && ms.deliveryType === "retirada" && ms.retiradaDate && ms.retiradaTime) {
+        const status = String(ms?.status || "").toLowerCase();
+        if (
+          ms &&
+          status !== "cancelled" &&
+          status !== "cancelado" &&
+          ms.retiradaDate &&
+          ms.retiradaTime
+        ) {
           slots.push(`${ms.retiradaDate}_${ms.retiradaTime}`);
         }
       });
-      res.json({ success: true, slots });
+      const payload = {
+        success: true,
+        slots: Array.from(new Set(slots)),
+        storeCity: storeConfig.storeCity,
+        storeState: storeConfig.storeState,
+        pickupDays: storeConfig.pickupDays,
+        pickupHours: storeConfig.pickupHours,
+        deliveryFee: storeConfig.deliveryFee,
+        storeAddress: storeConfig.storeAddress,
+      };
+      pickupSlotsCache.set(cacheKey, { expiresAt: Date.now() + 30_000, payload });
+      res.json(payload);
     } catch (error: any) {
+      if (isQuotaError(error)) {
+        console.warn("[dataController.getPickupSlots] Firestore quota exceeded. Returning safe defaults.");
+        res.status(200).json({
+          success: true,
+          quotaExceeded: true,
+          slots: [],
+          storeCity: DEFAULT_STORE_CITY,
+          storeState: DEFAULT_STORE_STATE,
+          pickupDays: DEFAULT_PICKUP_DAYS,
+          pickupHours: DEFAULT_PICKUP_HOURS,
+          deliveryFee: LOCAL_DELIVERY_FEE,
+          storeAddress: `${DEFAULT_STORE_CITY} - ${DEFAULT_STORE_STATE}`,
+        });
+        return;
+      }
       console.error("[dataController.getPickupSlots] Error:", error);
       res.status(500).json({ success: false, error: "Erro ao buscar agendamentos." });
+    }
+  },
+
+  getPrizes: async (req: Request, res: Response): Promise<void> => {
+    const companyId = typeof req.query.companyId === "string" ? req.query.companyId.trim() : "";
+    const cacheKey = companyId || "__all__";
+    const cached = prizesCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      res.json(cached.payload);
+      return;
+    }
+    try {
+      const collectionRef = dbAdmin.collection("prizes");
+      const snap = companyId
+        ? await collectionRef.where("companyId", "==", companyId).limit(100).get()
+        : await collectionRef.limit(100).get();
+
+      const prizes: Array<Record<string, any> & { id: string }> = snap.docs
+        .map((doc) => ({
+          id: doc.id,
+          ...(doc.data() as Record<string, any>),
+        }))
+        .filter((prize: Record<string, any>) => prize.active !== false && String(prize.name || "").trim().length > 0);
+
+      const payload = { success: true, prizes };
+      prizesCache.set(cacheKey, { expiresAt: Date.now() + CACHE_TTL_MS, payload });
+      res.json(payload);
+    } catch (error: any) {
+      if (isQuotaError(error)) {
+        console.warn("[dataController.getPrizes] Firestore quota exceeded. Returning empty prizes fallback.");
+        res.status(200).json({ success: true, quotaExceeded: true, prizes: [] });
+        return;
+      }
+      console.error("[dataController.getPrizes] Error:", error);
+      res.status(500).json({ success: false, error: "Erro ao buscar brindes." });
     }
   },
 

@@ -27,6 +27,8 @@ import {
 } from 'firebase/auth';
 import { auth } from '../../lib/firebase';
 import { saveCustomer } from '../../services/firebaseService';
+import { appAlert, appToast } from '../AppDialogProvider';
+import { buildWhatsappUrl } from '../../lib/whatsapp';
 
 interface ClienteAuthPageProps {
   initialMode?: 'login' | 'cadastro';
@@ -217,18 +219,21 @@ export const ClienteAuthPage: React.FC<ClienteAuthPageProps> = ({
   const handlePasswordReset = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!forgotPasswordEmail.trim()) {
-      alert('Por favor, digite seu e-mail registrado.');
+      appToast('Por favor, digite seu e-mail registrado.', 'warning');
       return;
     }
     setResetLoading(true);
     try {
       await sendPasswordResetEmail(auth, forgotPasswordEmail.trim());
-      alert(`Enviamos um link de redefinição de senha para: ${forgotPasswordEmail}`);
+      await appAlert({
+        title: 'E-mail enviado',
+        message: `Enviamos um link de redefinição de senha para: ${forgotPasswordEmail}`
+      });
       setIsResetModalOpen(false);
       setForgotPasswordEmail('');
     } catch (err: any) {
       console.error('Password reset error:', err);
-      alert('Não foi possível enviar o e-mail de redefinição. Verifique se o e-mail está correto.');
+      appToast('Não foi possível enviar o e-mail de redefinição. Verifique se o e-mail está correto.', 'error');
     } finally {
       setResetLoading(false);
     }
@@ -308,7 +313,7 @@ export const ClienteAuthPage: React.FC<ClienteAuthPageProps> = ({
               <span className="text-xs font-medium text-amber-100">Atendimento Humanizado via WhatsApp</span>
             </div>
             <a 
-              href="https://wa.me/5511999999999?text=Olá,%20preciso%20de%20ajuda%20no%20meu%20cadastro" 
+              href={buildWhatsappUrl(undefined, "Olá, preciso de ajuda no meu cadastro")} 
               target="_blank" 
               rel="noopener noreferrer"
               className="text-[10px] font-bold uppercase tracking-wider bg-[#CCA062] hover:bg-[#b58c4f] text-[#2C1810] px-3 py-1.5 rounded-full transition-all"
