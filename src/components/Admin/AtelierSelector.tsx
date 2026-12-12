@@ -14,49 +14,13 @@ export interface AdminAtelierInfo {
 
 export const ADMIN_ATELIERS: AdminAtelierInfo[] = [
   {
-    id: 'pallyra',
-    name: 'Pallyra',
-    shortCode: 'LP',
-    subtitle: 'Papelaria & Encadernação',
-    badgeBg: 'bg-sky-500 text-white',
-    accentText: 'text-sky-600',
-    activeBorder: 'border-sky-300 bg-sky-50/70',
-  },
-  {
-    id: 'guennita',
-    name: 'Guennita',
-    shortCode: 'CG',
-    subtitle: 'Maternidade & Bebê',
-    badgeBg: 'bg-slate-700 text-white',
-    accentText: 'text-slate-700',
-    activeBorder: 'border-slate-300 bg-slate-50/70',
-  },
-  {
-    id: 'mimada',
-    name: 'Mimada',
-    shortCode: 'MS',
-    subtitle: 'Presentes Afetivos & Luxo',
-    badgeBg: 'bg-pink-500 text-white',
-    accentText: 'text-pink-600',
-    activeBorder: 'border-pink-300 bg-pink-50/70',
-  },
-  {
-    id: 'tuttymimo',
-    name: 'Tuttymimo',
-    shortCode: 'TM',
-    subtitle: 'Mimos & Lembrancinhas',
-    badgeBg: 'bg-amber-500 text-white',
-    accentText: 'text-amber-600',
-    activeBorder: 'border-amber-300 bg-amber-50/70',
-  },
-  {
     id: 'madrinha',
     name: 'Madrinha',
     shortCode: 'MD',
     subtitle: 'dos personalizados',
-    badgeBg: 'bg-rose-500 text-white',
-    accentText: 'text-rose-600',
-    activeBorder: 'border-rose-300 bg-rose-50/70',
+    badgeBg: 'bg-[#0F2C59] text-[#D4AF37]',
+    accentText: 'text-[#0F2C59]',
+    activeBorder: 'border-[#D4AF37] bg-[#0F2C59]/10',
   },
 ];
 

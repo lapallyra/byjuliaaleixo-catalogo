@@ -329,7 +329,7 @@ export const CampaignsTab: React.FC<CampaignsTabProps> = React.memo(({ products 
                 </div>
                 <div className="space-y-1">
                   <label className="text-[9px] uppercase font-bold text-[#8E8E93]">Link de Destino</label>
-                  <input type="text" placeholder="Ex: /lapallyra?category=Maternidade" className="w-full bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl px-4 py-2.5 text-xs font-semibold outline-none focus:border-[#1C1C1E]" value={editingCampaign.linkUrl || ""} onChange={e => setEditingCampaign({...editingCampaign, linkUrl: e.target.value})} />
+                  <input type="text" placeholder="Ex: /madrinha?category=Maternidade" className="w-full bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl px-4 py-2.5 text-xs font-semibold outline-none focus:border-[#1C1C1E]" value={editingCampaign.linkUrl || ""} onChange={e => setEditingCampaign({...editingCampaign, linkUrl: e.target.value})} />
                 </div>
               </div>
 

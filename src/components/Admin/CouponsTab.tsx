@@ -292,7 +292,7 @@ export const CouponsTab: React.FC<CouponsTabProps> = React.memo(({
   // Actions
   const handleOpenCreateForm = () => {
     setEditingCoupon({
-      companyId: filterAtelier !== "all" ? (filterAtelier as CompanyId) : ("mimada" as CompanyId),
+      companyId: "madrinha" as CompanyId,
       status: "active",
       discountType: "percentage",
       discountValue: 10,
@@ -440,21 +440,6 @@ export const CouponsTab: React.FC<CouponsTabProps> = React.memo(({
         }}
       >
         <div className="p-4 sm:p-6 space-y-6">
-          {/* Loja / Canal de Destino */}
-          <div className="flex flex-col gap-1.5">
-            <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Loja / Canal de Aplicação *</label>
-            <select
-              value={editingCoupon.companyId || "mimada"}
-              onChange={(e) => setEditingCoupon({ ...editingCoupon, companyId: e.target.value as any })}
-              className="bg-[#F2F2F7] border border-transparent rounded-xl px-3 py-2.5 text-xs font-semibold text-slate-800 outline-none focus:border-indigo-500 focus:bg-white transition-all shadow-inner"
-            >
-              <option value="madrinha">La Pallyra</option>
-              
-              
-              <option value="tuttymimo">Tutty Mimo</option>
-              <option value="madrinha">Madrinha</option>
-            </select>
-          </div>
 
           {/* 1. Nome Interno & Código */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -826,24 +811,7 @@ export const CouponsTab: React.FC<CouponsTabProps> = React.memo(({
             transition={{ duration: 0.2 }}
             className="overflow-hidden"
           >
-            <div className="bg-white border border-[#E5E5EA] rounded-2xl p-6 shadow-sm grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
-              
-              {/* Madrinha */}
-              <div className="flex flex-col gap-1.5">
-                <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Loja / Canal</label>
-                <select
-                  value={filterAtelier}
-                  onChange={(e) => setFilterAtelier(e.target.value)}
-                  className="bg-[#F2F2F7] border border-transparent rounded-xl px-3 py-2.5 text-xs font-semibold text-[#1C1C1E] outline-none focus:border-indigo-500 focus:bg-white transition-all cursor-pointer"
-                >
-                  <option value="all">Todas as Lojas</option>
-                  <option value="madrinha">La Pallyra</option>
-                  
-                  
-                  <option value="tuttymimo">Tutty Mimo</option>
-                  <option value="madrinha">Madrinha</option>
-                </select>
-              </div>
+            <div className="bg-white border border-[#E5E5EA] rounded-2xl p-6 shadow-sm grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
 
               {/* Status */}
               <div className="flex flex-col gap-1.5">

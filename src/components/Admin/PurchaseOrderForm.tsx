@@ -256,20 +256,12 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
               <div className="space-y-4 flex-1">
                 <div>
                   <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1.5">
-                    Setor de Destino <span className="text-slate-400 font-normal lowercase">(opcional - padrão: compartilhado)</span>
+                    Empresa
                   </label>
-                  <select
-                    value="madrinha"
-                    disabled
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none focus:border-indigo-500 cursor-pointer"
-                  >
-                    <option value="">Compra Geral / Compartilhada (Empresa)</option>
-                    <option value="madrinha">La Pallyra</option>
-                    
-                    
-                    
-                    <option value="madrinha">Madrinha</option>
-                  </select>
+                  <div className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-[#0F2C59] flex items-center justify-between">
+                    <span>Madrinha dos Personalizados</span>
+                    <span className="text-[8px] bg-[#0F2C59] text-[#D4AF37] px-2 py-0.5 rounded font-black uppercase">Única</span>
+                  </div>
                 </div>
 
                 <div>
@@ -426,20 +418,12 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
               <div className="p-6 space-y-6 flex-1 overflow-y-auto">
                 <div>
                   <label className="block text-xs font-bold text-slate-500 uppercase mb-2 tracking-wider">
-                    Setor de Destino <span className="text-slate-400 font-normal lowercase">(opcional - padrão: compartilhado)</span>
+                    Empresa
                   </label>
-                  <select 
-                    value="madrinha"
-                    onChange={e => setSelectedAtelier(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-2xl p-3 text-sm outline-none focus:border-slate-400 transition-all appearance-none cursor-pointer"
-                  >
-                    <option value="">Compra Geral / Compartilhada (Empresa)</option>
-                    <option value="madrinha">La Pallyra</option>
-                    
-                    
-                    
-                    <option value="madrinha">Madrinha</option>
-                  </select>
+                  <div className="w-full bg-slate-50 border border-slate-200 rounded-2xl p-3 text-sm text-[#0F2C59] font-bold flex items-center justify-between">
+                    <span>Madrinha dos Personalizados</span>
+                    <span className="text-[8px] bg-[#0F2C59] text-[#D4AF37] px-2 py-0.5 rounded font-black uppercase">Única</span>
+                  </div>
                 </div>
 
                 <div>

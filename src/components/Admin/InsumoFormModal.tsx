@@ -188,20 +188,12 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-1">
                     <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider block">
-                      Destinação <span className="text-slate-400 font-normal lowercase">(opcional - padrão: compartilhado)</span>
+                      Empresa
                     </label>
-                    <select
-                      value={formData.companyId || ""}
-                      onChange={(e) => setFormData({ ...formData, companyId: e.target.value ? (e.target.value as CompanyId) : undefined })}
-                      className="w-full bg-slate-50/60 border border-slate-200 rounded-xl px-4 py-3 text-sm outline-none focus:bg-white focus:border-amber-500 transition-all text-slate-800 font-medium cursor-pointer"
-                    >
-                      <option value="">Geral / Compartilhado (Toda a Empresa)</option>
-                      <option value="madrinha">La Pallyra</option>
-                      
-                      
-                      
-                      <option value="madrinha">Madrinha</option>
-                    </select>
+                    <div className="w-full bg-slate-50/60 border border-slate-200 rounded-xl px-4 py-3 text-sm text-[#0F2C59] font-bold flex items-center justify-between">
+                      <span>Madrinha dos Personalizados</span>
+                      <span className="text-[8px] bg-[#0F2C59] text-[#D4AF37] px-2 py-0.5 rounded font-black uppercase">Oficina</span>
+                    </div>
                   </div>
 
                   <div className="space-y-1">

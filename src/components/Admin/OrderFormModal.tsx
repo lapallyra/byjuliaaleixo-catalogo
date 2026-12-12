@@ -62,7 +62,7 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
     editingOrder?.investmentPurpose || "",
   );
   const [selectedAtelier, setSelectedAtelier] = useState<CompanyId>(
-    (editingOrder?.companyId as CompanyId) || (companyId as CompanyId),
+    (editingOrder?.companyId as CompanyId) || "madrinha",
   );
   const [cpfCnpj, setCpfCnpj] = useState(editingOrder?.customerCpfCnpj || "");
   const [contact, setContact] = useState(editingOrder?.contact || "");
@@ -126,11 +126,7 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
   };
 
   const companiesList = [
-    { id: "pallyra", name: "La Pallyra" },
-    { id: "guennita", name: "com amor, Guennita" },
-    { id: "mimada", name: "Mimada Sim" },
-    { id: "tuttymimo", name: "Tutty Mimo" },
-    { id: "madrinha", name: "Madrinha" },
+    { id: "madrinha", name: "Madrinha dos Personalizados" },
   ];
 
   useEffect(() => {
@@ -358,21 +354,12 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-1">
               <label className="text-[9px] uppercase font-medium text-[#8E8E93] tracking-widest pl-2">
-                Escolher Madrinha
+                Empresa
               </label>
-              <select
-                value="madrinha"
-                onChange={(e) =>
-                  setSelectedAtelier(e.target.value as CompanyId)
-                }
-                className="w-full bg-white border border-gray-200 rounded-xl px-5 py-3 text-[11px] font-bold outline-none text-slate-900"
-              >
-                {companiesList.map((c, cIdx) => (
-                  <option key={`company-opt-${c.id}-${cIdx}`} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+              <div className="w-full bg-[#FAF8F5] border border-gray-200 rounded-xl px-5 py-3 text-[11px] font-bold text-[#0F2C59] flex items-center justify-between">
+                <span>Madrinha dos Personalizados</span>
+                <span className="text-[8px] bg-[#0F2C59] text-[#D4AF37] px-2 py-0.5 rounded font-black uppercase tracking-wider">Única</span>
+              </div>
             </div>
             <div className="space-y-1">
               <label className="text-[9px] uppercase font-medium text-[#8E8E93] tracking-widest pl-2">
@@ -468,8 +455,8 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
               <h4 className="text-[10px] font-medium uppercase text-gray-700 tracking-widest">
                 Produtos Selecionados
               </h4>
-              <div className="text-[10px] font-medium text-slate-900">
-                Madrinha: {selectedAtelier.toUpperCase()}
+              <div className="text-[10px] font-bold text-[#0F2C59]">
+                Madrinha dos Personalizados
               </div>
             </div>
 
@@ -494,7 +481,6 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
               >
                 <option value="">+ Adicionar Produto do Catálogo...</option>
                 {products
-                  .filter((p) => (p.company || p.companyId) === selectedAtelier)
                   .map((p, pIdx) => (
                     <option key={`prod-opt-${p.id}-${pIdx}`} value={p.id}>
                       {p.product_name} - {formatCurrency(p.retail_price)}

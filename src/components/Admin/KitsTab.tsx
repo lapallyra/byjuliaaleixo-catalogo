@@ -22,7 +22,7 @@ export const KitsTab: React.FC<KitsTabProps> = ({ products, insumos, companyId }
   const orchestrator = useAdminOrchestrator();
   const [filterAtelier, setFilterAtelier] = useState<string>("all");
   const [addons, setAddons] = useState<CheckoutAddon[]>([]);
-  const [selectedAtelierForKit, setSelectedAtelierForKit] = useState<CompanyId>("pallyra");
+  const [selectedAtelierForKit, setSelectedAtelierForKit] = useState<CompanyId>("madrinha");
   const kits = products.filter(p => (filterAtelier === 'all' || matchesAtelierScope(p, filterAtelier as any, 'kits')) && p.isKit);
   const normalProducts = products.filter(p => !p.isKit && (filterAtelier === 'all' || matchesAtelierScope(p, filterAtelier as any, 'produtos')));
   const companyInsumos = insumos;
@@ -105,7 +105,7 @@ export const KitsTab: React.FC<KitsTabProps> = ({ products, insumos, companyId }
       const discount = (totalRawValue * (formData.kitDiscountPercentage || 0)) / 100;
       const finalPrice = totalRawValue - discount;
 
-      const targetCompany = selectedAtelierForKit || (formData.companyId as CompanyId) || (formData as any)?.company || 'pallyra';
+      const targetCompany = selectedAtelierForKit || (formData.companyId as CompanyId) || (formData as any)?.company || 'madrinha';
 
       const kitData = {
         ...formData,
@@ -144,12 +144,12 @@ export const KitsTab: React.FC<KitsTabProps> = ({ products, insumos, companyId }
 
   const handleEdit = (kit: Product) => {
     setFormData({ ...kit });
-    setSelectedAtelierForKit((kit.companyId as CompanyId) || (kit.company as CompanyId) || 'pallyra');
+    setSelectedAtelierForKit((kit.companyId as CompanyId) || (kit.company as CompanyId) || 'madrinha');
     setIsModalOpen(true);
   };
 
   const openNew = () => {
-    setSelectedAtelierForKit(filterAtelier !== 'all' ? (filterAtelier as CompanyId) : 'pallyra');
+    setSelectedAtelierForKit('madrinha');
     setFormData({
       product_name: "",
       description: "",
@@ -229,18 +229,11 @@ export const KitsTab: React.FC<KitsTabProps> = ({ products, insumos, companyId }
             <div className="space-y-6">
               <div className="space-y-4">
                 <div className="space-y-2">
-                  <label className="text-[10px] font-medium uppercase text-slate-400 tracking-widest ml-1">Setor de Destino</label>
-                  <select
-                    value={selectedAtelierForKit}
-                    onChange={(e) => setSelectedAtelierForKit(e.target.value as CompanyId)}
-                    className="w-full bg-[#F5F5F7] border border-[#E5E5EA] rounded-2xl px-6 py-4 text-sm font-bold focus:border-[#1C1C1E] outline-none transition-all"
-                  >
-                    <option value="madrinha">La Pallyra</option>
-                    
-                    
-                    <option value="tuttymimo">Tutty Mimo</option>
-                    <option value="madrinha">Madrinha</option>
-                  </select>
+                  <label className="text-[10px] font-medium uppercase text-slate-400 tracking-widest ml-1">Empresa</label>
+                  <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-[#0F2C59] flex items-center justify-between">
+                    <span>Madrinha dos Personalizados</span>
+                    <span className="text-[8px] bg-[#0F2C59] text-[#D4AF37] px-2 py-0.5 rounded font-black uppercase">Única</span>
+                  </div>
                 </div>
 
                 <div className="space-y-2">
@@ -478,26 +471,11 @@ export const KitsTab: React.FC<KitsTabProps> = ({ products, insumos, companyId }
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
-          <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 px-3 py-2 rounded-2xl">
-            <span className="text-[10px] font-bold text-slate-500 uppercase">Madrinha:</span>
-            <select
-              value={filterAtelier}
-              onChange={(e) => setFilterAtelier(e.target.value)}
-              className="bg-transparent text-xs font-bold text-slate-800 outline-none cursor-pointer"
-            >
-              
-              <option value="madrinha">La Pallyra</option>
-              
-              
-              <option value="tuttymimo">Tutty Mimo</option>
-              <option value="madrinha">Madrinha</option>
-            </select>
-          </div>
           <button
             onClick={openNew}
-            className="flex items-center gap-2 bg-[#1C1C1E] text-white px-6 py-2.5 rounded-2xl text-[10px] font-medium tracking-normal shadow-xl hover:scale-[1.02] active:scale-95 transition-all"
+            className="flex items-center gap-2 bg-[#0F2C59] hover:bg-[#163a75] text-white px-6 py-2.5 rounded-2xl text-[10px] font-bold tracking-normal shadow-md hover:scale-[1.02] active:scale-95 transition-all cursor-pointer"
           >
-            <Plus size={16} /> Novo Kit
+            <Plus size={16} className="text-[#D4AF37]" /> Novo Kit
           </button>
         </div>
       </header>

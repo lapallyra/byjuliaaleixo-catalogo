@@ -376,20 +376,11 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   
   const atelierMetrics = useMemo(() => {
     const completedOrders = filteredOrders.filter(o => !['cancelled', 'pending'].includes(o.status));
-    const companies = [
-      { id: 'pallyra', name: 'La Pallyra' },
-      { id: 'guennita', name: 'com amor, Guennita' },
-      { id: 'mimada', name: 'Mimada Sim' },
-      { id: 'tuttymimo', name: 'Tutty Mimo' },
-      { id: 'madrinha', name: 'Madrinha' }
+    const count = completedOrders.length;
+    const revenue = completedOrders.reduce((sum, o) => sum + (Number(o.total) || 0), 0);
+    return [
+      { id: 'madrinha', name: 'Madrinha dos Personalizados', count, revenue }
     ];
-
-    return companies.map(company => {
-      const companyOrders = completedOrders.filter(o => o.companyId === company.id);
-      const count = companyOrders.length;
-      const revenue = companyOrders.reduce((sum, o) => sum + (Number(o.total) || 0), 0);
-      return { ...company, count, revenue };
-    });
   }, [filteredOrders]);
 
   const activeOrders = useMemo(() => {
@@ -823,8 +814,8 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         </div>
       </section>
 
-      {/* BLOCO 07: FATURAMENTO & PEDIDOS POR ATELIÊ */}
-      <section className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+      {/* BLOCO 07: FATURAMENTO & PEDIDOS */}
+      <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {atelierMetrics.map(atelier => (
           <div key={atelier.id} className="clean-3d-card p-4 flex flex-col justify-between border border-slate-100/50 relative overflow-hidden group">
             {/* Soft decorative background glow */}

@@ -141,18 +141,7 @@ export const AuditTimelineTab: React.FC<{ companyId?: CompanyId, auditLogs: Audi
             />
           </div>
           
-          <select 
-            value={filterAtelier}
-            onChange={(e) => setFilterAtelier(e.target.value)}
-            className="bg-white border border-[#E5E5EA] rounded-2xl px-5 py-3.5 text-xs font-bold text-[#1C1C1E] outline-none shadow-3d-soft elevated-3d cursor-pointer"
-          >
-            
-            <option value="madrinha">Pallyra</option>
-            
-            
-            
-            <option value="madrinha">Madrinha</option>
-          </select>
+
 
           <select 
             value={moduleFilter}

@@ -526,7 +526,7 @@ export const MediaCenterTab: React.FC<MediaCenterTabProps> = React.memo(({ produ
               Central de Mídia
             </h3>
             <p className="text-[10px] text-[#8E8E93] font-bold uppercase tracking-widest mt-1">
-              Biblioteca de Arquivos • Vitrine & La Pallyra Studio
+              Biblioteca de Arquivos • Vitrine & Madrinha dos Personalizados
             </p>
           </div>
         </div>

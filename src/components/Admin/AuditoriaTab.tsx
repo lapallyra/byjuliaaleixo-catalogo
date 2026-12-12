@@ -105,10 +105,10 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
 
   // Brand names mapping
   const brandNames: Record<string, string> = {
-    pallyra: "La Pallyra",
-    guennita: "com amor, Guennita",
-    mimada: "Mimada Sim",
-    tuttymimo: "Tutty Mimo",
+    pallyra: "Madrinha",
+    guennita: "Madrinha",
+    mimada: "Madrinha",
+    tuttymimo: "Madrinha",
     madrinha: "Madrinha"
   };
 
@@ -969,19 +969,11 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
         
         {/* Interactive Period Selector and Atelier Filter */}
         <div className="flex flex-wrap items-center gap-3">
-          {/* Atelier Select */}
-          <select 
-            value="madrinha"
-            disabled
-            className="bg-[#F5F5F7] border border-[#E5E5EA] text-[10px] font-medium uppercase tracking-wider rounded-xl px-4 py-2.5 text-[#1C1C1E] outline-none cursor-pointer"
-          >
-            <option value="all">TODOS OS ATELIÊS</option>
-            <option value="madrinha">LA PALLYRA</option>
-            <option value="guennita">COM AMOR, GUENNITA</option>
-            <option value="mimada">MIMADA SIM</option>
-            <option value="tuttymimo">TUTTY MIMO</option>
-            <option value="madrinha">MADRINHA</option>
-          </select>
+          {/* Atelier Badge */}
+          <div className="bg-[#0F2C59]/5 border border-[#D4AF37]/30 text-[10px] font-bold uppercase tracking-wider rounded-xl px-4 py-2.5 text-[#0F2C59] flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-full bg-[#D4AF37]" />
+            Madrinha dos Personalizados
+          </div>
 
           {/* Period selection */}
           <div className="flex items-center bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl p-1 gap-1">

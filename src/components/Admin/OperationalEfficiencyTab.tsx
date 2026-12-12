@@ -245,18 +245,6 @@ export const OperationalEfficiencyTab: React.FC<OperationalEfficiencyTabProps> =
           <p className="text-slate-500 font-medium text-sm">Análise técnica de fluxo, produtividade e gargalos</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <select
-            value={filterAtelier}
-            onChange={(e) => setFilterAtelier(e.target.value)}
-            className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none shadow-sm cursor-pointer hover:border-slate-300 transition-colors"
-          >
-            
-            <option value="madrinha">Pallyra</option>
-            
-            
-            
-            <option value="madrinha">Madrinha</option>
-          </select>
           <div className="flex items-center gap-2 bg-white border border-slate-200 p-1 rounded-2xl shadow-sm">
             {(['today', '7d', '30d', 'thisMonth', 'lastMonth'] as TimePeriod[]).map((p) => (
               <button

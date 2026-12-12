@@ -30,7 +30,7 @@ interface AddonsTabProps {
 
 export const AddonsTab: React.FC<AddonsTabProps> = React.memo(({ companyId: propCompanyId }) => {
   const orchestrator = useAdminOrchestrator();
-  const [selectedAtelier, setSelectedAtelier] = useState<CompanyId>(propCompanyId || "pallyra");
+  const [selectedAtelier, setSelectedAtelier] = useState<CompanyId>(propCompanyId || "madrinha");
   const [addons, setAddons] = useState<CheckoutAddon[]>([]);
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -136,20 +136,6 @@ export const AddonsTab: React.FC<AddonsTabProps> = React.memo(({ companyId: prop
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2 bg-white border border-slate-200 px-3 py-2 rounded-2xl shadow-sm">
-            <span className="text-[10px] font-bold text-slate-500 uppercase">Loja / Canal:</span>
-            <select
-              value="madrinha"
-              onChange={(e) => setSelectedAtelier(e.target.value as CompanyId)}
-              className="bg-transparent text-xs font-bold text-slate-800 outline-none cursor-pointer"
-            >
-              <option value="madrinha">La Pallyra</option>
-              
-              
-              <option value="tuttymimo">Tutty Mimo</option>
-              <option value="madrinha">Madrinha</option>
-            </select>
-          </div>
 
           {addons.length === 0 && (
             <button
