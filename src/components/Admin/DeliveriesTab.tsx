@@ -219,11 +219,11 @@ export const DeliveriesTab: React.FC<DeliveriesTabProps> = ({ companyId, orders 
              onChange={(e) => setFilterAtelier(e.target.value)}
              className="bg-slate-100 border-none rounded-xl py-2 px-3 text-xs font-bold text-slate-700 outline-none cursor-pointer"
            >
-             <option value="all">Ateliê: Todos (Consolidado)</option>
-             <option value="pallyra">Pallyra</option>
-             <option value="guennita">Guennita</option>
-             <option value="mimada">Mimada</option>
-             <option value="tuttymimo">Tuttymimo</option>
+             <option value="all">Madrinha: Todos (Consolidado)</option>
+             <option value="madrinha">Pallyra</option>
+             
+             
+             
              <option value="madrinha">Madrinha</option>
            </select>
            <div className="relative w-64">

@@ -684,7 +684,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                         </div>
                         <div className="w-full md:w-1/2 text-left space-y-4 md:space-y-6 min-w-0">
                           <span className="text-[9px] font-sans font-black tracking-[0.3em] uppercase text-[#D4AF37]">
-                            {camp.subtitle || "Destaque do Ateliê"}
+                            {camp.subtitle || "Destaque do Madrinha"}
                           </span>
                           <h2 className="whitespace-nowrap overflow-visible text-[clamp(1.3rem,4vw,2.35rem)] font-mea-culpa text-[#0F2C59] tracking-tight leading-[1.42] py-1 px-1.5">
                             {highlightProd.product_name}
@@ -830,7 +830,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                         </div>
                         <h3 className="text-2xl font-serif text-[#3A312D] mb-2 italic">Nenhum tesouro encontrado</h3>
                         <p className="text-xs text-neutral-500 font-sans tracking-wide max-w-md mb-8 leading-relaxed">
-                          Não encontramos produtos para "<span className="font-semibold text-neutral-800">{searchQuery}</span>" {selectedCategory ? `na categoria ${selectedCategory}` : ''}. Que tal ajustar sua busca ou explorar as coleções do nosso ateliê?
+                          Não encontramos produtos para "<span className="font-semibold text-neutral-800">{searchQuery}</span>" {selectedCategory ? `na categoria ${selectedCategory}` : ''}. Que tal ajustar sua busca ou explorar as coleções do nosso madrinha?
                         </p>
 
                         <div className="flex flex-wrap justify-center gap-3 mb-10">
@@ -895,7 +895,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
             Avisos Legais, Direitos e Produção
           </p>
           <p className="text-[8.5px] sm:text-[9px] leading-relaxed font-normal font-sans text-neutral-500 max-w-4xl mx-auto text-center">
-            Ao realizar um pedido em nossa plataforma, você consente com os termos regulados de confecção artesanal exclusiva. O ciclo de produção e entrega dos produtos sob encomenda respeita o prazo especificado em cada item, dependendo da especificidade, complexidade e ordem de fila de solicitações do ateliê. As fotografias são meramente ilustrativas e editoriais; cores e acabamentos podem sofrer mudanças de cor dependendo da configuração de seu dispositivo. Dados de faturamento coletados operam sob conformidade e proteção legal vigentes.
+            Ao realizar um pedido em nossa plataforma, você consente com os termos regulados de confecção artesanal exclusiva. O ciclo de produção e entrega dos produtos sob encomenda respeita o prazo especificado em cada item, dependendo da especificidade, complexidade e ordem de fila de solicitações do madrinha. As fotografias são meramente ilustrativas e editoriais; cores e acabamentos podem sofrer mudanças de cor dependendo da configuração de seu dispositivo. Dados de faturamento coletados operam sob conformidade e proteção legal vigentes.
           </p>
         </div>
     </footer>

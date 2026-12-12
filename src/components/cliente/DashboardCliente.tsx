@@ -215,8 +215,8 @@ export const DashboardCliente: React.FC = () => {
             <Award size={20} />
           </div>
           <div>
-            <span className="text-[10px] font-bold text-[#6E645E] uppercase tracking-wider block">Nível do Ateliê</span>
-            <span className="text-sm font-extrabold text-[#2A2421]">Cliente VIP Ateliê</span>
+            <span className="text-[10px] font-bold text-[#6E645E] uppercase tracking-wider block">Nível do Madrinha</span>
+            <span className="text-sm font-extrabold text-[#2A2421]">Cliente VIP Madrinha</span>
           </div>
         </div>
 
@@ -332,7 +332,7 @@ export const DashboardCliente: React.FC = () => {
       {/* ORDERS & ATELIÊ TIMELINE */}
       <div className="bg-white rounded-3xl p-5 sm:p-6 shadow-2xs border border-stone-200/80">
         <div className="flex items-center justify-between mb-5">
-          <h3 className="font-bold text-lg text-[#2A2421]">Meus Pedidos & Ateliês</h3>
+          <h3 className="font-bold text-lg text-[#2A2421]">Meus Pedidos & Madrinhas</h3>
           <button 
             onClick={() => navigate('/minha-experiencia/pedidos')}
             className="text-xs font-bold text-[#8C6D37] hover:underline cursor-pointer"
@@ -353,7 +353,7 @@ export const DashboardCliente: React.FC = () => {
             <div className="bg-[#F9F6F1] rounded-2xl p-4 border border-stone-200/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 hover:shadow-2xs transition-all">
               <div className="space-y-1">
                 <h4 className="font-bold text-xs sm:text-sm text-[#2A2421]">
-                  Kit Caixa Ateliê Personalizada (Bordados & Linho)
+                  Kit Caixa Madrinha Personalizada (Bordados & Linho)
                 </h4>
                 <p className="text-[11px] text-[#6E645E] font-normal">
                   Composição artesanal, tipografia gravada, linho nobre importado...

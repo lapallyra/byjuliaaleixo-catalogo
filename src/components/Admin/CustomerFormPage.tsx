@@ -154,23 +154,7 @@ export const CustomerFormPage: React.FC<CustomerFormPageProps> = ({
             </h3>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold text-slate-600 block">
-                  Ateliê de Primeiro Contato <span className="text-slate-400 font-normal">(Opcional)</span>
-                </label>
-                <select
-                  value={selectedAtelier}
-                  onChange={(e) => setSelectedAtelier(e.target.value)}
-                  className="w-full bg-white border border-slate-200 rounded-xl px-4 py-3 text-sm outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 transition-all text-slate-800 font-medium cursor-pointer"
-                >
-                  <option value="">Base Central / Compartilhado</option>
-                  <option value="pallyra">La Pallyra</option>
-                  <option value="guennita">Guennita</option>
-                  <option value="mimada">Mimada</option>
-                  <option value="tuttymimo">Tuttymimo</option>
-                  <option value="madrinha">Madrinha</option>
-                </select>
-              </div>
+
 
               <div className="space-y-1">
                 <label className="text-[11px] font-bold text-slate-600 block">

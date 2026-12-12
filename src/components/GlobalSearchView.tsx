@@ -11,11 +11,11 @@ interface GlobalSearchViewProps {
 }
 
 const COMPANY_NAMES: Record<CompanyId, string> = {
-  pallyra: 'Ateliê Pallyra',
-  guennita: 'Ateliê Guennita',
-  mimada: 'Ateliê Mimada',
-  tuttymimo: 'Ateliê TuttyMimo',
-  madrinha: 'Ateliê Madrinha'
+  pallyra: 'Madrinha Pallyra',
+  guennita: 'Madrinha Guennita',
+  mimada: 'Madrinha Mimada',
+  tuttymimo: 'Madrinha TuttyMimo',
+  madrinha: 'Madrinha Madrinha'
 };
 
 const COMPANY_THEMES: Record<CompanyId, string> = {
@@ -77,7 +77,7 @@ export const GlobalSearchView: React.FC<GlobalSearchViewProps> = ({ isOpen, onCl
                 </div>
                 <div>
                   <h2 className="text-xl font-serif text-[#3D2E24]">Busca Global</h2>
-                  <p className="text-[10px] uppercase tracking-[0.2em] text-[#3D2E24]/40 font-bold">Descubra tesouros em todos os ateliês</p>
+                  <p className="text-[10px] uppercase tracking-[0.2em] text-[#3D2E24]/40 font-bold">Descubra tesouros em todos os madrinhas</p>
                 </div>
               </div>
               <button 
@@ -109,7 +109,7 @@ export const GlobalSearchView: React.FC<GlobalSearchViewProps> = ({ isOpen, onCl
 
               {/* Filters Area */}
               <div className="flex flex-wrap items-center justify-center gap-2">
-                {(['all', 'pallyra', 'guennita', 'mimada', 'tuttymimo'] as const).map((atelier) => (
+                {(['all', 'madrinha'] as const).map((atelier) => (
                   <button
                     key={atelier}
                     onClick={() => setSelectedAtelier(atelier)}
@@ -119,7 +119,7 @@ export const GlobalSearchView: React.FC<GlobalSearchViewProps> = ({ isOpen, onCl
                         : 'bg-white/50 text-[#3D2E24]/60 border-[#E8DCC8] hover:border-[#3D2E24]/20'
                     }`}
                   >
-                    {atelier === 'all' ? 'Todos os Ateliês' : COMPANY_NAMES[atelier as CompanyId]}
+                    {atelier === 'all' ? 'Todos os Madrinhas' : COMPANY_NAMES[atelier as CompanyId]}
                   </button>
                 ))}
               </div>
@@ -198,7 +198,7 @@ export const GlobalSearchView: React.FC<GlobalSearchViewProps> = ({ isOpen, onCl
                 <span className="flex items-center gap-2"><Package size={12} /> {filteredProducts.length} Produtos Encontrados</span>
               </div>
               <div className="flex gap-4">
-                <span>Mimo Ateliês &copy; 2024</span>
+                <span>Mimo Madrinhas &copy; 2024</span>
               </div>
             </div>
           </div>

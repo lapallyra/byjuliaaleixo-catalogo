@@ -104,7 +104,7 @@ export const AtelierSelector: React.FC<AtelierSelectorProps> = ({
         <button
           type="button"
           onClick={() => setIsOpen(!isOpen)}
-          title={`Ateliê Ativo: ${activeAtelier.name} (${activeAtelier.shortCode})`}
+          title={`Marca Ativa: ${activeAtelier.name} (${activeAtelier.shortCode})`}
           className="w-10 h-10 rounded-xl bg-white border border-slate-200 shadow-sm flex items-center justify-center relative hover:border-pink-300 hover:shadow transition-all group"
         >
           <span
@@ -119,7 +119,7 @@ export const AtelierSelector: React.FC<AtelierSelectorProps> = ({
           <div className="absolute left-14 top-0 z-[120] w-64 bg-white rounded-2xl shadow-xl border border-slate-200 p-2 animate-in fade-in zoom-in-95 duration-150">
             <div className="px-3 py-2 border-b border-slate-100 flex items-center justify-between">
               <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
-                Alternar Ateliê
+                Alternar Madrinha
               </span>
               <Store size={12} className="text-slate-400" />
             </div>
@@ -177,7 +177,7 @@ export const AtelierSelector: React.FC<AtelierSelectorProps> = ({
             <Store size={11} className="text-slate-400" /> Operação Ativa
           </span>
           <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500">
-            Multi-Ateliê
+            Multi-Madrinha
           </span>
         </div>
 
@@ -213,7 +213,7 @@ export const AtelierSelector: React.FC<AtelierSelectorProps> = ({
         {isOpen && (
           <div className="absolute left-1 right-1 top-full mt-1.5 z-[120] bg-white rounded-2xl shadow-xl border border-slate-200/90 p-2 animate-in fade-in zoom-in-95 duration-150">
             <div className="px-2 py-1 mb-1 text-[9px] font-black uppercase tracking-wider text-slate-400">
-              Selecione o Ateliê
+              Selecione o Madrinha
             </div>
             <div className="space-y-1">
               {ADMIN_ATELIERS.map((atelier) => {
@@ -291,7 +291,7 @@ export const AtelierSelector: React.FC<AtelierSelectorProps> = ({
         {isOpen && (
           <div className="absolute right-0 top-full mt-2 z-[120] w-64 bg-white rounded-2xl shadow-xl border border-slate-200 p-2 animate-in fade-in zoom-in-95 duration-150">
             <div className="px-2 py-1 mb-1 text-[9px] font-black uppercase tracking-wider text-slate-400">
-              Alternar Ateliê Ativo
+              Alternar Marca Ativa
             </div>
             <div className="space-y-1">
               {ADMIN_ATELIERS.map((atelier) => {
@@ -343,7 +343,7 @@ export const AtelierSelector: React.FC<AtelierSelectorProps> = ({
     <div className="mb-4 bg-white rounded-2xl p-3 border border-slate-200/90 shadow-xs">
       <div className="flex items-center justify-between mb-2">
         <span className="text-[9px] font-black uppercase tracking-wider text-slate-400 flex items-center gap-1">
-          <Store size={11} /> Ateliê Ativo
+          <Store size={11} /> Marca Ativa
         </span>
         <span
           className={`text-[9px] font-black px-2 py-0.5 rounded-full ${activeAtelier.badgeBg}`}

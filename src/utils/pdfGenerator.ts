@@ -28,7 +28,7 @@ export const exportGenericReportPDF = (config: GenericReportConfig, settings?: P
   });
 
   const primaryColor = settings?.theme_primary_color || "#cca062";
-  const studioName = settings?.store_name || "Sistema de Gestão Ateliê";
+  const studioName = settings?.store_name || "Sistema de Gestão Madrinha";
   
   // Pegar data atual
   const dateStr = safeFormat(new Date(), "dd/MM/yyyy HH:mm");
@@ -132,7 +132,7 @@ export const exportOrderReceiptPDF = (order: Order, settings: Partial<SiteSettin
     tuttymimo: "Tutty Mimo",
     madrinha: "Madrinha",
   };
-  const studioName = settings.store_name || atelierNames[order.companyId] || "Ateliê";
+  const studioName = settings.store_name || atelierNames[order.companyId] || "Madrinha";
 
   let y = 20;
   
@@ -183,7 +183,7 @@ export const exportOrderReceiptPDF = (order: Order, settings: Partial<SiteSettin
   doc.setFontSize(9);
   doc.setTextColor("#334155");
   doc.text(`Nome: ${order.customerName}`, 15, y);
-  doc.text(`Tipo Entrega: ${order.deliveryType === "retirada" ? "Retirada no Ateliê" : order.deliveryType === "delivery" ? "Delivery Local" : "Correios/Transportadora"}`, 110, y);
+  doc.text(`Tipo Entrega: ${order.deliveryType === "retirada" ? "Retirada no Madrinha" : order.deliveryType === "delivery" ? "Delivery Local" : "Correios/Transportadora"}`, 110, y);
   y += 5;
 
   doc.text(`Contato: ${order.contact || "Não informado"}`, 15, y);
@@ -371,8 +371,8 @@ export const exportOrdersReportPDF = (orders: Order[], companyId: string) => {
   doc.setFont("Helvetica", "normal");
   doc.setFontSize(9);
   doc.setTextColor("#475569");
-  const compLabel = companyId === 'all' ? 'Todos os Ateliês' : companyId.toUpperCase();
-  doc.text(`Ateliê: ${compLabel} | Filtro Ativo: ${orders.length} pedidos listados`, 15, y);
+  const compLabel = companyId === 'all' ? 'Todos os Madrinhas' : companyId.toUpperCase();
+  doc.text(`Madrinha: ${compLabel} | Filtro Ativo: ${orders.length} pedidos listados`, 15, y);
   doc.text(`Data Relatório: ${safeFormat(new Date(), "dd/MM/yyyy HH:mm")}`, 195, y, { align: "right" });
   y += 10;
 
@@ -422,7 +422,7 @@ export const exportOrdersReportPDF = (orders: Order[], companyId: string) => {
 
     const code = o.code || o.id.slice(0, 6);
     const client = o.customerName || "Anônimo";
-    const shop = o.companyId || "Ateliê";
+    const shop = o.companyId || "Madrinha";
     const statusVal = o.status;
     const dateStr = o.deliveryDate ? safeFormatISO(o.deliveryDate, "dd/MM/yy") : "--/--/--";
     const val = o.total || 0;
@@ -501,7 +501,7 @@ export const exportFinanceReportPDF = (data: {
   doc.setFontSize(10);
   doc.setTextColor("#64748b");
   const monthLabel = data.filterMonth.toLocaleDateString("pt-BR", { month: "long", year: "numeric" }).toUpperCase();
-  doc.text(`Ateliê: ${data.companyId.toUpperCase()} | Competência Fiscal: ${monthLabel}`, 15, y);
+  doc.text(`Madrinha: ${data.companyId.toUpperCase()} | Competência Fiscal: ${monthLabel}`, 15, y);
   doc.text(`Gerado em: ${safeFormat(new Date(), "dd/MM/yyyy HH:mm")}`, 195, y, { align: "right" });
   y += 10;
 
@@ -673,7 +673,7 @@ export const exportFinanceReportPDF = (data: {
   doc.setFont("Helvetica", "italic");
   doc.setFontSize(8);
   doc.setTextColor("#94a3b8");
-  doc.text("Este balanço financeiro corporativo é gerido eletronicamente pela interface de Admin do Ateliê.", 15, y);
+  doc.text("Este balanço financeiro corporativo é gerido eletronicamente pela interface de Admin do Madrinha.", 15, y);
   doc.text("La Pallyra • com amor, Guennita • Mimada Sim • Tutty Mimo — Gestão Unificada Premium.", 15, y + 4);
 
   const pdfBlob = doc.output('blob');
@@ -894,7 +894,7 @@ export const exportActiveOrdersVerificationPDF = (orders: Order[], companyId: st
       doc.setFillColor("#ffffff");
       doc.roundedRect(cx, cy, cardWidth, cardHeight, 3.5, 3.5, "FD");
 
-      // 1. Header of the label (Ateliê title and exact status color tag)
+      // 1. Header of the label (Madrinha title and exact status color tag)
       const labelAtelie = order.companyId === 'mimada' ? 'Mimada Sim' : (order.companyId === 'tuttymimo' ? 'Tutty Mimo' : order.companyId.toUpperCase());
       doc.setFont("Helvetica", "bold");
       doc.setFontSize(7.5);

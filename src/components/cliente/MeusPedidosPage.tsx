@@ -44,7 +44,7 @@ export const MeusPedidosPage: React.FC = () => {
           </div>
           <h3 className="text-base font-bold text-[#2A2421]">Nenhum pedido encontrado</h3>
           <p className="text-xs text-[#6E645E] max-w-sm mx-auto">
-            {query ? `Nenhum resultado para "${query}".` : 'Você ainda não possui pedidos realizados no Ateliê VIP.'}
+            {query ? `Nenhum resultado para "${query}".` : 'Você ainda não possui pedidos realizados no Madrinha VIP.'}
           </p>
           <button
             onClick={() => navigate('/comomontar')}

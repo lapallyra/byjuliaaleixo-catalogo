@@ -232,9 +232,9 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
           type,
           quantity: qty,
           reason: quickReason || (type === "entrada" ? "Entrada Manual" : "Saída Manual"),
-          origin: quickOrigin || "Ateliê Principal",
+          origin: quickOrigin || "Madrinha Principal",
           cost: parseFloat(quickCost) || item.unitCost || 0,
-          user: "Ateliê Admin",
+          user: "Madrinha Admin",
           componenteName: item.name,
           companyId
         })
@@ -464,7 +464,7 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
               </label>
               <input
                 type="text"
-                placeholder="Ex: Ateliê Central, Setor de Costura"
+                placeholder="Ex: Madrinha Central, Setor de Costura"
                 className="w-full p-3 bg-[#FAF8F5] border border-[#D4AF37]/25 rounded-xl text-xs font-semibold text-[#1B2537] outline-none focus:border-[#0F2C59] focus:bg-white"
                 value={quickOrigin}
                 onChange={(e) => setQuickOrigin(e.target.value)}
@@ -570,11 +570,11 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
               onChange={(e) => setFilterAtelier(e.target.value)}
               className="px-4 py-3.5 bg-white border border-pink-100/40 rounded-2xl text-xs font-bold text-[#1C1C1E] outline-none cursor-pointer shadow-xs"
             >
-              <option value="all">Ateliê: Todos (Consolidado)</option>
-              <option value="pallyra">Pallyra</option>
-              <option value="guennita">Guennita</option>
-              <option value="mimada">Mimada</option>
-              <option value="tuttymimo">Tuttymimo</option>
+              <option value="all">Madrinha: Todos (Consolidado)</option>
+              <option value="madrinha">Pallyra</option>
+              
+              
+              
               <option value="madrinha">Madrinha</option>
             </select>
           </div>

@@ -97,7 +97,7 @@ export const CustomerFeedbackView: React.FC = () => {
               Feedback que Amamos
             </h1>
             <p className="text-white/90 text-base md:text-xl font-light tracking-wide max-w-2xl mx-auto leading-relaxed mb-8 sm:mb-12">
-              Histórias de carinho e conexões reais transformadas em mimos artesanais. Veja o que nossos clientes sentem ao receber um pedacinho dos nossos ateliês.
+              Histórias de carinho e conexões reais transformadas em mimos artesanais. Veja o que nossos clientes sentem ao receber um pedacinho dos nossos madrinhas.
             </p>
             <motion.button
               whileHover={{ scale: 1.05 }}

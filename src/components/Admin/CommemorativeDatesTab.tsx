@@ -72,7 +72,7 @@ const categories: {
   { id: "casamento", label: "Casamento", icon: Heart, color: "#d946ef" },
   { id: "maternidade", label: "Maternidade", icon: Heart, color: "#f43f5e" },
   { id: "social", label: "Redes Sociais", icon: Sparkles, color: "#06b6d4" },
-  { id: "evento", label: "Eventos Ateliê", icon: Calendar, color: "#8b5cf6" },
+  { id: "evento", label: "Eventos Madrinha", icon: Calendar, color: "#8b5cf6" },
 ];
 
 function isValidDayMonth(day: number, month: number): boolean {
@@ -321,7 +321,7 @@ export function CommemorativeDatesTab({ onCreateCampaign, onViewSuggestions }: C
                 >
                   <option value="nacional">Nacional (Brasil)</option>
                   <option value="mundial">Mundial / Internacional</option>
-                  <option value="regional">Regional / Tradição de Ateliê</option>
+                  <option value="regional">Regional / Tradição de Madrinha</option>
                 </select>
               </div>
             </div>

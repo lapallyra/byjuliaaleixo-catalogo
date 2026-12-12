@@ -51,7 +51,7 @@ export const OrderPrintA6Modal: React.FC<OrderPrintA6ModalProps> = ({ order, onC
         <div className="w-[80mm] p-4 bg-white text-black font-sans text-[10px] leading-tight print:p-0 print:m-0 print:w-[80mm] mx-auto">
           {/* HEADER */}
           <div className="text-center mb-4 border-b border-gray-300 pb-2">
-            <h2 className="font-bold text-sm">Ateliê By Julia Aleixo</h2>
+            <h2 className="font-bold text-sm">Madrinha By Julia Aleixo</h2>
             <p className="text-[9px]">Tel: (XX) XXXXX-XXXX</p>
           </div>
 
@@ -110,7 +110,7 @@ export const OrderPrintA6Modal: React.FC<OrderPrintA6ModalProps> = ({ order, onC
           {/* RODAPÉ */}
           <div className="text-center text-[9px] mt-6">
             <p>Obrigado pela preferência!</p>
-            <p className="font-bold">Ateliê By Julia Aleixo</p>
+            <p className="font-bold">Madrinha By Julia Aleixo</p>
           </div>
         </div>
       )}

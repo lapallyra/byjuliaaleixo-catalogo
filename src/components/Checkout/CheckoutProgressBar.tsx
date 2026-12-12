@@ -49,7 +49,7 @@ const CHECKOUT_STEPS: StepConfig[] = [
     step: 4,
     title: "Confirmação e WhatsApp",
     mobileLabel: "Confirmação",
-    subtitle: "Envio do resumo ao ateliê",
+    subtitle: "Envio do resumo ao madrinha",
     icon: MessageCircle,
   },
 ];

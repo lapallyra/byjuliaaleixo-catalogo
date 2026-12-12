@@ -229,15 +229,15 @@ export const KitsTab: React.FC<KitsTabProps> = ({ products, insumos, companyId }
             <div className="space-y-6">
               <div className="space-y-4">
                 <div className="space-y-2">
-                  <label className="text-[10px] font-medium uppercase text-slate-400 tracking-widest ml-1">Ateliê de Destino</label>
+                  <label className="text-[10px] font-medium uppercase text-slate-400 tracking-widest ml-1">Setor de Destino</label>
                   <select
                     value={selectedAtelierForKit}
                     onChange={(e) => setSelectedAtelierForKit(e.target.value as CompanyId)}
                     className="w-full bg-[#F5F5F7] border border-[#E5E5EA] rounded-2xl px-6 py-4 text-sm font-bold focus:border-[#1C1C1E] outline-none transition-all"
                   >
-                    <option value="pallyra">La Pallyra</option>
-                    <option value="guennita">Guennita</option>
-                    <option value="mimada">Mimada</option>
+                    <option value="madrinha">La Pallyra</option>
+                    
+                    
                     <option value="tuttymimo">Tutty Mimo</option>
                     <option value="madrinha">Madrinha</option>
                   </select>
@@ -479,16 +479,16 @@ export const KitsTab: React.FC<KitsTabProps> = ({ products, insumos, companyId }
         </div>
         <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
           <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 px-3 py-2 rounded-2xl">
-            <span className="text-[10px] font-bold text-slate-500 uppercase">Ateliê:</span>
+            <span className="text-[10px] font-bold text-slate-500 uppercase">Madrinha:</span>
             <select
               value={filterAtelier}
               onChange={(e) => setFilterAtelier(e.target.value)}
               className="bg-transparent text-xs font-bold text-slate-800 outline-none cursor-pointer"
             >
-              <option value="all">Todos os Ateliês</option>
-              <option value="pallyra">La Pallyra</option>
-              <option value="guennita">Guennita</option>
-              <option value="mimada">Mimada</option>
+              
+              <option value="madrinha">La Pallyra</option>
+              
+              
               <option value="tuttymimo">Tutty Mimo</option>
               <option value="madrinha">Madrinha</option>
             </select>

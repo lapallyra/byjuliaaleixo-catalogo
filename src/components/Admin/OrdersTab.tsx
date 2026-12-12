@@ -560,19 +560,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
               ))}
             </select>
 
-            {/* Filtro de Ateliê */}
-            <select
-              value={filterAtelier}
-              onChange={(e) => setFilterAtelier(e.target.value)}
-              className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none focus:bg-white focus:border-slate-400 transition-all cursor-pointer"
-            >
-              <option value="all">Ateliê: Todos (Consolidado)</option>
-              <option value="pallyra">Pallyra</option>
-              <option value="guennita">Guennita</option>
-              <option value="mimada">Mimada</option>
-              <option value="tuttymimo">Tuttymimo</option>
-              <option value="madrinha">Madrinha</option>
-            </select>
+
 
             {/* Filtro de Prioridade */}
             <select

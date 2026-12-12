@@ -250,11 +250,11 @@ export const OperationalEfficiencyTab: React.FC<OperationalEfficiencyTabProps> =
             onChange={(e) => setFilterAtelier(e.target.value)}
             className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none shadow-sm cursor-pointer hover:border-slate-300 transition-colors"
           >
-            <option value="all">Todos os Ateliês</option>
-            <option value="pallyra">Pallyra</option>
-            <option value="guennita">Guennita</option>
-            <option value="mimada">Mimada</option>
-            <option value="tuttymimo">Tuttymimo</option>
+            
+            <option value="madrinha">Pallyra</option>
+            
+            
+            
             <option value="madrinha">Madrinha</option>
           </select>
           <div className="flex items-center gap-2 bg-white border border-slate-200 p-1 rounded-2xl shadow-sm">

@@ -18,7 +18,7 @@ function validateOrderPayload(body: any): string | null {
 
   const { companyId, customerName, customerCpfCnpj, contact, items } = body;
 
-  const validCompanies: CompanyId[] = ["pallyra", "guennita", "mimada", "tuttymimo", "madrinha"];
+  const validCompanies: CompanyId[] = ["madrinha"];
   if (!companyId || !validCompanies.includes(companyId)) {
     return "ID da empresa inválido ou ausente.";
   }
@@ -238,7 +238,7 @@ export const checkoutController = {
           if (!storeConfig.pickupDays.includes(pickedDay) || !storeConfig.pickupHours.includes(retiradaTime)) {
             res.status(400).json({
               success: false,
-              error: "A data ou horário selecionado não está disponível para retirada no ateliê.",
+              error: "A data ou horário selecionado não está disponível para retirada no madrinha.",
             });
             return;
           }
@@ -441,7 +441,7 @@ export const checkoutController = {
             if (!storeConfig.pickupDays.includes(pickedDay) || !storeConfig.pickupHours.includes(nextTime)) {
               res.status(400).json({
                 success: false,
-                error: "A data ou horário selecionado não está disponível para retirada no ateliê.",
+                error: "A data ou horário selecionado não está disponível para retirada no madrinha.",
               });
               return;
             }

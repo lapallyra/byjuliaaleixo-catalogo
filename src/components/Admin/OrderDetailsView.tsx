@@ -770,7 +770,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                 <div className="md:col-span-2">
                   <span className="text-gray-400 font-medium block mb-0.5">Endereço de Entrega</span>
                   <div className="bg-white/50 border border-white/60 rounded-xl p-3 flex items-center justify-between gap-4">
-                    <p className="font-medium text-gray-600">{order.customerAddress || order.address || "Sem endereço (Retirada no Ateliê)"}</p>
+                    <p className="font-medium text-gray-600">{order.customerAddress || order.address || "Sem endereço (Retirada no Madrinha)"}</p>
                     {(order.customerAddress || order.address) && (
                       <button 
                         onClick={() => {

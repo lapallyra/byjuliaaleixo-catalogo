@@ -31,7 +31,7 @@ export const MeusFavoritosPage: React.FC = () => {
       <div className="flex items-center justify-between bg-white rounded-3xl p-5 border border-stone-200/80 shadow-2xs">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-[#2A2421] tracking-tight">Meus Favoritos</h1>
-          <p className="text-xs text-[#6E645E] mt-0.5">Seus itens e kits prediletos do Ateliê VIP salvos para consulta</p>
+          <p className="text-xs text-[#6E645E] mt-0.5">Seus itens e kits prediletos do Madrinha VIP salvos para consulta</p>
         </div>
         <span className="text-xs font-bold bg-[#F5F1EB] text-[#8C6D37] px-3.5 py-1.5 rounded-full border border-stone-200/80">
           {favoriteProducts.length} {favoriteProducts.length === 1 ? 'favorito' : 'favoritos'}

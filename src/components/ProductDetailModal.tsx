@@ -226,7 +226,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
             {/* Badges / Selos */}
             <div className="flex flex-wrap items-center gap-2 mb-1">
               <span className="text-[10px] font-sans font-bold uppercase tracking-[0.25em] text-[#4A5568]">
-                {product.category || 'Ateliê'}
+                {product.category || 'Madrinha'}
               </span>
               {(isExclusive || product.isExclusive) && (
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-widest bg-gradient-to-r from-[#D4AF37] to-[#B38F4D] text-white shadow-xs">

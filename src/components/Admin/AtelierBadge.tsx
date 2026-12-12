@@ -78,7 +78,7 @@ export const AtelierBadge: React.FC<AtelierBadgeProps> = ({
   return (
     <span
       className={`inline-flex items-center gap-1.5 rounded-md font-bold tracking-wider uppercase border shrink-0 ${conf.bg} ${conf.text} ${conf.border} ${sizeClasses} ${className}`}
-      title={`Ateliê de Origem: ${conf.name}`}
+      title={`Origem: ${conf.name}`}
     >
       {showDot && <span className={`w-1.5 h-1.5 rounded-full ${conf.dot} shrink-0`} />}
       {conf.name}

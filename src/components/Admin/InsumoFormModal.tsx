@@ -188,7 +188,7 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-1">
                     <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider block">
-                      Ateliê / Destinação <span className="text-slate-400 font-normal lowercase">(opcional - padrão: compartilhado)</span>
+                      Destinação <span className="text-slate-400 font-normal lowercase">(opcional - padrão: compartilhado)</span>
                     </label>
                     <select
                       value={formData.companyId || ""}
@@ -196,10 +196,10 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                       className="w-full bg-slate-50/60 border border-slate-200 rounded-xl px-4 py-3 text-sm outline-none focus:bg-white focus:border-amber-500 transition-all text-slate-800 font-medium cursor-pointer"
                     >
                       <option value="">Geral / Compartilhado (Toda a Empresa)</option>
-                      <option value="pallyra">La Pallyra</option>
-                      <option value="guennita">Guennita</option>
-                      <option value="mimada">Mimada</option>
-                      <option value="tuttymimo">Tuttymimo</option>
+                      <option value="madrinha">La Pallyra</option>
+                      
+                      
+                      
                       <option value="madrinha">Madrinha</option>
                     </select>
                   </div>
@@ -654,7 +654,7 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                 <div className="flex flex-col gap-1.5">
                   <label className="text-xs font-bold text-gray-500 uppercase tracking-wider flex items-center gap-1">
                     <MapPin size={12} className="text-gray-400" />
-                    Localização no Ateliê (Opcional)
+                    Localização no Madrinha (Opcional)
                   </label>
                   <input
                     type="text"

@@ -219,7 +219,7 @@ export function AdminLoginView() {
           Painel Administrativo
         </h2>
         <p className="text-[#1B2537]/65 mb-6 font-sans text-xs uppercase tracking-widest leading-relaxed">
-          Ateliê VIP • Acesso por Código Único
+          Madrinha VIP • Acesso por Código Único
         </p>
 
         {error && (

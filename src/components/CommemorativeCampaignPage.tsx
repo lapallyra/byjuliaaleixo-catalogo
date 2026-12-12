@@ -378,7 +378,7 @@ export function CommemorativeCampaignPage({ allProducts = [] }: CommemorativeCam
 
             <div className="relative z-10 mt-4 pt-3 border-t border-[#EAE4DC]/50 flex items-center justify-between">
               <span className="text-[9px] font-bold tracking-[0.2em] uppercase text-[#8C7864]/70">
-                Feito inteiramente à mão no ateliê
+                Feito inteiramente à mão no madrinha
               </span>
             </div>
 
@@ -416,7 +416,7 @@ export function CommemorativeCampaignPage({ allProducts = [] }: CommemorativeCam
               <div className="absolute bottom-0 inset-x-0 p-4 sm:p-6 z-20 flex items-end justify-between gap-4 text-white">
                 <div className="min-w-0 flex-1">
                   <span className="text-[9px] font-bold tracking-[0.25em] uppercase text-amber-300 font-sans block mb-1">
-                    {exclusiveProduct.category || 'Ateliê'} • Destaque da Edição
+                    {exclusiveProduct.category || 'Madrinha'} • Destaque da Edição
                   </span>
                   <h3 className="font-serif text-base sm:text-2xl font-normal leading-tight text-white drop-shadow-sm truncate mb-1">
                     {exclusiveProduct.product_name}

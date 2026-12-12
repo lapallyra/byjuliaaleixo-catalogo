@@ -256,18 +256,18 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
               <div className="space-y-4 flex-1">
                 <div>
                   <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1.5">
-                    Ateliê de Destino <span className="text-slate-400 font-normal lowercase">(opcional - padrão: compartilhado)</span>
+                    Setor de Destino <span className="text-slate-400 font-normal lowercase">(opcional - padrão: compartilhado)</span>
                   </label>
                   <select
-                    value={selectedAtelier}
-                    onChange={(e) => setSelectedAtelier(e.target.value)}
+                    value="madrinha"
+                    disabled
                     className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none focus:border-indigo-500 cursor-pointer"
                   >
                     <option value="">Compra Geral / Compartilhada (Empresa)</option>
-                    <option value="pallyra">La Pallyra</option>
-                    <option value="guennita">Guennita</option>
-                    <option value="mimada">Mimada</option>
-                    <option value="tuttymimo">Tuttymimo</option>
+                    <option value="madrinha">La Pallyra</option>
+                    
+                    
+                    
                     <option value="madrinha">Madrinha</option>
                   </select>
                 </div>
@@ -426,18 +426,18 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
               <div className="p-6 space-y-6 flex-1 overflow-y-auto">
                 <div>
                   <label className="block text-xs font-bold text-slate-500 uppercase mb-2 tracking-wider">
-                    Ateliê de Destino <span className="text-slate-400 font-normal lowercase">(opcional - padrão: compartilhado)</span>
+                    Setor de Destino <span className="text-slate-400 font-normal lowercase">(opcional - padrão: compartilhado)</span>
                   </label>
                   <select 
-                    value={selectedAtelier}
+                    value="madrinha"
                     onChange={e => setSelectedAtelier(e.target.value)}
                     className="w-full bg-slate-50 border border-slate-200 rounded-2xl p-3 text-sm outline-none focus:border-slate-400 transition-all appearance-none cursor-pointer"
                   >
                     <option value="">Compra Geral / Compartilhada (Empresa)</option>
-                    <option value="pallyra">La Pallyra</option>
-                    <option value="guennita">Guennita</option>
-                    <option value="mimada">Mimada</option>
-                    <option value="tuttymimo">Tuttymimo</option>
+                    <option value="madrinha">La Pallyra</option>
+                    
+                    
+                    
                     <option value="madrinha">Madrinha</option>
                   </select>
                 </div>

@@ -31,7 +31,7 @@ async function resolveMpAccessToken(companyId?: string): Promise<string> {
   }
   if (!accessToken) {
     throw new Error(
-      "O token de acesso do Mercado Pago não está configurado nem nas variáveis de ambiente nem nas configurações do Ateliê."
+      "O token de acesso do Mercado Pago não está configurado nem nas variáveis de ambiente nem nas configurações do Madrinha."
     );
   }
   return accessToken;
@@ -644,7 +644,7 @@ export const paymentController = {
         res.status(401).json({
           success: false,
           error:
-            "Erro de autenticação com o provedor de pagamento. Verifique o token de acesso nas configurações do Ateliê.",
+            "Erro de autenticação com o provedor de pagamento. Verifique o token de acesso nas configurações do Madrinha.",
         });
         return;
       }

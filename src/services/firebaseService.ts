@@ -3131,7 +3131,7 @@ export const performSystemReset = async (
   }
 
   if (disableTestMode) {
-    const ateliers: CompanyId[] = ['pallyra', 'guennita', 'mimada', 'tuttymimo', 'madrinha'];
+    const ateliers: CompanyId[] = ['madrinha'];
     await Promise.all(
       ateliers.map(async (id) => {
         try {

@@ -146,11 +146,11 @@ export const AuditTimelineTab: React.FC<{ companyId?: CompanyId, auditLogs: Audi
             onChange={(e) => setFilterAtelier(e.target.value)}
             className="bg-white border border-[#E5E5EA] rounded-2xl px-5 py-3.5 text-xs font-bold text-[#1C1C1E] outline-none shadow-3d-soft elevated-3d cursor-pointer"
           >
-            <option value="all">Todos os Ateliês</option>
-            <option value="pallyra">Pallyra</option>
-            <option value="guennita">Guennita</option>
-            <option value="mimada">Mimada</option>
-            <option value="tuttymimo">Tuttymimo</option>
+            
+            <option value="madrinha">Pallyra</option>
+            
+            
+            
             <option value="madrinha">Madrinha</option>
           </select>
 

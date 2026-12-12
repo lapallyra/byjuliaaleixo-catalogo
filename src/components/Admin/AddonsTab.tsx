@@ -137,15 +137,15 @@ export const AddonsTab: React.FC<AddonsTabProps> = React.memo(({ companyId: prop
 
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2 bg-white border border-slate-200 px-3 py-2 rounded-2xl shadow-sm">
-            <span className="text-[10px] font-bold text-slate-500 uppercase">Ateliê / Loja:</span>
+            <span className="text-[10px] font-bold text-slate-500 uppercase">Loja / Canal:</span>
             <select
-              value={selectedAtelier}
+              value="madrinha"
               onChange={(e) => setSelectedAtelier(e.target.value as CompanyId)}
               className="bg-transparent text-xs font-bold text-slate-800 outline-none cursor-pointer"
             >
-              <option value="pallyra">La Pallyra</option>
-              <option value="guennita">Guennita</option>
-              <option value="mimada">Mimada</option>
+              <option value="madrinha">La Pallyra</option>
+              
+              
               <option value="tuttymimo">Tutty Mimo</option>
               <option value="madrinha">Madrinha</option>
             </select>

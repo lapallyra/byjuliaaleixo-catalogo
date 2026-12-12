@@ -184,7 +184,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId, 
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
-      const ids: CompanyId[] = ["pallyra", "guennita", "mimada", "tuttymimo", "madrinha"];
+      const ids: CompanyId[] = ["madrinha"];
       const [data, globalData, ...atelierDocs] = await Promise.all([
         getSiteSettings(selectedAtelier),
         getGlobalSettings(),
@@ -399,20 +399,20 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId, 
       {/* Atelier selector banner for brand-specific settings */}
       <div className="flex items-center justify-between p-4 bg-white rounded-2xl border border-lilac/10 shadow-sm">
         <div className="flex items-center gap-3">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Ateliê Ativo para Edição:</span>
+          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Marca Ativa para Edição:</span>
           <select
-            value={selectedAtelier}
+            value="madrinha"
             onChange={(e) => setSelectedAtelier(e.target.value as CompanyId)}
             className="px-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none cursor-pointer focus:border-pink-500"
           >
-            <option value="pallyra">Pallyra</option>
-            <option value="guennita">Guennita</option>
-            <option value="mimada">Mimada</option>
-            <option value="tuttymimo">Tuttymimo</option>
+            <option value="madrinha">Pallyra</option>
+            
+            
+            
             <option value="madrinha">Madrinha</option>
           </select>
         </div>
-        <p className="text-[11px] text-slate-400">As configurações de marca, PIX e comprovantes serão salvas para este ateliê.</p>
+        <p className="text-[11px] text-slate-400">As configurações de marca, PIX e comprovantes serão salvas para este madrinha.</p>
       </div>
 
       {/* Horizontal Nav */}
@@ -619,7 +619,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId, 
                               updateMultiField(atl.id, "about_me_bio", e.target.value)
                             }
                             className="w-full bg-[#F5F5F7] border border-slate-100 rounded-2xl px-4 py-4 text-xs font-bold outline-none focus:border-pink-500 focus:bg-white transition-all h-28 resize-none shadow-sm"
-                            placeholder="Conte a história deste ateliê específico..."
+                            placeholder="Conte a história deste madrinha específico..."
                           />
                         </div>
 
@@ -786,7 +786,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId, 
               <div className="space-y-4">
                 <div className="p-6 bg-slate-50/50 rounded-2xl border border-dashed border-slate-200">
                   <ImageUpload
-                    label="Minha Foto (Perfil / Ateliê)"
+                    label="Minha Foto (Perfil / Madrinha)"
                     path="sobrenos"
                     currentUrl={settings.about_me_photo}
                     onUploadComplete={(url) => updateField("about_me_photo", url)}
@@ -920,7 +920,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId, 
                         updateField("store_pix_name", e.target.value)
                       }
                       className="w-full bg-[#F5F5F7] border border-slate-100 rounded-2xl px-6 py-4 text-xs font-bold outline-none focus:border-pink-500 transition-all shadow-sm"
-                      placeholder="Ex: Nome Completo ou Ateliê"
+                      placeholder="Ex: Nome Completo ou Madrinha"
                     />
                   </div>
                 </div>
@@ -1387,14 +1387,14 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId, 
                     Tags Inteligentes
                   </p>
                   <div className="grid grid-cols-2 gap-3">
-                    {["{ateliê}", "{cliente}", "{pedido}", "{total}", "{data}"].map(tag => (
+                    {["{madrinha}", "{cliente}", "{pedido}", "{total}", "{data}"].map(tag => (
                       <div key={tag} className="p-4 bg-white rounded-2xl border border-slate-100 flex items-center justify-between group cursor-help transition-all hover:border-pink-200">
                         <span className="text-[10px] font-mono font-medium text-pink-600">{tag}</span>
                         <div className="w-1.5 h-1.5 rounded-full bg-slate-200 group-hover:bg-pink-400 mt-0.5" />
                       </div>
                     ))}
                   </div>
-                  <p className="mt-8 text-[9px] text-slate-400 font-bold tracking-normal leading-relaxed">As tags de ateliê e cliente são detectadas e preenchidas automaticamente em cada geração.</p>
+                  <p className="mt-8 text-[9px] text-slate-400 font-bold tracking-normal leading-relaxed">As tags de madrinha e cliente são detectadas e preenchidas automaticamente em cada geração.</p>
                 </div>
               </div>
             </div>
@@ -1832,7 +1832,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId, 
                 <label className="flex items-center justify-between gap-3 p-4 rounded-xl bg-amber-50/60 border border-amber-200 cursor-pointer">
                   <div>
                     <p className="text-xs font-bold text-amber-900">Desativar Modo Teste no Checkout</p>
-                    <p className="text-[10px] text-amber-700">Alterna todos os ateliês para operação real.</p>
+                    <p className="text-[10px] text-amber-700">Alterna todos os madrinhas para operação real.</p>
                   </div>
                   <input
                     type="checkbox"

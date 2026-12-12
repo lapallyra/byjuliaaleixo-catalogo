@@ -126,7 +126,7 @@ export const MinhaContaPage: React.FC = () => {
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-[#2A2421] tracking-tight">Minha Conta & Perfil</h1>
           <p className="text-xs text-[#6E645E] mt-0.5">
-            Gerencie suas informações pessoais e credenciais do Ateliê.
+            Gerencie suas informações pessoais e credenciais do Madrinha.
           </p>
         </div>
 

@@ -127,7 +127,7 @@ export const HomeCompanyLanding: React.FC<HomeCompanyLandingProps> = () => {
             </h2>
 
             <p className="text-xs sm:text-sm md:text-base text-[#1B2537]/75 font-light leading-[1.8]">
-              Nenhum produto sai do ateliê sem antes ser aprovado por você. Elaboramos a prova digital da arte com caligrafia artística, monogramas, florais e mensagens para garantir que tudo fique exatamente como sonhado.
+              Nenhum produto sai do madrinha sem antes ser aprovado por você. Elaboramos a prova digital da arte com caligrafia artística, monogramas, florais e mensagens para garantir que tudo fique exatamente como sonhado.
             </p>
 
             <div className="space-y-2.5 pt-1 text-xs sm:text-sm text-[#1B2537]/85">

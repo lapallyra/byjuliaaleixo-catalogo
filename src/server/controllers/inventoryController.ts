@@ -282,9 +282,9 @@ export const inventoryController = {
           type,
           quantity,
           reason: reason || (type === "entrada" ? "Entrada Manual" : "Saída Manual"),
-          origin: origin || "Ateliê Principal",
+          origin: origin || "Madrinha Principal",
           cost: cost || insumoSnap.data()?.unitCost || 0,
-          user: user || "Ateliê Admin",
+          user: user || "Madrinha Admin",
         };
         transaction.set(movementRef, movementPayload);
       });

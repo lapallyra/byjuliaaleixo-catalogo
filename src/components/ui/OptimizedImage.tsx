@@ -28,7 +28,7 @@ export const getOptimizedImageUrl = (srcStr: string | undefined | null, isThumbn
   const clsLower = className.toLowerCase();
 
   const isAvatar = clsLower.includes('avatar') || altLower.includes('avatar');
-  const isLogo = clsLower.includes('logo') || altLower.includes('logo') || altLower.includes('ateliê') || altLower.includes('pallyra');
+  const isLogo = clsLower.includes('logo') || altLower.includes('logo') || altLower.includes('madrinha') || altLower.includes('pallyra');
 
   // Define target sizing strictly following physical guidelines
   let targetWidth = 1024;
@@ -107,7 +107,7 @@ export const OptimizedImage: React.FC<OptimizedImageProps> = ({
     className.includes('avatar') || 
     alt.toLowerCase().includes('logo') || 
     alt.toLowerCase().includes('avatar') ||
-    alt.toLowerCase().includes('ateliê') || 
+    alt.toLowerCase().includes('madrinha') || 
     alt.toLowerCase().includes('pallyra');
 
   // 1. Lazy loading controller utilizing highly optimized browser IntersectionObserver
@@ -233,7 +233,7 @@ export const OptimizedImage: React.FC<OptimizedImageProps> = ({
             <div className="flex flex-col items-center text-center max-w-[85%] select-none pointer-events-none">
               <Heart className="w-4 h-4 mb-1 text-[#cca062]/50 animate-pulse" strokeWidth={1.5} />
               <span className="text-[8px] uppercase tracking-[0.25em] text-[#6d5443]/40 font-black leading-none">Exclusivo</span>
-              <span className="text-[7px] uppercase tracking-widest text-[#6d5443]/20 font-bold mt-1">Garantia Ateliê</span>
+              <span className="text-[7px] uppercase tracking-widest text-[#6d5443]/20 font-bold mt-1">Garantia Madrinha</span>
             </div>
           </motion.div>
         )}

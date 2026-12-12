@@ -233,7 +233,7 @@ export const FunnelLogsTab: React.FC<FunnelLogsTabProps> = ({ events = [], selec
               className="bg-slate-850 hover:bg-slate-800 border-0 outline-none text-[10px] uppercase font-black text-slate-400 tracking-wider py-1.5 px-3 rounded-lg cursor-pointer"
             >
               <option value="all">TODOS ATELIÊS (CONSOLIDADO)</option>
-              <option value="pallyra">PALLYRA</option>
+              <option value="madrinha">PALLYRA</option>
               <option value="guennita">GUENNITA</option>
               <option value="mimada">MIMADA SIM</option>
               <option value="tuttymimo">TUTTY MIMO</option>

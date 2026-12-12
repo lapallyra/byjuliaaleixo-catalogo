@@ -267,7 +267,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
 
       return {
         cep: isPickup ? "" : (fetched.customerCep || (cepMatch?.[1] ? formatCep(cepMatch[1]) : "")),
-        endereco: isPickup ? "" : (parsedStreet && parsedStreet !== "Retirada no Ateliê" ? parsedStreet : ""),
+        endereco: isPickup ? "" : (parsedStreet && parsedStreet !== "Retirada no Madrinha" ? parsedStreet : ""),
         numero: isPickup ? "" : (fetched.customerNumber || parsedNumber || ""),
         complemento: isPickup ? "" : (fetched.customerComplement || compMatch?.[1]?.trim() || ""),
         bairro: isPickup ? "" : (fetched.customerNeighborhood || bairroMatch?.[1]?.trim() || ""),
@@ -811,7 +811,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
   const buildWhatsappOrderSummary = () => {
     const orderCode = order?.code ? `#${order.code}` : "Novo Pedido";
     const lines: string[] = [
-      `Olá! Segue o resumo do meu pedido ${orderCode} no Ateliê:`,
+      `Olá! Segue o resumo do meu pedido ${orderCode} no Madrinha:`,
       "",
       `*Cliente:* ${customerForm.nome || order?.customerName || "Não informado"}`,
       `*WhatsApp:* ${customerForm.contato || order?.contact || "Não informado"}`,
@@ -822,7 +822,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
     }
 
     const entregaLabel = customerForm.entrega === "pickup"
-      ? `Retirada agendada no Ateliê${retiradaDate && retiradaTime ? ` (${retiradaDate.split("-").reverse().join("/")} às ${retiradaTime})` : ""}`
+      ? `Retirada agendada no Madrinha${retiradaDate && retiradaTime ? ` (${retiradaDate.split("-").reverse().join("/")} às ${retiradaTime})` : ""}`
       : `Entrega Local (${configuredCity}/${configuredState})`;
     lines.push(`*Modalidade:* ${entregaLabel}`);
 
@@ -1057,7 +1057,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
 
     if (isPickup) {
       if (!retiradaDate) {
-        failStep2Validation("Selecione a data para retirada agendada no ateliê.");
+        failStep2Validation("Selecione a data para retirada agendada no madrinha.");
         return;
       }
       const pickedDay = new Date(`${retiradaDate}T12:00:00`).getDay();
@@ -1526,7 +1526,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
             </button>
             <div className="flex items-center gap-2.5 min-w-0">
               {brandTheme.logo ? (
-                <img src={brandTheme.logo} alt="Logo do Ateliê" className="h-9 w-9 object-contain rounded-lg shrink-0" />
+                <img src={brandTheme.logo} alt="Logo do Madrinha" className="h-9 w-9 object-contain rounded-lg shrink-0" />
               ) : (
                 <div className="h-9 w-9 rounded-lg bg-[#F3ECDF] border border-[#D4AF37]/30 flex items-center justify-center text-[#0F2C59] shrink-0">
                   <Package size={18} />
@@ -2555,7 +2555,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                   <div className="mt-5 p-4 sm:p-5 rounded-2xl bg-[#FAF8F5] border border-[#D4AF37]/30 space-y-4">
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-xs font-bold text-[#0F2C59] flex items-center gap-2">
-                        <Calendar size={15} className="text-[#A88334]" /> Agendamento da Retirada no Ateliê
+                        <Calendar size={15} className="text-[#A88334]" /> Agendamento da Retirada no Madrinha
                       </p>
                       <span className="text-[10px] font-bold text-[#A88334] uppercase tracking-wider">
                         {configuredCity}/{configuredState}
@@ -2936,7 +2936,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                         : "Pedido Registrado com Sucesso"}
                 </h2>
                 <p className="text-xs sm:text-sm text-[#1B2537]/75 max-w-xl mx-auto leading-relaxed">
-                  Agradecemos pela preferência! Confira o resumo do seu pedido <strong>#{order?.code || "NOVO"}</strong> e envie para o WhatsApp do ateliê.
+                  Agradecemos pela preferência! Confira o resumo do seu pedido <strong>#{order?.code || "NOVO"}</strong> e envie para o WhatsApp do madrinha.
                 </p>
               </div>
 
@@ -3042,7 +3042,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                 </div>
               </div>
 
-              {/* Ações principais: WhatsApp do Ateliê + Copiar Resumo + Acompanhar */}
+              {/* Ações principais: WhatsApp do Madrinha + Copiar Resumo + Acompanhar */}
               <div className="flex flex-col sm:flex-row flex-wrap gap-3 justify-center pt-1">
                 <a
                   href={getAtelierWhatsappUrl()}
@@ -3051,7 +3051,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                   className="min-h-[48px] bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs uppercase tracking-wider py-3.5 px-7 rounded-xl transition-all shadow-md flex items-center justify-center gap-2.5"
                 >
                   <MessageCircle size={18} />
-                  <span>Enviar Resumo para o WhatsApp do Ateliê</span>
+                  <span>Enviar Resumo para o WhatsApp do Madrinha</span>
                 </a>
                 <button
                   type="button"

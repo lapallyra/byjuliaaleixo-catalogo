@@ -125,7 +125,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
     try {
       const code = generateCode(formData.category);
 
-      // Parse tags e inclui a tag oficial do ateliê para garantir consistência nas divisórias fichário
+      // Parse tags e inclui a tag oficial do madrinha para garantir consistência nas divisórias fichário
       const parsedTags = formData.tags
         .split(",")
         .map(t => t.trim())
@@ -273,20 +273,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                         onRemove={() => setFormData({...formData, image: ""})}
                       />
                     </div>
-                    <div className="md:col-span-2 space-y-2">
-                      <label className="text-[9px] font-black text-[#8E8E93] uppercase tracking-widest ml-1">Ateliê Responsável *</label>
-                      <select
-                        value={selectedCompany}
-                        onChange={(e) => setSelectedCompany(e.target.value as CompanyId)}
-                        className="w-full bg-white border border-[#E5E5EA] rounded-2xl p-4 text-xs font-bold text-[#1C1C1E] outline-none focus:border-[#1C1C1E]/20 shadow-inner transition-all cursor-pointer"
-                      >
-                        <option value="pallyra">La Pallyra</option>
-                        <option value="guennita">com amor, Guennita</option>
-                        <option value="mimada">Mimada Sim</option>
-                        <option value="tuttymimo">Tutty Mimo</option>
-                        <option value="madrinha">Madrinha</option>
-                      </select>
-                    </div>
+
                     <div className="md:col-span-2 space-y-2">
                       <label className="text-[9px] font-black text-[#8E8E93] uppercase tracking-widest ml-1">Nome do Produto *</label>
                       <input required value={formData.name} onChange={e => setFormData({...formData, name: e.target.value})} placeholder="Ex: Planner Anual 2024" className="w-full bg-white border border-[#E5E5EA] rounded-2xl p-4 text-xs font-bold text-[#1C1C1E] outline-none focus:border-[#1C1C1E]/20 shadow-inner transition-all"/>
@@ -308,7 +295,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                         className="w-full bg-white border border-[#E5E5EA] rounded-2xl p-4 text-xs font-bold text-[#1C1C1E] outline-none focus:border-[#1C1C1E]/20 shadow-inner transition-all"
                       />
                       <span className="text-[9px] text-[#8E8E93] font-medium block ml-1">
-                        A tag do ateliê é associada automaticamente para alimentar as divisórias fichário da loja.
+                        A tag do madrinha é associada automaticamente para alimentar as divisórias fichário da loja.
                       </span>
                     </div>
                   </div>

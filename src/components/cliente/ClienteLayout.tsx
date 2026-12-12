@@ -18,7 +18,7 @@ export const ClienteLayout: React.FC<{ children: React.ReactNode }> = ({ childre
     return (
       <div className="min-h-screen bg-[#FBF9F5] flex flex-col items-center justify-center p-6 text-center">
         <div className="w-12 h-12 rounded-full border-4 border-[#8C6D37] border-t-transparent animate-spin mb-4" />
-        <span className="font-bold text-2xl text-[#2A2421]">Ateliê VIP</span>
+        <span className="font-bold text-2xl text-[#2A2421]">Madrinha VIP</span>
         <p className="text-xs text-[#6E645E] font-medium mt-1">Carregando suas preferências...</p>
       </div>
     );
@@ -33,7 +33,7 @@ export const ClienteLayout: React.FC<{ children: React.ReactNode }> = ({ childre
     return (
       <div className="min-h-screen bg-[#FBF9F5] flex flex-col items-center justify-center p-6 text-center">
         <div className="w-12 h-12 rounded-full border-4 border-[#8C6D37] border-t-transparent animate-spin mb-4" />
-        <span className="font-bold text-2xl text-[#2A2421]">Ateliê VIP</span>
+        <span className="font-bold text-2xl text-[#2A2421]">Madrinha VIP</span>
         <p className="text-xs text-[#6E645E] font-medium mt-1">Carregando suas preferências...</p>
       </div>
     );

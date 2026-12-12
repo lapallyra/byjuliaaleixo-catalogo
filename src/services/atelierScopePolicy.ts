@@ -1,10 +1,10 @@
 import { CompanyId } from '../types';
 
 /**
- * Classificação formal dos tipos de escopo multi-ateliê:
- * - exclusive: Registro pertence estritamente ao ateliê ativo.
+ * Classificação formal dos tipos de escopo multi-madrinha:
+ * - exclusive: Registro pertence estritamente ao madrinha ativo.
  * - shared: Recurso compartilhado ou com suporte a transmissão global ('all').
- * - unscoped: Recurso global/sem vínculo restritivo de ateliê (comum da oficina).
+ * - unscoped: Recurso global/sem vínculo restritivo de madrinha (comum da oficina).
  * - hybrid: Recurso com segregação mista (ex.: produtos exclusivos vs. insumos compartilhados).
  */
 export type ScopeClassification = 'exclusive' | 'shared' | 'unscoped' | 'hybrid';
@@ -25,14 +25,14 @@ export const ATELIER_SCOPE_REGISTRY: Record<string, ResourceScopeInfo> = {
     resource: 'produtos',
     classification: 'exclusive',
     identifierField: 'company / companyId',
-    description: 'Catálogo de produtos segmentado estritamente por ateliê.',
+    description: 'Catálogo de produtos segmentado estritamente por madrinha.',
     notes: 'Registros legados sem identificador são atribuídos retroativamente a "pallyra" para preservação do histórico.'
   },
   kits: {
     resource: 'kits',
     classification: 'exclusive',
     identifierField: 'company (isKit: true)',
-    description: 'Kits montados ou prontos pertencentes ao catálogo do ateliê ativo.'
+    description: 'Kits montados ou prontos pertencentes ao catálogo do madrinha ativo.'
   },
   coleções: {
     resource: 'coleções',
@@ -50,7 +50,7 @@ export const ATELIER_SCOPE_REGISTRY: Record<string, ResourceScopeInfo> = {
     resource: 'estoque',
     classification: 'hybrid',
     identifierField: 'Product.stock (exclusivo) / Insumo.quantity (compartilhado)',
-    description: 'Estoque de produto acabado é exclusivo por ateliê; estoque e movimentações de insumos são de uso comum.'
+    description: 'Estoque de produto acabado é exclusivo por madrinha; estoque e movimentações de insumos são de uso comum.'
   },
   clientes: {
     resource: 'clientes',
@@ -62,31 +62,31 @@ export const ATELIER_SCOPE_REGISTRY: Record<string, ResourceScopeInfo> = {
     resource: 'pedidos',
     classification: 'exclusive',
     identifierField: 'companyId',
-    description: 'Vendas, orçamentos e operações de investimento restritos ao ateliê emissor.'
+    description: 'Vendas, orçamentos e operações de investimento restritos ao madrinha emissor.'
   },
   financeiro: {
     resource: 'financeiro',
     classification: 'exclusive',
     identifierField: 'companyId',
-    description: 'Lançamentos de receita, despesa, DRE e fluxo de caixa segregados por ateliê.'
+    description: 'Lançamentos de receita, despesa, DRE e fluxo de caixa segregados por madrinha.'
   },
   cupons: {
     resource: 'cupons',
     classification: 'exclusive',
     identifierField: 'companyId',
-    description: 'Cupons de desconto restritos às compras e campanhas do respectivo ateliê.'
+    description: 'Cupons de desconto restritos às compras e campanhas do respectivo madrinha.'
   },
   campanhas: {
     resource: 'campanhas',
     classification: 'shared',
     identifierField: 'companyId (CompanyId | "all")',
-    description: 'Campanhas promocionais com opção de veiculação em ateliê específico ou global ("all").'
+    description: 'Campanhas promocionais com opção de veiculação em madrinha específico ou global ("all").'
   },
   configurações: {
     resource: 'configurações',
     classification: 'hybrid',
     identifierField: 'SiteSettings (exclusivo) / AppConfig (compartilhado)',
-    description: 'SiteSettings (identidade visual, Pix, frete) exclusivo por ateliê; AppConfig compartilhado no nível do sistema.'
+    description: 'SiteSettings (identidade visual, Pix, frete) exclusivo por madrinha; AppConfig compartilhado no nível do sistema.'
   },
   fornecedores: {
     resource: 'fornecedores',
@@ -98,19 +98,19 @@ export const ATELIER_SCOPE_REGISTRY: Record<string, ResourceScopeInfo> = {
     resource: 'compras',
     classification: 'shared',
     identifierField: 'companyId (opcional / centro de custo)',
-    description: 'Compras compartilhadas gerais da empresa ou destinadas a ateliês específicos.'
+    description: 'Compras compartilhadas gerais da empresa ou destinadas a madrinhas específicos.'
   },
   produção: {
     resource: 'produção',
     classification: 'exclusive',
     identifierField: 'companyId',
-    description: 'Lotes de produção (productionBatches) e fila de itens vinculados aos pedidos do ateliê.'
+    description: 'Lotes de produção (productionBatches) e fila de itens vinculados aos pedidos do madrinha.'
   },
   auditoria: {
     resource: 'auditoria',
     classification: 'exclusive',
     identifierField: 'companyId',
-    description: 'Histórico de trilha de auditoria registrado por ateliê, preservando logs operacionais segmentados.'
+    description: 'Histórico de trilha de auditoria registrado por madrinha, preservando logs operacionais segmentados.'
   }
 };
 
@@ -125,7 +125,7 @@ export const SUPPORTED_ATELIERS: CompanyId[] = [
 export const LEGACY_DEFAULT_ATELIER: CompanyId = 'pallyra';
 
 /**
- * Verifica se um registro qualquer atende ao escopo do ateliê alvo.
+ * Verifica se um registro qualquer atende ao escopo do madrinha alvo.
  * Preserva histórico: registros sem identificador técnico são mantidos em 'pallyra'.
  */
 export function matchesAtelierScope<T>(
@@ -160,7 +160,7 @@ export function matchesAtelierScope<T>(
     return true;
   }
 
-  // Compras sem ateliê especificado são compras compartilhadas da empresa
+  // Compras sem madrinha especificado são compras compartilhadas da empresa
   if (resourceName === 'compras' && !companyId && !company) {
     return true;
   }
@@ -170,14 +170,14 @@ export function matchesAtelierScope<T>(
     return true;
   }
 
-  // Se há um ateliê explícito no registro e difere do alvo, descarta
+  // Se há um madrinha explícito no registro e difere do alvo, descarta
   if ((companyId && companyId !== targetAtelier) || (company && company !== targetAtelier)) {
     return false;
   }
 
   // Regra de preservação de histórico para registros sem identificador (legado pré-multi-empresa)
   if (!companyId && !company) {
-    // Para produtos, pedidos e financeiro: o ateliê original é pallyra
+    // Para produtos, pedidos e financeiro: o madrinha original é pallyra
     return targetAtelier === LEGACY_DEFAULT_ATELIER;
   }
 
@@ -199,7 +199,7 @@ export function filterByAtelierScope<T>(
 }
 
 /**
- * Assegura que um payload a ser gravado no Firestore possua o companyId do ateliê ativo.
+ * Assegura que um payload a ser gravado no Firestore possua o companyId do madrinha ativo.
  */
 export function ensureAtelierScope<T extends Record<string, any>>(
   data: T, 
@@ -212,7 +212,7 @@ export function ensureAtelierScope<T extends Record<string, any>>(
 }
 
 /**
- * Nome amigável de apresentação de cada ateliê.
+ * Nome amigável de apresentação de cada madrinha.
  */
 export function getAtelierDisplayName(companyId: CompanyId): string {
   switch (companyId) {

@@ -441,7 +441,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     return (
       <AdminFormPageShell
         title="Novo Evento"
-        subtitle="Cadastre uma data ou marco no calendário do ateliê"
+        subtitle="Cadastre uma data ou marco no calendário do madrinha"
         breadcrumb="Dashboard / Novo Evento"
         onBack={() => setIsEventModalOpen(false)}
       >

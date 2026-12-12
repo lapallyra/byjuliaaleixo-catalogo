@@ -109,7 +109,7 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
   };
 
   const studioName =
-    settings.store_name || atelierNames[order.companyId] || "Ateliê";
+    settings.store_name || atelierNames[order.companyId] || "Madrinha";
 
   const getItemUnitPrice = (item: any) =>
     Number(item?.current_price ?? item?.retail_price ?? item?.price ?? 0);
@@ -582,7 +582,7 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
         {/* Footer for desktop view - Not Printed */}
         <div className="p-8 bg-slate-50 border-t border-[#F0E6D2] print:hidden text-center">
           <p className="text-[10px] text-[#A09898] font-bold uppercase tracking-widest">
-            Sistema de Gestão Ateliê © 2025
+            Sistema de Gestão Madrinha © 2025
           </p>
         </div>
       </div>

@@ -164,7 +164,7 @@ export const HowToBuildKitView: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 sm:gap-6 pt-2">
                 <div className="p-4 rounded-xl bg-[#FAF7F2] border border-[#E8DFC8]/40 space-y-1.5">
                   <h4 className="text-xs font-bold uppercase tracking-wider text-[#3D2E24]">Curadoria de Itens</h4>
-                  <p className="text-xs text-[#735A4A] font-light leading-relaxed">Produtos selecionados de nossos quatro ateliês exclusivos.</p>
+                  <p className="text-xs text-[#735A4A] font-light leading-relaxed">Produtos selecionados de nossos quatro madrinhas exclusivos.</p>
                 </div>
                 <div className="p-4 rounded-xl bg-[#FAF7F2] border border-[#E8DFC8]/40 space-y-1.5">
                   <h4 className="text-xs font-bold uppercase tracking-wider text-[#3D2E24]">Cores & Texturas</h4>

@@ -31,7 +31,7 @@ export const CatalogHeader: React.FC<{
 
   return (
     <div className="relative bg-[#FAF8F5] z-20">
-      {/* Sub-barra de navegação do Ateliê */}
+      {/* Sub-barra de navegação do Madrinha */}
       <nav className="w-full border-b border-[#E8E2D5]/55 bg-[#FAF8F5]">
         <div className="w-full px-2 sm:px-3 py-2.5 flex items-center justify-between gap-4">
           <button

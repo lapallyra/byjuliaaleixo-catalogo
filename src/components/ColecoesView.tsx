@@ -210,7 +210,7 @@ export const ColecoesView: React.FC<ColecoesViewProps> = ({ allProducts = [] }) 
         {/* HEADER */}
         <div className="text-center mb-10 sm:mb-16">
           <h1 className="whitespace-nowrap overflow-visible font-mea-culpa text-[clamp(1.65rem,5.5vw,3.75rem)] text-[#0F2C59] mb-3 leading-[1.42] py-1.5 px-1.5">
-            Coleções por Ateliê
+            Coleções por Madrinha
           </h1>
           <p className="text-xs sm:text-sm font-semibold uppercase tracking-widest text-[#D4AF37]">
             Nossos mimos e trabalhos exclusivos organizados por marca

@@ -826,7 +826,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
               </button>
             </div>
 
-            {/* Lado Direito - Ateliê Ativo & Notificações */}
+            {/* Lado Direito - Marca Ativa & Notificações */}
             <div className="flex items-center gap-3">
               <GlobalSearch 
                 orders={sales} 

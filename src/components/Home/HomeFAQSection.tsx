@@ -23,10 +23,10 @@ export const HomeFAQSection: React.FC = () => {
     {
       question: 'Vocês atendem pedidos com urgência para datas próximas?',
       answer:
-        'Sim! Para ocasiões em que você precisa do presente antes do prazo padrão, disponibilizamos a taxa de Atendimento de Urgência no checkout, que coloca seu pedido na fila prioritária de confecção do ateliê.',
+        'Sim! Para ocasiões em que você precisa do presente antes do prazo padrão, disponibilizamos a taxa de Atendimento de Urgência no checkout, que coloca seu pedido na fila prioritária de confecção do madrinha.',
     },
     {
-      question: 'Posso combinar produtos de ateliês diferentes no mesmo pedido?',
+      question: 'Posso combinar produtos de madrinhas diferentes no mesmo pedido?',
       answer:
         'Com certeza! Nosso carrinho é 100% unificado. Você pode escolher caixas da La Pallyra, mimos de maternidade da Guennita, joias da Mimada Sim e lembranças da Tutty Mimo e finalizar tudo em uma única compra.',
     },

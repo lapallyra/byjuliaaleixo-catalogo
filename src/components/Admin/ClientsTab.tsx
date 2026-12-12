@@ -1366,10 +1366,10 @@ Histórico de Compras:
                 onChange={(e) => setFilterAtelier(e.target.value)}
               >
                 <option value="all">Todos (Consolidado)</option>
-                <option value="pallyra">Pallyra</option>
-                <option value="guennita">Guennita</option>
-                <option value="mimada">Mimada</option>
-                <option value="tuttymimo">Tuttymimo</option>
+                <option value="madrinha">Pallyra</option>
+                
+                
+                
                 <option value="madrinha">Madrinha</option>
               </select>
             </div>

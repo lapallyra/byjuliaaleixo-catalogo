@@ -45,7 +45,7 @@ export const AboutMeView: React.FC = () => {
             Quem Faz Acontecer
           </h1>
           <p id="about-us-subtitle" className="text-xs sm:text-sm font-semibold uppercase tracking-widest text-[#D4AF37] flex items-center justify-center gap-2">
-            A história por trás da marca e de nossos três ateliês
+            A história por trás da marca e de nossos três madrinhas
           </p>
         </div>
 

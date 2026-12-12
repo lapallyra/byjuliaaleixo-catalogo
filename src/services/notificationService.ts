@@ -34,7 +34,7 @@ export const sendNotifications = async (
     .join('\n\n');
 
   const deliveryInfo = checkoutData.deliveryType === 'retirada'
-    ? 'Retirada no Ateliê'
+    ? 'Retirada no Madrinha'
     : checkoutData.deliveryType === 'delivery'
     ? `Delivery Local em: ${checkoutData.address}, ${checkoutData.city} - ${checkoutData.state}`
     : `Envio Correios/Transportadora: ${checkoutData.address}, ${checkoutData.city} - ${checkoutData.state}`;

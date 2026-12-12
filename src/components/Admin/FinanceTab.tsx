@@ -877,7 +877,7 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
             Painel Executivo Financeiro
           </h2>
           <p className="text-xs font-semibold text-gray-400 uppercase tracking-widest mt-1.5">
-            Análise detalhada do fluxo de caixa e rentabilidade do ateliê
+            Análise detalhada do fluxo de caixa e rentabilidade do madrinha
           </p>
         </div>
 
@@ -887,11 +887,11 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
             onChange={(e) => setFilterAtelier(e.target.value)}
             className="px-4 py-2.5 bg-white border border-pink-100 rounded-xl text-xs font-bold text-gray-700 outline-none cursor-pointer shadow-xs"
           >
-            <option value="all">Ateliê: Todos (Consolidado)</option>
-            <option value="pallyra">Pallyra</option>
-            <option value="guennita">Guennita</option>
-            <option value="mimada">Mimada</option>
-            <option value="tuttymimo">Tuttymimo</option>
+            <option value="all">Madrinha: Todos (Consolidado)</option>
+            <option value="madrinha">Pallyra</option>
+            
+            
+            
             <option value="madrinha">Madrinha</option>
           </select>
           <button

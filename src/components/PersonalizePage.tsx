@@ -60,7 +60,7 @@ const BEFORE_AFTER_ITEMS: BeforeAfterItem[] = [
     beforeImage: plainWhiteMug,
     afterImage: monogramMug,
     beforeDesc: 'Caneca branca genérica sem identificação.',
-    afterDesc: 'Caneca de porcelana com monograma metalizado dourado, friso fino e acabamento de ateliê.',
+    afterDesc: 'Caneca de porcelana com monograma metalizado dourado, friso fino e acabamento de madrinha.',
     details: [
       'Monograma personalizado com suas iniciais',
       'Estampa metálica resistente e reluzente',
@@ -83,7 +83,7 @@ const BEFORE_AFTER_ITEMS: BeforeAfterItem[] = [
       'Impressão de foto em altíssima resolução',
       'Tratamento de imagem e diagramação afetiva',
       'Resistente a lava-louças e micro-ondas',
-      'Cheirinho exclusivo do ateliê na entrega'
+      'Cheirinho exclusivo do madrinha na entrega'
     ]
   }
 ];
@@ -167,7 +167,7 @@ export const PersonalizePage: React.FC = () => {
             Arraste para Ver a Transformação
           </h2>
           <p className="text-xs sm:text-sm text-[#1B2537]/75 font-light max-w-md mx-auto mt-1">
-            Mova o marcador central para comparar a caneca branca lisa com o modelo personalizado do ateliê.
+            Mova o marcador central para comparar a caneca branca lisa com o modelo personalizado do madrinha.
           </p>
         </div>
 
@@ -199,7 +199,7 @@ export const PersonalizePage: React.FC = () => {
         <div className="flex items-center justify-between mb-3 bg-white px-3 sm:px-4 py-2.5 rounded-xl border border-[#D4AF37]/30 max-w-4xl mx-auto">
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs font-bold text-[#0F2C59]">
             <span className="px-2 py-0.5 rounded-md bg-[#FAF8F5] border border-[#D4AF37]/30 text-[#0F2C59] text-[10px] sm:text-[11px] shrink-0">
-              Ateliê {currentItem.atelier}
+              Madrinha {currentItem.atelier}
             </span>
             <span className="hidden sm:inline">•</span>
             <span className="text-[11px] sm:text-xs text-[#1B2537]/80 font-normal">{currentItem.subtitle}</span>

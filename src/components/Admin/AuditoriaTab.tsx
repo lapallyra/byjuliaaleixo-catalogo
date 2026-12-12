@@ -632,7 +632,7 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
     doc.text(`Produto: ${prd.product_name.toUpperCase()}`, 18, y + 7);
     doc.setFont("Helvetica", "normal");
     doc.setFontSize(10);
-    doc.text(`Ateliê: ${brandNames[prd.company] || prd.company}  |  Categoria: ${prd.category}`, 18, y + 14);
+    doc.text(`Madrinha: ${brandNames[prd.company] || prd.company}  |  Categoria: ${prd.category}`, 18, y + 14);
     doc.text(`Status de Catálogo: ${prd.activeInCatalog ? 'Ativo' : 'Oculto'}  |  Venda Sugerida: ${formatCurrency(prd.retail_price)}`, 18, y + 20);
 
     y += 32;
@@ -732,7 +732,7 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
     // Prepare text auto-generated explanation
     const ratingText = rank.margin >= 65 ? "EXCEPCIONAL" : rank.margin >= 45 ? "EXCELENTE" : rank.margin >= 25 ? "CONVENIENTEMENTE VIÁVEL" : "CRÍTICO (BAIXA MARGEM)";
     const evaluationNote = rank.margin >= 45 
-      ? `A viabilidade comercial desta engenharia de produto está classificada como ${ratingText}. Apresenta excelente rentabilidade com uma margem líquida por unidade de ${costDetails.margin.toFixed(1)}%. Com os insumos atualmente disponíveis no estoque de materiais, o ateliê possui potencial produtivo imediato para transformar matérias-primas em faturamento excedente de até ${formatCurrency(maxPoss * prd.retail_price)}, gerando lucros de ${formatCurrency(maxPoss * costDetails.profit)}. Recomenda-se continuar as campanhas de marketing focadas e monitorar constantemente o limite crítico de reposição dos materiais.`
+      ? `A viabilidade comercial desta engenharia de produto está classificada como ${ratingText}. Apresenta excelente rentabilidade com uma margem líquida por unidade de ${costDetails.margin.toFixed(1)}%. Com os insumos atualmente disponíveis no estoque de materiais, o madrinha possui potencial produtivo imediato para transformar matérias-primas em faturamento excedente de até ${formatCurrency(maxPoss * prd.retail_price)}, gerando lucros de ${formatCurrency(maxPoss * costDetails.profit)}. Recomenda-se continuar as campanhas de marketing focadas e monitorar constantemente o limite crítico de reposição dos materiais.`
       : `O produto está classificado com margem comercial de ${ratingText} (${costDetails.margin.toFixed(1)}%). Recomenda-se renegociar os preços de compra com fornecedores parceiros como Shopee ou Kalunga, ou reconfigurar a quantidade de consumo de insumos na ficha técnica, a fim de aumentar a margem líquida para próximo de 45-50%. Atualmente, há capacidade de produção para ${maxPoss} peças que podem render ${formatCurrency(maxPoss * prd.retail_price)} em receita bruta de saldos excedentes.`;
 
     doc.setFont("Helvetica", "italic");
@@ -971,12 +971,12 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
         <div className="flex flex-wrap items-center gap-3">
           {/* Atelier Select */}
           <select 
-            value={selectedAtelier}
-            onChange={(e) => setSelectedAtelier(e.target.value)}
+            value="madrinha"
+            disabled
             className="bg-[#F5F5F7] border border-[#E5E5EA] text-[10px] font-medium uppercase tracking-wider rounded-xl px-4 py-2.5 text-[#1C1C1E] outline-none cursor-pointer"
           >
             <option value="all">TODOS OS ATELIÊS</option>
-            <option value="pallyra">LA PALLYRA</option>
+            <option value="madrinha">LA PALLYRA</option>
             <option value="guennita">COM AMOR, GUENNITA</option>
             <option value="mimada">MIMADA SIM</option>
             <option value="tuttymimo">TUTTY MIMO</option>
@@ -1134,7 +1134,7 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
                       <thead className="bg-[#F5F5F7] border-b border-[#E5E5EA] text-[9px] font-medium uppercase tracking-wider text-[#8E8E93]">
                         <tr>
                           <th className="px-5 py-4">Produto</th>
-                          <th className="px-5 py-4">Ateliê</th>
+                          <th className="px-5 py-4">Madrinha</th>
                           <th className="px-5 py-4 text-center">Unid. Possíveis</th>
                           <th className="px-5 py-4 text-right">Potencial de Receita</th>
                           <th className="px-5 py-4 text-right">Potencial de Lucro</th>
@@ -1617,7 +1617,7 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
                     <tr>
                       <th className="px-5 py-4">Ranking</th>
                       <th className="px-5 py-4">Produto</th>
-                      <th className="px-5 py-4">Ateliê</th>
+                      <th className="px-5 py-4">Madrinha</th>
                       <th className="px-5 py-4 text-right">Custo Insumos</th>
                       <th className="px-5 py-4 text-right">Custo Unit. Total</th>
                       <th className="px-5 py-4 text-right">Preço de Venda</th>
@@ -1654,7 +1654,7 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
             <div className="bg-white border border-[#E5E5EA] rounded-2xl p-8 space-y-6 shadow-sm animate-in fade-in duration-300">
               <div>
                 <h3 className="text-sm font-medium text-slate-900 tracking-normal">📝 Emissão do Relatório Administrativo Integral (PDF)</h3>
-                <p className="text-[10px] font-bold text-[#8E8E93] tracking-normal mt-1">Gere relatórios gerenciais estruturados em PDF para apresentar aos ateliês e controlar os custos operacionais</p>
+                <p className="text-[10px] font-bold text-[#8E8E93] tracking-normal mt-1">Gere relatórios gerenciais estruturados em PDF para apresentar aos madrinhas e controlar os custos operacionais</p>
               </div>
 
               <div className="flex flex-col md:flex-row items-center gap-6 p-6 bg-[#F5F5F7] border border-[#E5E5EA] rounded-2xl w-full max-w-2xl">

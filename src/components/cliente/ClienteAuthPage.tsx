@@ -262,7 +262,7 @@ export const ClienteAuthPage: React.FC<ClienteAuthPageProps> = ({
 
           <div>
             <h1 className="font-mea-culpa text-5xl sm:text-6xl text-[#2C1810] leading-none mb-3">
-              Ateliê do Afeto
+              Madrinha do Afeto
             </h1>
             <p className="text-sm text-[#593E32] font-light leading-relaxed">
               Sua experiência personalizada reunida em um só lugar. Acompanhe seus pedidos, gerencie presentes e guarde memórias inesquecíveis.
@@ -562,7 +562,7 @@ export const ClienteAuthPage: React.FC<ClienteAuthPageProps> = ({
                   className="rounded border-[#E8DFC8] text-[#8C6D37] focus:ring-[#8C6D37] accent-[#8C6D37]"
                 />
                 <label htmlFor="acceptTerms" className="text-[11px] text-[#593E32]">
-                  Concordo em guardar minhas informações com segurança no Ateliê.
+                  Concordo em guardar minhas informações com segurança no Madrinha.
                 </label>
               </div>
 

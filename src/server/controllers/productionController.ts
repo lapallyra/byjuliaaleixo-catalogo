@@ -269,8 +269,8 @@ export const productionController = {
             previousQuantity: currentQty,
             newQuantity: newQty,
             reason: batchDoc ? `Lote ${batchDoc.code || batchId}` : `Pedido ${orderId || 'avulso'}`,
-            origin: "Ateliê Principal",
-            user: "Ateliê Admin"
+            origin: "Madrinha Principal",
+            user: "Madrinha Admin"
           });
         });
 
@@ -512,8 +512,8 @@ export const productionController = {
             previousQuantity: currentQty,
             newQuantity: newQty,
             reason: batchDoc ? `Cancelamento Lote ${batchDoc.code || batchId}` : `Cancelamento Pedido ${orderId || 'avulso'}`,
-            origin: "Ateliê Principal",
-            user: "Ateliê Admin"
+            origin: "Madrinha Principal",
+            user: "Madrinha Admin"
           });
         });
 

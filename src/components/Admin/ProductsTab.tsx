@@ -263,11 +263,11 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
                 onChange={(e) => setFilterAtelier(e.target.value)}
                 className="bg-transparent text-[9px] font-black uppercase tracking-widest outline-none cursor-pointer appearance-none pr-6"
               >
-                <option value="all">Ateliê: Todos (Consolidado)</option>
-                <option value="pallyra">Pallyra</option>
-                <option value="guennita">Guennita</option>
-                <option value="mimada">Mimada</option>
-                <option value="tuttymimo">Tuttymimo</option>
+                <option value="all">Madrinha: Todos (Consolidado)</option>
+                <option value="madrinha">Pallyra</option>
+                
+                
+                
                 <option value="madrinha">Madrinha</option>
               </select>
               <ChevronDown size={14} className="absolute right-4 text-[#8E8E93]" />

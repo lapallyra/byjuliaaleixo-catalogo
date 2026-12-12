@@ -1244,7 +1244,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
                           })()}
                         </div>
                         <div className="flex justify-between items-center">
-                          <span className="text-gray-400">Setor/Ateliê:</span>
+                          <span className="text-gray-400">Setor/Madrinha:</span>
                           <span className="text-gray-800">{selectedItem.atelier || "Não definido"}</span>
                         </div>
                         <div className="flex justify-between items-center">

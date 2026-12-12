@@ -440,17 +440,17 @@ export const CouponsTab: React.FC<CouponsTabProps> = React.memo(({
         }}
       >
         <div className="p-4 sm:p-6 space-y-6">
-          {/* Ateliê / Loja de Destino */}
+          {/* Loja / Canal de Destino */}
           <div className="flex flex-col gap-1.5">
-            <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Ateliê / Loja de Aplicação *</label>
+            <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Loja / Canal de Aplicação *</label>
             <select
               value={editingCoupon.companyId || "mimada"}
               onChange={(e) => setEditingCoupon({ ...editingCoupon, companyId: e.target.value as any })}
               className="bg-[#F2F2F7] border border-transparent rounded-xl px-3 py-2.5 text-xs font-semibold text-slate-800 outline-none focus:border-indigo-500 focus:bg-white transition-all shadow-inner"
             >
-              <option value="pallyra">La Pallyra</option>
-              <option value="guennita">Guennita</option>
-              <option value="mimada">Mimada</option>
+              <option value="madrinha">La Pallyra</option>
+              
+              
               <option value="tuttymimo">Tutty Mimo</option>
               <option value="madrinha">Madrinha</option>
             </select>
@@ -828,18 +828,18 @@ export const CouponsTab: React.FC<CouponsTabProps> = React.memo(({
           >
             <div className="bg-white border border-[#E5E5EA] rounded-2xl p-6 shadow-sm grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
               
-              {/* Ateliê */}
+              {/* Madrinha */}
               <div className="flex flex-col gap-1.5">
-                <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Ateliê / Loja</label>
+                <label className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">Loja / Canal</label>
                 <select
                   value={filterAtelier}
                   onChange={(e) => setFilterAtelier(e.target.value)}
                   className="bg-[#F2F2F7] border border-transparent rounded-xl px-3 py-2.5 text-xs font-semibold text-[#1C1C1E] outline-none focus:border-indigo-500 focus:bg-white transition-all cursor-pointer"
                 >
                   <option value="all">Todas as Lojas</option>
-                  <option value="pallyra">La Pallyra</option>
-                  <option value="guennita">Guennita</option>
-                  <option value="mimada">Mimada</option>
+                  <option value="madrinha">La Pallyra</option>
+                  
+                  
                   <option value="tuttymimo">Tutty Mimo</option>
                   <option value="madrinha">Madrinha</option>
                 </select>
@@ -1182,7 +1182,7 @@ export const CouponsTab: React.FC<CouponsTabProps> = React.memo(({
             <div className="flex items-center justify-between p-3 bg-red-50/50 rounded-xl border border-red-100">
               <span className="text-[10px] font-bold text-red-700 uppercase tracking-wider flex items-center gap-1.5">
                 <AlertCircle size={13} />
-                Cupons Expirados no Ateliê
+                Cupons Expirados no Madrinha
               </span>
               <span className="text-xs font-black text-red-700">{indicators.expiredCount} cupons</span>
             </div>

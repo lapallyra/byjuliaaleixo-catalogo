@@ -358,10 +358,10 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-1">
               <label className="text-[9px] uppercase font-medium text-[#8E8E93] tracking-widest pl-2">
-                Escolher Ateliê
+                Escolher Madrinha
               </label>
               <select
-                value={selectedAtelier}
+                value="madrinha"
                 onChange={(e) =>
                   setSelectedAtelier(e.target.value as CompanyId)
                 }
@@ -469,7 +469,7 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                 Produtos Selecionados
               </h4>
               <div className="text-[10px] font-medium text-slate-900">
-                Ateliê: {selectedAtelier.toUpperCase()}
+                Madrinha: {selectedAtelier.toUpperCase()}
               </div>
             </div>
 
