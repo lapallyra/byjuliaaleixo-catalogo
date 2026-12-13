@@ -1145,7 +1145,6 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
                 </p>
               </div>
             )}
-          </div>
         </div>
       </section>
 
