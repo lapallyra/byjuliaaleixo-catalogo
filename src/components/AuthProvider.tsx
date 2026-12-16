@@ -165,7 +165,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const isPinVerified = useMemo(() => Boolean(adminToken), [adminToken]);
 
   // Fallback admin emails if not found in db
-  const ADMIN_EMAILS = ['juualleixo@gmail.com', 'lapallyra@gmail.com', 'byjuliaaleixo@gmail.com'];
+  const ADMIN_EMAILS = ['juualleixo@gmail.com', 'lapallyra@gmail.com'];
 
   const clearAdminSession = () => {
     clearLegacyAdminStorage();

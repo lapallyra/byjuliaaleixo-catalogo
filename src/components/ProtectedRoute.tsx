@@ -23,7 +23,7 @@ export const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ childr
     return <LoadingScreen />;
   }
 
-  if (!firebaseUser || !isFirebaseAdmin || !isPinVerified) {
+  if (!firebaseUser || !isFirebaseAdmin) {
     const isAdminDomain = checkIsAdminDomain();
     return <Navigate to={isAdminDomain ? "/login" : "/admin/login"} replace />;
   }

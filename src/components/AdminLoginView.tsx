@@ -296,57 +296,37 @@ export function AdminLoginView() {
           </div>
         )}
 
-        {!isPinVerified ? (
+        <div className="w-full flex flex-col gap-3">
           <button
-            type="submit"
-            disabled={isVerifying}
-            className="w-full bg-[#0F2C59] hover:bg-[#1B3F7A] disabled:opacity-70 text-white font-bold py-3.5 px-6 rounded-xl transition-all text-xs uppercase tracking-widest flex items-center justify-center gap-2 shadow-sm cursor-pointer border border-[#D4AF37]/40"
+            type="button"
+            onClick={handleGoogleConnect}
+            disabled={isGoogleLoading}
+            className="w-full bg-[#0F2C59] hover:bg-[#1B3F7A] disabled:opacity-70 text-white font-bold py-4 px-6 rounded-2xl transition-all text-xs uppercase tracking-widest flex items-center justify-center gap-2.5 shadow-md cursor-pointer border border-[#D4AF37]/50 active:scale-95"
           >
-            {isVerifying ? (
+            {isGoogleLoading ? (
               <>
-                <Loader2 size={16} className="text-[#D4AF37] animate-spin" />
-                <span>Validando...</span>
+                <Loader2 size={18} className="text-[#D4AF37] animate-spin" />
+                <span>Autenticando com Google...</span>
               </>
             ) : (
               <>
-                <ShieldCheck size={16} className="text-[#D4AF37]" />
-                <span>Entrar no Painel</span>
+                <LogIn size={18} className="text-[#D4AF37]" />
+                <span>Entrar com a Conta Google</span>
               </>
             )}
           </button>
-        ) : (
-          <div className="w-full flex flex-col gap-2.5">
+
+          {popupBlocked && (
             <button
               type="button"
-              onClick={handleGoogleConnect}
+              onClick={handleGoogleRedirect}
               disabled={isGoogleLoading}
-              className="w-full bg-[#0F2C59] hover:bg-[#1B3F7A] disabled:opacity-70 text-white font-bold py-3.5 px-6 rounded-xl transition-all text-xs uppercase tracking-widest flex items-center justify-center gap-2 shadow-sm cursor-pointer border border-[#D4AF37]/40"
+              className="w-full bg-[#FAF8F5] hover:bg-[#F3ECDF] text-[#0F2C59] font-bold py-3 px-5 rounded-xl transition-all text-[11px] uppercase tracking-wider border border-[#D4AF37]/40 cursor-pointer"
             >
-              {isGoogleLoading ? (
-                <>
-                  <Loader2 size={16} className="text-[#D4AF37] animate-spin" />
-                  <span>Conectando...</span>
-                </>
-              ) : (
-                <>
-                  <LogIn size={16} className="text-[#D4AF37]" />
-                  <span>{unauthorizedGoogleAccount ? 'Trocar Conta Google' : 'Conectar com Google'}</span>
-                </>
-              )}
+              Continuar por redirecionamento
             </button>
-
-            {popupBlocked && (
-              <button
-                type="button"
-                onClick={handleGoogleRedirect}
-                disabled={isGoogleLoading}
-                className="w-full bg-[#FAF8F5] hover:bg-[#F3ECDF] text-[#0F2C59] font-bold py-3 px-5 rounded-xl transition-all text-[11px] uppercase tracking-wider border border-[#D4AF37]/40 cursor-pointer"
-              >
-                Continuar por redirecionamento
-              </button>
-            )}
-          </div>
-        )}
+          )}
+        </div>
 
         <button
           type="button"
