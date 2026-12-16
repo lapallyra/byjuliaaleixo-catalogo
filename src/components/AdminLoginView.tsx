@@ -66,16 +66,16 @@ export function AdminLoginView() {
       await login();
     } catch (err: any) {
       const code = String(err?.code || '');
+      setPopupBlocked(true);
       if (code === 'auth/popup-blocked') {
-        setPopupBlocked(true);
         setError('O popup de login foi bloqueado pelo navegador. Clique em "Continuar por redirecionamento" abaixo.');
       } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-        setError('Login com Google cancelado. Conclua a seleção da conta autorizada para continuar.');
+        setError('Login com Google cancelado ou bloqueado. Use "Continuar por redirecionamento" abaixo.');
       } else if (code === 'auth/unauthorized-domain') {
         const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
-        setError(`O domínio "${currentHost}" ainda não está autorizado no Firebase Authentication. Adicione-o em Domínios Autorizados ou recarregue a página.`);
+        setError(`O domínio "${currentHost}" precisa ser autorizado no Firebase Authentication (Authentication > Settings > Authorized domains).`);
       } else {
-        setError('Não foi possível conectar com o Google agora. Tente novamente.');
+        setError(`Falha ao abrir popup (${code || 'erro desconhecido'}). Use "Continuar por redirecionamento" abaixo.`);
       }
     } finally {
       setIsGoogleLoading(false);
