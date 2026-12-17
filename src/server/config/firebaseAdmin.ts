@@ -1,4 +1,5 @@
 import { initializeApp, getApps, cert, ServiceAccount } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 
 function loadServiceAccountFromEnv(): ServiceAccount | undefined {
@@ -31,4 +32,5 @@ if (getApps().length === 0) {
   }
 }
 
+export const authAdmin = getAuth();
 export const dbAdmin = getFirestore("ai-studio-c4cc2b71-da7b-4f2b-a88e-7badffe10d83");

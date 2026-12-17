@@ -1,13 +1,14 @@
-import React, { createContext, useContext, useEffect, useState, useMemo, useRef } from 'react';
-import { User, onAuthStateChanged } from 'firebase/auth';
+import React, { createContext, useContext, useEffect, useState, useMemo, useRef, useCallback } from 'react';
+import { User, onIdTokenChanged } from 'firebase/auth';
 import { auth, db } from '../lib/firebase';
 import { collection, query, where, getDocs, limit } from 'firebase/firestore';
 import { UserRole } from '../types';
 
-interface PinVerificationResult {
-  ok: boolean;
-  error?: string;
-  isConnectionError?: boolean;
+export const AUTHORIZED_ADMIN_EMAILS = ['juualleixo@gmail.com', 'lapallyra@gmail.com'] as const;
+
+export function isAuthorizedAdminEmail(email?: string | null): boolean {
+  if (!email) return false;
+  return (AUTHORIZED_ADMIN_EMAILS as readonly string[]).includes(email.trim().toLowerCase());
 }
 
 interface AuthContextType {
@@ -16,11 +17,9 @@ interface AuthContextType {
   loading: boolean;
   isAdmin: boolean;
   isFirebaseAdmin: boolean;
-  isPinVerified: boolean;
   adminToken: string | null;
   // [TEMPORÁRIO PARA TESTE] Flag indicando sessão temporária exclusiva de desenvolvimento local
   isTempTestSession: boolean;
-  verifyAdminPin: (pin: string) => Promise<PinVerificationResult>;
   clearAdminSession: () => void;
   role: UserRole | null;
   logout: () => void;
@@ -43,14 +42,6 @@ function clearLegacyAdminStorage(): void {
   }
 }
 
-function readMasterLoggedFlag(): boolean {
-  try {
-    return typeof localStorage !== 'undefined' && localStorage.getItem(MASTER_LOGGED_STORAGE_KEY) === 'true';
-  } catch {
-    return false;
-  }
-}
-
 function clearMasterLoggedFlag(): void {
   try {
     if (typeof localStorage !== 'undefined') {
@@ -67,10 +58,8 @@ const AuthContext = createContext<AuthContextType>({
   loading: true,
   isAdmin: false,
   isFirebaseAdmin: false,
-  isPinVerified: false,
   adminToken: null,
   isTempTestSession: false,
-  verifyAdminPin: async () => ({ ok: false }),
   clearAdminSession: () => {},
   role: null,
   logout: () => {}
@@ -111,26 +100,6 @@ function createTempDevTestUser(): User {
   };
 }
 
-export const MASTER_USER: User = {
-  uid: 'master-byjuliaaleixo-uid',
-  email: 'byjuliaaleixo@gmail.com',
-  displayName: 'Júlia Aleixo',
-  emailVerified: true,
-  isAnonymous: false,
-  metadata: {} as any,
-  providerData: [],
-  refreshToken: '',
-  tenantId: null,
-  delete: async () => {},
-  getIdToken: async () => 'mock-token',
-  getIdTokenResult: async () => ({} as any),
-  reload: async () => {},
-  toJSON: () => ({}),
-  phoneNumber: null,
-  photoURL: null,
-  providerId: 'custom'
-};
-
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   // [TEMPORÁRIO PARA TESTE] Estado isolado de sessão temporária local
@@ -162,12 +131,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [authInitialized, setAuthInitialized] = useState(false);
   const [role, setRole] = useState<UserRole | null>(null);
 
-  const isPinVerified = useMemo(() => Boolean(adminToken), [adminToken]);
-
-  // Fallback admin emails if not found in db
-  const ADMIN_EMAILS = ['juualleixo@gmail.com', 'lapallyra@gmail.com'];
-
-  const clearAdminSession = () => {
+  const clearAdminSession = useCallback(() => {
     clearLegacyAdminStorage();
     try {
       sessionStorage.removeItem(TEMP_ADMIN_TEST_STORAGE_KEY);
@@ -176,7 +140,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     setTempTestUser(null);
     setAdminToken(null);
-  };
+  }, []);
 
   // [TEMPORÁRIO PARA TESTE] Ativação da sessão temporária apenas em localhost + DEV
   useEffect(() => {
@@ -229,8 +193,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const handleSessionExpired = () => {
       clearLegacyAdminStorage();
       clearMasterLoggedFlag();
-      setTempTestUser(null);
-      setAdminToken(null);
+      if (auth.currentUser && isAuthorizedAdminEmail(auth.currentUser.email)) {
+        void auth.currentUser
+          .getIdToken(true)
+          .then((freshToken) => setAdminToken(freshToken))
+          .catch(() => setAdminToken(null));
+      } else {
+        setTempTestUser(null);
+        setAdminToken(null);
+      }
     };
 
     window.addEventListener('admin-session-expired', handleSessionExpired);
@@ -240,50 +211,75 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   useEffect(() => {
-    console.log('[Auth] Initializing onAuthStateChanged');
+    console.log('[Auth] Initializing onIdTokenChanged');
+    let isMounted = true;
+
     const initSafetyTimer = window.setTimeout(() => {
-      setLoading(false);
-      setAuthInitialized(true);
+      if (isMounted) {
+        setLoading(false);
+        setAuthInitialized(true);
+      }
     }, 2000);
 
-    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+    const unsubscribe = onIdTokenChanged(auth, async (firebaseUser) => {
       window.clearTimeout(initSafetyTimer);
       console.log('[Auth] Auth state changed:', firebaseUser ? `${firebaseUser.email} (UID: ${firebaseUser.uid})` : 'No user');
-      
+
+      if (!isMounted) return;
+
       setUser(firebaseUser);
       setLoading(false);
       setAuthInitialized(true);
-      
+
       if (firebaseUser?.email) {
         const lowerEmail = firebaseUser.email.toLowerCase();
-        if (ADMIN_EMAILS.includes(lowerEmail)) {
+        if (isAuthorizedAdminEmail(lowerEmail)) {
           setRole('ADMINISTRADOR');
+          try {
+            const idToken = await firebaseUser.getIdToken();
+            if (isMounted) {
+              setAdminToken(idToken);
+            }
+          } catch (tokenErr) {
+            console.warn('[Auth] Falha ao obter Firebase ID token:', tokenErr);
+            if (isMounted) {
+              setAdminToken(null);
+            }
+          }
           return;
         }
+
+        // Not an authorized admin email: ensure no admin token is set
+        setAdminToken(null);
         try {
           const q = query(collection(db, 'admin_users'), where('email', '==', lowerEmail), limit(1));
           const querySnapshot = await getDocs(q);
-          
+
+          if (!isMounted) return;
           if (!querySnapshot.empty) {
             const userData = querySnapshot.docs[0].data();
-            if (userData.active) {
+            if (userData.active && userData.role !== 'ADMINISTRADOR') {
               setRole(userData.role as UserRole);
             } else {
-              setRole(null); // Inactive
+              setRole(null);
             }
           } else {
             setRole(null);
           }
         } catch (error) {
-          console.warn("Error fetching user role:", error);
-          setRole(null);
+          console.warn('Error fetching user role:', error);
+          if (isMounted) {
+            setRole(null);
+          }
         }
       } else {
+        setAdminToken((prev) => (tempTestUserRef.current ? prev : null));
         setRole((prev) => (tempTestUserRef.current ? prev : null));
       }
     });
 
     return () => {
+      isMounted = false;
       window.clearTimeout(initSafetyTimer);
       unsubscribe();
     };
@@ -294,138 +290,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const isTempTestSession = Boolean(!user && tempTestUser && canUseTempAdminTestAccess());
 
   const isFirebaseAdmin = useMemo(() => {
-    return Boolean(effectiveUser && effectiveRole === 'ADMINISTRADOR');
-  }, [effectiveUser, effectiveRole]);
+    if (isTempTestSession) return true;
+    return Boolean(user && isAuthorizedAdminEmail(user.email) && effectiveRole === 'ADMINISTRADOR');
+  }, [user, effectiveRole, isTempTestSession]);
 
   const activeUser = effectiveUser;
   const activeRole = effectiveRole;
   const isAdmin = isFirebaseAdmin;
 
-  const verifyAdminPin = async (pin: string): Promise<PinVerificationResult> => {
-    const cleanPin = pin.replace(/\s+/g, '');
-    if (!cleanPin) {
-      return { ok: false, error: 'Digite o código único de liberação.' };
-    }
-
-    const executeSessionRequest = async (): Promise<Response> => {
-      const controller = new AbortController();
-      const timeoutId = window.setTimeout(() => controller.abort(), 25000);
-      try {
-        return await fetch('/api/admin/session', {
-          method: 'POST',
-          credentials: 'include',
-          cache: 'no-store',
-          headers: {
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-          },
-          body: JSON.stringify({ pin: cleanPin }),
-          signal: controller.signal,
-        });
-      } finally {
-        window.clearTimeout(timeoutId);
-      }
-    };
-
-    try {
-      let response: Response | null = null;
-      let lastError: unknown = null;
-
-      for (let attempt = 0; attempt < 3; attempt++) {
-        try {
-          const res = await executeSessionRequest();
-          if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt < 2) {
-            await new Promise((resolve) => window.setTimeout(resolve, 400 * (attempt + 1)));
-            continue;
-          }
-          response = res;
-          break;
-        } catch (attemptError) {
-          lastError = attemptError;
-          console.warn(`[Auth] Tentativa ${attempt + 1} de /api/admin/session falhou:`, attemptError);
-          if (attempt < 2) {
-            await new Promise((resolve) => window.setTimeout(resolve, 400 * (attempt + 1)));
-          }
-        }
-      }
-
-      if (!response) {
-        throw lastError ?? new Error('Falha de rede ao conectar em /api/admin/session');
-      }
-
-      const rawText = await response.text().catch(() => '');
-      let data: { success?: boolean; token?: string; error?: string } | null = null;
-      if (rawText) {
-        try {
-          data = JSON.parse(rawText);
-        } catch {
-          data = null;
-        }
-      }
-
-      if (response.ok && data?.success && typeof data?.token === 'string') {
-        clearLegacyAdminStorage();
-        setAdminToken(data.token);
-        return { ok: true };
-      }
-
-      if (typeof data?.error === 'string' && data.error.trim()) {
-        return {
-          ok: false,
-          error: data.error,
-        };
-      }
-
-      if (!data || response.status >= 500 || response.status === 404) {
-        return {
-          ok: false,
-          error: `Serviço de autenticação indisponível no momento (HTTP ${response.status}). Tente novamente em instantes.`,
-          isConnectionError: true,
-        };
-      }
-
-      return {
-        ok: false,
-        error: 'Código único inválido. Digite o código secreto correto de liberação.',
-      };
-    } catch (error) {
-      console.error('[Auth] Erro ao validar PIN no backend:', error);
-
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        return {
-          ok: false,
-          error: 'Você parece estar offline. Verifique sua conexão com a internet e tente novamente.',
-          isConnectionError: true,
-        };
-      }
-
-      try {
-        const probe = await fetch('/api/health', {
-          method: 'GET',
-          credentials: 'include',
-          redirect: 'manual',
-          cache: 'no-store',
-        });
-        if (probe.type === 'opaqueredirect' || (probe.status >= 300 && probe.status < 400)) {
-          return {
-            ok: false,
-            error: 'A sessão da página expirou. Recarregue a página e digite o código novamente.',
-            isConnectionError: true,
-          };
-        }
-      } catch {
-        // Ignore probe errors and return standard connection error below
-      }
-
-      return {
-        ok: false,
-        error: 'Não foi possível validar o código agora. Verifique sua conexão e tente novamente.',
-        isConnectionError: true,
-      };
-    }
-  };
-
-  const logout = async () => {
+  const logout = useCallback(async () => {
     console.log('[Auth] Initiating logout');
     clearMasterLoggedFlag();
     clearLegacyAdminStorage();
@@ -442,8 +315,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       console.error('[Auth] Logout error:', error);
     }
     setUser(null);
-    window.location.href = '/'; 
-  };
+    window.location.href = '/';
+  }, []);
 
   const contextValue = useMemo(() => ({
     user: activeUser,
@@ -451,14 +324,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     loading: !authInitialized || loading || tempTestBootstrapping,
     isAdmin,
     isFirebaseAdmin,
-    isPinVerified,
     adminToken,
     isTempTestSession,
-    verifyAdminPin,
     clearAdminSession,
     role: activeRole,
     logout
-  }), [activeUser, effectiveUser, loading, tempTestBootstrapping, isAdmin, isFirebaseAdmin, isPinVerified, adminToken, isTempTestSession, activeRole, authInitialized]);
+  }), [activeUser, effectiveUser, loading, tempTestBootstrapping, isAdmin, isFirebaseAdmin, adminToken, isTempTestSession, clearAdminSession, activeRole, authInitialized, logout]);
 
   return (
     <AuthContext.Provider value={contextValue}>

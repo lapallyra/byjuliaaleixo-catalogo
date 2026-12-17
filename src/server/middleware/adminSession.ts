@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { Request, Response, NextFunction } from "express";
+import { authAdmin } from "../config/firebaseAdmin";
 
 export interface AdminSessionPayload {
   role: "ADMINISTRADOR";
@@ -9,28 +10,18 @@ export interface AdminSessionPayload {
   jti: string;
 }
 
-const OFFICIAL_ADMIN_PIN = "2810";
+export const AUTHORIZED_ADMIN_EMAILS = new Set([
+  "juualleixo@gmail.com",
+  "lapallyra@gmail.com",
+]);
+
 const DEFAULT_TTL_SECONDS = 2 * 60 * 60; // 2 hours
-const RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000; // 5 minutes
-const RATE_LIMIT_MAX_ATTEMPTS = 15;
-
-interface AttemptRecord {
-  count: number;
-  resetAt: number;
-}
-
-const failedPinAttempts = new Map<string, AttemptRecord>();
-
-function getConfiguredPin(): string {
-  return OFFICIAL_ADMIN_PIN;
-}
 
 function getSessionSecret(): string {
   const envSecret = process.env.ADMIN_SESSION_SECRET?.trim();
   if (envSecret) return envSecret;
 
-  // Fallback derived secret so dev/serverless restarts remain consistent when env var is not yet provisioned
-  const seed = `${getConfiguredPin()}:madrinha-admin-session-v1:${process.env.MERCADOPAGO_ACCESS_TOKEN || "gen-lang-client-0841512066"}`;
+  const seed = `google-admin-session-v2:${process.env.MERCADOPAGO_ACCESS_TOKEN || "gen-lang-client-0841512066"}`;
   return crypto.createHash("sha256").update(seed).digest("hex");
 }
 
@@ -55,15 +46,14 @@ function fromBase64Url(input: string): Buffer {
   return Buffer.from(padded, "base64");
 }
 
-function timingSafePinEquals(providedPin: string, expectedPin: string): boolean {
-  const hashA = crypto.createHash("sha256").update(providedPin).digest();
-  const hashB = crypto.createHash("sha256").update(expectedPin).digest();
-  return crypto.timingSafeEqual(hashA, hashB);
+export function isAuthorizedAdminEmail(email?: string | null): boolean {
+  if (!email || typeof email !== "string") return false;
+  return AUTHORIZED_ADMIN_EMAILS.has(email.trim().toLowerCase());
 }
 
 export function signAdminToken(
   ttlSeconds: number = getSessionTtlSeconds(),
-  sub: string = "admin-pin"
+  sub: string = "google-admin"
 ): {
   token: string;
   expiresAt: number;
@@ -127,81 +117,68 @@ export function verifyAdminToken(token: string): AdminSessionPayload | null {
   }
 }
 
-function getRateLimitKey(req: Request): string {
-  const ip = req.ip || "unknown";
-  return crypto.createHash("sha256").update(ip).digest("hex").slice(0, 16);
+async function verifyFirebaseAdminIdToken(idToken: string): Promise<AdminSessionPayload | null> {
+  if (!idToken || typeof idToken !== "string") return null;
+  try {
+    const decoded = await authAdmin.verifyIdToken(idToken);
+    const email = decoded.email?.trim().toLowerCase() || "";
+    if (!email || !isAuthorizedAdminEmail(email) || decoded.email_verified === false) {
+      return null;
+    }
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    return {
+      role: "ADMINISTRADOR",
+      sub: email,
+      iat: typeof decoded.iat === "number" ? decoded.iat : nowSec,
+      exp: typeof decoded.exp === "number" ? decoded.exp : nowSec + DEFAULT_TTL_SECONDS,
+      jti: decoded.uid,
+    };
+  } catch {
+    return null;
+  }
 }
 
-function isRateLimited(key: string): boolean {
-  const now = Date.now();
-  const record = failedPinAttempts.get(key);
-  if (!record) return false;
-  if (now > record.resetAt) {
-    failedPinAttempts.delete(key);
-    return false;
-  }
-  return record.count >= RATE_LIMIT_MAX_ATTEMPTS;
-}
-
-function recordFailedAttempt(key: string): void {
-  const now = Date.now();
-  const existing = failedPinAttempts.get(key);
-  if (!existing || now > existing.resetAt) {
-    failedPinAttempts.set(key, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
-  } else {
-    existing.count += 1;
-  }
+function extractBearerToken(req: Request): string | null {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || typeof authHeader !== "string") return null;
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  return match && match[1] ? match[1].trim() : null;
 }
 
 /**
  * POST /api/admin/session
- * Validates the Admin PIN on the server and returns a short-lived signed session token.
+ * Validates a Google Firebase ID token on the server and returns session metadata.
  */
-export function createAdminSessionHandler(req: Request, res: Response): void {
-  const rateKey = getRateLimitKey(req);
-  if (isRateLimited(rateKey)) {
-    res.status(429).json({
-      success: false,
-      error: "Muitas tentativas inválidas. Aguarde alguns minutos e tente novamente.",
-    });
-    return;
-  }
+export async function createAdminSessionHandler(req: Request, res: Response): Promise<void> {
+  const bearer = extractBearerToken(req);
+  const bodyToken = typeof req.body?.idToken === "string" ? req.body.idToken.trim() : "";
+  const idToken = bearer || bodyToken;
 
-  const rawPinValue = req.body?.pin;
-  const rawPin =
-    typeof rawPinValue === "string"
-      ? rawPinValue
-      : typeof rawPinValue === "number"
-      ? String(rawPinValue)
-      : "";
-  const sanitizedPin = rawPin.replace(/\D+/g, "");
-
-  if (!sanitizedPin) {
-    res.status(400).json({
-      success: false,
-      error: "Informe o código único de acesso.",
-    });
-    return;
-  }
-
-  const configuredPin = getConfiguredPin();
-  if (!timingSafePinEquals(sanitizedPin, configuredPin)) {
-    recordFailedAttempt(rateKey);
+  if (!idToken) {
     res.status(401).json({
       success: false,
-      error: "Código único inválido. Digite o código secreto correto de liberação.",
+      error: "Autenticação Google administrativa obrigatória.",
     });
     return;
   }
 
-  failedPinAttempts.delete(rateKey);
-  const { token, expiresAt, payload } = signAdminToken();
+  const verified = await verifyFirebaseAdminIdToken(idToken);
+  if (!verified) {
+    res.status(403).json({
+      success: false,
+      error: "Conta Google não autorizada para acessar o painel administrativo.",
+    });
+    return;
+  }
 
+  const { token, expiresAt, payload } = signAdminToken(getSessionTtlSeconds(), verified.sub);
   res.status(200).json({
     success: true,
     token,
     expiresAt,
     role: payload.role,
+    email: verified.sub,
   });
 }
 
@@ -215,15 +192,16 @@ export function getAdminSessionHandler(req: Request, res: Response): void {
     success: true,
     authenticated: true,
     role: session?.role || "ADMINISTRADOR",
+    email: session?.sub || null,
     expiresAt: session ? session.exp * 1000 : null,
   });
 }
 
 /**
  * Middleware: requireAdminAuth
- * Enforces Authorization: Bearer <token> on protected Admin API routes.
+ * Enforces Authorization: Bearer <firebaseIdToken | signedAdminToken> on protected Admin API routes.
  */
-export function requireAdminAuth(req: Request, res: Response, next: NextFunction): void {
+export async function requireAdminAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
   const authHeader = req.headers.authorization;
   if (!authHeader || typeof authHeader !== "string") {
     res.status(401).json({
@@ -233,8 +211,8 @@ export function requireAdminAuth(req: Request, res: Response, next: NextFunction
     return;
   }
 
-  const match = authHeader.match(/^Bearer\s+(.+)$/i);
-  if (!match || !match[1]) {
+  const token = extractBearerToken(req);
+  if (!token) {
     res.status(401).json({
       success: false,
       error: "Não autorizado: formato de autenticação inválido.",
@@ -242,7 +220,9 @@ export function requireAdminAuth(req: Request, res: Response, next: NextFunction
     return;
   }
 
-  const verified = verifyAdminToken(match[1].trim());
+  const verifiedHmac = verifyAdminToken(token);
+  const verified = verifiedHmac ?? (await verifyFirebaseAdminIdToken(token));
+
   if (!verified) {
     res.status(401).json({
       success: false,

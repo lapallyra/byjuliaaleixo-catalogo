@@ -1,5 +1,5 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, signOut } from 'firebase/auth';
+import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut } from 'firebase/auth';
 import { initializeFirestore, getFirestore, doc, getDocFromServer } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import { getFunctions } from 'firebase/functions';
@@ -44,6 +44,11 @@ export const login = async () => {
 export const loginWithRedirect = () => {
   console.log('[Auth] Attempting login with redirect');
   return signInWithRedirect(auth, googleProvider);
+};
+
+export const checkRedirectLoginResult = async () => {
+  const result = await getRedirectResult(auth);
+  return result?.user ?? null;
 };
 
 export const logout = () => signOut(auth);

@@ -1,61 +1,35 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from './AuthProvider';
-import { ArrowLeft, Loader2, ShieldCheck, KeyRound, Eye, EyeOff, CheckCircle2, LogIn } from 'lucide-react';
+import { ArrowLeft, Loader2, ShieldCheck, LogIn, LogOut } from 'lucide-react';
 import { checkIsAdminDomain } from '../lib/utils';
-import { login, loginWithRedirect } from '../lib/firebase';
-
-const BOX_COUNT = 4;
+import { login, loginWithRedirect, checkRedirectLoginResult, logout as firebaseLogout } from '../lib/firebase';
 
 export function AdminLoginView() {
-  const { firebaseUser, isFirebaseAdmin, isPinVerified, verifyAdminPin, loading } = useAuth();
+  const { firebaseUser, isFirebaseAdmin, loading } = useAuth();
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
-  const [pinDigits, setPinDigits] = useState<string[]>(Array(BOX_COUNT).fill(''));
-  const [showPin, setShowPin] = useState(false);
-  const [isVerifying, setIsVerifying] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [popupBlocked, setPopupBlocked] = useState(false);
-  const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
-  useEffect(() => {
-    fetch('/api/health', { credentials: 'include', cache: 'no-store' }).catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    if (!isPinVerified) {
-      const timer = setTimeout(() => {
-        inputRefs.current[0]?.focus();
-      }, 100);
-      return () => clearTimeout(timer);
-    }
-  }, [isPinVerified]);
-
-  const enteredCode = pinDigits.join('');
   const adminTargetRoute = checkIsAdminDomain() ? '/' : '/admin';
 
-  const attemptVerifyPin = async (codeToVerify: string, clearOnFailure: boolean) => {
-    if (isVerifying) return;
-    setIsVerifying(true);
-    try {
-      const result = await verifyAdminPin(codeToVerify);
-      if (result.ok) {
-        if (firebaseUser && isFirebaseAdmin) {
-          navigate(adminTargetRoute, { replace: true });
-        }
-        return;
+  useEffect(() => {
+    let active = true;
+    checkRedirectLoginResult().catch((err: any) => {
+      if (!active) return;
+      const code = String(err?.code || '');
+      if (code === 'auth/unauthorized-domain') {
+        const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
+        setError(`O domínio "${currentHost}" precisa estar listado em Domínios Autorizados no Firebase Authentication.`);
+      } else if (code && code !== 'auth/popup-closed-by-user') {
+        setError(`Não foi possível concluir o login com Google (${code}). Tente novamente.`);
       }
-      if (clearOnFailure) {
-        setError(result.error || 'Código único inválido. Digite o código secreto correto de liberação.');
-        setPinDigits(Array(BOX_COUNT).fill(''));
-        setTimeout(() => inputRefs.current[0]?.focus(), 50);
-      } else if (result.isConnectionError && result.error) {
-        setError(result.error);
-      }
-    } finally {
-      setIsVerifying(false);
-    }
-  };
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleGoogleConnect = async () => {
     if (isGoogleLoading) return;
@@ -70,12 +44,12 @@ export function AdminLoginView() {
       if (code === 'auth/popup-blocked') {
         setError('O popup de login foi bloqueado pelo navegador. Clique em "Continuar por redirecionamento" abaixo.');
       } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-        setError('Login com Google cancelado ou bloqueado. Use "Continuar por redirecionamento" abaixo.');
+        setError('Login com Google cancelado ou fechado. Tente novamente ou use "Continuar por redirecionamento" abaixo.');
       } else if (code === 'auth/unauthorized-domain') {
         const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
-        setError(`O domínio "${currentHost}" precisa ser autorizado no Firebase Authentication (Authentication > Settings > Authorized domains).`);
+        setError(`O domínio "${currentHost}" precisa estar autorizado no Firebase Authentication (Authentication > Settings > Authorized domains).`);
       } else {
-        setError(`Falha ao abrir popup (${code || 'erro desconhecido'}). Use "Continuar por redirecionamento" abaixo.`);
+        setError(`Falha ao abrir login com Google (${code || 'erro desconhecido'}). Use "Continuar por redirecionamento" abaixo.`);
       }
     } finally {
       setIsGoogleLoading(false);
@@ -93,113 +67,36 @@ export function AdminLoginView() {
     }
   };
 
-  const handleDigitChange = (index: number, rawValue: string) => {
+  const handleSwitchAccount = async () => {
     setError(null);
-    const sanitized = rawValue.replace(/\D/g, '');
-    if (!sanitized) {
-      const next = [...pinDigits];
-      next[index] = '';
-      setPinDigits(next);
-      return;
-    }
-
-    if (sanitized.length > 1) {
-      const next = [...pinDigits];
-      const chars = sanitized.slice(0, BOX_COUNT - index).split('');
-      chars.forEach((ch, offset) => {
-        next[index + offset] = ch;
-      });
-      setPinDigits(next);
-      const nextFocus = Math.min(BOX_COUNT - 1, index + chars.length);
-      inputRefs.current[nextFocus]?.focus();
-
-      const combined = next.join('');
-      if (combined.length === BOX_COUNT) {
-        void attemptVerifyPin(combined, true);
+    setIsGoogleLoading(true);
+    try {
+      await firebaseLogout();
+      await login();
+    } catch (err: any) {
+      const code = String(err?.code || '');
+      setPopupBlocked(true);
+      if (code === 'auth/popup-blocked') {
+        setError('O popup de login foi bloqueado pelo navegador. Clique em "Continuar por redirecionamento" abaixo.');
+      } else if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
+        setError('Não foi possível trocar a conta Google agora. Tente novamente.');
       }
-      return;
-    }
-
-    const next = [...pinDigits];
-    next[index] = sanitized;
-    setPinDigits(next);
-
-    if (index < BOX_COUNT - 1) {
-      inputRefs.current[index + 1]?.focus();
-    }
-
-    const combined = next.join('');
-    if (combined.length === BOX_COUNT) {
-      void attemptVerifyPin(combined, true);
+    } finally {
+      setIsGoogleLoading(false);
     }
   };
 
-  const handleKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Backspace') {
-      if (pinDigits[index]) {
-        const next = [...pinDigits];
-        next[index] = '';
-        setPinDigits(next);
-      } else if (index > 0) {
-        const next = [...pinDigits];
-        next[index - 1] = '';
-        setPinDigits(next);
-        inputRefs.current[index - 1]?.focus();
-      }
-    } else if (e.key === 'ArrowLeft' && index > 0) {
-      inputRefs.current[index - 1]?.focus();
-    } else if (e.key === 'ArrowRight' && index < BOX_COUNT - 1) {
-      inputRefs.current[index + 1]?.focus();
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      void handleSubmitCode();
-    }
-  };
-
-  const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
-    e.preventDefault();
-    const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, BOX_COUNT);
-    if (!pasted) return;
-    setError(null);
-    const next = Array(BOX_COUNT).fill('');
-    pasted.split('').forEach((ch, idx) => {
-      next[idx] = ch;
-    });
-    setPinDigits(next);
-    const focusIdx = Math.min(BOX_COUNT - 1, pasted.length);
-    inputRefs.current[focusIdx]?.focus();
-
-    const combined = next.join('');
-    if (combined.length === BOX_COUNT) {
-      void attemptVerifyPin(combined, true);
-    }
-  };
-
-  const handleSubmitCode = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    setError(null);
-
-    if (isPinVerified) {
-      if (firebaseUser && isFirebaseAdmin) {
-        navigate(adminTargetRoute, { replace: true });
-      }
-      return;
-    }
-
-    await attemptVerifyPin(enteredCode, true);
-  };
-
-  if (firebaseUser && isFirebaseAdmin && isPinVerified) {
+  if (!loading && firebaseUser && isFirebaseAdmin) {
     return <Navigate to={adminTargetRoute} replace />;
   }
 
-  const needsGoogleAuth = isPinVerified && (!firebaseUser || !isFirebaseAdmin);
   const unauthorizedGoogleAccount = Boolean(firebaseUser && !isFirebaseAdmin && !loading);
 
   return (
-    <div className="min-h-screen bg-[#FAF8F5] flex flex-col items-center justify-center p-3 sm:p-6 text-center relative font-sans overflow-x-clip">
-      <div className="absolute top-4 left-4 sm:top-6 sm:left-6">
+    <div className="min-h-screen w-full bg-[#FAF8F5] flex flex-col items-center justify-center px-3 py-6 text-center relative font-sans overflow-x-clip">
+      <div className="absolute top-4 left-3 sm:top-6 sm:left-6">
         <button
+          type="button"
           onClick={() => navigate('/')}
           className="w-10 h-10 bg-white text-[#0F2C59] rounded-full flex items-center justify-center hover:border-[#D4AF37] hover:text-[#D4AF37] transition-all border border-[#D4AF37]/30 shadow-md cursor-pointer"
           title="Voltar para a Loja"
@@ -208,10 +105,7 @@ export function AdminLoginView() {
         </button>
       </div>
 
-      <form
-        onSubmit={handleSubmitCode}
-        className="max-w-md w-full bg-white border border-[#D4AF37]/30 p-5 sm:p-9 rounded-3xl sm:rounded-[28px] shadow-xl flex flex-col items-center"
-      >
+      <div className="max-w-md w-full bg-white border border-[#D4AF37]/30 p-5 sm:p-9 rounded-3xl sm:rounded-[28px] shadow-xl flex flex-col items-center">
         <div className="w-16 h-16 bg-[#F3ECDF] rounded-2xl flex items-center justify-center mb-5 border border-[#D4AF37]/40 text-[#D4AF37]">
           <ShieldCheck size={32} strokeWidth={1.5} />
         </div>
@@ -219,7 +113,7 @@ export function AdminLoginView() {
           Painel Administrativo
         </h2>
         <p className="text-[#1B2537]/65 mb-6 font-sans text-xs uppercase tracking-widest leading-relaxed">
-          Madrinha VIP • Acesso por Código Único
+          Madrinha VIP • Acesso com Conta Google
         </p>
 
         {error && (
@@ -229,81 +123,30 @@ export function AdminLoginView() {
         )}
 
         {unauthorizedGoogleAccount && (
-          <p className="w-full text-[11px] font-medium text-amber-800 mb-5 p-3.5 bg-amber-50/90 rounded-xl border border-amber-200/70 leading-relaxed text-left">
-            A conta Google conectada ({firebaseUser?.email}) não possui permissão de administrador. Conecte uma conta autorizada.
-          </p>
-        )}
-
-        {!isPinVerified && (
-          <div className="w-full mb-5">
-            <div className="flex items-center justify-between mb-2.5">
-              <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.18em] text-[#0F2C59]">
-                <KeyRound size={12} className="text-[#D4AF37]" />
-                Código Único de Acesso
-              </span>
-              <button
-                type="button"
-                onClick={() => setShowPin((prev) => !prev)}
-                className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[#1B2537]/60 hover:text-[#0F2C59] transition-colors cursor-pointer"
-              >
-                {showPin ? <EyeOff size={12} /> : <Eye size={12} />}
-                <span>{showPin ? 'Ocultar' : 'Mostrar'}</span>
-              </button>
-            </div>
-
-            <div className="grid grid-cols-4 gap-2.5 sm:gap-3 max-w-[260px] mx-auto">
-              {pinDigits.map((digit, index) => (
-                <input
-                  key={index}
-                  ref={(el) => {
-                    inputRefs.current[index] = el;
-                  }}
-                  type={showPin ? 'text' : 'password'}
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  maxLength={1}
-                  value={digit}
-                  onChange={(e) => handleDigitChange(index, e.target.value)}
-                  onKeyDown={(e) => handleKeyDown(index, e)}
-                  onPaste={handlePaste}
-                  aria-label={`Dígito ${index + 1} do código de acesso`}
-                  className={`w-full h-11 sm:h-13 text-center text-base sm:text-lg font-bold rounded-xl border transition-all outline-none bg-[#FAF8F5] text-[#0F2C59] ${
-                    digit
-                      ? 'border-[#0F2C59] bg-white shadow-xs'
-                      : 'border-[#D4AF37]/40 focus:border-[#0F2C59] focus:bg-white focus:ring-2 focus:ring-[#D4AF37]/25'
-                  }`}
-                />
-              ))}
-            </div>
-
-            <p className="mt-2 text-[10px] text-[#1B2537]/55 font-medium tracking-wide">
-              Digite o código secreto de liberação nos campos acima
+          <div className="w-full mb-5 p-3.5 bg-amber-50/90 rounded-xl border border-amber-200/70 text-left">
+            <p className="text-[11px] font-medium text-amber-900 leading-relaxed mb-2">
+              A conta Google conectada (<strong>{firebaseUser?.email}</strong>) não possui permissão de administrador.
             </p>
-          </div>
-        )}
-
-        {isPinVerified && (
-          <div className="w-full mb-5 p-4 rounded-2xl bg-[#F3ECDF]/60 border border-[#D4AF37]/40 text-left">
-            <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-[#0F2C59] mb-1.5">
-              <CheckCircle2 size={14} className="text-[#D4AF37]" />
-              <span>Código secreto validado</span>
-            </div>
-            {needsGoogleAuth && (
-              <p className="text-xs text-[#1B2537]/75 leading-relaxed">
-                Conecte sua conta Google autorizada para liberar o acesso ao banco de dados, pedidos e envio de imagens.
-              </p>
-            )}
+            <button
+              type="button"
+              onClick={handleSwitchAccount}
+              disabled={isGoogleLoading}
+              className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#0F2C59] hover:text-[#A88334] transition-colors cursor-pointer"
+            >
+              <LogOut size={13} />
+              <span>Entrar com outro e-mail Google</span>
+            </button>
           </div>
         )}
 
         <div className="w-full flex flex-col gap-3">
           <button
             type="button"
-            onClick={handleGoogleConnect}
-            disabled={isGoogleLoading}
+            onClick={unauthorizedGoogleAccount ? handleSwitchAccount : handleGoogleConnect}
+            disabled={isGoogleLoading || loading}
             className="w-full bg-[#0F2C59] hover:bg-[#1B3F7A] disabled:opacity-70 text-white font-bold py-4 px-6 rounded-2xl transition-all text-xs uppercase tracking-widest flex items-center justify-center gap-2.5 shadow-md cursor-pointer border border-[#D4AF37]/50 active:scale-95"
           >
-            {isGoogleLoading ? (
+            {isGoogleLoading || loading ? (
               <>
                 <Loader2 size={18} className="text-[#D4AF37] animate-spin" />
                 <span>Autenticando com Google...</span>
@@ -311,7 +154,7 @@ export function AdminLoginView() {
             ) : (
               <>
                 <LogIn size={18} className="text-[#D4AF37]" />
-                <span>Entrar com a Conta Google</span>
+                <span>{unauthorizedGoogleAccount ? 'Trocar Conta Google' : 'Entrar com a Conta Google'}</span>
               </>
             )}
           </button>
@@ -328,6 +171,10 @@ export function AdminLoginView() {
           )}
         </div>
 
+        <p className="mt-4 text-[10px] text-[#1B2537]/55 font-medium tracking-wide">
+          Acesso restrito aos e-mails administrativos autorizados
+        </p>
+
         <button
           type="button"
           onClick={() => navigate('/')}
@@ -335,7 +182,7 @@ export function AdminLoginView() {
         >
           <ArrowLeft size={13} /> Ir para a Loja
         </button>
-      </form>
+      </div>
     </div>
   );
 }
