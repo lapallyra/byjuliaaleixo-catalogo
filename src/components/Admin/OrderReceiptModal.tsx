@@ -455,12 +455,14 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
                   </p>
                 </div>
                 <div className="text-right">
-                  <ImageWithFallback
-                    src={settings.store_logo || "/logo_placeholder.png"}
-                    alt="Logo"
-                    className="w-24 h-24 object-contain"
-                    referrerPolicy="no-referrer"
-                  />
+                  {settings.store_logo && (
+                    <ImageWithFallback
+                      src={settings.store_logo}
+                      alt="Logo"
+                      className="w-24 h-24 object-contain"
+                      referrerPolicy="no-referrer"
+                    />
+                  )}
                 </div>
               </div>
 

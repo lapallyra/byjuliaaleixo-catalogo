@@ -24,6 +24,17 @@ export const getOptimizedImageUrl = (srcStr: string | undefined | null, isThumbn
   const src = srcStr.trim();
   if (src === '' || src.length < 5) return src;
 
+  // Preserve data/blob URLs and Vite-bundled local assets without mutating query parameters
+  if (
+    src.startsWith('data:') ||
+    src.startsWith('blob:') ||
+    src.startsWith('/') ||
+    src.startsWith('./') ||
+    src.startsWith('../')
+  ) {
+    return src;
+  }
+
   const altLower = altText.toLowerCase();
   const clsLower = className.toLowerCase();
 
@@ -40,9 +51,19 @@ export const getOptimizedImageUrl = (srcStr: string | undefined | null, isThumbn
     targetWidth = 360;
   }
 
-  // Support intelligent URL formatting with browser caching parameter safety (?v=)
+  // Support intelligent URL formatting for Unsplash while preserving Firebase Storage and signed URLs intact
   try {
     const url = new URL(src);
+
+    if (
+      url.hostname.includes('firebasestorage.googleapis.com') ||
+      url.hostname.includes('storage.googleapis.com') ||
+      url.hostname.includes('firebasestorage.app') ||
+      url.searchParams.has('X-Goog-Signature') ||
+      url.searchParams.has('token')
+    ) {
+      return src;
+    }
 
     // Apply WebP/AVIF force formats on Unsplash or similar CDN formats
     if (url.hostname.includes('images.unsplash.com')) {
@@ -50,37 +71,12 @@ export const getOptimizedImageUrl = (srcStr: string | undefined | null, isThumbn
       url.searchParams.set('q', '80');
       url.searchParams.set('w', targetWidth.toString());
       url.searchParams.set('fit', 'crop');
-    } else {
-      // For general services, append size parameters if supported or append dynamic query cache indicators safely
-      if (!url.searchParams.has('w') && !url.searchParams.has('width')) {
-        url.searchParams.set('w', targetWidth.toString());
-      }
+      return url.toString();
     }
 
-    // Attach automatic, persistent cache version tag if not already existing, ensuring efficient browser/CDN cache control
-    if (!url.searchParams.has('v')) {
-      url.searchParams.set('v', '1.0.4');
-    }
-
-    return url.toString();
+    return src;
   } catch (e) {
-    // Return sanitized URL with query safe caching tag if custom constructor fails
-    let optimized = src;
-    if (optimized.includes('images.unsplash.com')) {
-      if (optimized.includes('auto=format')) {
-        optimized = optimized.replace('auto=format', 'fm=webp');
-      } else if (!optimized.includes('fm=')) {
-        optimized += optimized.includes('?') ? '&fm=webp' : '?fm=webp';
-      }
-      if (!optimized.includes('w=')) {
-        optimized += `&w=${targetWidth}`;
-      }
-    }
-    const versionQuery = optimized.includes('?') ? `&v=1.0.4` : `?v=1.0.4`;
-    if (!optimized.includes('v=')) {
-      optimized += versionQuery;
-    }
-    return optimized;
+    return src;
   }
 };
 

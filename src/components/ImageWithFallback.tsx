@@ -64,7 +64,7 @@ export const ImageWithFallback: React.FC<ImageWithFallbackProps> = ({
   src,
   alt = "Imagem",
   className = "",
-  fallbackSrc = '/logo_placeholder.png',
+  fallbackSrc,
   containerClassName = "",
   isThumbnail = false,
   isCritical = false,

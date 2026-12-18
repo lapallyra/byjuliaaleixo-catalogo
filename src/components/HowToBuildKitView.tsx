@@ -5,10 +5,10 @@ import { ArrowRight, Package, Palette, CheckCircle, Heart, Sparkles } from 'luci
 import { ContinueExploring } from './ContinueExploring';
 
 // Editorial Images
-const HERO_IMAGE = "/src/assets/images/how_to_build_hero_1784214684670.jpg";
-const STEP_1_IMAGE = "/src/assets/images/step_1_selection_editorial_1784214695043.jpg";
-const STEP_3_IMAGE = "/src/assets/images/step_3_personalization_detail_1784214705831.jpg";
-const FINAL_IMAGE = "/src/assets/images/final_kit_celebration_1784214717534.jpg";
+import HERO_IMAGE from '../assets/images/how_to_build_hero_1784214684670.jpg';
+import STEP_1_IMAGE from '../assets/images/step_1_selection_editorial_1784214695043.jpg';
+import STEP_3_IMAGE from '../assets/images/step_3_personalization_detail_1784214705831.jpg';
+import FINAL_IMAGE from '../assets/images/final_kit_celebration_1784214717534.jpg';
 
 export const HowToBuildKitView: React.FC = () => {
   const navigate = useNavigate();

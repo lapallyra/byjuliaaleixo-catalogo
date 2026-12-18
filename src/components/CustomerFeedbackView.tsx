@@ -5,7 +5,7 @@ import { subscribeToApprovedFeedbacks, addFeedback } from '../services/firebaseS
 import { ContinueExploring } from './ContinueExploring';
 import { appToast } from './AppDialogProvider';
 
-const FEEDBACK_HERO_IMAGE = "/src/assets/images/customer_feedback_editorial_1784216601476.jpg";
+import FEEDBACK_HERO_IMAGE from '../assets/images/customer_feedback_editorial_1784216601476.jpg';
 
 export const CustomerFeedbackView: React.FC = () => {
   const [feedbacks, setFeedbacks] = useState<any[]>([]);

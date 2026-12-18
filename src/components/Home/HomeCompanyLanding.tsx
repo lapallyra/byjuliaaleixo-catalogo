@@ -3,9 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowRight, Star, CheckCircle2 } from 'lucide-react';
 import { SiteSettings } from '../../types';
 
-// Imagens editoriais refinadas
-const JULIA_PHOTO = "/src/assets/images/julia_profile_1782445376350.jpg";
-const GIFT_LIST_IMAGE = "/src/assets/images/gift_list_experience_editorial_1784215302735.jpg";
+// Imagens editoriais refinadas (importadas via Vite para inclusão garantida no build de produção)
+import JULIA_PHOTO from '../../assets/images/julia_profile_1782445376350.jpg';
+import GIFT_LIST_IMAGE from '../../assets/images/gift_list_experience_editorial_1784215302735.jpg';
+import FINAL_KIT_IMAGE from '../../assets/images/final_kit_celebration_1784214717534.jpg';
+import PERSONALIZED_MUG_IMAGE from '../../assets/images/mug_after_personalized_1788055350285.jpg';
 
 interface HomeCompanyLandingProps {
   customSettings?: Record<string, SiteSettings | null>;
@@ -83,7 +85,7 @@ export const HomeCompanyLanding: React.FC<HomeCompanyLandingProps> = () => {
             <div className="w-full p-[1.5px] rounded-3xl bg-[linear-gradient(145deg,rgba(212,175,55,0.42)_0%,rgba(250,248,245,0.65)_50%,rgba(212,175,55,0.30)_100%)] shadow-[0_6px_22px_rgba(15,44,89,0.03)] group">
               <div className="aspect-square w-full rounded-[22px] overflow-hidden bg-[#FAF8F5] relative">
                 <img
-                  src="/src/assets/images/final_kit_celebration_1784214717534.jpg"
+                  src={FINAL_KIT_IMAGE}
                   alt="Kit Personalizado Celebrativo"
                   className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-700"
                 />
@@ -104,7 +106,7 @@ export const HomeCompanyLanding: React.FC<HomeCompanyLandingProps> = () => {
             <div className="w-full p-[1.5px] rounded-3xl bg-[linear-gradient(145deg,rgba(212,175,55,0.42)_0%,rgba(250,248,245,0.65)_50%,rgba(212,175,55,0.30)_100%)] shadow-[0_6px_22px_rgba(15,44,89,0.03)] group">
               <div className="aspect-[4/5] w-full rounded-[22px] overflow-hidden bg-[#FAF8F5] relative">
                 <img
-                  src="/src/assets/images/mug_after_personalized_1788055350285.jpg"
+                  src={PERSONALIZED_MUG_IMAGE}
                   alt="Personalização Nobre"
                   className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-700"
                 />

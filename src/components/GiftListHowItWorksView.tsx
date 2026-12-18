@@ -5,9 +5,9 @@ import { ArrowRight, PlusCircle, ShoppingBag, Share2, Eye, ChevronDown, Heart, S
 import { ContinueExploring } from './ContinueExploring';
 
 // Editorial Images
-const HERO_IMAGE = "/src/assets/images/gift_list_hero_editorial_1784215289939.jpg";
-const EXPERIENCE_IMAGE = "/src/assets/images/gift_list_experience_editorial_1784215302735.jpg";
-const CELEBRATION_IMAGE = "/src/assets/images/celebration_gift_editorial_1784215316657.jpg";
+import HERO_IMAGE from '../assets/images/gift_list_hero_editorial_1784215289939.jpg';
+import EXPERIENCE_IMAGE from '../assets/images/gift_list_experience_editorial_1784215302735.jpg';
+import CELEBRATION_IMAGE from '../assets/images/celebration_gift_editorial_1784215316657.jpg';
 
 const FAQItem = ({ question, answer }: { question: string, answer: string }) => {
   const [isOpen, setIsOpen] = useState(false);
