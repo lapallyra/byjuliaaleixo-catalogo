@@ -58,5 +58,10 @@
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
     "@types/pg": "^8.20.0",
     "replace-in-file": "^8.4.0"
+  },
+  "overrides": {
+    "jwks-rsa": {
+      "jose": "^5.10.0"
+    }
   }
 }
