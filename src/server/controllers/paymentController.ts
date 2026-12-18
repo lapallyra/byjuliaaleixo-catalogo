@@ -1,13 +1,13 @@
-import { Request, Response } from "express";
+import type { Request, Response } from "express";
 import { FieldValue } from "firebase-admin/firestore";
 import { MercadoPagoConfig, Preference, Payment } from "mercadopago";
-import { dbAdmin } from "../config/firebaseAdmin";
-import { Order } from "../../types";
+import { dbAdmin } from "../config/firebaseAdmin.js";
+import type { Order } from "../../types.js";
 import {
   calculateSignalBreakdown,
   resolveOrderPaidAmount,
   resolveOrderRemainingAmount,
-} from "../../utils/orderRules";
+} from "../../utils/orderRules.js";
 
 async function resolveMpAccessToken(companyId?: string): Promise<string> {
   let accessToken = process.env.MP_ACCESS_TOKEN || process.env.MERCADOPAGO_ACCESS_TOKEN;

@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
-import { Request, Response, NextFunction } from "express";
-import { authAdmin } from "../config/firebaseAdmin";
+import type { Request, Response, NextFunction } from "express";
+import { authAdmin } from "../config/firebaseAdmin.js";
 
 export interface AdminSessionPayload {
   role: "ADMINISTRADOR";

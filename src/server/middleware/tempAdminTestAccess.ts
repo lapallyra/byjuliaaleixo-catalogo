@@ -10,10 +10,10 @@
  * 3. Remover os blocos marcados com `[TEMPORÁRIO PARA TESTE]` em `AuthProvider.tsx`,
  *    `AdminOrchestratorSystem.tsx`, `AdminDashboard.tsx` e `OrderWizardModal.tsx`.
  */
-import { Request, Response } from "express";
+import type { Request, Response } from "express";
 import { FieldValue } from "firebase-admin/firestore";
-import { dbAdmin } from "../config/firebaseAdmin";
-import { AdminSessionPayload, signAdminToken } from "./adminSession";
+import { dbAdmin } from "../config/firebaseAdmin.js";
+import { type AdminSessionPayload, signAdminToken } from "./adminSession.js";
 
 const LOCAL_HOSTNAMES = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 

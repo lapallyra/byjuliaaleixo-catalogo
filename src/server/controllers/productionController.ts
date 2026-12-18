@@ -1,7 +1,7 @@
-import { Request, Response } from "express";
-import { dbAdmin } from "../config/firebaseAdmin";
+import type { Request, Response } from "express";
+import { dbAdmin } from "../config/firebaseAdmin.js";
 import { FieldValue } from "firebase-admin/firestore";
-import { Order, ProductionBatch, Insumo, Product, Componente } from "../../types";
+import type { Order, ProductionBatch, Insumo, Product, Componente } from "../../types.js";
 
 // Helper to create audit logs on the server side
 const createAuditLog = async (

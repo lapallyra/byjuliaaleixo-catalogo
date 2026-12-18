@@ -1,13 +1,13 @@
-import { Request, Response } from "express";
-import { dbAdmin } from "../config/firebaseAdmin";
-import { getStoreCheckoutConfig } from "../utils/orderPaymentRules";
+import type { Request, Response } from "express";
+import { dbAdmin } from "../config/firebaseAdmin.js";
+import { getStoreCheckoutConfig } from "../utils/orderPaymentRules.js";
 import {
   DEFAULT_PICKUP_DAYS,
   DEFAULT_PICKUP_HOURS,
   DEFAULT_STORE_CITY,
   DEFAULT_STORE_STATE,
   LOCAL_DELIVERY_FEE,
-} from "../../utils/orderRules";
+} from "../../utils/orderRules.js";
 
 const isQuotaError = (error: any): boolean => {
   const msg = String(error?.message || "");

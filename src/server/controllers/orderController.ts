@@ -1,8 +1,8 @@
-import { Request, Response } from "express";
-import { dbAdmin } from "../config/firebaseAdmin";
+import type { Request, Response } from "express";
+import { dbAdmin } from "../config/firebaseAdmin.js";
 import { FieldValue } from "firebase-admin/firestore";
-import { getStoreCheckoutConfig, resolveReadyStatusTransition } from "../utils/orderPaymentRules";
-import { resolveOrderPaidAmount, resolveOrderRemainingAmount } from "../../utils/orderRules";
+import { getStoreCheckoutConfig, resolveReadyStatusTransition } from "../utils/orderPaymentRules.js";
+import { resolveOrderPaidAmount, resolveOrderRemainingAmount } from "../../utils/orderRules.js";
 
 export const orderController = {
   /**

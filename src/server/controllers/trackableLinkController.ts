@@ -1,8 +1,8 @@
 import crypto from "node:crypto";
-import { Request, Response } from "express";
+import type { Request, Response } from "express";
 import { FieldValue } from "firebase-admin/firestore";
-import { dbAdmin } from "../config/firebaseAdmin";
-import {
+import { dbAdmin } from "../config/firebaseAdmin.js";
+import type {
   CreateTrackableLinkDTO,
   TrackableDeviceType,
   TrackableLink,
@@ -10,7 +10,7 @@ import {
   TrackableLinkEvent,
   TrackableLinkGeo,
   UpdateTrackableLinkDTO,
-} from "../../types";
+} from "../../types.js";
 
 const COLLECTION_LINKS = "trackable_links";
 const SUBCOLLECTION_EVENTS = "events";

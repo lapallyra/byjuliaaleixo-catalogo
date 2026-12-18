@@ -1,4 +1,4 @@
-import { dbAdmin } from "../config/firebaseAdmin";
+import { dbAdmin } from "../config/firebaseAdmin.js";
 import {
   DEFAULT_PICKUP_DAYS,
   DEFAULT_PICKUP_HOURS,
@@ -9,8 +9,8 @@ import {
   generateRemainingPaymentSlug,
   resolveOrderPaidAmount,
   resolveOrderRemainingAmount,
-} from "../../utils/orderRules";
-import { OFFICIAL_WHATSAPP_CONTACT } from "../../lib/whatsapp";
+} from "../../utils/orderRules.js";
+import { OFFICIAL_WHATSAPP_CONTACT } from "../../lib/whatsapp.js";
 
 export interface StoreCheckoutConfig {
   storeCity: string;

@@ -1,17 +1,17 @@
 import { Router } from "express";
-import { checkoutController } from "../controllers/checkoutController";
-import { paymentController } from "../controllers/paymentController";
-import { dataController } from "../controllers/dataController";
-import { orderController } from "../controllers/orderController";
-import { inventoryController } from "../controllers/inventoryController";
-import { productController } from "../controllers/productController";
-import { productionController } from "../controllers/productionController";
-import { trackableLinkController } from "../controllers/trackableLinkController";
+import { checkoutController } from "../controllers/checkoutController.js";
+import { paymentController } from "../controllers/paymentController.js";
+import { dataController } from "../controllers/dataController.js";
+import { orderController } from "../controllers/orderController.js";
+import { inventoryController } from "../controllers/inventoryController.js";
+import { productController } from "../controllers/productController.js";
+import { productionController } from "../controllers/productionController.js";
+import { trackableLinkController } from "../controllers/trackableLinkController.js";
 import {
   createAdminSessionHandler,
   getAdminSessionHandler,
   requireAdminAuth,
-} from "../middleware/adminSession";
+} from "../middleware/adminSession.js";
 // [TEMPORÁRIO PARA TESTE] Importação exclusiva de ambiente local/dev — remover após testes.
 import {
   createDevTestSessionHandler,
@@ -20,7 +20,7 @@ import {
   updateDevTestOrderHandler,
   deleteDevTestOrderHandler,
   createDevTestCustomerHandler,
-} from "../middleware/tempAdminTestAccess";
+} from "../middleware/tempAdminTestAccess.js";
 
 const apiRouter = Router();
 

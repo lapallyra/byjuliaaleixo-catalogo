@@ -1,9 +1,9 @@
 import "dotenv/config";
 import express from "express";
 import path from "node:path";
-import { dbAdmin } from "./src/server/config/firebaseAdmin";
-import { apiRouter } from "./src/server/routes/api";
-import { trackableLinkController } from "./src/server/controllers/trackableLinkController";
+import { dbAdmin } from "./src/server/config/firebaseAdmin.js";
+import { apiRouter } from "./src/server/routes/api.js";
+import { trackableLinkController } from "./src/server/controllers/trackableLinkController.js";
 
 function isAllowedOrigin(origin: string, reqHost?: string): boolean {
   try {
@@ -154,10 +154,29 @@ if (!process.env.VERCEL) {
     if (process.env.NODE_ENV !== "production") {
       const { createServer } = await import("vite");
       const vite = await createServer({
-        server: { middlewareMode: true },
+        server: { middlewareMode: true, hmr: false, ws: false },
         appType: "spa",
       });
       console.log("Vite dev server created.");
+
+      // Prevent @vite/client from opening a failing HMR WebSocket when HMR is disabled
+      app.get("/@vite/client", async (_req, res, next) => {
+        try {
+          const transformed = await vite.transformRequest("/@vite/client");
+          if (!transformed?.code) return next();
+          const safeCode = transformed.code.replace(
+            /transport\.connect\(createHMRHandler\(handleMessage\)\);?/g,
+            "/* HMR WebSocket disabled in middleware mode */"
+          );
+          res.status(200).set({
+            "Content-Type": "application/javascript; charset=utf-8",
+            "Cache-Control": "no-cache",
+          }).end(safeCode);
+        } catch (err) {
+          next(err);
+        }
+      });
+
       app.use(vite.middlewares);
 
       // Fallback for SPA routing in development

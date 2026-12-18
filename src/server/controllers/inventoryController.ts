@@ -1,7 +1,7 @@
-import { Request, Response } from "express";
-import { dbAdmin } from "../config/firebaseAdmin";
+import type { Request, Response } from "express";
+import { dbAdmin } from "../config/firebaseAdmin.js";
 import { FieldValue } from "firebase-admin/firestore";
-import { Insumo, ComponenteMovement } from "../../types";
+import type { Insumo, ComponenteMovement } from "../../types.js";
 
 // Helper to notify low stock via Telegram (replicates sendTelegramNotification)
 const notifyLowStock = async (insumoName: string, quantity: number) => {

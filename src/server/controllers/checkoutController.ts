@@ -1,12 +1,12 @@
-import { Request, Response } from "express";
-import { dbAdmin } from "../config/firebaseAdmin";
-import { Order, CompanyId } from "../../types";
+import type { Request, Response } from "express";
+import { dbAdmin } from "../config/firebaseAdmin.js";
+import type { Order, CompanyId } from "../../types.js";
 import {
   calculateSignalBreakdown,
   isCityAllowedForDelivery,
   isOrderEligibleForSurpriseCards,
-} from "../../utils/orderRules";
-import { getStoreCheckoutConfig } from "../utils/orderPaymentRules";
+} from "../../utils/orderRules.js";
+import { getStoreCheckoutConfig } from "../utils/orderPaymentRules.js";
 
 /**
  * Validates the order payload received from the client checkout.
