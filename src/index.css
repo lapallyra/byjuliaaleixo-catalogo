@@ -1681,6 +1681,22 @@ body:has(.admin-login-wrapper) {
   background-color: rgba(148, 163, 184, 0.85) !important;
 }
 
+/* Keep Sidebar & scrollbar-hide scrollbars visually hidden while preserving scroll */
+.admin-wrapper .scrollbar-hide,
+.admin-wrapper .admin-sidebar-glass,
+.admin-wrapper .admin-sidebar-glass nav {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+
+.admin-wrapper .scrollbar-hide::-webkit-scrollbar,
+.admin-wrapper .admin-sidebar-glass::-webkit-scrollbar,
+.admin-wrapper .admin-sidebar-glass nav::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
 /* Legacy border harmonization */
 .admin-wrapper .border-\[\#E5E5EA\]\/50,
 .admin-wrapper .border-\[\#E5E5EA\]\/30,
@@ -1885,6 +1901,607 @@ body:has(.admin-login-wrapper) {
   border-color: rgba(244, 114, 182, 0.34) !important;
   box-shadow: 0 8px 18px -10px rgba(219, 39, 119, 0.16) !important;
   transform: translateY(-1px) !important;
+}
+
+/* ==========================================================================
+   ETAPA 86.1 — UNIFORM 38PX PRODUCT FILTER BAR, VIEW TOGGLE & SELECTORS
+   ========================================================================== */
+.admin-wrapper button.admin-filter-chip {
+  min-height: 38px !important;
+  height: 38px !important;
+  padding: 0 12px !important;
+  border-radius: 10px !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+  background: rgba(255, 255, 255, 0.92) !important;
+  border: 1px solid rgba(226, 232, 240, 0.9) !important;
+  color: #475569 !important;
+  box-shadow:
+    0 2px 6px -3px rgba(15, 23, 42, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 0.98) !important;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease !important;
+}
+
+.admin-wrapper button.admin-filter-chip:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 1) !important;
+  border-color: rgba(244, 114, 182, 0.36) !important;
+  color: #1E293B !important;
+  transform: none !important;
+}
+
+.admin-wrapper button.admin-filter-chip svg {
+  color: #64748B !important;
+}
+
+.admin-wrapper button.admin-filter-chip-active {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.98) 0%,
+    rgba(253, 242, 248, 0.92) 100%
+  ) !important;
+  border: 1px solid rgba(244, 114, 182, 0.44) !important;
+  color: #1E293B !important;
+  box-shadow:
+    0 6px 16px -8px rgba(219, 39, 119, 0.24),
+    0 2px 6px -2px rgba(15, 23, 42, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 1) !important;
+}
+
+.admin-wrapper button.admin-filter-chip-active svg {
+  color: #DB2777 !important;
+}
+
+.admin-view-switch {
+  height: 38px;
+  padding: 3px;
+  border-radius: 10px;
+  background: rgba(248, 250, 252, 0.92);
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+.admin-wrapper button.admin-view-toggle-btn {
+  min-height: 30px !important;
+  height: 30px !important;
+  width: 34px !important;
+  padding: 0 !important;
+  border-radius: 7px !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  color: #64748B !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+.admin-wrapper button.admin-view-toggle-btn svg {
+  color: #64748B !important;
+}
+
+.admin-wrapper button.admin-view-toggle-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.75) !important;
+  color: #1E293B !important;
+  transform: none !important;
+  box-shadow: none !important;
+}
+
+.admin-wrapper button.admin-view-toggle-btn:hover:not(:disabled) svg {
+  color: #1E293B !important;
+}
+
+.admin-wrapper button.admin-view-toggle-btn-active {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 1) 0%,
+    rgba(253, 242, 248, 0.92) 100%
+  ) !important;
+  border-color: rgba(244, 114, 182, 0.38) !important;
+  color: #DB2777 !important;
+  box-shadow:
+    0 3px 10px -4px rgba(219, 39, 119, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 1) !important;
+}
+
+.admin-wrapper button.admin-view-toggle-btn-active svg {
+  color: #DB2777 !important;
+}
+
+.admin-wrapper select.admin-filter-select {
+  min-height: 38px !important;
+  height: 38px !important;
+  border-radius: 10px !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+  color: #1E293B !important;
+  background-color: rgba(255, 255, 255, 0.94) !important;
+  border: 1px solid rgba(226, 232, 240, 0.9) !important;
+  box-shadow:
+    0 2px 6px -3px rgba(15, 23, 42, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 0.98) !important;
+  line-height: 1.25 !important;
+}
+
+.admin-wrapper select.admin-filter-select:hover {
+  border-color: rgba(244, 114, 182, 0.4) !important;
+}
+
+.admin-wrapper input.admin-product-search {
+  min-height: 40px !important;
+  height: 40px !important;
+  border-radius: 12px !important;
+  font-size: 14px !important;
+  font-weight: 400 !important;
+}
+
+/* ==========================================================================
+   ETAPA 87 — CENTRO DE PEDIDOS (LIQUID GLASS COMPACTO & HIERARQUIA REFINADA)
+   ========================================================================== */
+.admin-wrapper button.admin-orders-cta-rose {
+  min-height: 38px !important;
+  height: 38px !important;
+  padding: 0 14px !important;
+  border-radius: 10px !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.94) 0%,
+    rgba(253, 242, 248, 0.94) 48%,
+    rgba(252, 231, 243, 0.94) 100%
+  ) !important;
+  border: 1px solid rgba(244, 114, 182, 0.48) !important;
+  color: #9D174D !important;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow:
+    0 8px 18px -8px rgba(219, 39, 119, 0.28),
+    0 2px 6px -2px rgba(244, 114, 182, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 1) !important;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease, background 0.16s ease !important;
+}
+
+.admin-wrapper button.admin-orders-cta-rose:hover:not(:disabled) {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.98) 0%,
+    rgba(252, 231, 243, 0.96) 55%,
+    rgba(249, 168, 212, 0.42) 100%
+  ) !important;
+  border-color: rgba(236, 72, 153, 0.62) !important;
+  color: #831843 !important;
+  transform: translateY(-1px) !important;
+  box-shadow:
+    0 10px 22px -8px rgba(219, 39, 119, 0.34),
+    0 3px 8px -2px rgba(244, 114, 182, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 1) !important;
+}
+
+.admin-wrapper button.admin-orders-cta-rose svg {
+  color: #DB2777 !important;
+}
+
+.admin-wrapper input.admin-orders-search {
+  min-height: 38px !important;
+  height: 38px !important;
+  border-radius: 10px !important;
+  font-size: 13px !important;
+  font-weight: 400 !important;
+  background: rgba(255, 255, 255, 0.94) !important;
+  border: 1px solid rgba(226, 232, 240, 0.9) !important;
+  box-shadow:
+    0 2px 6px -3px rgba(15, 23, 42, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 0.98) !important;
+}
+
+.admin-wrapper .admin-orders-kpi {
+  position: relative;
+  min-height: 76px;
+  height: 76px;
+  border-radius: 16px;
+  backdrop-filter: blur(14px) saturate(130%);
+  -webkit-backdrop-filter: blur(14px) saturate(130%);
+  box-shadow:
+    0 8px 22px -12px rgba(15, 23, 42, 0.07),
+    0 2px 6px -2px rgba(15, 23, 42, 0.03),
+    inset 0 1px 0 rgba(255, 255, 255, 0.98);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.admin-wrapper .admin-orders-kpi:hover {
+  transform: translateY(-1px);
+}
+
+.admin-wrapper .admin-orders-kpi-rose {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.96) 0%, rgba(255, 255, 255, 0.90) 56%, rgba(244, 114, 182, 0.14) 100%);
+  border: 1px solid rgba(244, 114, 182, 0.24);
+}
+
+.admin-wrapper .admin-orders-kpi-lilac {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.96) 0%, rgba(255, 255, 255, 0.90) 56%, rgba(192, 132, 252, 0.15) 100%);
+  border: 1px solid rgba(192, 132, 252, 0.25);
+}
+
+.admin-wrapper .admin-orders-kpi-babypink {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.96) 0%, rgba(255, 255, 255, 0.90) 56%, rgba(251, 182, 206, 0.22) 100%);
+  border: 1px solid rgba(249, 168, 212, 0.34);
+}
+
+.admin-wrapper .admin-orders-kpi-sky {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.96) 0%, rgba(255, 255, 255, 0.90) 56%, rgba(125, 211, 252, 0.18) 100%);
+  border: 1px solid rgba(125, 211, 252, 0.34);
+}
+
+.admin-wrapper .admin-orders-card {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.96) 0%, rgba(255, 255, 255, 0.88) 70%, rgba(253, 248, 252, 0.86) 100%);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(226, 232, 240, 0.88);
+  border-radius: 16px;
+  box-shadow:
+    0 6px 20px -12px rgba(15, 23, 42, 0.08),
+    0 2px 6px -3px rgba(15, 23, 42, 0.03),
+    inset 0 1px 0 rgba(255, 255, 255, 0.98);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+}
+
+.admin-wrapper .admin-orders-card:hover {
+  border-color: rgba(244, 114, 182, 0.34);
+  box-shadow:
+    0 12px 26px -14px rgba(15, 23, 42, 0.1),
+    0 4px 12px -6px rgba(244, 114, 182, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+  transform: translateY(-1px);
+}
+
+.admin-wrapper .admin-orders-card-selected {
+  border-color: rgba(244, 114, 182, 0.65) !important;
+  box-shadow:
+    0 0 0 2px rgba(244, 114, 182, 0.2),
+    0 10px 22px -12px rgba(219, 39, 119, 0.2) !important;
+}
+
+.admin-wrapper button.admin-orders-menu-trigger {
+  min-height: 32px !important;
+  height: 32px !important;
+  width: 32px !important;
+  padding: 0 !important;
+  border-radius: 8px !important;
+  background: transparent !important;
+  border: 1px solid transparent !important;
+  color: #64748B !important;
+  box-shadow: none !important;
+}
+
+.admin-wrapper button.admin-orders-menu-trigger:hover {
+  background: rgba(248, 250, 252, 0.95) !important;
+  border-color: rgba(226, 232, 240, 0.85) !important;
+  color: #1E293B !important;
+  transform: none !important;
+  box-shadow: none !important;
+}
+
+.admin-wrapper button.admin-orders-menu-item {
+  min-height: 34px !important;
+  height: auto !important;
+  border-radius: 8px !important;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  color: #334155 !important;
+  transform: none !important;
+}
+
+.admin-wrapper button.admin-orders-menu-item:hover {
+  background: rgba(253, 242, 248, 0.7) !important;
+  color: #1E293B !important;
+  transform: none !important;
+  box-shadow: none !important;
+}
+
+.admin-wrapper button.admin-orders-menu-item-danger {
+  color: #BE123C !important;
+}
+
+.admin-wrapper button.admin-orders-menu-item-danger:hover {
+  background: rgba(255, 241, 242, 0.9) !important;
+  color: #9F1239 !important;
+}
+
+/* Semantic discreet status badges for Orders */
+.admin-wrapper .admin-order-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  border-width: 1px;
+  border-style: solid;
+}
+
+.admin-wrapper .admin-order-status-neutral {
+  background: rgba(248, 250, 252, 0.95);
+  border-color: rgba(226, 232, 240, 0.9);
+  color: #475569;
+}
+
+.admin-wrapper .admin-order-status-sky {
+  background: rgba(240, 249, 255, 0.95);
+  border-color: rgba(186, 230, 253, 0.9);
+  color: #0369A1;
+}
+
+.admin-wrapper .admin-order-status-amber {
+  background: rgba(255, 251, 235, 0.95);
+  border-color: rgba(253, 230, 138, 0.9);
+  color: #B45309;
+}
+
+.admin-wrapper .admin-order-status-lilac {
+  background: rgba(245, 243, 255, 0.95);
+  border-color: rgba(221, 214, 254, 0.9);
+  color: #6D28D9;
+}
+
+.admin-wrapper .admin-order-status-rose {
+  background: rgba(253, 242, 248, 0.95);
+  border-color: rgba(251, 207, 232, 0.95);
+  color: #BE185D;
+}
+
+.admin-wrapper .admin-order-status-emerald {
+  background: rgba(236, 253, 245, 0.95);
+  border-color: rgba(167, 243, 208, 0.9);
+  color: #047857;
+}
+
+.admin-wrapper .admin-order-status-danger {
+  background: rgba(255, 241, 242, 0.95);
+  border-color: rgba(254, 205, 211, 0.9);
+  color: #BE123C;
+}
+
+/* Batch floating action bar buttons */
+.admin-wrapper .admin-batch-bar button.admin-batch-btn {
+  min-height: 34px !important;
+  height: 34px !important;
+  border-radius: 9px !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+.admin-wrapper .admin-batch-bar button.admin-batch-btn-ghost {
+  background: rgba(255, 255, 255, 0.1) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  color: #F8FAFC !important;
+}
+
+.admin-wrapper .admin-batch-bar button.admin-batch-btn-ghost:hover {
+  background: rgba(255, 255, 255, 0.18) !important;
+  color: #FFFFFF !important;
+}
+
+/* ==========================================================================
+   ETAPA 88 — FORMULÁRIO NOVO PEDIDO (ORDERWIZARDMODAL LIQUID GLASS)
+   ========================================================================== */
+.admin-wrapper .admin-wizard-field {
+  min-height: 42px !important;
+  height: 42px !important;
+  border-radius: 12px !important;
+  font-size: 16px !important;
+  font-weight: 400 !important;
+  color: #1E293B !important;
+  background: rgba(255, 255, 255, 0.96) !important;
+  border: 1px solid rgba(203, 213, 225, 0.88) !important;
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.03),
+    inset 0 1px 0 rgba(255, 255, 255, 0.98) !important;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease !important;
+}
+
+.admin-wrapper .admin-wizard-field:focus {
+  background: #FFFFFF !important;
+  border-color: rgba(244, 114, 182, 0.68) !important;
+  box-shadow:
+    0 0 0 3px rgba(244, 114, 182, 0.14),
+    0 2px 8px -2px rgba(192, 132, 252, 0.12) !important;
+}
+
+.admin-wrapper .admin-wizard-field-error {
+  border-color: rgba(225, 29, 72, 0.6) !important;
+  box-shadow: 0 0 0 3px rgba(225, 29, 72, 0.1) !important;
+}
+
+.admin-wrapper textarea.admin-wizard-textarea {
+  min-height: 84px !important;
+  height: auto !important;
+  border-radius: 12px !important;
+  font-size: 16px !important;
+  font-weight: 400 !important;
+  color: #1E293B !important;
+  background: rgba(255, 255, 255, 0.96) !important;
+  border: 1px solid rgba(203, 213, 225, 0.88) !important;
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.03),
+    inset 0 1px 0 rgba(255, 255, 255, 0.98) !important;
+}
+
+.admin-wrapper .admin-wizard-summary {
+  background: linear-gradient(
+    150deg,
+    rgba(255, 255, 255, 0.97) 0%,
+    rgba(255, 255, 255, 0.91) 62%,
+    rgba(253, 242, 248, 0.72) 100%
+  ) !important;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(226, 232, 240, 0.9) !important;
+  border-radius: 16px;
+  box-shadow:
+    0 10px 28px -14px rgba(15, 23, 42, 0.08),
+    0 2px 8px -3px rgba(244, 114, 182, 0.09),
+    inset 0 1px 0 rgba(255, 255, 255, 1) !important;
+}
+
+.admin-wrapper button.admin-wizard-submit-rose {
+  min-height: 42px !important;
+  height: 42px !important;
+  padding: 0 18px !important;
+  border-radius: 12px !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.95) 0%,
+    rgba(253, 242, 248, 0.96) 44%,
+    rgba(252, 231, 243, 0.96) 100%
+  ) !important;
+  border: 1px solid rgba(244, 114, 182, 0.52) !important;
+  color: #9D174D !important;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow:
+    0 10px 20px -10px rgba(219, 39, 119, 0.32),
+    0 2px 6px -2px rgba(244, 114, 182, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 1) !important;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease, background 0.16s ease !important;
+}
+
+.admin-wrapper button.admin-wizard-submit-rose:hover:not(:disabled) {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.98) 0%,
+    rgba(252, 231, 243, 0.98) 54%,
+    rgba(249, 168, 212, 0.48) 100%
+  ) !important;
+  border-color: rgba(236, 72, 153, 0.68) !important;
+  color: #831843 !important;
+  transform: translateY(-1px) !important;
+  box-shadow:
+    0 12px 24px -10px rgba(219, 39, 119, 0.38),
+    0 3px 8px -2px rgba(244, 114, 182, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 1) !important;
+}
+
+.admin-wrapper button.admin-wizard-submit-rose svg {
+  color: #DB2777 !important;
+}
+
+.admin-wrapper button.admin-wizard-btn-secondary {
+  min-height: 42px !important;
+  height: 42px !important;
+  padding: 0 14px !important;
+  border-radius: 12px !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+  background: rgba(255, 255, 255, 0.94) !important;
+  border: 1px solid rgba(226, 232, 240, 0.92) !important;
+  color: #334155 !important;
+  box-shadow:
+    0 2px 6px -3px rgba(15, 23, 42, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 1) !important;
+}
+
+.admin-wrapper button.admin-wizard-btn-secondary:hover:not(:disabled) {
+  background: #FFFFFF !important;
+  border-color: rgba(244, 114, 182, 0.42) !important;
+  color: #1E293B !important;
+  transform: none !important;
+}
+
+.admin-wrapper button.admin-wizard-option {
+  min-height: 42px !important;
+  border-radius: 12px !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  background: rgba(255, 255, 255, 0.9) !important;
+  border: 1px solid rgba(226, 232, 240, 0.9) !important;
+  color: #475569 !important;
+  box-shadow: none !important;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease !important;
+}
+
+.admin-wrapper button.admin-wizard-option:hover:not(:disabled) {
+  background: #FFFFFF !important;
+  border-color: rgba(203, 213, 225, 0.95) !important;
+  color: #1E293B !important;
+  transform: none !important;
+  box-shadow: none !important;
+}
+
+.admin-wrapper button.admin-wizard-option-active {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.98) 0%,
+    rgba(253, 242, 248, 0.92) 100%
+  ) !important;
+  border-color: rgba(244, 114, 182, 0.48) !important;
+  color: #1E293B !important;
+  box-shadow:
+    0 6px 14px -8px rgba(219, 39, 119, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 1) !important;
+}
+
+.admin-wrapper button.admin-wizard-option-active svg {
+  color: #DB2777 !important;
+}
+
+.admin-wrapper button.admin-wizard-icon-btn {
+  min-height: 32px !important;
+  height: 32px !important;
+  width: 32px !important;
+  padding: 0 !important;
+  border-radius: 8px !important;
+  background: rgba(248, 250, 252, 0.9) !important;
+  border: 1px solid rgba(226, 232, 240, 0.85) !important;
+  color: #475569 !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+.admin-wrapper button.admin-wizard-icon-btn:hover:not(:disabled) {
+  background: #FFFFFF !important;
+  border-color: rgba(244, 114, 182, 0.4) !important;
+  color: #1E293B !important;
+  transform: none !important;
+  box-shadow: none !important;
+}
+
+.admin-wrapper button.admin-wizard-dropdown-row {
+  min-height: 44px !important;
+  height: auto !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  border: none !important;
+  border-bottom: 1px solid rgba(241, 245, 249, 0.95) !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+.admin-wrapper button.admin-wizard-dropdown-row:last-child {
+  border-bottom: none !important;
+}
+
+.admin-wrapper button.admin-wizard-dropdown-row:hover {
+  background: rgba(253, 242, 248, 0.55) !important;
+  transform: none !important;
+  box-shadow: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

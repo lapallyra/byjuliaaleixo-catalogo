@@ -1,19 +1,39 @@
 import React, { useState } from "react";
-import { Order, Product } from "../../types";
+import { Order } from "../../types";
 import { formatCurrency } from "../../lib/currencyUtils";
 import { safeFormatISO } from "../../lib/dateUtils";
 import { formatPhone } from "../../utils/masks";
-import { Box, MoreVertical, Printer, Copy, MessageSquare, Tag, Eye, RefreshCw, Calendar, Trash2, CreditCard, Edit } from "lucide-react";
+import {
+  MoreVertical,
+  Printer,
+  Copy,
+  Tag,
+  Eye,
+  RefreshCw,
+  Calendar,
+  Clock,
+  Phone,
+  MapPin,
+  Trash2,
+  CreditCard,
+  Edit,
+} from "lucide-react";
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
 import { AtelierBadge } from "./AtelierBadge";
 import { appConfirm, appToast } from "../AppDialogProvider";
-import { openExternalUrl } from "../../lib/openExternal";
-import { buildWhatsappUrl } from "../../lib/whatsapp";
+
+export type OrderStatusTone = "neutral" | "sky" | "amber" | "lilac" | "rose" | "emerald" | "danger";
+
+export interface OrderStatusPresentation {
+  label: string;
+  tone: OrderStatusTone;
+  dotClass: string;
+}
 
 interface OrderCardProps {
   order: Order;
   productInfo: { image: string | null | undefined; name: string; count: number };
-  statusInfo: { label: string; color: string; shadow: string; bgLight: string; text: string };
+  statusInfo: OrderStatusPresentation;
   onViewDetails: (id: string) => void;
   onChangeStatusRequest: (order: Order) => void;
   onUpdateStatus: (id: string, status: Order["status"]) => void;
@@ -26,59 +46,92 @@ interface OrderCardProps {
   onRegisterPayment?: (id: string) => void;
 }
 
+const PRIORITY_BADGE_MAP: Record<string, { label: string; className: string }> = {
+  baixa: {
+    label: "Baixa",
+    className: "bg-slate-50 text-slate-600 border-slate-200/80",
+  },
+  alta: {
+    label: "Alta",
+    className: "bg-amber-50/90 text-amber-700 border-amber-200/80",
+  },
+  urgente: {
+    label: "Urgente",
+    className: "bg-rose-50/90 text-rose-700 border-rose-200/80",
+  },
+};
+
 export const OrderCard: React.FC<OrderCardProps> = ({
   order,
   productInfo,
   statusInfo,
   onViewDetails,
   onChangeStatusRequest,
-  onUpdateStatus,
   onDuplicate,
   onPrint,
   onGenerateLabel,
   isSelected,
   onToggleSelect,
   onDelete,
-  onRegisterPayment
+  onRegisterPayment,
 }) => {
   const orchestrator = useAdminOrchestrator();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
 
-  const getStatusColor = (status: string) => {
-    const s = status.toLowerCase();
-    if (s === "waiting_payment" || s === "waiting_deposit" || s === "novo pedido" || s === "quote" || s === "pending" || s === "adjustments_requested") return "bg-gray-100 text-gray-700";
-    if (s === "waiting_delivery_release") return "bg-amber-100 text-amber-800";
-    if (s === "production" || s === "approval" || s === "assembly") return "bg-blue-100 text-blue-700";
-    if (s === "ready") return "bg-purple-100 text-purple-700";
-    if (s === "delivery" || s === "delivered" || s === "fully_paid" || s === "approved") return "bg-green-100 text-green-700";
-    if (s === "cancelled") return "bg-red-100 text-red-700";
-    return "bg-gray-100 text-gray-700";
-  };
-
-  const handleWhatsApp = () => {
-    const url = buildWhatsappUrl(
-      order.contact,
-      `Olá ${order.customerName}, sobre o seu pedido #${order.code}...`,
-      { fallbackToOfficial: false }
-    );
-    if (url) openExternalUrl(url);
-  };
-
   const menuItems = [
-    { label: "Abrir Resumo", icon: <Eye size={14} />, action: () => onViewDetails(order.id) },
-    { label: "Registrar Pagamento", icon: <CreditCard size={14} />, action: () => {
+    {
+      label: "Abrir resumo",
+      icon: <Eye size={14} strokeWidth={1.7} />,
+      danger: false,
+      action: () => onViewDetails(order.id),
+    },
+    {
+      label: "Registrar pagamento",
+      icon: <CreditCard size={14} strokeWidth={1.7} />,
+      danger: false,
+      action: () => {
         if (onRegisterPayment) onRegisterPayment(order.id);
-    } },
-    { label: "Alterar Status", icon: <RefreshCw size={14} />, action: () => onChangeStatusRequest(order) },
-    { label: "Imprimir Etiqueta", icon: <Tag size={14} />, action: () => onGenerateLabel(order) },
-    { label: "Imprimir Cupom", icon: <Printer size={14} />, action: () => onPrint(order) },
-    { label: "Duplicar Pedido", icon: <Copy size={14} />, action: () => onDuplicate(order) },
-    { label: "Editar", icon: <Edit size={14} />, action: () => onChangeStatusRequest(order) }, // Using edit modal
-    { label: "Excluir", icon: <Trash2 size={14} className="text-rose-600" />, action: async () => {
+      },
+    },
+    {
+      label: "Alterar status",
+      icon: <RefreshCw size={14} strokeWidth={1.7} />,
+      danger: false,
+      action: () => onChangeStatusRequest(order),
+    },
+    {
+      label: "Imprimir etiqueta",
+      icon: <Tag size={14} strokeWidth={1.7} />,
+      danger: false,
+      action: () => onGenerateLabel(order),
+    },
+    {
+      label: "Imprimir cupom",
+      icon: <Printer size={14} strokeWidth={1.7} />,
+      danger: false,
+      action: () => onPrint(order),
+    },
+    {
+      label: "Duplicar pedido",
+      icon: <Copy size={14} strokeWidth={1.7} />,
+      danger: false,
+      action: () => onDuplicate(order),
+    },
+    {
+      label: "Editar",
+      icon: <Edit size={14} strokeWidth={1.7} />,
+      danger: false,
+      action: () => onChangeStatusRequest(order),
+    },
+    {
+      label: "Excluir",
+      icon: <Trash2 size={14} strokeWidth={1.7} />,
+      danger: true,
+      action: async () => {
         const confirmed = await appConfirm({
-          title: "Excluir Pedido?",
+          title: "Excluir pedido?",
           message: `Deseja realmente excluir o pedido #${order.code || order.id}? Esta ação não pode ser desfeita.`,
-          confirmLabel: "Sim, Excluir",
+          confirmLabel: "Sim, excluir",
           destructive: true,
         });
         if (confirmed && onDelete) {
@@ -89,111 +142,118 @@ export const OrderCard: React.FC<OrderCardProps> = ({
             appToast("Erro ao excluir o pedido.", "error");
           }
         }
-    }},
+      },
+    },
   ];
 
+  const priorityMeta =
+    order.priority && order.priority !== "normal"
+      ? PRIORITY_BADGE_MAP[order.priority.toLowerCase()]
+      : null;
+
+  const formattedCreatedAt = order.createdAt
+    ? safeFormatISO(order.createdAt, "dd/MM/yyyy")
+    : "--/--/--";
+
+  const formattedDeliveryDate = order.deliveryDate
+    ? safeFormatISO(order.deliveryDate, "dd/MM/yyyy")
+    : null;
+
   return (
-    <div 
+    <div
       onClick={(e) => {
-        // Stop click propagation if clicking on checkbox
-        if ((e.target as HTMLElement).tagName !== 'INPUT') {
-            orchestrator.registerInteraction();
-            onViewDetails(order.id!);
-        }
+        const target = e.target as HTMLElement;
+        if (target.closest("input, button, [data-order-menu]")) return;
+        orchestrator.registerInteraction();
+        onViewDetails(order.id!);
       }}
-      className={`clean-3d-card bg-white p-4 md:p-5 group flex flex-col md:flex-row items-start md:items-center justify-between relative pl-12 md:pl-16 ${isMenuOpen ? 'z-50' : 'z-10'} gap-4 md:gap-5 cursor-pointer shadow-sm transition-all ${isSelected ? 'ring-2 ring-indigo-500' : ''}`}
+      className={`admin-orders-card relative p-4 cursor-pointer flex flex-col justify-between ${
+        isMenuOpen ? "z-50" : "z-10"
+      } ${isSelected ? "admin-orders-card-selected" : ""}`}
     >
-      <input type="checkbox" checked={isSelected} onChange={(e) => { e.stopPropagation(); onToggleSelect(); }} className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 rounded border-gray-300" />
-      
-      {/* Faixa LED Lateral - Apenas se não estiver cancelado */}
-      {!["cancelled", "cancelado"].includes((order.status || "").toLowerCase()) && (
-        <div className={`absolute left-0 top-0 bottom-0 w-1 rounded-l-2xl ${statusInfo.color} z-20`} style={{ boxShadow: '0 0 12px 1px ' + statusInfo.color.replace('bg-[', '').replace(']', '') + '60' }} />
-      )}
-      
-      <div className="flex flex-col md:flex-row gap-5 items-start md:items-center justify-between w-full">
-        {/* Left Section: Order & Client Info */}
-        <div className="flex items-center gap-4 flex-1 w-full min-w-0">
-          <div className="flex-1 min-w-0 pr-2">
-            <div className="mb-0.5 flex items-center gap-2 flex-wrap">
-              <span className="text-[10px] text-[#8E8E93] font-mono bg-[#F5F5F7] px-1.5 py-0.5 rounded inline-block">#{order.code}</span>
-              <AtelierBadge companyId={order.companyId} size="xs" />
-              {order.operationType === "investment" && (
-                <>
-                  <span className="text-[8px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded shrink-0 bg-purple-50 text-purple-700 border border-purple-200 flex items-center gap-1">
-                    🎁 Investimento
-                  </span>
-                  {order.investmentPurpose && (
-                    <span className="text-[8px] font-bold px-1.5 py-0.5 rounded shrink-0 bg-purple-100/90 text-purple-800 truncate max-w-[140px]" title={order.investmentPurpose}>
-                      {order.investmentPurpose}
-                    </span>
-                  )}
-                </>
-              )}
-              {order.operationType === "barter" && (
-                <span className="text-[8px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded shrink-0 bg-amber-50 text-amber-700 border border-amber-200">
-                  Permuta
+      {/* Top Row: Selection + Code + Tags + Status + Actions */}
+      <div className="flex items-start justify-between gap-2.5">
+        <div className="flex items-center gap-2 flex-wrap min-w-0">
+          <input
+            type="checkbox"
+            checked={isSelected}
+            aria-label={`Selecionar pedido #${order.code || order.id}`}
+            onClick={(e) => e.stopPropagation()}
+            onChange={(e) => {
+              e.stopPropagation();
+              onToggleSelect();
+            }}
+            className="w-4 h-4 rounded border-slate-300 cursor-pointer shrink-0"
+          />
+
+          <span className="inline-flex items-center px-2 py-0.5 rounded-[7px] bg-slate-100/85 border border-slate-200/75 text-[11px] font-medium font-mono text-[#475569] tabular-nums shrink-0">
+            #{order.code}
+          </span>
+
+          <AtelierBadge companyId={order.companyId} size="xs" />
+
+          {order.operationType === "investment" && (
+            <>
+              <span className="inline-flex items-center px-2 py-0.5 rounded-[7px] text-[11px] font-medium bg-violet-50/90 text-violet-700 border border-violet-200/75 shrink-0">
+                Investimento
+              </span>
+              {order.investmentPurpose && (
+                <span
+                  className="inline-flex items-center px-2 py-0.5 rounded-[7px] text-[11px] font-normal bg-violet-50/60 text-violet-700 truncate max-w-[140px]"
+                  title={order.investmentPurpose}
+                >
+                  {order.investmentPurpose}
                 </span>
               )}
-              {order.priority && order.priority !== "normal" && (
-                <span className={`text-[8px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded shrink-0 ${
-                  order.priority === "baixa" ? "bg-slate-100 text-slate-600 border border-slate-200" :
-                  order.priority === "alta" ? "bg-amber-50 text-amber-700 border border-amber-200" :
-                  "bg-rose-50 text-rose-700 border border-rose-200" // urgente
-                }`}>
-                  {order.priority}
-                </span>
-              )}
-            </div>
-            <div className="flex items-center gap-2 mb-1">
-              <span className="font-black text-[#1C1C1E] truncate uppercase text-sm tracking-tight">{order.customerName || "Cliente não informado"}</span>
-            </div>
-            <p className="text-[11px] text-[#8E8E93] font-medium truncate">{productInfo.name} {productInfo.count > 1 ? `(${productInfo.count}x)` : ''}</p>
-            <div className="flex items-center gap-3 mt-1.5 text-[10px] font-bold text-[#AEAEB2] truncate">
-              <span className="shrink-0">{order.contact ? formatPhone(order.contact) : "Sem contato"}</span>
-              <span className="shrink-0">•</span>
-              <span className="truncate uppercase">{order.customerCity || "Cidade não informada"}</span>
-            </div>
-          </div>
+            </>
+          )}
+
+          {order.operationType === "barter" && (
+            <span className="inline-flex items-center px-2 py-0.5 rounded-[7px] text-[11px] font-medium bg-amber-50/90 text-amber-700 border border-amber-200/75 shrink-0">
+              Permuta
+            </span>
+          )}
+
+          {priorityMeta && (
+            <span
+              className={`inline-flex items-center px-2 py-0.5 rounded-[7px] text-[11px] font-medium border shrink-0 ${priorityMeta.className}`}
+            >
+              {priorityMeta.label}
+            </span>
+          )}
         </div>
 
-        {/* Middle Section: Value, Date, Payment */}
-        <div className="flex flex-col gap-1 shrink-0 md:items-end">
-          <div className="flex items-baseline gap-1.5 md:flex-col md:items-end md:gap-0">
-            <div className="text-sm font-black text-[#1C1C1E] tracking-tighter">{formatCurrency(Number(order.total) || 0)}</div>
-            {order.operationType === "investment" && (
-              <span className="text-[8px] font-bold text-purple-600 uppercase tracking-tight">Valor Ref.</span>
-            )}
-          </div>
-          <div className="text-[10px] font-bold text-[#8E8E93] flex items-center gap-1.5">
-            <Calendar size={10} />
-            {order.createdAt ? safeFormatISO(order.createdAt, "dd/MM/yyyy") : "--/--/--"}
-          </div>
-          <div className="text-[10px] font-bold text-indigo-500 uppercase tracking-widest mt-1">
-            {order.paymentMethod || "Não informado"}
-          </div>
-        </div>
-
-        {/* Right Section: Status and Actions */}
-        <div className="flex items-center justify-start md:justify-end gap-3 shrink-0 flex-wrap md:flex-nowrap">
-          <span className={`px-3 py-1.5 text-[9px] font-black uppercase tracking-widest rounded-full shadow-xs border border-white/20 ${statusInfo.bgLight} ${statusInfo.text} whitespace-nowrap shrink-0`}>
+        <div className="flex items-center gap-1.5 shrink-0" data-order-menu>
+          <span
+            className={`admin-order-status admin-order-status-${statusInfo.tone}`}
+          >
+            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusInfo.dotClass}`} />
             {statusInfo.label}
           </span>
-          
-          <div className="flex items-center gap-2 relative">
+
+          <div className="relative">
             <button
+              type="button"
+              aria-label={`Ações do pedido #${order.code || order.id}`}
               onClick={(e) => {
                 e.stopPropagation();
-                setIsMenuOpen(!isMenuOpen);
+                setIsMenuOpen((prev) => !prev);
               }}
-              className="p-2 text-gray-500 hover:text-black hover:bg-gray-100 rounded-lg transition-colors shrink-0"
+              className="admin-btn-compact admin-orders-menu-trigger inline-flex items-center justify-center cursor-pointer"
             >
-              <MoreVertical size={16} />
+              <MoreVertical size={16} strokeWidth={1.7} />
             </button>
 
             {isMenuOpen && (
               <>
-                <div className="fixed inset-0 z-40" onClick={(e) => { e.stopPropagation(); setIsMenuOpen(false); }} />
-                <div className="absolute right-0 top-full mt-2 w-48 bg-white border border-gray-200 rounded-xl shadow-lg py-1 z-50 animate-in fade-in zoom-in-95 duration-150">
+                <div
+                  className="fixed inset-0 z-40"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setIsMenuOpen(false);
+                  }}
+                />
+                <div className="absolute right-0 top-full mt-1.5 w-52 bg-white/98 backdrop-blur-xl border border-slate-200/90 rounded-[12px] shadow-xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
                   {menuItems.map((item, idx) => (
                     <button
                       type="button"
@@ -203,16 +263,77 @@ export const OrderCard: React.FC<OrderCardProps> = ({
                         setIsMenuOpen(false);
                         void item.action();
                       }}
-                      className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50 transition-colors cursor-pointer"
+                      className={`admin-btn-compact admin-orders-menu-item w-full flex items-center gap-2.5 px-2.5 py-2 text-left cursor-pointer ${
+                        item.danger ? "admin-orders-menu-item-danger" : ""
+                      }`}
                     >
-                      {item.icon}
-                      {item.label}
+                      <span className="shrink-0 opacity-80">{item.icon}</span>
+                      <span className="truncate">{item.label}</span>
                     </button>
                   ))}
                 </div>
               </>
             )}
           </div>
+        </div>
+      </div>
+
+      {/* Middle Row: Customer & Product (Left) + Value & Payment (Right) */}
+      <div className="mt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="min-w-0 flex-1">
+          <div className="text-[14px] font-semibold text-[#1E293B] truncate leading-snug">
+            {order.customerName || "Cliente não informado"}
+          </div>
+          <p className="text-[13px] text-[#64748B] truncate mt-0.5 leading-snug">
+            {productInfo.name}
+            {productInfo.count > 1 ? ` (${productInfo.count}x)` : ""}
+          </p>
+        </div>
+
+        <div className="flex sm:flex-col items-baseline sm:items-end justify-between sm:justify-center gap-1 shrink-0">
+          <div className="flex items-baseline gap-1.5">
+            <span className="text-[15px] font-semibold text-[#1E293B] tabular-nums tracking-[-0.01em]">
+              {formatCurrency(Number(order.total) || 0)}
+            </span>
+            {order.operationType === "investment" && (
+              <span className="text-[11px] font-medium text-violet-600">Ref.</span>
+            )}
+          </div>
+          <span className="text-[12px] font-normal text-[#64748B] truncate max-w-[160px]">
+            {order.paymentMethod || "Pgto não informado"}
+          </span>
+        </div>
+      </div>
+
+      {/* Bottom Meta Row: Contact, City, Created Date, Deadline */}
+      <div className="mt-3 pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 text-[12px] text-[#64748B]">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
+          <span className="inline-flex items-center gap-1.5 shrink-0 tabular-nums">
+            <Phone size={12} strokeWidth={1.65} className="text-[#94A3B8] shrink-0" />
+            {order.contact ? formatPhone(order.contact) : "Sem contato"}
+          </span>
+          {order.customerCity && (
+            <span className="inline-flex items-center gap-1 min-w-0 truncate max-w-[160px]">
+              <MapPin size={12} strokeWidth={1.65} className="text-[#94A3B8] shrink-0" />
+              <span className="truncate">{order.customerCity}</span>
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 shrink-0 tabular-nums">
+          <span className="inline-flex items-center gap-1" title="Data do pedido">
+            <Calendar size={12} strokeWidth={1.65} className="text-[#94A3B8] shrink-0" />
+            {formattedCreatedAt}
+          </span>
+          {formattedDeliveryDate && (
+            <span
+              className="inline-flex items-center gap-1 text-[#475569] font-medium"
+              title="Prazo de entrega"
+            >
+              <Clock size={12} strokeWidth={1.7} className="text-pink-500 shrink-0" />
+              Prazo: {formattedDeliveryDate}
+            </span>
+          )}
         </div>
       </div>
     </div>

@@ -651,25 +651,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
     firebaseUser?.displayName ||
     (user as any)?.name ||
     (authUserEmail ? authUserEmail.split("@")[0] : "Administrador");
-  const authUserPhoto = firebaseUser?.photoURL || "";
-  const authUserInitials = authUserName
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part: string) => part[0]?.toUpperCase() || "")
-    .join("") || "AD";
-  const authUserRoleLabel =
-    role === "ADMINISTRADOR"
-      ? "Administrador"
-      : role === "ATENDIMENTO"
-        ? "Atendimento"
-        : role === "PRODUCAO"
-          ? "Produção"
-          : role === "FINANCEIRO"
-            ? "Financeiro"
-            : isAdmin
-              ? "Administrador"
-              : "Equipe";
   const unreadSuggestionsCount = suggestions.filter((s) => !s.read).length;
 
   return (
@@ -886,7 +867,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
             )}
           </div>
 
-          {/* Right: Glass Search + Discreet Notifications + Authenticated User */}
+          {/* Right: Glass Search + Discreet Notifications */}
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <GlobalSearch
               orders={sales}
@@ -924,33 +905,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                 </span>
               )}
             </button>
-
-            {/* Authenticated User Identity */}
-            <div
-              className="flex items-center gap-2.5 pl-2 sm:pl-3 border-l border-slate-200/80"
-              title={authUserEmail ? `${authUserName} (${authUserEmail})` : authUserName}
-            >
-              {authUserPhoto ? (
-                <img
-                  src={authUserPhoto}
-                  alt={authUserName}
-                  referrerPolicy="no-referrer"
-                  className="w-9 h-9 rounded-full object-cover border border-white shadow-sm ring-1 ring-pink-200/60 shrink-0"
-                />
-              ) : (
-                <div className="admin-icon-orb w-9 h-9 rounded-full flex items-center justify-center text-[12px] font-semibold text-[#1E293B] shrink-0">
-                  {authUserInitials}
-                </div>
-              )}
-              <div className="hidden sm:flex flex-col min-w-0 max-w-[160px] leading-tight">
-                <span className="text-[13px] font-semibold text-[#1E293B] truncate">
-                  {authUserName}
-                </span>
-                <span className="text-[12px] text-[#64748B] truncate">
-                  {authUserRoleLabel}
-                </span>
-              </div>
-            </div>
           </div>
         </header>
 

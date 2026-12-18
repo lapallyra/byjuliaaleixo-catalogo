@@ -163,134 +163,167 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
   }
 
   return (
-    <div className="space-y-8 animate-in fade-in duration-500 max-w-[1600px] mx-auto pb-24">
+    <div className="space-y-4 animate-in fade-in duration-300 w-full pb-20">
       {/* HEADER SECTION */}
-      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-6 bg-white p-8 rounded-[2.5rem] border border-[#E5E5EA] shadow-3d-soft elevated-3d">
-        <div className="flex items-center gap-4">
-          <div className="w-14 h-14 bg-[#1C1C1E] rounded-2xl flex items-center justify-center text-white shadow-3d-deep elevated-3d">
-            <Package size={28} strokeWidth={2.5} />
+      <div className="admin-glass-surface rounded-[16px] px-4 py-3.5 sm:px-5 sm:py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="admin-icon-orb w-[42px] h-[42px] rounded-[12px] flex items-center justify-center text-[#DB2777] shrink-0">
+            <Package size={20} strokeWidth={1.75} />
           </div>
-          <div>
-            <h1 className="text-2xl font-black text-[#1C1C1E] tracking-tighter uppercase italic">Módulo de Produtos</h1>
-            <div className="flex items-center gap-3 mt-1">
-              <span className="text-[10px] font-black text-[#8E8E93] uppercase tracking-widest bg-[#F5F5F7] px-2 py-0.5 rounded-md">ERP Gestão Premium</span>
-              <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shadow-[0_0_8px_rgba(16,185,129,0.5)]" />
-              <span className="text-[10px] font-black text-emerald-600 uppercase tracking-widest">{filteredProducts.length} Itens Ativos</span>
-            </div>
+          <div className="min-w-0">
+            <h1 className="whitespace-nowrap text-[20px] font-semibold not-italic text-[#1E293B] tracking-[-0.015em] leading-tight">
+              Módulo de Produtos
+            </h1>
+            <p className="text-[13px] font-medium text-[#64748B] mt-0.5 tabular-nums">
+              {filteredProducts.length} {filteredProducts.length === 1 ? "item ativo" : "itens ativos"}
+            </p>
           </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row items-center gap-3">
-          <div className="relative w-full sm:w-80 group">
-            <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-[#8E8E93] w-4 h-4 group-focus-within:text-[#1C1C1E] transition-colors" />
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+          <div className="relative w-full sm:w-72 md:w-80">
+            <Search
+              size={16}
+              strokeWidth={1.75}
+              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#64748B]"
+            />
             <input
               type="text"
               placeholder="Buscar por nome, código ou categoria..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-11 pr-4 py-3.5 bg-[#F5F5F7] border border-transparent rounded-2xl text-[11px] font-bold outline-none focus:bg-white focus:border-[#1C1C1E]/20 transition-all text-[#1C1C1E] shadow-inner"
+              className="admin-product-search w-full h-[40px] pl-10 pr-3.5 rounded-[12px] text-[14px] text-[#1E293B] placeholder:text-[#94A3B8] outline-none"
             />
           </div>
           <button
+            type="button"
             onClick={() => {
               setEditingProduct(null);
               setIsFormOpen(true);
             }}
-            className="w-full sm:w-auto flex items-center justify-center gap-2 bg-[#1C1C1E] text-white px-8 py-3.5 rounded-2xl text-[10px] font-black uppercase tracking-widest hover:bg-black transition-all shadow-3d-deep hover:shadow-3d-soft elevated-3d active:scale-95"
+            className="admin-btn-primary h-[40px] px-4 rounded-[12px] text-[13.5px] font-medium whitespace-nowrap inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer"
           >
-            <Plus size={16} strokeWidth={3} /> Novo Cadastro
+            <Plus size={16} strokeWidth={2} />
+            <span>Novo cadastro</span>
           </button>
         </div>
       </div>
 
       {/* FILTER & SORT BAR */}
-      <div className="flex flex-col lg:flex-row items-center justify-between gap-6 px-4">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-col 2xl:flex-row 2xl:items-center 2xl:justify-between gap-[8px] w-full">
+        {/* Linha 1: Filtros de tipo e status */}
+        <div className="flex flex-wrap items-center gap-[8px]">
           {[
-            { id: 'all', label: 'Todos', icon: <Layers size={14} /> },
-            { id: 'fabricado', label: 'Fabricados', icon: <Settings size={14} /> },
-            { id: 'revenda', label: 'Revenda', icon: <Package size={14} /> },
-            { id: 'kit', label: 'Kits', icon: <Box size={14} /> },
-            { id: 'active', label: 'Ativos', icon: <CheckCircle2 size={14} /> },
-            { id: 'inactive', label: 'Inativos', icon: <XCircle size={14} /> }
+            { id: "all", label: "Todos", icon: <Layers size={16} strokeWidth={1.75} /> },
+            { id: "fabricado", label: "Fabricados", icon: <Settings size={16} strokeWidth={1.75} /> },
+            { id: "revenda", label: "Revenda", icon: <Package size={16} strokeWidth={1.75} /> },
+            { id: "kit", label: "Kits", icon: <Box size={16} strokeWidth={1.75} /> },
+            { id: "active", label: "Ativos", icon: <CheckCircle2 size={16} strokeWidth={1.75} /> },
+            { id: "inactive", label: "Inativos", icon: <XCircle size={16} strokeWidth={1.75} /> },
           ].map((f) => {
-            const isActive = f.id === filterType || (f.id === 'active' && filterStatus === 'active') || (f.id === 'inactive' && filterStatus === 'inactive');
+            const isActive =
+              (f.id === "all" && filterType === "all" && filterStatus === "all") ||
+              (f.id !== "all" && f.id === filterType) ||
+              (f.id === "active" && filterStatus === "active") ||
+              (f.id === "inactive" && filterStatus === "inactive");
             return (
               <button
                 key={f.id}
+                type="button"
                 onClick={() => {
-                  if (f.id === 'active' || f.id === 'inactive') {
+                  if (f.id === "active" || f.id === "inactive") {
                     setFilterStatus(f.id);
-                    setFilterType('all');
+                    setFilterType("all");
                   } else {
                     setFilterType(f.id);
-                    setFilterStatus('all');
+                    setFilterStatus("all");
                   }
                 }}
-                className={`flex items-center gap-2 px-5 py-2.5 rounded-2xl text-[9px] font-black uppercase tracking-widest transition-all ${
-                  isActive 
-                    ? 'bg-[#1C1C1E] text-white shadow-3d-soft elevated-3d' 
-                    : 'bg-white text-[#8E8E93] border border-[#E5E5EA] hover:border-[#1C1C1E]/20'
+                className={`admin-filter-chip admin-btn-compact inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer ${
+                  isActive ? "admin-filter-chip-active" : ""
                 }`}
               >
-                {f.icon}
-                {f.label}
+                <span className="shrink-0 flex items-center">{f.icon}</span>
+                <span>{f.label}</span>
               </button>
             );
           })}
         </div>
 
-        <div className="flex items-center gap-4">
-          <div className="flex items-center gap-2 bg-white border border-[#E5E5EA] rounded-2xl p-1 shadow-sm">
+        {/* Linha 2: Visualização, Empresa e Ordenação */}
+        <div className="flex flex-wrap items-center gap-[8px]">
+          <div
+            className="admin-view-switch inline-flex items-center gap-1 shrink-0"
+            role="group"
+            aria-label="Alternar modo de visualização"
+          >
             <button
+              type="button"
               onClick={() => setViewMode("grid")}
-              className={`p-2 rounded-xl transition-all ${viewMode === "grid" ? "bg-[#1C1C1E] text-white shadow-3d-soft" : "text-[#8E8E93] hover:bg-[#F5F5F7]"}`}
+              aria-label="Visualização em grade"
+              aria-pressed={viewMode === "grid"}
+              title="Visualização em grade"
+              className={`admin-view-toggle-btn admin-btn-compact inline-flex items-center justify-center cursor-pointer ${
+                viewMode === "grid" ? "admin-view-toggle-btn-active" : ""
+              }`}
             >
-              <LayoutGrid size={16} />
+              <LayoutGrid size={16} strokeWidth={1.75} />
             </button>
             <button
+              type="button"
               onClick={() => setViewMode("list")}
-              className={`p-2 rounded-xl transition-all ${viewMode === "list" ? "bg-[#1C1C1E] text-white shadow-3d-soft" : "text-[#8E8E93] hover:bg-[#F5F5F7]"}`}
+              aria-label="Visualização em lista"
+              aria-pressed={viewMode === "list"}
+              title="Visualização em lista"
+              className={`admin-view-toggle-btn admin-btn-compact inline-flex items-center justify-center cursor-pointer ${
+                viewMode === "list" ? "admin-view-toggle-btn-active" : ""
+              }`}
             >
-              <ListIcon size={16} />
+              <ListIcon size={16} strokeWidth={1.75} />
             </button>
           </div>
 
-          <div className="relative group">
-            <div className="flex items-center gap-2 bg-white border border-[#E5E5EA] px-4 py-2.5 rounded-2xl shadow-sm cursor-pointer hover:border-[#1C1C1E]/20 transition-all">
-              <select 
-                value={filterAtelier} 
-                onChange={(e) => setFilterAtelier(e.target.value)}
-                className="bg-transparent text-[9px] font-black uppercase tracking-widest outline-none cursor-pointer appearance-none pr-6"
-              >
-                <option value="all">Madrinha: Todos (Consolidado)</option>
-                <option value="madrinha">Pallyra</option>
-                
-                
-                
-                <option value="madrinha">Madrinha</option>
-              </select>
-              <ChevronDown size={14} className="absolute right-4 text-[#8E8E93]" />
-            </div>
+          <div className="relative inline-flex items-center min-w-[235px] max-w-full">
+            <select
+              value={filterAtelier}
+              onChange={(e) => setFilterAtelier(e.target.value)}
+              aria-label="Selecionar empresa"
+              className="admin-filter-select w-full appearance-none pl-[12px] pr-[34px] outline-none cursor-pointer"
+            >
+              <option value="all">Madrinha: Todos (Consolidado)</option>
+              <option value="madrinha">Madrinha</option>
+            </select>
+            <ChevronDown
+              size={16}
+              strokeWidth={1.75}
+              className="pointer-events-none absolute right-[10px] text-[#64748B]"
+            />
           </div>
 
-          <div className="relative group">
-            <div className="flex items-center gap-2 bg-white border border-[#E5E5EA] px-4 py-2.5 rounded-2xl shadow-sm cursor-pointer hover:border-[#1C1C1E]/20 transition-all">
-              <ArrowUpDown size={14} className="text-[#8E8E93]" />
-              <select 
-                value={sortBy} 
-                onChange={(e) => setSortBy(e.target.value)}
-                className="bg-transparent text-[9px] font-black uppercase tracking-widest outline-none cursor-pointer appearance-none pr-6"
-              >
-                <option value="name">Ordenar por Nome</option>
-                <option value="date">Data de Cadastro</option>
-                <option value="price">Preço</option>
-                <option value="margin">Margem de Lucro</option>
-                <option value="best_sellers">Mais Vendidos</option>
-                <option value="last_update">Última Atualização</option>
-              </select>
-              <ChevronDown size={14} className="absolute right-4 text-[#8E8E93]" />
-            </div>
+          <div className="relative inline-flex items-center min-w-[200px] max-w-full">
+            <ArrowUpDown
+              size={16}
+              strokeWidth={1.75}
+              className="pointer-events-none absolute left-[12px] text-[#64748B] z-10"
+            />
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value)}
+              aria-label="Ordenar produtos"
+              className="admin-filter-select w-full appearance-none pl-[36px] pr-[34px] outline-none cursor-pointer"
+            >
+              <option value="name">Ordenar por nome</option>
+              <option value="date">Data de cadastro</option>
+              <option value="price">Preço</option>
+              <option value="margin">Margem de lucro</option>
+              <option value="best_sellers">Mais vendidos</option>
+              <option value="last_update">Última atualização</option>
+            </select>
+            <ChevronDown
+              size={16}
+              strokeWidth={1.75}
+              className="pointer-events-none absolute right-[10px] text-[#64748B]"
+            />
           </div>
         </div>
       </div>
