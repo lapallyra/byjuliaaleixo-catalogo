@@ -6,7 +6,7 @@
       "type": "object",
       "properties": {
         "id": { "type": "string" },
-        "company": { "type": "string", "enum": ["pallyra", "guennita", "mimada"] },
+        "company": { "type": "string", "enum": ["pallyra", "guennita", "mimada", "tuttymimo", "madrinha"] },
         "product_name": { "type": "string" },
         "description": { "type": "string" },
         "retail_price": { "type": "number" },

@@ -842,38 +842,40 @@ body {
   .neumo-button { @apply bg-[#FCFAF7] rounded-full flex items-center justify-center transition-all shadow-[4px_4px_8px_#EAE7DF,-4px_-4px_8px_#FFFFFF] active:shadow-[inset_4px_4px_8px_#EAE7DF,inset_-4px_-4px_8px_#FFFFFF]; }
   .neumo-input { @apply bg-[#FCFAF7] rounded-full px-4 py-2 shadow-[inset_2px_2px_4px_#EAE7DF,inset_-2px_-2px_4px_#FFFFFF]; }
 
-  /* Scoped Admin Premium Design System (Clean Glassy 3D) */
+  /* Scoped Admin Liquid Glass 3D Helpers (Etapa 85) */
   .admin-wrapper .clean-3d-card {
-    @apply bg-white/90 backdrop-blur-md border border-white/80 rounded-[20px] transition-all duration-300 relative;
-    box-shadow: 
-      0 4px 6px -1px rgba(0,0,0,0.02),
-      0 2px 4px -2px rgba(0,0,0,0.02),
-      inset 0 1px 1px 0 rgba(255,255,255,1);
+    @apply bg-white/88 backdrop-blur-md border border-slate-200/80 rounded-[16px] transition-all duration-200 relative;
+    background-image: linear-gradient(140deg, rgba(255, 255, 255, 0.96) 0%, rgba(255, 255, 255, 0.86) 58%, rgba(244, 114, 182, 0.05) 100%);
+    box-shadow:
+      0 8px 24px -10px rgba(15, 23, 42, 0.06),
+      0 2px 6px -2px rgba(15, 23, 42, 0.03),
+      inset 0 1px 0 rgba(255, 255, 255, 0.98);
   }
   .admin-wrapper .clean-3d-card:hover {
     @apply -translate-y-0.5 bg-white;
-    box-shadow: 
-      0 10px 20px -5px rgba(0,0,0,0.04),
-      0 4px 6px -2px rgba(0,0,0,0.02),
-      inset 0 1px 2px 0 rgba(255,255,255,1);
+    box-shadow:
+      0 14px 30px -12px rgba(15, 23, 42, 0.09),
+      0 4px 12px -4px rgba(244, 114, 182, 0.08),
+      inset 0 1px 0 rgba(255, 255, 255, 1);
   }
-  
+
   .admin-wrapper .clean-3d-button {
-    @apply h-[46px] px-6 rounded-[16px] bg-white/80 backdrop-blur-xl border border-white/90 text-slate-900 font-bold text-sm flex items-center justify-center gap-2 transition-all duration-300;
-    box-shadow: 
-      0 4px 10px -2px rgba(0,0,0,0.03),
-      inset 0 1px 1.5px 0 rgba(255,255,255,1);
+    @apply h-[42px] px-4 rounded-[12px] bg-white/90 backdrop-blur-md border border-slate-200/85 text-[#1E293B] font-medium text-[14px] flex items-center justify-center gap-2 transition-all duration-200;
+    box-shadow:
+      0 4px 12px -4px rgba(15, 23, 42, 0.05),
+      inset 0 1px 0 rgba(255, 255, 255, 0.98);
   }
   .admin-wrapper .clean-3d-button:hover {
-    @apply -translate-y-0.5 bg-white text-indigo-700;
-    box-shadow: 
-      0 8px 20px -4px rgba(0,0,0,0.06),
-      inset 0 1px 2px 0 rgba(255,255,255,1);
+    @apply -translate-y-0.5 bg-white text-[#1E293B] border-pink-200/90;
+    box-shadow:
+      0 8px 20px -6px rgba(15, 23, 42, 0.08),
+      0 2px 8px -2px rgba(244, 114, 182, 0.12),
+      inset 0 1px 0 rgba(255, 255, 255, 1);
   }
   .admin-wrapper .clean-3d-button:active {
-    @apply translate-y-0 scale-[0.98] bg-white/60;
-    box-shadow: 
-      inset 0 2px 4px rgba(0, 0, 0, 0.05);
+    @apply translate-y-0 scale-[0.98] bg-white/80;
+    box-shadow:
+      inset 0 2px 4px rgba(15, 23, 42, 0.05);
   }
 
 
@@ -943,43 +945,88 @@ body {
 }
 
 /* ==========================================================================
-   CLEAN LUXURY DESIGN SYSTEM (ADMIN) - CLEAN THEME
+   ETAPA 85 — ADMIN LIQUID GLASS & GLASSMORPHISM DESIGN SYSTEM (SCOPED)
+   Fundo geral branco (#FFFFFF), vidro translúcido, reflexos suaves em rosa,
+   lilás e azul-bebê, tipografia Poppins e preservação total do site público.
    ========================================================================== */
-:root:has(.admin-wrapper) {
-  --admin-bg-primary: #F8FAFC; /* Clean, crisp Slate-50 */
-  --admin-glass-bg: rgba(255, 255, 255, 0.92);
-  --admin-glass-border: #E2E8F0;
-  --admin-glass-blur: blur(16px);
-  --admin-text-primary: #0F172A; /* Slate-900 maximum readability */
-  --admin-text-light: #FFFFFF;
+:root:has(.admin-wrapper),
+:root:has(.admin-login-wrapper) {
+  --admin-bg-primary: #FFFFFF;
+  --admin-surface-glass: rgba(255, 255, 255, 0.84);
+  --admin-surface-glass-strong: rgba(255, 255, 255, 0.94);
+  --admin-surface-glass-subtle: rgba(248, 250, 252, 0.72);
+  --admin-glass-border: rgba(226, 232, 240, 0.85);
+  --admin-glass-border-lit: rgba(255, 255, 255, 0.96);
+  --admin-reflection-pink: rgba(244, 114, 182, 0.14);
+  --admin-reflection-lilac: rgba(192, 132, 252, 0.13);
+  --admin-reflection-sky: rgba(125, 211, 252, 0.15);
+  --admin-glass-blur: blur(14px);
+  --admin-text-primary: #1E293B;
+  --admin-text-secondary: #64748B;
+  --admin-text-muted: #94A3B8;
+  --admin-accent-rose: #DB2777;
+  --admin-accent-lilac: #8B5CF6;
+  --admin-accent-sky: #0284C7;
+  --admin-radius-card: 16px;
+  --admin-radius-control: 12px;
+  --admin-control-height: 42px;
+  --admin-shadow-soft:
+    0 8px 28px -10px rgba(15, 23, 42, 0.06),
+    0 2px 8px -2px rgba(15, 23, 42, 0.03),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96);
+  --admin-shadow-elevated:
+    0 14px 36px -12px rgba(15, 23, 42, 0.09),
+    0 4px 14px -4px rgba(244, 114, 182, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+  --admin-shadow-control:
+    0 2px 8px -2px rgba(15, 23, 42, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
 }
 
-.admin-wrapper {
+html:has(.admin-wrapper),
+body:has(.admin-wrapper),
+html:has(.admin-login-wrapper),
+body:has(.admin-login-wrapper) {
+  background-color: #FFFFFF !important;
+  color: #1E293B !important;
+}
+
+.admin-wrapper,
+.admin-login-wrapper {
   background-color: var(--admin-bg-primary) !important;
+  background-image: none !important;
   color: var(--admin-text-primary) !important;
-  background-image: 
-    radial-gradient(circle at 12% 15%, rgba(244, 114, 182, 0.05), transparent 35%),
-    radial-gradient(circle at 88% 85%, rgba(203, 213, 225, 0.35), transparent 40%) !important;
-  font-family: "Poppins", sans-serif !important;
+  font-family: "Poppins", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
   min-height: 100dvh;
+  font-size: 14px;
+  line-height: 1.5;
 }
 
-.admin-wrapper * {
-  font-family: "Poppins", sans-serif;
+.admin-wrapper *,
+.admin-login-wrapper * {
+  font-family: "Poppins", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
-/* Icons line width */
-.admin-wrapper svg.lucide {
-  stroke-width: 1.5 !important;
+/* Linear Lucide Icons */
+.admin-wrapper svg.lucide,
+.admin-login-wrapper svg.lucide {
+  stroke-width: 1.6;
 }
 
-/* Layout transparent backgrounds where appropriate */
+/* Pure white / transparent structural layout backgrounds (no colored blobs or heavy gradients) */
 .admin-wrapper main,
+.admin-wrapper .admin-main-stage {
+  background-color: #FFFFFF !important;
+  background-image: none !important;
+}
+
 .admin-wrapper .bg-slate-50,
 .admin-wrapper .bg-gray-50,
-.admin-wrapper .bg-[#F9F9F9],
-.admin-wrapper .bg-[#FDF8F5] {
-  background-color: transparent !important;
+.admin-wrapper .bg-\[\#F9F9F9\],
+.admin-wrapper .bg-\[\#FDF8F5\],
+.admin-wrapper .bg-\[\#FAF8F5\],
+.admin-wrapper .bg-\[\#F5F5F7\] {
+  background-color: rgba(248, 250, 252, 0.68) !important;
 }
 
 @media screen {
@@ -994,56 +1041,325 @@ body {
   }
 }
 
-/* Clean Cards, Modals, Panels */
+/* ==========================================================================
+   LIQUID GLASS SURFACES & DISCREET 3D DEPTH
+   ========================================================================== */
+.admin-glass-surface,
 .admin-wrapper .bg-white,
 .admin-wrapper .clean-3d-card,
 .admin-wrapper [role="dialog"],
-.admin-wrapper .modal-content,
-.admin-wrapper .bg-slate-100,
-.admin-wrapper .bg-gray-100 {
-  background-color: var(--admin-glass-bg) !important;
-  backdrop-filter: var(--admin-glass-blur) !important;
-  -webkit-backdrop-filter: var(--admin-glass-blur) !important;
+.admin-wrapper .modal-content {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.94) 0%,
+    rgba(255, 255, 255, 0.84) 60%,
+    rgba(252, 250, 255, 0.88) 100%
+  ) !important;
+  backdrop-filter: var(--admin-glass-blur);
+  -webkit-backdrop-filter: var(--admin-glass-blur);
   border: 1px solid var(--admin-glass-border) !important;
-  border-radius: 20px !important;
-  box-shadow: 
-    0 4px 20px -2px rgba(15, 23, 42, 0.04),
-    0 1px 3px 0 rgba(15, 23, 42, 0.02) !important;
-  color: var(--admin-text-primary) !important;
-  transition: all 0.25s ease !important;
+  border-radius: var(--admin-radius-card);
+  box-shadow:
+    0 8px 28px -10px rgba(15, 23, 42, 0.06),
+    0 2px 8px -2px rgba(15, 23, 42, 0.03),
+    0 1px 0 0 rgba(255, 255, 255, 0.95) inset,
+    0 -1px 0 0 rgba(244, 114, 182, 0.06) inset !important;
+  color: var(--admin-text-primary);
+  transition: box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* High-Contrast Typography */
-.admin-wrapper h1, .admin-wrapper h2, .admin-wrapper h3, .admin-wrapper h4, .admin-wrapper h5, .admin-wrapper h6,
-.admin-wrapper .text-slate-900, .admin-wrapper .text-gray-900, .admin-wrapper .text-[#1C1C1E], .admin-wrapper .text-[#1F1F1F],
-.admin-wrapper .text-slate-800, .admin-wrapper .text-gray-800 {
-  color: #0F172A !important;
-  font-weight: 700 !important;
-  text-shadow: none !important;
+.admin-wrapper .clean-3d-card:hover {
+  border-color: rgba(244, 114, 182, 0.24) !important;
+  box-shadow:
+    0 14px 34px -12px rgba(15, 23, 42, 0.08),
+    0 4px 14px -4px rgba(192, 132, 252, 0.12),
+    0 1px 0 0 rgba(255, 255, 255, 1) inset !important;
 }
 
-.admin-wrapper .text-slate-700, .admin-wrapper .text-gray-700, .admin-wrapper .text-slate-600, .admin-wrapper .text-gray-600 {
-  color: #334155 !important; /* Slate-700, crisp */
+.admin-glass-elevated {
+  box-shadow: var(--admin-shadow-elevated) !important;
+  border-color: rgba(226, 232, 240, 0.92) !important;
 }
 
-.admin-wrapper .text-slate-500, .admin-wrapper .text-gray-500, .admin-wrapper .text-[#8E8E93] {
-  color: #64748B !important; /* Slate-500, clear, passes WCAG */
+.admin-glass-tint-rose {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.95) 0%,
+    rgba(253, 242, 248, 0.72) 100%
+  ) !important;
+  border-color: rgba(244, 114, 182, 0.24) !important;
 }
 
-.admin-wrapper .text-slate-400, .admin-wrapper .text-gray-400, .admin-wrapper .text-[#AEAEB2] {
-  color: #94A3B8 !important; /* Slate-400 */
+.admin-glass-tint-lilac {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.95) 0%,
+    rgba(245, 243, 255, 0.75) 100%
+  ) !important;
+  border-color: rgba(192, 132, 252, 0.26) !important;
 }
 
-/* Standard Buttons - Crisp and readable with dark text */
-.admin-wrapper button {
-  background-color: #FFFFFF !important;
-  border: 1px solid #E2E8F0 !important;
-  border-radius: 14px !important;
+.admin-glass-tint-sky {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.95) 0%,
+    rgba(240, 249, 255, 0.78) 100%
+  ) !important;
+  border-color: rgba(125, 211, 252, 0.3) !important;
+}
+
+/* Discreet 3D glass icon container */
+.admin-icon-orb {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.98) 0%,
+    rgba(253, 242, 248, 0.78) 48%,
+    rgba(240, 249, 255, 0.82) 100%
+  );
+  border: 1px solid rgba(226, 232, 240, 0.85);
+  box-shadow:
+    0 6px 16px -6px rgba(15, 23, 42, 0.08),
+    0 2px 6px -2px rgba(244, 114, 182, 0.12),
+    inset 0 1px 1px rgba(255, 255, 255, 1);
+}
+
+/* Sidebar & Top Bar Liquid Glass */
+.admin-sidebar-glass {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.96) 0%,
+    rgba(255, 255, 255, 0.90) 65%,
+    rgba(253, 248, 252, 0.92) 100%
+  ) !important;
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border-right: 1px solid rgba(226, 232, 240, 0.85) !important;
+  box-shadow:
+    6px 0 28px -12px rgba(15, 23, 42, 0.05),
+    inset -1px 0 0 rgba(255, 255, 255, 0.9) !important;
+  border-radius: 0 !important;
+}
+
+.admin-topbar-glass {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.94) 0%,
+    rgba(255, 255, 255, 0.88) 50%,
+    rgba(248, 250, 255, 0.92) 100%
+  ) !important;
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  border-bottom: 1px solid rgba(226, 232, 240, 0.85) !important;
+  box-shadow:
+    0 4px 20px -10px rgba(15, 23, 42, 0.05),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.9) !important;
+  border-radius: 0 !important;
+}
+
+/* ==========================================================================
+   TYPOGRAPHY HIERARCHY & NATURAL CASE
+   - Page title: 24px semibold
+   - Section title: 16px semibold
+   - Body & buttons: 14px
+   - Helper text: 12px
+   - Inputs: 16px
+   ========================================================================== */
+.admin-wrapper h1 {
   color: #1E293B !important;
   font-weight: 600 !important;
+  font-size: 24px;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  text-transform: none !important;
   text-shadow: none !important;
-  box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.04) !important;
-  transition: all 0.2s ease !important;
+}
+
+.admin-wrapper h2,
+.admin-wrapper h3 {
+  color: #1E293B !important;
+  font-weight: 600 !important;
+  font-size: 16px;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  text-transform: none !important;
+  text-shadow: none !important;
+}
+
+.admin-wrapper h4,
+.admin-wrapper h5,
+.admin-wrapper h6 {
+  color: #1E293B !important;
+  font-weight: 600 !important;
+  text-transform: none !important;
+  text-shadow: none !important;
+}
+
+.admin-wrapper .text-slate-900,
+.admin-wrapper .text-gray-900,
+.admin-wrapper .text-\[\#1C1C1E\],
+.admin-wrapper .text-\[\#1F1F1F\],
+.admin-wrapper .text-\[\#0F2C59\],
+.admin-wrapper .text-\[\#1B2537\],
+.admin-wrapper .text-slate-800,
+.admin-wrapper .text-gray-800 {
+  color: #1E293B !important;
+}
+
+.admin-wrapper .text-slate-700,
+.admin-wrapper .text-gray-700,
+.admin-wrapper .text-slate-600,
+.admin-wrapper .text-gray-600 {
+  color: #334155 !important;
+}
+
+.admin-wrapper .text-slate-500,
+.admin-wrapper .text-gray-500,
+.admin-wrapper .text-\[\#8E8E93\],
+.admin-wrapper .text-\[\#A88334\],
+.admin-wrapper .text-slate-400,
+.admin-wrapper .text-gray-400,
+.admin-wrapper .text-\[\#AEAEB2\] {
+  color: #64748B !important;
+}
+
+/* Remove excessive ALL-CAPS shouting across Admin controls, labels & headers */
+.admin-wrapper label,
+.admin-wrapper button,
+.admin-wrapper th,
+.admin-wrapper nav span,
+.admin-wrapper p.uppercase,
+.admin-wrapper span.uppercase {
+  text-transform: none !important;
+  letter-spacing: normal !important;
+}
+
+/* Tabular numbers for financial & metric alignment */
+.admin-wrapper table td,
+.admin-wrapper .tabular-nums {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+/* ==========================================================================
+   SIDEBAR NAVIGATION ITEMS (Liquid Glass active state + subtle pink glow)
+   ========================================================================== */
+.admin-wrapper aside button.admin-nav-item,
+.admin-wrapper aside button.inactive-tab-btn {
+  background: transparent !important;
+  border: 1px solid transparent !important;
+  border-radius: 12px !important;
+  min-height: 40px;
+  color: #475569 !important;
+  font-size: 14px !important;
+  font-weight: 500 !important;
+  box-shadow: none !important;
+  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+.admin-wrapper aside button.admin-nav-item:hover,
+.admin-wrapper aside button.inactive-tab-btn:hover {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.94) 0%,
+    rgba(253, 242, 248, 0.55) 60%,
+    rgba(240, 249, 255, 0.55) 100%
+  ) !important;
+  border-color: rgba(226, 232, 240, 0.85) !important;
+  color: #1E293B !important;
+  transform: none !important;
+  box-shadow: 0 3px 10px -4px rgba(15, 23, 42, 0.06) !important;
+}
+
+.admin-wrapper aside button.admin-nav-active,
+.admin-wrapper aside button.active-tab-btn,
+.admin-wrapper button.active-tab-btn {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.98) 0%,
+    rgba(253, 242, 248, 0.92) 56%,
+    rgba(245, 243, 255, 0.86) 100%
+  ) !important;
+  border: 1px solid rgba(244, 114, 182, 0.36) !important;
+  border-radius: 12px !important;
+  min-height: 40px;
+  color: #1E293B !important;
+  font-size: 14px !important;
+  font-weight: 600 !important;
+  box-shadow:
+    0 8px 20px -8px rgba(236, 72, 153, 0.22),
+    0 2px 6px -2px rgba(15, 23, 42, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 1) !important;
+}
+
+.admin-wrapper aside button.admin-nav-active span,
+.admin-wrapper aside button.active-tab-btn span,
+.admin-wrapper button.active-tab-btn span {
+  color: #1E293B !important;
+}
+
+.admin-wrapper aside button.admin-nav-active svg,
+.admin-wrapper aside button.active-tab-btn svg,
+.admin-wrapper button.active-tab-btn svg {
+  color: #DB2777 !important;
+  stroke: #DB2777 !important;
+}
+
+/* Unboxed sidebar category trigger */
+.admin-wrapper aside button.admin-nav-group {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  border-radius: 10px !important;
+  min-height: 32px !important;
+  color: #64748B !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+
+.admin-wrapper aside button.admin-nav-group:hover {
+  background: rgba(248, 250, 252, 0.85) !important;
+  color: #1E293B !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+/* Sidebar logout button */
+.admin-wrapper aside button.admin-nav-logout {
+  background: rgba(255, 255, 255, 0.72) !important;
+  border: 1px solid rgba(226, 232, 240, 0.85) !important;
+  border-radius: 12px !important;
+  min-height: 40px !important;
+  color: #64748B !important;
+  font-size: 14px !important;
+  font-weight: 500 !important;
+  box-shadow: var(--admin-shadow-control) !important;
+}
+
+.admin-wrapper aside button.admin-nav-logout:hover {
+  background: rgba(255, 241, 242, 0.85) !important;
+  border-color: rgba(251, 113, 133, 0.35) !important;
+  color: #BE123C !important;
+  transform: none !important;
+}
+
+/* ==========================================================================
+   STANDARDIZED BUTTONS (40–44px height, 12px radius, Liquid Glass depth)
+   ========================================================================== */
+.admin-wrapper button:not(.admin-switch-track):not(.admin-btn-compact) {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.96) 0%,
+    rgba(248, 250, 252, 0.90) 100%
+  ) !important;
+  border: 1px solid rgba(226, 232, 240, 0.9) !important;
+  border-radius: var(--admin-radius-control) !important;
+  color: #1E293B !important;
+  font-size: 14px;
+  font-weight: 500 !important;
+  text-shadow: none !important;
+  box-shadow: var(--admin-shadow-control) !important;
+  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1) !important;
 }
 
 .admin-wrapper button span,
@@ -1051,103 +1367,214 @@ body {
   color: inherit !important;
 }
 
-.admin-wrapper button:hover:not(:disabled) {
-  background-color: #F8FAFC !important;
-  border-color: #CBD5E1 !important;
+.admin-wrapper button:not(.admin-switch-track):not(.admin-btn-compact):hover:not(:disabled) {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 1) 0%,
+    rgba(253, 242, 248, 0.55) 60%,
+    rgba(240, 249, 255, 0.55) 100%
+  ) !important;
+  border-color: rgba(203, 213, 225, 0.95) !important;
   color: #0F172A !important;
   transform: translateY(-1px) !important;
-  box-shadow: 0 4px 8px -1px rgba(0, 0, 0, 0.06) !important;
+  box-shadow:
+    0 6px 16px -6px rgba(15, 23, 42, 0.08),
+    0 2px 6px -2px rgba(244, 114, 182, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 1) !important;
 }
 
-.admin-wrapper button:active:not(:disabled) {
-  transform: translateY(0px) scale(0.99) !important;
+.admin-wrapper button:not(.admin-switch-track):active:not(:disabled) {
+  transform: translateY(0) scale(0.99) !important;
 }
 
-/* Active Tab in Sidebar */
-.admin-wrapper aside button.active-tab-btn,
-.admin-wrapper button.active-tab-btn {
-  background: linear-gradient(135deg, #F472B6 0%, #EC4899 50%, #DB2777 100%) !important;
-  border: 1px solid rgba(255, 255, 255, 0.3) !important;
+/* Primary CTA Buttons (Design System + Legacy Primary Variants) */
+.admin-wrapper button.admin-btn-primary,
+.admin-login-wrapper button.admin-btn-primary,
+.admin-wrapper button.bg-\[\#1C1C1E\],
+.admin-wrapper button.bg-slate-900,
+.admin-wrapper button.bg-black,
+.admin-wrapper button.bg-\[\#0F2C59\],
+.admin-wrapper button.bg-pink-600,
+.admin-wrapper button.bg-pink-500,
+.admin-wrapper button.bg-indigo-600,
+.admin-wrapper button.bg-blue-600 {
+  background: linear-gradient(
+    135deg,
+    #1E293B 0%,
+    #334155 100%
+  ) !important;
+  border: 1px solid rgba(30, 41, 59, 0.9) !important;
   color: #FFFFFF !important;
-  box-shadow: 0 4px 14px rgba(219, 39, 119, 0.28) !important;
+  box-shadow:
+    0 8px 20px -8px rgba(15, 23, 42, 0.32),
+    0 2px 8px -2px rgba(244, 114, 182, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18) !important;
 }
 
-.admin-wrapper aside button.active-tab-btn span,
-.admin-wrapper button.active-tab-btn span {
+.admin-wrapper button.admin-btn-primary:hover:not(:disabled),
+.admin-login-wrapper button.admin-btn-primary:hover:not(:disabled),
+.admin-wrapper button.bg-\[\#1C1C1E\]:hover:not(:disabled),
+.admin-wrapper button.bg-slate-900:hover:not(:disabled),
+.admin-wrapper button.bg-black:hover:not(:disabled),
+.admin-wrapper button.bg-\[\#0F2C59\]:hover:not(:disabled),
+.admin-wrapper button.bg-pink-600:hover:not(:disabled),
+.admin-wrapper button.bg-pink-500:hover:not(:disabled),
+.admin-wrapper button.bg-indigo-600:hover:not(:disabled),
+.admin-wrapper button.bg-blue-600:hover:not(:disabled) {
+  background: linear-gradient(
+    135deg,
+    #0F172A 0%,
+    #1E293B 100%
+  ) !important;
+  color: #FFFFFF !important;
+  box-shadow:
+    0 10px 24px -8px rgba(15, 23, 42, 0.38),
+    0 4px 12px -4px rgba(192, 132, 252, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24) !important;
+}
+
+.admin-wrapper button.admin-btn-primary svg,
+.admin-wrapper button.bg-\[\#1C1C1E\] svg,
+.admin-wrapper button.bg-slate-900 svg,
+.admin-wrapper button.bg-black svg,
+.admin-wrapper button.bg-\[\#0F2C59\] svg,
+.admin-wrapper button.bg-pink-600 svg,
+.admin-wrapper button.bg-pink-500 svg,
+.admin-wrapper button.bg-indigo-600 svg,
+.admin-wrapper button.bg-blue-600 svg {
   color: #FFFFFF !important;
 }
 
-.admin-wrapper aside button.active-tab-btn svg,
-.admin-wrapper button.active-tab-btn svg {
+/* Semantic Success / WhatsApp Buttons */
+.admin-wrapper button.bg-emerald-600,
+.admin-wrapper button.bg-emerald-500,
+.admin-wrapper button.bg-green-600,
+.admin-wrapper button.bg-green-500 {
+  background: linear-gradient(135deg, #16A34A 0%, #15803D 100%) !important;
+  border: 1px solid rgba(22, 163, 74, 0.85) !important;
   color: #FFFFFF !important;
-  stroke: #FFFFFF !important;
+  box-shadow: 0 6px 16px -6px rgba(22, 163, 74, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.2) !important;
 }
 
-/* Inactive Sidebar Buttons */
-.admin-wrapper aside button.inactive-tab-btn {
-  background-color: transparent !important;
-  border-color: transparent !important;
-  color: #475569 !important;
+/* Semantic Danger / Delete Buttons */
+.admin-wrapper button.admin-btn-danger,
+.admin-wrapper button.bg-rose-600,
+.admin-wrapper button.bg-red-600,
+.admin-wrapper button.bg-red-500 {
+  background: linear-gradient(135deg, #E11D48 0%, #BE123C 100%) !important;
+  border: 1px solid rgba(225, 29, 72, 0.85) !important;
+  color: #FFFFFF !important;
+  box-shadow: 0 6px 16px -6px rgba(225, 29, 72, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.2) !important;
+}
+
+/* Ghost & Compact Controls (tabs, close icons, subtle triggers) */
+.admin-wrapper button.admin-btn-ghost {
+  background: transparent !important;
+  border: 1px solid transparent !important;
+  box-shadow: none !important;
+  color: #64748B !important;
+}
+
+.admin-wrapper button.admin-btn-ghost:hover:not(:disabled) {
+  background: rgba(248, 250, 252, 0.92) !important;
+  border-color: rgba(226, 232, 240, 0.8) !important;
+  color: #1E293B !important;
+  transform: none !important;
   box-shadow: none !important;
 }
 
-.admin-wrapper aside button.inactive-tab-btn:hover {
-  background-color: rgba(255, 255, 255, 0.8) !important;
-  color: #DB2777 !important;
+/* Segmented Tabs Rail */
+.admin-tabs-rail {
+  background: rgba(248, 250, 252, 0.85);
+  border: 1px solid rgba(226, 232, 240, 0.85);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.03);
 }
 
-/* Active Dark Filter Pills */
-.admin-wrapper button.bg-\[\#1C1C1E\],
-.admin-wrapper button.bg-slate-900,
-.admin-wrapper button.bg-black {
-  background-color: #0F172A !important;
-  color: #FFFFFF !important;
-  border-color: #0F172A !important;
-  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.2) !important;
+.admin-wrapper button.admin-tab-item-active {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.98) 0%,
+    rgba(253, 242, 248, 0.88) 100%
+  ) !important;
+  border: 1px solid rgba(244, 114, 182, 0.32) !important;
+  color: #1E293B !important;
+  box-shadow: 0 4px 12px -4px rgba(236, 72, 153, 0.18), inset 0 1px 0 rgba(255, 255, 255, 1) !important;
 }
 
-.admin-wrapper button.bg-\[\#1C1C1E\] span,
-.admin-wrapper button.bg-slate-900 span {
-  color: #FFFFFF !important;
+.admin-wrapper button.admin-tab-item-idle {
+  background: transparent !important;
+  border: 1px solid transparent !important;
+  box-shadow: none !important;
 }
 
-/* Primary Action Buttons */
-.admin-wrapper button.bg-pink-600,
-.admin-wrapper button.bg-pink-500 {
-  background-color: #EC4899 !important;
-  color: #FFFFFF !important;
-  border-color: #EC4899 !important;
+/* Checkbox & Switch */
+.admin-check-active {
+  background: linear-gradient(135deg, #EC4899 0%, #A855F7 100%);
+  border-color: rgba(236, 72, 153, 0.65);
+  box-shadow: 0 4px 10px -3px rgba(236, 72, 153, 0.35);
 }
 
-.admin-wrapper button.bg-pink-600 span,
-.admin-wrapper button.bg-pink-500 span {
-  color: #FFFFFF !important;
+.admin-switch-checked {
+  background: linear-gradient(135deg, #F472B6 0%, #C084FC 100%) !important;
+  border-color: rgba(236, 72, 153, 0.35) !important;
 }
 
-/* Clean Inputs, Selects, Textareas */
-.admin-wrapper input,
+.admin-switch-unchecked {
+  background: rgba(226, 232, 240, 0.85) !important;
+  border-color: rgba(203, 213, 225, 0.9) !important;
+}
+
+/* ==========================================================================
+   FORM CONTROLS (16px font, 42px height, 12px radius, translucent glass)
+   ========================================================================== */
+.admin-field-control,
+.admin-wrapper input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
 .admin-wrapper textarea,
 .admin-wrapper select,
 .admin-wrapper [role="combobox"],
-[role="dialog"] input,
-[role="dialog"] textarea,
-[role="dialog"] select {
-  background-color: #FFFFFF !important;
-  border: 1px solid #CBD5E1 !important;
-  border-radius: 12px !important;
-  color: #0F172A !important;
-  font-weight: 500 !important;
-  box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.03) !important;
-  backdrop-filter: none !important;
-  transition: all 0.2s ease !important;
+.admin-wrapper [role="dialog"] input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+.admin-wrapper [role="dialog"] textarea,
+.admin-wrapper [role="dialog"] select {
+  background: rgba(255, 255, 255, 0.92) !important;
+  border: 1px solid rgba(203, 213, 225, 0.85) !important;
+  border-radius: var(--admin-radius-control) !important;
+  color: #1E293B !important;
+  font-size: 16px;
+  font-weight: 400 !important;
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.03),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9) !important;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease !important;
 }
 
-.admin-wrapper input:focus,
+.admin-wrapper input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
+.admin-wrapper select {
+  min-height: 40px;
+}
+
+.admin-wrapper input.admin-search-input {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  min-height: 38px !important;
+  border-radius: 0 !important;
+  font-size: 14px !important;
+}
+
+.admin-wrapper input.admin-search-input:focus {
+  box-shadow: none !important;
+  border: none !important;
+}
+
+.admin-field-control:focus,
+.admin-wrapper input:not([type="checkbox"]):not([type="radio"]):focus,
 .admin-wrapper textarea:focus,
 .admin-wrapper select:focus {
   background-color: #FFFFFF !important;
-  border-color: #EC4899 !important;
-  box-shadow: 0 0 0 3px rgba(236, 72, 153, 0.15) !important;
+  border-color: rgba(244, 114, 182, 0.65) !important;
+  box-shadow:
+    0 0 0 3px rgba(244, 114, 182, 0.14),
+    0 2px 8px -2px rgba(192, 132, 252, 0.12) !important;
   outline: none !important;
 }
 
@@ -1157,55 +1584,87 @@ body {
   font-weight: 400 !important;
 }
 
-/* Clean Tables */
+.admin-wrapper input[type="checkbox"],
+.admin-wrapper input[type="radio"] {
+  accent-color: #DB2777;
+}
+
+/* Glass Search Pill Wrapper */
+.admin-glass-search {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.92) 0%,
+    rgba(248, 250, 252, 0.84) 100%
+  );
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  border-radius: 12px;
+  box-shadow:
+    0 2px 10px -4px rgba(15, 23, 42, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.admin-glass-search:focus-within {
+  background: #FFFFFF;
+  border-color: rgba(244, 114, 182, 0.55);
+  box-shadow:
+    0 0 0 3px rgba(244, 114, 182, 0.13),
+    0 6px 18px -6px rgba(125, 211, 252, 0.16);
+}
+
+/* ==========================================================================
+   TABLES (Clean Glass Table Styling)
+   ========================================================================== */
 .admin-wrapper table {
   border-collapse: separate !important;
-  border-spacing: 0 6px !important;
+  border-spacing: 0 4px !important;
 }
 
 .admin-wrapper table thead tr th {
-  background-color: #F8FAFC !important;
+  background-color: rgba(248, 250, 252, 0.85) !important;
   color: #64748B !important;
-  font-weight: 700 !important;
-  border-bottom: 1px solid #E2E8F0 !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  border-bottom: 1px solid rgba(226, 232, 240, 0.85) !important;
 }
 
 .admin-wrapper table tbody tr td {
-  background-color: #FFFFFF !important;
-  border-top: 1px solid #F1F5F9 !important;
-  border-bottom: 1px solid #E2E8F0 !important;
-  color: #0F172A !important;
+  background-color: rgba(255, 255, 255, 0.88) !important;
+  border-top: 1px solid rgba(241, 245, 249, 0.9) !important;
+  border-bottom: 1px solid rgba(226, 232, 240, 0.72) !important;
+  color: #1E293B !important;
+  font-size: 14px;
 }
 
 .admin-wrapper table tbody tr td:first-child {
-  border-left: 1px solid #E2E8F0 !important;
+  border-left: 1px solid rgba(226, 232, 240, 0.72) !important;
   border-top-left-radius: 12px !important;
   border-bottom-left-radius: 12px !important;
 }
 
 .admin-wrapper table tbody tr td:last-child {
-  border-right: 1px solid #E2E8F0 !important;
+  border-right: 1px solid rgba(226, 232, 240, 0.72) !important;
   border-top-right-radius: 12px !important;
   border-bottom-right-radius: 12px !important;
 }
 
 .admin-wrapper table tbody tr:hover td {
-  background-color: #F8FAFC !important;
+  background-color: rgba(253, 242, 248, 0.34) !important;
 }
 
-/* Clean Badges */
+/* Subtle Badges */
 .admin-wrapper .rounded-full.px-2.py-1,
 .admin-wrapper .rounded-full.px-3.py-1 {
-  background-color: #F1F5F9 !important;
-  border: 1px solid #E2E8F0 !important;
-  color: #334155 !important;
-  box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.02) !important;
+  background-color: rgba(248, 250, 252, 0.9) !important;
+  border: 1px solid rgba(226, 232, 240, 0.85) !important;
+  color: #475569 !important;
+  box-shadow: none !important;
 }
 
-/* Scrollbars */
+/* Scrollbars inside Admin */
 .admin-wrapper * {
   scrollbar-width: thin !important;
-  scrollbar-color: #CBD5E1 transparent !important;
+  scrollbar-color: rgba(203, 213, 225, 0.75) transparent !important;
 }
 
 .admin-wrapper *::-webkit-scrollbar {
@@ -1214,27 +1673,224 @@ body {
 }
 
 .admin-wrapper *::-webkit-scrollbar-thumb {
-  background-color: #CBD5E1 !important;
+  background-color: rgba(203, 213, 225, 0.75) !important;
   border-radius: 10px !important;
 }
 
 .admin-wrapper *::-webkit-scrollbar-thumb:hover {
-  background-color: #94A3B8 !important;
+  background-color: rgba(148, 163, 184, 0.85) !important;
 }
 
-/* Clean overrides for specific legacy utility classes */
-.admin-wrapper .bg-\[\#F5F5F7\] {
-  background-color: #F8FAFC !important;
-  color: #0F172A !important;
-}
-
+/* Legacy border harmonization */
 .admin-wrapper .border-\[\#E5E5EA\]\/50,
 .admin-wrapper .border-\[\#E5E5EA\]\/30,
-.admin-wrapper .border-\[\#E5E5EA\] {
-  border-color: #E2E8F0 !important;
+.admin-wrapper .border-\[\#E5E5EA\],
+.admin-wrapper .border-\[\#D4AF37\]\/25,
+.admin-wrapper .border-\[\#D4AF37\]\/20 {
+  border-color: rgba(226, 232, 240, 0.85) !important;
 }
 
-/* Prevent overlapping items in containers */
 .admin-wrapper .flex {
   max-width: 100%;
+}
+
+/* ==========================================================================
+   ETAPA 86 — DASHBOARD QUICK ACTION 3D MINI CARDS & CHECKLIST GLASS CONTROLS
+   ========================================================================== */
+.admin-wrapper button.admin-quick-card {
+  position: relative;
+  min-height: 68px !important;
+  height: 68px !important;
+  border-radius: 16px !important;
+  backdrop-filter: blur(14px) saturate(135%);
+  -webkit-backdrop-filter: blur(14px) saturate(135%);
+  border: 1px solid rgba(226, 232, 240, 0.86) !important;
+  box-shadow:
+    0 8px 22px -12px rgba(15, 23, 42, 0.08),
+    0 2px 6px -2px rgba(15, 23, 42, 0.03),
+    inset 0 1px 0 rgba(255, 255, 255, 0.98) !important;
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.2s ease !important;
+}
+
+@media (min-width: 1024px) {
+  .admin-wrapper button.admin-quick-card {
+    height: 72px !important;
+  }
+}
+
+/* Novo pedido — reflexo rosa */
+.admin-wrapper button.admin-quick-card-rose {
+  background: linear-gradient(
+    130deg,
+    rgba(255, 255, 255, 0.96) 0%,
+    rgba(255, 255, 255, 0.88) 48%,
+    rgba(244, 114, 182, 0.16) 100%
+  ) !important;
+  border-color: rgba(244, 114, 182, 0.28) !important;
+}
+
+.admin-wrapper button.admin-quick-card-rose:hover:not(:disabled) {
+  transform: translateY(-2px) !important;
+  border-color: rgba(244, 114, 182, 0.50) !important;
+  box-shadow:
+    0 14px 28px -12px rgba(219, 39, 119, 0.20),
+    0 4px 12px -4px rgba(15, 23, 42, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 1) !important;
+}
+
+/* Novo cliente — reflexo lilás */
+.admin-wrapper button.admin-quick-card-lilac {
+  background: linear-gradient(
+    130deg,
+    rgba(255, 255, 255, 0.96) 0%,
+    rgba(255, 255, 255, 0.88) 48%,
+    rgba(192, 132, 252, 0.16) 100%
+  ) !important;
+  border-color: rgba(192, 132, 252, 0.30) !important;
+}
+
+.admin-wrapper button.admin-quick-card-lilac:hover:not(:disabled) {
+  transform: translateY(-2px) !important;
+  border-color: rgba(192, 132, 252, 0.52) !important;
+  box-shadow:
+    0 14px 28px -12px rgba(139, 92, 246, 0.20),
+    0 4px 12px -4px rgba(15, 23, 42, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 1) !important;
+}
+
+/* Novo insumo — reflexo rosa bebê */
+.admin-wrapper button.admin-quick-card-babypink {
+  background: linear-gradient(
+    130deg,
+    rgba(255, 255, 255, 0.96) 0%,
+    rgba(255, 255, 255, 0.88) 48%,
+    rgba(251, 182, 206, 0.24) 100%
+  ) !important;
+  border-color: rgba(249, 168, 212, 0.36) !important;
+}
+
+.admin-wrapper button.admin-quick-card-babypink:hover:not(:disabled) {
+  transform: translateY(-2px) !important;
+  border-color: rgba(244, 114, 182, 0.48) !important;
+  box-shadow:
+    0 14px 28px -12px rgba(244, 114, 182, 0.22),
+    0 4px 12px -4px rgba(15, 23, 42, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 1) !important;
+}
+
+/* Nova compra — reflexo azul bebê */
+.admin-wrapper button.admin-quick-card-sky {
+  background: linear-gradient(
+    130deg,
+    rgba(255, 255, 255, 0.96) 0%,
+    rgba(255, 255, 255, 0.88) 48%,
+    rgba(125, 211, 252, 0.20) 100%
+  ) !important;
+  border-color: rgba(125, 211, 252, 0.36) !important;
+}
+
+.admin-wrapper button.admin-quick-card-sky:hover:not(:disabled) {
+  transform: translateY(-2px) !important;
+  border-color: rgba(56, 189, 248, 0.52) !important;
+  box-shadow:
+    0 14px 28px -12px rgba(2, 132, 199, 0.18),
+    0 4px 12px -4px rgba(15, 23, 42, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 1) !important;
+}
+
+.admin-wrapper button.admin-quick-card:active:not(:disabled) {
+  transform: translateY(0) scale(0.99) !important;
+}
+
+/* Pink Glass + Button for Daily Checklist */
+.admin-wrapper button.admin-btn-pink-glass {
+  background: linear-gradient(
+    145deg,
+    rgba(244, 114, 182, 0.92) 0%,
+    rgba(236, 72, 153, 0.92) 55%,
+    rgba(192, 132, 252, 0.88) 100%
+  ) !important;
+  border: 1px solid rgba(255, 255, 255, 0.65) !important;
+  color: #FFFFFF !important;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow:
+    0 8px 18px -6px rgba(236, 72, 153, 0.40),
+    0 2px 6px -2px rgba(192, 132, 252, 0.24),
+    inset 0 1px 1px rgba(255, 255, 255, 0.58) !important;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease !important;
+}
+
+.admin-wrapper button.admin-btn-pink-glass:hover:not(:disabled) {
+  transform: translateY(-1px) !important;
+  filter: brightness(1.03);
+  box-shadow:
+    0 12px 22px -6px rgba(236, 72, 153, 0.48),
+    0 4px 10px -2px rgba(192, 132, 252, 0.28),
+    inset 0 1px 1px rgba(255, 255, 255, 0.72) !important;
+}
+
+.admin-wrapper button.admin-btn-pink-glass:active:not(:disabled) {
+  transform: translateY(0) scale(0.97) !important;
+}
+
+.admin-wrapper button.admin-btn-pink-glass svg {
+  color: #FFFFFF !important;
+}
+
+/* Compact Checklist Item Toggle Button */
+.admin-wrapper button.admin-checklist-toggle {
+  min-height: 22px !important;
+  height: 22px !important;
+  width: 22px !important;
+  padding: 0 !important;
+  border-radius: 7px !important;
+  box-shadow: none !important;
+}
+
+.admin-wrapper button.admin-checklist-toggle-checked {
+  background: linear-gradient(135deg, #EC4899 0%, #C084FC 100%) !important;
+  border: 1px solid rgba(236, 72, 153, 0.55) !important;
+  color: #FFFFFF !important;
+}
+
+.admin-wrapper button.admin-checklist-toggle-checked svg {
+  color: #FFFFFF !important;
+}
+
+.admin-wrapper button.admin-checklist-toggle-idle {
+  background: rgba(255, 255, 255, 0.92) !important;
+  border: 1px solid rgba(203, 213, 225, 0.95) !important;
+  color: transparent !important;
+}
+
+.admin-wrapper button.admin-checklist-toggle-idle:hover {
+  border-color: rgba(244, 114, 182, 0.75) !important;
+}
+
+/* Order Row Clickable Card inside Active Orders */
+.admin-wrapper button.admin-order-row {
+  background: rgba(255, 255, 255, 0.86) !important;
+  border: 1px solid rgba(226, 232, 240, 0.78) !important;
+  border-radius: 12px !important;
+  box-shadow: 0 2px 8px -4px rgba(15, 23, 42, 0.04) !important;
+  min-height: 54px !important;
+  transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease !important;
+}
+
+.admin-wrapper button.admin-order-row:hover {
+  background: rgba(255, 255, 255, 0.98) !important;
+  border-color: rgba(244, 114, 182, 0.34) !important;
+  box-shadow: 0 8px 18px -10px rgba(219, 39, 119, 0.16) !important;
+  transform: translateY(-1px) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-wrapper *,
+  .admin-login-wrapper * {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }

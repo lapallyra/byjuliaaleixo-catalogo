@@ -65,6 +65,7 @@ import {
   Zap,
   Shield,
   Link2,
+  Menu,
 } from "lucide-react";
 import { playSuccessSound } from "../utils/audio";
 import { useAuth } from "./AuthProvider";
@@ -525,7 +526,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#F5F5F7] flex flex-col items-center justify-center p-8">
+      <div className="min-h-screen bg-white flex flex-col items-center justify-center p-8 admin-wrapper">
         <TabLoader />
       </div>
     );
@@ -533,34 +534,33 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
 
   if (!isAdmin) {
     return (
-      <div className="min-h-screen bg-[#1C1C1E] flex flex-col items-center justify-center p-8 text-center">
-        <div className="w-20 h-20 bg-white/5 rounded-[2rem] flex items-center justify-center mb-6 border border-white/10 shadow-[0_0_20px_rgba(255,255,255,0.05)]">
-          <Box className="text-[#F5F5F7]" size={40} />
-        </div>
-        <h2 className="text-3xl font-medium text-white mb-4 tracking-tight">
-          Acesso Restrito
-        </h2>
-        <p className="text-[#8E8E93] mb-8 max-w-sm text-sm leading-relaxed">
-          Este painel é exclusivo para a administração. Faça login com as
-          credenciais autorizadas.
-        </p>
-        <div className="flex flex-col gap-4 w-full max-w-xs">
-          <button
-            onClick={() => import("../lib/firebase").then((m) => m.login())}
-            className="relative overflow-hidden bg-white/10 backdrop-blur-xl border border-white/20 text-white font-medium py-3.5 px-8 rounded-2xl hover:bg-white/20 transition-all shadow-[0_8px_30px_rgb(0,0,0,0.12)] hover:-translate-y-0.5"
-          >
-            <div className="absolute inset-0 bg-gradient-to-tr from-white/10 to-transparent" />
-            <div className="absolute inset-0 shadow-[inset_0_1px_2px_rgba(255,255,255,0.2)] rounded-2xl" />
-            <span className="relative z-10 flex items-center justify-center gap-2">
-               Acessar com Google
-            </span>
-          </button>
-          <button
-            onClick={onGoBack}
-            className="text-[#8E8E93] hover:text-white transition-colors text-xs font-medium mt-4"
-          >
-            ← Voltar ao Início
-          </button>
+      <div className="min-h-screen bg-white flex flex-col items-center justify-center p-6 text-center admin-login-wrapper">
+        <div className="admin-glass-surface admin-glass-elevated max-w-md w-full rounded-[16px] p-8 flex flex-col items-center">
+          <div className="admin-icon-orb w-14 h-14 rounded-[14px] flex items-center justify-center mb-5 text-[#1E293B]">
+            <Shield size={26} strokeWidth={1.6} />
+          </div>
+          <h1 className="text-[24px] font-semibold text-[#1E293B] mb-2">
+            Acesso restrito
+          </h1>
+          <p className="text-[14px] text-[#64748B] mb-7 max-w-sm leading-relaxed">
+            Este painel é exclusivo para a administração. Faça login com uma conta Google autorizada.
+          </p>
+          <div className="flex flex-col gap-3 w-full">
+            <button
+              type="button"
+              onClick={() => import("../lib/firebase").then((m) => m.login())}
+              className="admin-btn-primary w-full h-[42px] rounded-[12px] px-5 text-[14px] font-medium flex items-center justify-center gap-2 cursor-pointer transition-all"
+            >
+              Acessar com Google
+            </button>
+            <button
+              type="button"
+              onClick={onGoBack}
+              className="h-[40px] rounded-[12px] text-[14px] font-medium text-[#64748B] hover:text-[#1E293B] transition-colors cursor-pointer"
+            >
+              Voltar ao início
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -632,8 +632,48 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
     return acc;
   }, {} as Record<string, typeof menuItems>);
 
+  const activeTabTitle = React.useMemo(() => {
+    const specialTitles: Record<string, string> = {
+      "novo-pedido": "Novo pedido",
+      "novo-cliente": "Novo cliente",
+      "novo-insumo": "Novo insumo",
+      "nova-compra": "Nova compra",
+      componentes: "Insumos e componentes",
+      shortcuts: "Atalhos",
+    };
+    if (specialTitles[activeTab]) return specialTitles[activeTab];
+    const found = allMenuItems.find((m) => m.id === activeTab);
+    return found?.label || "Painel";
+  }, [activeTab]);
+
+  const authUserEmail = firebaseUser?.email || (user as any)?.email || "";
+  const authUserName =
+    firebaseUser?.displayName ||
+    (user as any)?.name ||
+    (authUserEmail ? authUserEmail.split("@")[0] : "Administrador");
+  const authUserPhoto = firebaseUser?.photoURL || "";
+  const authUserInitials = authUserName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part: string) => part[0]?.toUpperCase() || "")
+    .join("") || "AD";
+  const authUserRoleLabel =
+    role === "ADMINISTRADOR"
+      ? "Administrador"
+      : role === "ATENDIMENTO"
+        ? "Atendimento"
+        : role === "PRODUCAO"
+          ? "Produção"
+          : role === "FINANCEIRO"
+            ? "Financeiro"
+            : isAdmin
+              ? "Administrador"
+              : "Equipe";
+  const unreadSuggestionsCount = suggestions.filter((s) => !s.read).length;
+
   return (
-    <div className="h-screen bg-slate-50 text-slate-900 flex font-sans overflow-hidden relative selection:bg-slate-200 selection:text-slate-900 admin-wrapper">
+    <div className="h-screen bg-white text-[#1E293B] flex font-sans overflow-hidden relative selection:bg-pink-100 selection:text-[#1E293B] admin-wrapper">
       <AdminNotificationPortal />
 
       <Sidebar
@@ -657,73 +697,77 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setIsMobileMenuOpen(false)}
-              className="fixed inset-0 bg-black/20 backdrop-blur-sm z-[100] lg:hidden"
+              className="fixed inset-0 bg-slate-900/20 backdrop-blur-xs z-[100] lg:hidden"
             />
             <motion.aside
               initial={{ x: "-100%" }}
               animate={{ x: 0 }}
               exit={{ x: "-100%" }}
-              className="fixed left-0 top-0 bottom-0 w-72 bg-white z-[110] lg:hidden border-r border-slate-200/50 flex flex-col shadow-2xl"
+              transition={{ duration: 0.22, ease: "easeOut" }}
+              className="admin-sidebar-glass fixed left-0 top-0 bottom-0 w-[280px] max-w-[85vw] z-[110] lg:hidden flex flex-col"
             >
-              <div className="p-4 flex flex-col h-full">
-                <div className="flex items-center justify-end mb-4">
+              <div className="p-4 flex flex-col h-full min-h-0">
+                <div className="flex items-center justify-between mb-3 pb-2 border-b border-slate-200/70">
+                  <span className="text-[14px] font-semibold text-[#1E293B]">Menu</span>
                   <button
+                    type="button"
                     onClick={() => setIsMobileMenuOpen(false)}
-                    className="p-2 bg-white rounded-xl text-[#8E8E93] hover:text-[#1C1C1E] shadow-sm transition-all"
+                    aria-label="Fechar menu"
+                    className="admin-btn-compact admin-btn-ghost w-9 h-9 rounded-[10px] flex items-center justify-center text-[#64748B] hover:text-[#1E293B] cursor-pointer"
                   >
                     <X size={18} />
                   </button>
                 </div>
 
-                <nav className="flex-1 space-y-4 overflow-y-auto pr-2 scrollbar-hide">
+                <nav className="flex-1 space-y-1.5 overflow-y-auto pr-1 scrollbar-hide">
                   {menuGroups.map((groupName) => {
                     const items = groupedMenu[groupName] || [];
+                    if (items.length === 0) return null;
                     const isExpanded = expandedGroup === groupName;
                     const isDashboard = groupName === "Dashboard";
 
-                    if (isDashboard && items.length > 0) {
+                    if (isDashboard) {
                       const item = items[0];
                       const isActive = activeTab === item.id;
                       return (
                         <button
                           key={`mob-${item.id}`}
+                          type="button"
                           onClick={() => {
                             handleSetTab(item.id as TabType);
                             setIsMobileMenuOpen(false);
                           }}
-                          className={`w-full flex items-center gap-3 px-4 py-3.5 rounded-2xl transition-all relative mb-2 ${isActive ? "bg-[#FF1493] text-white" : "text-[#8E8E93] hover:text-[#FF1493]"}`}
+                          className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-[12px] transition-all cursor-pointer mb-1 ${
+                            isActive ? "admin-nav-active" : "admin-nav-item"
+                          }`}
                         >
                           <item.icon
-                            size={16}
-                            strokeWidth={isActive ? 2.5 : 2}
-                            className={isActive ? "text-white" : "text-[#8E8E93]"}
+                            size={18}
+                            strokeWidth={1.6}
+                            className={isActive ? "text-[#DB2777]" : "text-[#64748B]"}
                           />
-                          <span className="text-[11px] font-bold uppercase tracking-wider">
-                            {groupName}
-                          </span>
+                          <span className="text-[14px]">{item.label}</span>
                         </button>
                       );
                     }
 
                     return (
-                      <div key={`mob-group-${groupName}`} className="space-y-1.5">
+                      <div key={`mob-group-${groupName}`} className="flex flex-col">
                         <button
+                          type="button"
                           onClick={() => setExpandedGroup(expandedGroup === groupName ? null : groupName)}
-                          className={`w-full flex items-center justify-between px-4 py-3 rounded-2xl transition-all ${isExpanded ? "bg-[#FF1493] text-white" : "text-[#8E8E93] hover:text-[#FF1493]"}`}
+                          aria-expanded={isExpanded}
+                          className="admin-nav-group admin-btn-compact w-full flex items-center justify-between px-3 py-1.5 mt-1 text-left cursor-pointer"
                         >
-                          <div className="flex items-center gap-3">
-                            <div className="w-5 h-5 flex items-center justify-center">
-                              {groupName === "Operação" && <ShoppingBag size={16} />}
-                              {groupName === "Produção" && <Box size={16} />}
-                              {groupName === "Financeiro" && <DollarSign size={16} />}
-                              {groupName === "Marketing" && <Megaphone size={16} />}
-                              {groupName === "Sistema" && <Settings size={16} />}
-                            </div>
-                            <span className="text-[10px] font-black uppercase tracking-[0.15em]">{groupName}</span>
-                          </div>
-                          <ChevronDown 
-                            size={14} 
-                            className={`transition-transform duration-300 opacity-40 ${isExpanded ? "rotate-180" : ""}`} 
+                          <span className="text-[12px] font-semibold text-[#64748B]">
+                            {groupName}
+                          </span>
+                          <ChevronDown
+                            size={14}
+                            strokeWidth={1.6}
+                            className={`text-[#94A3B8] transition-transform duration-200 ${
+                              isExpanded ? "rotate-180 text-[#64748B]" : ""
+                            }`}
                           />
                         </button>
 
@@ -733,26 +777,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                               initial={{ height: 0, opacity: 0 }}
                               animate={{ height: "auto", opacity: 1 }}
                               exit={{ height: 0, opacity: 0 }}
+                              transition={{ duration: 0.2 }}
                               className="overflow-hidden"
                             >
-                              <div className="pl-10 space-y-1 py-1.5">
+                              <div className="pl-3 ml-2.5 border-l border-slate-200/70 space-y-1 py-1">
                                 {items.map((item) => {
                                   const isActive = activeTab === item.id;
                                   return (
                                     <button
                                       key={`mob-sub-${item.id}`}
+                                      type="button"
                                       onClick={() => {
                                         handleSetTab(item.id as TabType);
                                         setIsMobileMenuOpen(false);
                                       }}
-                                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all relative ${isActive ? "bg-gradient-to-b from-pink-400 to-pink-500 text-white font-bold shadow-md" : "text-[#8E8E93] hover:text-[#FF1493]"}`}
+                                      className={`w-full flex items-center gap-3 px-3 py-2 rounded-[12px] transition-all cursor-pointer ${
+                                        isActive ? "admin-nav-active" : "admin-nav-item"
+                                      }`}
                                     >
-                                      {isActive && (
-                                        <div className="absolute left-1 w-1 h-1 bg-white rounded-full shadow-[0_0_8px_#FFF]" />
-                                      )}
-                                      <span className="text-[11px] tracking-wide">
-                                        {item.label}
-                                      </span>
+                                      <item.icon
+                                        size={17}
+                                        strokeWidth={1.6}
+                                        className={isActive ? "text-[#DB2777]" : "text-[#64748B]"}
+                                      />
+                                      <span className="text-[14px] truncate">{item.label}</span>
                                     </button>
                                   );
                                 })}
@@ -765,16 +813,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                   })}
                 </nav>
 
-                <div className="mt-auto pt-4 space-y-2">
+                <div className="mt-3 pt-3 border-t border-slate-200/70 shrink-0">
                   <button
+                    type="button"
                     onClick={() => {
                       setIsMobileMenuOpen(false);
                       logout();
                       navigate("/");
                     }}
-                    className="w-full flex items-center justify-center gap-3 py-2.5 rounded-xl text-[#8E8E93] bg-white hover:text-[#1C1C1E] hover:shadow-sm transition-all text-xs font-medium"
+                    className="admin-nav-logout w-full flex items-center justify-center gap-2.5 py-2.5 cursor-pointer"
                   >
-                    <LogOut size={14} /> Encerrar Sessão
+                    <LogOut size={17} strokeWidth={1.6} />
+                    <span className="text-[14px]">Sair</span>
                   </button>
                 </div>
               </div>
@@ -784,93 +834,131 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
       </AnimatePresence>
 
       {/* Main Content Area */}
-      <main className="flex-1 flex flex-col h-screen overflow-hidden relative z-10 bg-slate-50 admin-main-stage">
-        {/* Top Header Bar */}
-        {activeTab === "dashboard" ? (
-          <header className="h-12 bg-white border-b border-slate-200/80 px-4 lg:px-6 flex items-center justify-between z-40 flex-shrink-0 shadow-sm">
-            {/* Lado Esquerdo - Mobile Menu Toggle */}
-            <div className="flex items-center gap-4 lg:hidden">
-              <button
-                onClick={() => setIsMobileMenuOpen(true)}
-                className="p-2 text-slate-400 hover:text-slate-900 transition-colors"
-              >
-                <LayoutDashboard size={20} />
-              </button>
-            </div>
+      <main className="flex-1 flex flex-col h-screen min-w-0 overflow-hidden relative z-10 bg-white admin-main-stage">
+        {/* Compact Glass Top Bar */}
+        <header className="admin-topbar-glass h-16 px-3 sm:px-5 lg:px-6 flex items-center justify-between gap-3 z-40 flex-shrink-0">
+          {/* Left: Mobile drawer button + Active Module Title + Preserved Dashboard Quick Actions */}
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setIsMobileMenuOpen(true)}
+              aria-label="Abrir menu lateral"
+              className="admin-btn-compact lg:hidden w-10 h-10 rounded-[12px] flex items-center justify-center text-[#1E293B] shrink-0 cursor-pointer"
+            >
+              <Menu size={19} strokeWidth={1.7} />
+            </button>
 
-            {/* CENTRAL - Quick Action Buttons */}
-            <div className="hidden md:flex items-center gap-2 bg-slate-50 p-1 rounded-xl border border-slate-100">
-              <button 
-                onClick={() => handleSetTab("novo-pedido")}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-white text-slate-700 rounded-lg text-[10px] font-black uppercase tracking-widest hover:text-pink-500 transition-all shadow-sm border border-slate-100 active:scale-95"
-              >
-                <ShoppingBag size={14} className="text-pink-500" /> Novo Pedido
-              </button>
-              <button 
-                onClick={() => handleSetTab("novo-cliente")}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-white text-slate-700 rounded-lg text-[10px] font-black uppercase tracking-widest hover:text-emerald-500 transition-all shadow-sm border border-slate-100 active:scale-95"
-              >
-                <User size={14} className="text-emerald-500" /> Novo Cliente
-              </button>
-              <button 
-                onClick={() => handleSetTab("novo-insumo")}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-white text-slate-700 rounded-lg text-[10px] font-black uppercase tracking-widest hover:text-amber-500 transition-all shadow-sm border border-slate-100 active:scale-95"
-              >
-                <Package size={14} className="text-amber-500" /> Novo Insumo
-              </button>
-              <button 
-                onClick={() => handleSetTab("nova-compra")}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-white text-slate-700 rounded-lg text-[10px] font-black uppercase tracking-widest hover:text-indigo-500 transition-all shadow-sm border border-slate-100 active:scale-95"
-              >
-                <ShoppingBag size={14} className="text-indigo-500" /> Nova Compra
-              </button>
-            </div>
+            <span className="text-[16px] font-semibold text-[#1E293B] whitespace-nowrap truncate">
+              {activeTabTitle}
+            </span>
 
-            {/* Lado Direito - Marca Ativa & Notificações */}
-            <div className="flex items-center gap-3">
-              <GlobalSearch 
-                orders={sales} 
-                products={products} 
-                customers={customers} 
-                insumos={insumos} 
-                onResultClick={(type, id) => {
-                  if (type === 'Pedido') { setSelectedOrderId(id); handleSetTab('orders'); }
-                  else if (type === 'Cliente') { setSelectedCustomerId(id); handleSetTab('clients'); }
-                  else if (type === 'Produto') { handleSetTab('products'); }
-                  else if (type === 'Insumo') { handleSetTab('inventory'); }
-                  else if (type === 'Componente') { handleSetTab('componentes'); }
-                }}
-              />
-              <div className="relative">
+            {activeTab !== "dashboard" && (
+              <div className="hidden xl:flex items-center gap-2 pl-3 ml-1 border-l border-slate-200/80">
                 <button
-                  onClick={() => setIsSuggestionsModalOpen(true)}
-                  className="w-10 h-10 rounded-xl bg-white border border-slate-100 shadow-sm flex items-center justify-center text-slate-400 hover:text-pink-500 hover:border-pink-200 transition-all relative group"
+                  type="button"
+                  onClick={() => handleSetTab("novo-pedido")}
+                  className="admin-btn-compact h-[36px] px-3 rounded-[10px] flex items-center gap-1.5 text-[13px] font-medium text-[#1E293B] hover:border-pink-200/80 cursor-pointer whitespace-nowrap"
                 >
-                  <Bell size={18} />
-                  {suggestions.filter((s) => !s.read).length > 0 && (
-                    <span className="absolute top-2.5 right-2.5 w-2 h-2 bg-pink-500 rounded-full border-2 border-white shadow-[0_0_8px_rgba(236,72,153,0.5)]" />
-                  )}
+                  <ShoppingBag size={14} className="text-[#DB2777]" /> Novo pedido
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSetTab("novo-cliente")}
+                  className="admin-btn-compact h-[36px] px-3 rounded-[10px] flex items-center gap-1.5 text-[13px] font-medium text-[#1E293B] hover:border-purple-200/80 cursor-pointer whitespace-nowrap"
+                >
+                  <User size={14} className="text-[#8B5CF6]" /> Novo cliente
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSetTab("novo-insumo")}
+                  className="admin-btn-compact h-[36px] px-3 rounded-[10px] flex items-center gap-1.5 text-[13px] font-medium text-[#1E293B] hover:border-sky-200/80 cursor-pointer whitespace-nowrap"
+                >
+                  <Package size={14} className="text-[#0284C7]" /> Novo insumo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSetTab("nova-compra")}
+                  className="admin-btn-compact h-[36px] px-3 rounded-[10px] flex items-center gap-1.5 text-[13px] font-medium text-[#1E293B] hover:border-pink-200/80 cursor-pointer whitespace-nowrap"
+                >
+                  <ShoppingBag size={14} className="text-[#64748B]" /> Nova compra
                 </button>
               </div>
-            </div>
-          </header>
-        ) : (
-          /* Mobile-only tiny menu when header is hidden to prevent getting stuck */
-          <div className="lg:hidden h-12 px-4 flex items-center justify-between bg-white border-b border-slate-200 z-50 flex-shrink-0">
-            <button
-              onClick={() => setIsMobileMenuOpen(true)}
-              className="p-2 text-[#8E8E93] hover:text-[#1C1C1E] transition-colors"
-            >
-              <LayoutDashboard size={18} />
-            </button>
-            <span className="text-[9px] font-black font-mono tracking-widest text-[#1C1C1E] uppercase">
-              {activeTab}
-            </span>
+            )}
           </div>
-        )}
+
+          {/* Right: Glass Search + Discreet Notifications + Authenticated User */}
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <GlobalSearch
+              orders={sales}
+              products={products}
+              customers={customers}
+              insumos={insumos}
+              onResultClick={(type, id) => {
+                if (type === "Pedido") {
+                  setSelectedOrderId(id);
+                  handleSetTab("orders");
+                } else if (type === "Cliente") {
+                  setSelectedCustomerId(id);
+                  handleSetTab("clients");
+                } else if (type === "Produto") {
+                  handleSetTab("products");
+                } else if (type === "Insumo") {
+                  handleSetTab("inventory");
+                } else if (type === "Componente") {
+                  handleSetTab("componentes");
+                }
+              }}
+            />
+
+            <button
+              type="button"
+              onClick={() => setIsSuggestionsModalOpen(true)}
+              aria-label="Abrir notificações"
+              title="Notificações"
+              className="admin-btn-compact w-10 h-10 rounded-[12px] flex items-center justify-center text-[#64748B] hover:text-[#DB2777] relative shrink-0 cursor-pointer"
+            >
+              <Bell size={18} strokeWidth={1.6} />
+              {unreadSuggestionsCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#DB2777] text-white text-[10px] font-semibold flex items-center justify-center tabular-nums shadow-xs">
+                  {unreadSuggestionsCount > 9 ? "9+" : unreadSuggestionsCount}
+                </span>
+              )}
+            </button>
+
+            {/* Authenticated User Identity */}
+            <div
+              className="flex items-center gap-2.5 pl-2 sm:pl-3 border-l border-slate-200/80"
+              title={authUserEmail ? `${authUserName} (${authUserEmail})` : authUserName}
+            >
+              {authUserPhoto ? (
+                <img
+                  src={authUserPhoto}
+                  alt={authUserName}
+                  referrerPolicy="no-referrer"
+                  className="w-9 h-9 rounded-full object-cover border border-white shadow-sm ring-1 ring-pink-200/60 shrink-0"
+                />
+              ) : (
+                <div className="admin-icon-orb w-9 h-9 rounded-full flex items-center justify-center text-[12px] font-semibold text-[#1E293B] shrink-0">
+                  {authUserInitials}
+                </div>
+              )}
+              <div className="hidden sm:flex flex-col min-w-0 max-w-[160px] leading-tight">
+                <span className="text-[13px] font-semibold text-[#1E293B] truncate">
+                  {authUserName}
+                </span>
+                <span className="text-[12px] text-[#64748B] truncate">
+                  {authUserRoleLabel}
+                </span>
+              </div>
+            </div>
+          </div>
+        </header>
 
         {/* Content Tabs Container */}
-        <div ref={scrollContainerRef} className="flex-1 min-h-0 overflow-y-auto w-full max-w-[1600px] mx-auto px-2 sm:px-3 lg:px-4 py-2 lg:py-3 scrollbar-hide scroll-smooth">
+        <div
+          ref={scrollContainerRef}
+          className="flex-1 min-h-0 overflow-y-auto w-full max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-6 py-4 lg:py-5 scrollbar-hide scroll-smooth"
+        >
           <AnimatePresence mode="wait">
             <motion.div
               key={activeTab}
@@ -908,12 +996,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                       orders={sales}
                       products={products}
                       customers={customers}
+                      userName={authUserName}
                       onAction={(action: any) => {
                         if (action === "new_order") handleSetTab("novo-pedido");
                         else if (action === "orders") handleSetTab("orders");
                         else if (action === "new_client") handleSetTab("novo-cliente");
                         else if (action === "clients") handleSetTab("clients");
                         else if (action === "new_insumo") handleSetTab("novo-insumo");
+                        else if (action === "new_purchase") handleSetTab("nova-compra");
                         else if (action === "inventory") handleSetTab("inventory");
                         else if (action === "products") handleSetTab("products");
                         else if (action === "campaigns") handleSetTab("campaigns");
@@ -1318,7 +1408,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
           </AnimatePresence>
         </div>
 
-        {/* Suggestions Modal Overlay */}
+        {/* Suggestions & Notifications Glass Drawer */}
         <AnimatePresence>
           {isSuggestionsModalOpen && (
             <div className="fixed inset-0 z-[200] flex items-center justify-end p-0 sm:p-4">
@@ -1327,80 +1417,76 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 onClick={() => setIsSuggestionsModalOpen(false)}
-                className="absolute inset-0 bg-black/20 backdrop-blur-sm"
+                className="absolute inset-0 bg-slate-900/20 backdrop-blur-xs"
               />
               <motion.div
-                initial={{ opacity: 0, x: 100 }}
+                initial={{ opacity: 0, x: 80 }}
                 animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: 100 }}
-                transition={{ type: "spring", damping: 25, stiffness: 200 }}
-                className="relative w-full max-w-md bg-slate-50 h-full sm:rounded-l-3xl border-l border-slate-200/80 shadow-2xl flex flex-col overflow-hidden"
+                exit={{ opacity: 0, x: 80 }}
+                transition={{ duration: 0.22, ease: "easeOut" }}
+                className="admin-glass-surface admin-glass-elevated relative w-full max-w-md h-full sm:rounded-[16px] flex flex-col overflow-hidden"
               >
-                <div className="p-6 border-b border-slate-200 bg-white space-y-6">
-                  <div className="flex items-center justify-between">
+                <div className="p-5 border-b border-slate-200/75 space-y-4">
+                  <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-2xl bg-white text-[#1C1C1E] flex items-center justify-center border border-[#E5E5EA] shadow-sm relative">
-                         <div className="absolute top-1 right-1 w-1.5 h-1.5 bg-[#007AFF] rounded-full" />
-                         <Bell size={16} />
+                      <div className="admin-icon-orb w-10 h-10 rounded-[12px] text-[#1E293B] flex items-center justify-center shrink-0">
+                        <Bell size={18} strokeWidth={1.6} />
                       </div>
                       <div>
-                        <h2 className="text-sm font-medium text-[#1C1C1E]">
+                        <h2 className="text-[16px] font-semibold text-[#1E293B]">
                           Notificações
                         </h2>
-                        <p className="text-[10px] text-[#8E8E93] uppercase tracking-wider font-medium mt-0.5">
-                          Sistema & Interações
+                        <p className="text-[12px] text-[#64748B]">
+                          Sistema e interações recentes
                         </p>
                       </div>
                     </div>
                     <button
                       type="button"
                       onClick={() => setIsSuggestionsModalOpen(false)}
-                      className="p-2.5 bg-white hover:bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl text-[#8E8E93] hover:text-[#1C1C1E] transition-all cursor-pointer outline-none shadow-sm"
+                      aria-label="Fechar notificações"
+                      className="admin-btn-compact admin-btn-ghost w-9 h-9 rounded-[10px] flex items-center justify-center text-[#64748B] hover:text-[#1E293B] cursor-pointer"
                     >
-                      <X size={16} />
+                      <X size={18} />
                     </button>
                   </div>
 
-                  {/* Tab menu */}
-                  <div className="flex p-1 bg-[#F5F5F7] rounded-xl border border-[#E5E5EA] relative">
+                  {/* Segmented Glass Tabs */}
+                  <div className="admin-tabs-rail flex p-1 rounded-[12px] gap-1">
                     <button
                       type="button"
-                      onClick={() => setActiveNotificationTab('suggestions')}
-                      className={`flex-1 py-2 text-xs font-medium rounded-lg transition-all cursor-pointer outline-none relative z-10 ${
-                        activeNotificationTab === 'suggestions'
-                          ? 'text-[#1C1C1E]'
-                          : 'text-[#8E8E93] hover:text-[#1C1C1E]'
+                      onClick={() => setActiveNotificationTab("suggestions")}
+                      className={`admin-btn-compact flex-1 h-[36px] text-[13px] font-medium rounded-[10px] transition-all cursor-pointer ${
+                        activeNotificationTab === "suggestions"
+                          ? "admin-tab-item-active text-[#1E293B]"
+                          : "admin-tab-item-idle text-[#64748B] hover:text-[#1E293B]"
                       }`}
                     >
                       Alertas ({suggestions.length})
                     </button>
                     <button
                       type="button"
-                      onClick={() => setActiveNotificationTab('feedbacks')}
-                      className={`flex-1 py-2 text-xs font-medium rounded-lg transition-all cursor-pointer outline-none relative z-10 ${
-                        activeNotificationTab === 'feedbacks'
-                          ? 'text-[#1C1C1E]'
-                          : 'text-[#8E8E93] hover:text-[#1C1C1E]'
+                      onClick={() => setActiveNotificationTab("feedbacks")}
+                      className={`admin-btn-compact flex-1 h-[36px] text-[13px] font-medium rounded-[10px] transition-all cursor-pointer ${
+                        activeNotificationTab === "feedbacks"
+                          ? "admin-tab-item-active text-[#1E293B]"
+                          : "admin-tab-item-idle text-[#64748B] hover:text-[#1E293B]"
                       }`}
                     >
                       Mensagens ({feedbacks.length})
                     </button>
-                    <motion.div
-                       layoutId="notificationTabIndicator"
-                       className="absolute top-1 bottom-1 w-[calc(50%-4px)] bg-white rounded-lg shadow-sm border border-[#E5E5EA]"
-                       animate={{ left: activeNotificationTab === 'suggestions' ? 4 : 'calc(50% + 0px)' }}
-                       transition={{ type: "spring", bounce: 0.2, duration: 0.6 }}
-                    />
                   </div>
                 </div>
 
-                <div className="flex-1 overflow-y-auto p-6 space-y-3 scrollbar-hide">
-                  {activeNotificationTab === 'suggestions' ? (
+                <div className="flex-1 overflow-y-auto p-5 space-y-3 scrollbar-hide bg-white/60">
+                  {activeNotificationTab === "suggestions" ? (
                     <>
                       {suggestions.length === 0 && (
-                        <div className="h-full flex flex-col items-center justify-center text-center p-10">
-                          <Box size={32} className="text-[#D1D1D6] mb-4" />
-                          <p className="text-xs font-medium text-[#8E8E93]">
+                        <div className="h-full flex flex-col items-center justify-center text-center p-8 gap-3">
+                          <div className="admin-icon-orb w-12 h-12 rounded-[14px] flex items-center justify-center text-[#64748B]">
+                            <Box size={22} strokeWidth={1.6} />
+                          </div>
+                          <p className="text-[14px] font-medium text-[#64748B]">
                             Nenhum alerta pendente.
                           </p>
                         </div>
@@ -1417,49 +1503,47 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                             0;
                           return timeB - timeA;
                         })
-                        .map((s, idx) => (
-                          <motion.div
+                        .map((s) => (
+                          <div
                             key={s.id}
-                            initial={{ opacity: 0, y: 10 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            transition={{ delay: idx * 0.05 }}
                             onClick={() => {
                               if (!s.read) markSuggestionAsRead(s.id);
                             }}
-                            className={`p-5 rounded-2xl border transition-all cursor-pointer relative overflow-hidden group ${s.read ? "bg-transparent border-[#E5E5EA] opacity-60" : "bg-white border-[#E5E5EA] shadow-sm"}`}
+                            className={`p-4 rounded-[16px] border transition-all cursor-pointer ${
+                              s.read
+                                ? "bg-slate-50/70 border-slate-200/70 opacity-70"
+                                : "admin-glass-surface admin-glass-tint-rose"
+                            }`}
                           >
-                            <div className="flex justify-between items-center mb-3">
-                              <span
-                                className={`text-[10px] font-medium px-2 py-0.5 rounded-md ${s.read ? "bg-[#E5E5EA] text-[#8E8E93]" : "bg-[#007AFF]/10 text-[#007AFF] border border-[#007AFF]/20"}`}
-                              >
-                                {s.companyId}
+                            <div className="flex justify-between items-center mb-2 text-[12px] text-[#64748B]">
+                              <span className="font-medium text-[#1E293B]">
+                                {s.companyId || "Sistema"}
                               </span>
-                              <span className="text-[10px] font-medium text-[#8E8E93]">
+                              <span className="tabular-nums">
                                 {s.createdAt?.toDate
                                   ? s.createdAt.toDate().toLocaleDateString()
                                   : "Recente"}
                               </span>
                             </div>
-                            <p className="text-xs font-medium text-[#1C1C1E] leading-relaxed whitespace-pre-wrap">
+                            <p className="text-[14px] text-[#1E293B] leading-relaxed whitespace-pre-wrap">
                               {s.message}
                             </p>
                             {!s.read && (
-                              <div className="mt-3 flex items-center gap-2">
-                                <div className="w-1.5 h-1.5 rounded-full bg-[#007AFF] shadow-[0_0_8px_#007AFF]" />
-                                <span className="text-[10px] font-medium text-[#007AFF]">
-                                  Novo Evento
-                                </span>
-                              </div>
+                              <p className="mt-2 text-[12px] font-medium text-[#DB2777]">
+                                Novo evento · clique para marcar como lido
+                              </p>
                             )}
-                          </motion.div>
+                          </div>
                         ))}
                     </>
                   ) : (
                     <>
                       {feedbacks.length === 0 && (
-                        <div className="h-full flex flex-col items-center justify-center text-center p-10">
-                          <Heart size={32} className="text-[#D1D1D6] mb-4" />
-                          <p className="text-xs font-medium text-[#8E8E93]">
+                        <div className="h-full flex flex-col items-center justify-center text-center p-8 gap-3">
+                          <div className="admin-icon-orb w-12 h-12 rounded-[14px] flex items-center justify-center text-[#64748B]">
+                            <Heart size={22} strokeWidth={1.6} />
+                          </div>
+                          <p className="text-[14px] font-medium text-[#64748B]">
                             Nenhuma mensagem recebida.
                           </p>
                         </div>
@@ -1476,35 +1560,32 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                             0;
                           return timeB - timeA;
                         })
-                        .map((fb, idx) => (
-                          <motion.div
+                        .map((fb) => (
+                          <div
                             key={fb.id}
-                            initial={{ opacity: 0, y: 10 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            transition={{ delay: idx * 0.05 }}
-                            className="p-5 rounded-2xl border border-[#E5E5EA] bg-white shadow-sm transition-all"
+                            className="admin-glass-surface p-4 rounded-[16px]"
                           >
                             <div className="flex justify-between items-center mb-2">
-                              <span className="text-xs font-medium text-[#1C1C1E]">
+                              <span className="text-[14px] font-semibold text-[#1E293B]">
                                 {fb.name}
                               </span>
-                              <span className="text-[10px] font-medium text-[#8E8E93]">
+                              <span className="text-[12px] text-[#64748B] tabular-nums">
                                 {fb.createdAt?.toDate
                                   ? fb.createdAt.toDate().toLocaleDateString()
                                   : "Recente"}
                               </span>
                             </div>
-                            
-                            <div className="flex gap-1 mb-3 text-[#FF9500]">
+
+                            <div className="flex gap-1 mb-2.5 text-amber-500">
                               {Array.from({ length: fb.stars || 5 }).map((_, i) => (
-                                <Star key={i} size={12} fill="currentColor" stroke="none" />
+                                <Star key={i} size={13} fill="currentColor" stroke="none" />
                               ))}
                             </div>
 
-                            <p className="text-xs text-[#8E8E93] leading-relaxed">
+                            <p className="text-[14px] text-[#64748B] leading-relaxed">
                               "{fb.text}"
                             </p>
-                          </motion.div>
+                          </div>
                         ))}
                     </>
                   )}

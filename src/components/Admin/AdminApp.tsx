@@ -1,5 +1,6 @@
 import { Suspense } from 'react';
 import { Routes, Route } from 'react-router-dom';
+import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { ProtectedRoute } from '../ProtectedRoute';
 import { ErrorBoundary } from '../ErrorBoundary';
 import { AdminLoginView } from '../AdminLoginView';
@@ -17,20 +18,26 @@ export function AdminApp() {
       <Route path="*" element={
         <ProtectedRoute>
           <ErrorBoundary fallback={
-            <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-8 text-center">
-              <div className="w-20 h-20 bg-rose-500/10 rounded-[2rem] flex items-center justify-center mb-6 border border-rose-500/20">
-                <span className="text-4xl">⚠️</span>
+            <div className="admin-login-wrapper min-h-screen w-full bg-[#FFFFFF] flex flex-col items-center justify-center p-6 text-center">
+              <div className="max-w-md w-full admin-glass-surface admin-glass-elevated admin-glass-reflect-pink rounded-[16px] p-8 flex flex-col items-center">
+                <div className="admin-icon-orb w-16 h-16 rounded-[16px] flex items-center justify-center mb-5 text-rose-500">
+                  <AlertTriangle size={28} strokeWidth={1.75} />
+                </div>
+                <h1 className="whitespace-nowrap text-[clamp(1.25rem,3.5vw,1.5rem)] font-semibold text-[#1E293B] mb-2 tracking-[-0.02em]">
+                  Erro ao carregar o painel
+                </h1>
+                <p className="text-[#64748B] mb-6 max-w-sm text-[14px] leading-relaxed">
+                  Ocorreu uma falha inesperada ao carregar o painel administrativo. Recarregue a página para tentar novamente.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className="admin-btn-primary h-[42px] px-6 rounded-[12px] text-[14px] font-medium inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <RefreshCw size={16} strokeWidth={1.75} />
+                  <span>Recarregar página</span>
+                </button>
               </div>
-              <h1 className="text-3xl font-black text-white mb-4 uppercase tracking-tighter italic">Erro no Painel</h1>
-              <p className="text-slate-400 mb-8 max-w-sm font-sans text-xs uppercase tracking-widest leading-loose">
-                Ocorreu um erro crítico ao carregar o painel administrativo. Por favor, recarregue a página.
-              </p>
-              <button 
-                onClick={() => window.location.reload()}
-                className="bg-white text-black font-bold py-4 px-10 rounded-2xl hover:scale-105 transition-all uppercase tracking-widest text-[10px]"
-              >
-                Recarregar Página
-              </button>
             </div>
           }>
             <Suspense fallback={<LoadingScreen />}>

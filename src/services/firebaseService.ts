@@ -447,86 +447,465 @@ export const getProducts = async (companyId?: CompanyId): Promise<Product[]> => 
   }
 };
 
+const VALID_PRODUCT_COMPANIES: CompanyId[] = ['pallyra', 'guennita', 'mimada', 'tuttymimo', 'madrinha'];
+
+const normalizeProductCompany = (rawCompany?: string): CompanyId => {
+  if (rawCompany && VALID_PRODUCT_COMPANIES.includes(rawCompany as CompanyId)) {
+    return rawCompany as CompanyId;
+  }
+  return 'pallyra';
+};
+
+const parseJsonSafe = async (res: Response): Promise<any> => {
+  const text = await res.text();
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+};
+
+const shouldFallbackToClientFirestore = (status?: number, errorMessage?: string): boolean => {
+  if (status === undefined || status >= 500 || status === 401 || status === 403) {
+    return true;
+  }
+  if (!errorMessage) return false;
+  return /default credentials|credential|could not load|PERMISSION_DENIED|UNAUTHENTICATED|Failed to fetch|NetworkError|Unexpected token/i.test(
+    errorMessage
+  );
+};
+
+const buildLegacyProductCompliancePatch = (existingData: Record<string, any> | undefined, incomingPatch: Record<string, any>) => {
+  const patch: Record<string, any> = {};
+  const mergedCompany = incomingPatch.company || existingData?.company || incomingPatch.companyId || existingData?.companyId;
+  if (!existingData?.company || !VALID_PRODUCT_COMPANIES.includes(existingData.company)) {
+    patch.company = normalizeProductCompany(mergedCompany);
+  }
+  const mergedName = incomingPatch.product_name ?? existingData?.product_name;
+  if (typeof mergedName !== 'string' || mergedName.trim().length === 0) {
+    patch.product_name = 'Produto sem nome';
+  }
+  const rawPrice = incomingPatch.retail_price ?? existingData?.retail_price ?? incomingPatch.current_price ?? existingData?.current_price;
+  const numericPrice = Number(rawPrice);
+  if (typeof existingData?.retail_price !== 'number' || !Number.isFinite(existingData.retail_price) || existingData.retail_price < 0) {
+    patch.retail_price = Number.isFinite(numericPrice) && numericPrice >= 0 ? numericPrice : 0;
+  }
+  return patch;
+};
+
 export const addProduct = async (productData: Product) => {
+  let apiError: Error | null = null;
+  let apiStatus: number | undefined;
+
   try {
     const res = await fetch('/api/products', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(productData)
     });
-    const result = await res.json();
-    if (!res.ok || !result.success) {
-      throw new Error(result.error || "Erro ao adicionar produto via API.");
+    apiStatus = res.status;
+    const result = await parseJsonSafe(res);
+    if (res.ok && result?.success) {
+      return result.id;
     }
-    return result.id;
-  } catch (error) {
-    console.error("Error in addProduct:", error);
-    throw error;
+    apiError = new Error(result?.error || `Erro ao adicionar produto via API (HTTP ${res.status}).`);
+  } catch (error: any) {
+    apiError = error instanceof Error ? error : new Error(String(error));
+  }
+
+  if (!shouldFallbackToClientFirestore(apiStatus, apiError?.message) || !auth.currentUser) {
+    console.error("Error in addProduct:", apiError);
+    throw apiError;
+  }
+
+  try {
+    console.warn("[addProduct] API indisponível/sem credenciais Admin. Salvando diretamente via Firestore autenticado.");
+    const { id, ...data } = productData as any;
+    const companyVal = normalizeProductCompany(productData.company || (productData as any).companyId);
+    const rawName = String(productData.product_name || 'Novo Produto').trim();
+    const safeName = rawName.length > 0 ? rawName.slice(0, 200) : 'Novo Produto';
+    const rawRetailPrice = Number(productData.retail_price ?? productData.current_price ?? 0);
+    const safeRetailPrice = Number.isFinite(rawRetailPrice) && rawRetailPrice >= 0 ? rawRetailPrice : 0;
+
+    const sanitizedData = sanitize({
+      ...data,
+      product_name: safeName,
+      retail_price: safeRetailPrice,
+      current_price: Number.isFinite(Number(data.current_price)) ? Number(data.current_price) : safeRetailPrice,
+      company: companyVal,
+      companyId: (productData as any).companyId || companyVal,
+      createdAt: serverTimestamp(),
+      salesCount: data.salesCount ?? 0,
+      clicksCount: data.clicksCount ?? 0
+    });
+
+    let finalId: string;
+    if (id && typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id)) {
+      await setDoc(doc(db, 'products', id), sanitizedData);
+      finalId = id;
+    } else {
+      const docRef = await addDoc(collection(db, 'products'), sanitizedData);
+      finalId = docRef.id;
+    }
+
+    await createAuditLog(
+      'Produtos',
+      'Criação',
+      finalId,
+      safeName,
+      { newData: sanitizedData },
+      companyVal
+    );
+
+    return finalId;
+  } catch (fallbackError) {
+    console.error("Error in addProduct (client Firestore fallback):", fallbackError);
+    handleFirestoreError(fallbackError, OperationType.CREATE, 'products');
+    throw fallbackError;
   }
 };
 
 export const updateProduct = async (id: string, productData: Partial<Product>) => {
+  let apiError: Error | null = null;
+  let apiStatus: number | undefined;
+
   try {
     const res = await fetch(`/api/products/${id}/update`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(productData)
     });
-    const result = await res.json();
-    if (!res.ok || !result.success) {
-      throw new Error(result.error || "Erro ao atualizar produto via API.");
+    apiStatus = res.status;
+    const result = await parseJsonSafe(res);
+    if (res.ok && result?.success) {
+      return;
     }
-  } catch (error) {
-    console.error("Error in updateProduct:", error);
-    throw error;
+    apiError = new Error(result?.error || `Erro ao atualizar produto via API (HTTP ${res.status}).`);
+  } catch (error: any) {
+    apiError = error instanceof Error ? error : new Error(String(error));
+  }
+
+  if (!shouldFallbackToClientFirestore(apiStatus, apiError?.message) || !auth.currentUser) {
+    console.error("Error in updateProduct:", apiError);
+    throw apiError;
+  }
+
+  const path = `products/${id}`;
+  try {
+    console.warn("[updateProduct] API indisponível/sem credenciais Admin. Atualizando diretamente via Firestore autenticado.");
+    const prodRef = doc(db, 'products', id);
+    const snap = await getDoc(prodRef);
+    const oldData = snap.exists() ? (snap.data() as Record<string, any>) : {};
+
+    const { id: _, ...dataWithoutId } = productData as any;
+    const companyVal = normalizeProductCompany(
+      productData.company || (productData as any).companyId || oldData?.company || oldData?.companyId
+    );
+    const compliancePatch = buildLegacyProductCompliancePatch(oldData, dataWithoutId);
+
+    const sanitizedData = sanitize({
+      ...dataWithoutId,
+      ...compliancePatch,
+      ...(productData.company ? { company: normalizeProductCompany(productData.company) } : {}),
+      ...(productData.company || (productData as any).companyId
+        ? { companyId: (productData as any).companyId || normalizeProductCompany(productData.company) }
+        : {}),
+      ...(productData.product_name !== undefined
+        ? { product_name: String(productData.product_name).trim().slice(0, 200) || oldData?.product_name || 'Produto' }
+        : {}),
+      ...(productData.retail_price !== undefined
+        ? { retail_price: Math.max(0, Number(productData.retail_price) || 0) }
+        : {}),
+      updatedAt: serverTimestamp()
+    });
+
+    await updateDoc(prodRef, sanitizedData);
+
+    const priceObservations =
+      productData.current_price !== undefined && oldData?.current_price !== productData.current_price
+        ? `Alteração de preço: R$ ${oldData?.current_price || 0} -> R$ ${productData.current_price}`
+        : undefined;
+
+    await createAuditLog(
+      'Produtos',
+      'Alteração',
+      id,
+      productData.product_name || oldData?.product_name || id,
+      {
+        oldData,
+        newData: { ...oldData, ...sanitizedData },
+        details: { observations: priceObservations }
+      },
+      companyVal
+    );
+  } catch (fallbackError) {
+    console.error("Error in updateProduct (client Firestore fallback):", fallbackError);
+    handleFirestoreError(fallbackError, OperationType.UPDATE, path);
+    throw fallbackError;
   }
 };
 
 export const getProductBOM = async (id: string): Promise<any> => {
+  let apiError: Error | null = null;
+  let apiStatus: number | undefined;
+
   try {
     const res = await fetch(`/api/products/${id}/bom`);
-    const result = await res.json();
-    if (!res.ok || !result.success) {
-      throw new Error(result.error || "Erro ao buscar ficha técnica via API.");
+    apiStatus = res.status;
+    const result = await parseJsonSafe(res);
+    if (res.ok && result?.success) {
+      return result;
     }
-    return result;
-  } catch (error) {
-    console.error("Error in getProductBOM:", error);
-    throw error;
+    apiError = new Error(result?.error || `Erro ao buscar ficha técnica via API (HTTP ${res.status}).`);
+  } catch (error: any) {
+    apiError = error instanceof Error ? error : new Error(String(error));
+  }
+
+  if (!shouldFallbackToClientFirestore(apiStatus, apiError?.message) || !auth.currentUser) {
+    console.error("Error in getProductBOM:", apiError);
+    throw apiError;
+  }
+
+  const path = `products/${id}`;
+  try {
+    const snap = await getDoc(doc(db, 'products', id));
+    if (!snap.exists()) {
+      throw new Error("Produto não encontrado.");
+    }
+    const product = snap.data() as Product;
+
+    if (product.isKit) {
+      const kitItems = product.kitItems || [];
+      const items = await Promise.all(
+        kitItems.map(async (item) => {
+          let detail: any = null;
+          let unitCost = 0;
+          if (item.type === 'product') {
+            const d = await getDoc(doc(db, 'products', item.id));
+            if (d.exists()) {
+              detail = d.data();
+              unitCost = detail.current_price || 0;
+            }
+          } else if (item.type === 'insumo') {
+            const d = await getDoc(doc(db, 'insumos', item.id));
+            if (d.exists()) {
+              detail = d.data();
+              unitCost = detail.unitValue || detail.unitCost || 0;
+            }
+          } else if (item.type === 'addon') {
+            const d = await getDoc(doc(db, 'addons', item.id));
+            if (d.exists()) {
+              detail = d.data();
+              unitCost = detail.price || 0;
+            }
+          }
+
+          return {
+            id: item.id,
+            type: item.type,
+            name: detail ? (detail.product_name || detail.name || 'Desconhecido') : 'Desconhecido',
+            unit: detail?.unit || 'unid',
+            quantity: item.quantity,
+            unitCost,
+            totalCost: unitCost * item.quantity
+          };
+        })
+      );
+
+      const totalCostCalculated = items.reduce((acc, curr) => acc + curr.totalCost, 0);
+      return {
+        success: true,
+        isKit: true,
+        composition: kitItems,
+        insumosUtilizados: items,
+        custoTotalCalculado: totalCostCalculated
+      };
+    }
+
+    const insumosList = product.insumos || [];
+    const items = await Promise.all(
+      insumosList.map(async (item) => {
+        const d = await getDoc(doc(db, 'insumos', item.insumoId));
+        let detail: any = null;
+        let unitCost = 0;
+        if (d.exists()) {
+          detail = d.data();
+          unitCost = detail.unitCost || 0;
+        }
+
+        return {
+          insumoId: item.insumoId,
+          name: detail ? (detail.name || 'Desconhecido') : 'Desconhecido',
+          unit: detail?.unit || 'unid',
+          quantity: item.quantity,
+          unitCost,
+          totalCost: unitCost * item.quantity
+        };
+      })
+    );
+
+    const totalCostCalculated = items.reduce((acc, curr) => acc + curr.totalCost, 0);
+    return {
+      success: true,
+      isKit: false,
+      composition: insumosList,
+      insumosUtilizados: items,
+      custoTotalCalculado: totalCostCalculated
+    };
+  } catch (fallbackError) {
+    console.error("Error in getProductBOM (client Firestore fallback):", fallbackError);
+    handleFirestoreError(fallbackError, OperationType.GET, path);
+    throw fallbackError;
   }
 };
 
 export const updateProductBOM = async (id: string, data: any): Promise<any> => {
+  let apiError: Error | null = null;
+  let apiStatus: number | undefined;
+
   try {
     const res = await fetch(`/api/products/${id}/bom`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data)
     });
-    const result = await res.json();
-    if (!res.ok || !result.success) {
-      throw new Error(result.error || "Erro ao atualizar ficha técnica via API.");
+    apiStatus = res.status;
+    const result = await parseJsonSafe(res);
+    if (res.ok && result?.success) {
+      return result;
     }
-    return result;
-  } catch (error) {
-    console.error("Error in updateProductBOM:", error);
-    throw error;
+    apiError = new Error(result?.error || `Erro ao atualizar ficha técnica via API (HTTP ${res.status}).`);
+  } catch (error: any) {
+    apiError = error instanceof Error ? error : new Error(String(error));
+  }
+
+  if (!shouldFallbackToClientFirestore(apiStatus, apiError?.message) || !auth.currentUser) {
+    console.error("Error in updateProductBOM:", apiError);
+    throw apiError;
+  }
+
+  const path = `products/${id}`;
+  try {
+    const prodRef = doc(db, 'products', id);
+    const snap = await getDoc(prodRef);
+    if (!snap.exists()) {
+      throw new Error("Produto não encontrado.");
+    }
+    const product = snap.data() as Product;
+    const compliancePatch = buildLegacyProductCompliancePatch(product as any, {});
+    const companyVal = normalizeProductCompany(product.company || (product as any).companyId);
+
+    if (product.isKit) {
+      const kitItems = data?.kitItems;
+      if (!Array.isArray(kitItems)) {
+        throw new Error("O campo 'kitItems' é obrigatório e deve ser um array.");
+      }
+      const sanitizedKitItems = sanitize(kitItems);
+      await updateDoc(prodRef, {
+        ...compliancePatch,
+        kitItems: sanitizedKitItems,
+        updatedAt: serverTimestamp()
+      });
+      await createAuditLog(
+        'Produtos',
+        'Alteração de Ficha Técnica',
+        id,
+        product.product_name || id,
+        {
+          oldData: { kitItems: product.kitItems || [] },
+          newData: { kitItems: sanitizedKitItems },
+          details: { isKit: true }
+        },
+        companyVal
+      );
+      return { success: true, message: "Composição do kit atualizada com sucesso." };
+    }
+
+    const insumos = data?.insumos;
+    if (!Array.isArray(insumos)) {
+      throw new Error("O campo 'insumos' é obrigatório e deve ser um array para produtos fabricados.");
+    }
+    const sanitizedInsumos = sanitize(insumos);
+    await updateDoc(prodRef, {
+      ...compliancePatch,
+      insumos: sanitizedInsumos,
+      updatedAt: serverTimestamp()
+    });
+    await createAuditLog(
+      'Produtos',
+      'Alteração de Ficha Técnica',
+      id,
+      product.product_name || id,
+      {
+        oldData: { insumos: product.insumos || [] },
+        newData: { insumos: sanitizedInsumos },
+        details: { isKit: false }
+      },
+      companyVal
+    );
+    return { success: true, message: "Ficha técnica atualizada com sucesso." };
+  } catch (fallbackError) {
+    console.error("Error in updateProductBOM (client Firestore fallback):", fallbackError);
+    handleFirestoreError(fallbackError, OperationType.UPDATE, path);
+    throw fallbackError;
   }
 };
 
 export const deleteProduct = async (id: string) => {
+  let apiError: Error | null = null;
+  let apiStatus: number | undefined;
+
   try {
     const res = await fetch(`/api/products/${id}/delete`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' }
     });
-    const result = await res.json();
-    if (!res.ok || !result.success) {
-      throw new Error(result.error || "Erro ao excluir produto via API.");
+    apiStatus = res.status;
+    const result = await parseJsonSafe(res);
+    if (res.ok && result?.success) {
+      return;
     }
-  } catch (error) {
-    console.error("Error in deleteProduct:", error);
-    throw error;
+    apiError = new Error(result?.error || `Erro ao excluir produto via API (HTTP ${res.status}).`);
+  } catch (error: any) {
+    apiError = error instanceof Error ? error : new Error(String(error));
+  }
+
+  if (!shouldFallbackToClientFirestore(apiStatus, apiError?.message) || !auth.currentUser) {
+    console.error("Error in deleteProduct:", apiError);
+    throw apiError;
+  }
+
+  const path = `products/${id}`;
+  try {
+    console.warn("[deleteProduct] API indisponível/sem credenciais Admin. Inativando diretamente via Firestore autenticado.");
+    const prodRef = doc(db, 'products', id);
+    const snap = await getDoc(prodRef);
+    if (!snap.exists()) {
+      throw new Error("Produto não encontrado.");
+    }
+    const oldData = snap.data() as Record<string, any>;
+    const companyVal = normalizeProductCompany(oldData?.company || oldData?.companyId);
+    const compliancePatch = buildLegacyProductCompliancePatch(oldData, {});
+
+    await updateDoc(prodRef, {
+      ...compliancePatch,
+      isVisible: false,
+      updatedAt: serverTimestamp()
+    });
+
+    await createAuditLog(
+      'Produtos',
+      'Exclusão Lógica',
+      id,
+      oldData.product_name || id,
+      { oldData },
+      companyVal
+    );
+  } catch (fallbackError) {
+    console.error("Error in deleteProduct (client Firestore fallback):", fallbackError);
+    handleFirestoreError(fallbackError, OperationType.UPDATE, path);
+    throw fallbackError;
   }
 };
 
@@ -542,47 +921,166 @@ export const getInsumos = async (): Promise<Insumo[]> => {
 };
 
 export const addInsumo = async (data: Partial<Insumo>) => {
+  let apiError: Error | null = null;
+  let apiStatus: number | undefined;
+
   try {
     const res = await fetch('/api/inventory/insumos', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data)
     });
-    const result = await res.json();
-    if (!result.success) throw new Error(result.error);
-    return result.id;
+    apiStatus = res.status;
+    const result = await parseJsonSafe(res);
+    if (res.ok && result?.success) {
+      return result.id;
+    }
+    apiError = new Error(result?.error || `Erro ao criar insumo via API (HTTP ${res.status}).`);
   } catch (error: any) {
-    console.error("Error in addInsumo:", error);
-    throw error;
+    apiError = error instanceof Error ? error : new Error(String(error));
+  }
+
+  if (!shouldFallbackToClientFirestore(apiStatus, apiError?.message) || !auth.currentUser) {
+    console.error("Error in addInsumo:", apiError);
+    throw apiError;
+  }
+
+  try {
+    if (!data?.name) {
+      throw new Error("O nome do insumo é obrigatório.");
+    }
+    const newDocRef = doc(collection(db, 'insumos'));
+    const id = newDocRef.id;
+    const payload = sanitize({
+      ...data,
+      id,
+      isActive: data.isActive !== undefined ? data.isActive : true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+
+    await setDoc(doc(db, 'insumos', id), payload);
+    await setDoc(doc(db, 'componentes', id), payload);
+    await createAuditLog('Estoque', 'Criação', id, data.name, { newData: data }, data.companyId);
+    return id;
+  } catch (fallbackError) {
+    console.error("Error in addInsumo (client Firestore fallback):", fallbackError);
+    handleFirestoreError(fallbackError, OperationType.CREATE, 'insumos');
+    throw fallbackError;
   }
 };
 
 export const updateInsumo = async (id: string, data: Partial<Insumo>) => {
+  let apiError: Error | null = null;
+  let apiStatus: number | undefined;
+
   try {
     const res = await fetch(`/api/inventory/insumos/${id}/update`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data)
     });
-    const result = await res.json();
-    if (!result.success) throw new Error(result.error);
+    apiStatus = res.status;
+    const result = await parseJsonSafe(res);
+    if (res.ok && result?.success) {
+      return;
+    }
+    apiError = new Error(result?.error || `Erro ao atualizar insumo via API (HTTP ${res.status}).`);
   } catch (error: any) {
-    console.error("Error in updateInsumo:", error);
-    throw error;
+    apiError = error instanceof Error ? error : new Error(String(error));
+  }
+
+  if (!shouldFallbackToClientFirestore(apiStatus, apiError?.message) || !auth.currentUser) {
+    console.error("Error in updateInsumo:", apiError);
+    throw apiError;
+  }
+
+  const path = `insumos/${id}`;
+  try {
+    const insumoRef = doc(db, 'insumos', id);
+    const compRef = doc(db, 'componentes', id);
+    const snap = await getDoc(insumoRef);
+    if (!snap.exists()) {
+      throw new Error("Insumo não encontrado.");
+    }
+    const oldData = snap.data() || {};
+    const payload = sanitize({
+      ...data,
+      updatedAt: serverTimestamp()
+    });
+
+    await updateDoc(insumoRef, payload);
+    const compSnap = await getDoc(compRef);
+    if (compSnap.exists()) {
+      await updateDoc(compRef, payload);
+    } else {
+      await setDoc(compRef, sanitize({ ...oldData, ...payload }));
+    }
+
+    const action = data.quantity !== undefined ? 'Entrada de Estoque' : 'Alteração';
+    await createAuditLog(
+      'Estoque',
+      action,
+      id,
+      data.name || oldData.name || id,
+      {
+        oldData,
+        newData: { ...oldData, ...data },
+        details: {
+          observations:
+            data.quantity !== undefined ? `Alteração de estoque: ${oldData.quantity || 0} -> ${data.quantity}` : undefined
+        }
+      },
+      data.companyId || oldData.companyId
+    );
+  } catch (fallbackError) {
+    console.error("Error in updateInsumo (client Firestore fallback):", fallbackError);
+    handleFirestoreError(fallbackError, OperationType.UPDATE, path);
+    throw fallbackError;
   }
 };
 
 export const deleteInsumo = async (id: string) => {
+  let apiError: Error | null = null;
+  let apiStatus: number | undefined;
+
   try {
     const res = await fetch(`/api/inventory/insumos/${id}/delete`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' }
     });
-    const result = await res.json();
-    if (!result.success) throw new Error(result.error);
+    apiStatus = res.status;
+    const result = await parseJsonSafe(res);
+    if (res.ok && result?.success) {
+      return;
+    }
+    apiError = new Error(result?.error || `Erro ao excluir insumo via API (HTTP ${res.status}).`);
   } catch (error: any) {
-    console.error("Error in deleteInsumo:", error);
-    throw error;
+    apiError = error instanceof Error ? error : new Error(String(error));
+  }
+
+  if (!shouldFallbackToClientFirestore(apiStatus, apiError?.message) || !auth.currentUser) {
+    console.error("Error in deleteInsumo:", apiError);
+    throw apiError;
+  }
+
+  const path = `insumos/${id}`;
+  try {
+    const insumoRef = doc(db, 'insumos', id);
+    const compRef = doc(db, 'componentes', id);
+    const snap = await getDoc(insumoRef);
+    const oldData = snap.exists() ? snap.data() : null;
+
+    await deleteDoc(insumoRef);
+    await deleteDoc(compRef).catch(() => {});
+
+    if (oldData) {
+      await createAuditLog('Estoque', 'Exclusão', id, oldData.name || id, { oldData }, oldData.companyId);
+    }
+  } catch (fallbackError) {
+    console.error("Error in deleteInsumo (client Firestore fallback):", fallbackError);
+    handleFirestoreError(fallbackError, OperationType.DELETE, path);
+    throw fallbackError;
   }
 };
 

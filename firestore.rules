@@ -74,7 +74,7 @@ service cloud.firestore {
     match /products/{productId} {
       function isValidProduct(data) {
         return data.keys().hasAll(['company', 'product_name', 'retail_price']) &&
-               data.company in ['pallyra', 'guennita', 'mimada'] &&
+               data.company in ['pallyra', 'guennita', 'mimada', 'tuttymimo', 'madrinha'] &&
                data.product_name is string && data.product_name.size() > 0 && data.product_name.size() <= 200 &&
                data.retail_price is number && data.retail_price >= 0;
       }

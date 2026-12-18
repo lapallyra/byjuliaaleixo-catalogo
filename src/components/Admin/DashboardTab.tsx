@@ -1,92 +1,74 @@
 import React, { useState, useMemo, useEffect } from "react";
 import {
-  TrendingUp,
-  TrendingDown,
-  DollarSign,
   ShoppingBag,
-  Users,
-  Archive,
-  AlertTriangle,
-  Clock,
-  ArrowUpRight,
-  Filter,
   Calendar,
   CheckCircle2,
+  Check,
   ChevronRight,
-  Package,
-  Activity,
-  ArrowRight,
-  Truck,
   Plus,
   Trash2,
-  Sun,
-  Cloud,
-  Moon,
-  Sparkles,
   Zap,
-  Target
+  Target,
 } from "lucide-react";
 import { AdminFormPageShell } from "./AdminFormPageShell";
-import { 
-  format, 
-  startOfDay, 
-  subDays, 
-  startOfMonth, 
-  endOfMonth, 
+import {
+  format,
+  subDays,
+  startOfMonth,
+  endOfMonth,
   isWithinInterval,
-  subMonths,
   addDays,
   isAfter,
-  isBefore
+  isBefore,
 } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { 
-  Order, 
-  Product, 
-  Customer, 
-  CompanyId, 
-  PurchaseOrder, 
-  Componente,
-  Campaign 
+import {
+  Order,
+  Product,
+  Customer,
+  CompanyId,
+  Campaign,
 } from "../../types";
 import { formatCurrency } from "../../lib/currencyUtils";
-import { 
-  AreaChart, 
-  Area, 
-  XAxis, 
-  YAxis, 
-  CartesianGrid, 
-  Tooltip, 
-  ResponsiveContainer
-} from "recharts";
 import { db, auth } from "../../lib/firebase";
-import { 
-  collection, 
-  query, 
-  where, 
-  onSnapshot, 
-  addDoc, 
-  deleteDoc, 
-  doc, 
+import {
+  collection,
+  query,
+  where,
+  onSnapshot,
+  addDoc,
+  deleteDoc,
+  doc,
   updateDoc,
   serverTimestamp,
-  getDocs,
-  orderBy,
-  limit
+  limit,
 } from "firebase/firestore";
 import { motion, AnimatePresence } from "framer-motion";
-import { HorizontalScroll } from "../shared/HorizontalScroll";
 import { commemorativeDateService } from "../../services/commemorativeDateService";
-import { subscribeToCampaigns, handleFirestoreError, OperationType } from "../../services/firebaseService";
+import {
+  subscribeToCampaigns,
+  handleFirestoreError,
+  OperationType,
+} from "../../services/firebaseService";
 import { eventBus } from "../../services/eventBus";
-import { matchesAtelierScope } from '../../services/atelierScopePolicy';
-import { AtelierBadge } from './AtelierBadge';
+import { matchesAtelierScope } from "../../services/atelierScopePolicy";
+import { AtelierBadge } from "./AtelierBadge";
+import {
+  AdminCard,
+  AdminButton,
+  AdminInput,
+  AdminSelect,
+  AdminBadge,
+  type AdminBadgeTone,
+} from "./ui";
+import { DashboardQuickActions } from "./DashboardQuickActions";
 
 interface DashboardTabProps {
   orders: Order[];
   products: Product[];
   customers: Customer[];
   companyId?: CompanyId;
+  userName?: string;
   onAction: (action: any) => void;
   onOpenOrder: (order: Order) => void;
 }
@@ -102,7 +84,40 @@ interface EventItem {
   id: string;
   title: string;
   date: Date;
-  category: 'global' | 'nacional' | 'regional' | 'personalizado';
+  category: "global" | "nacional" | "regional" | "personalizado";
+}
+
+function getOrderStatusPresentation(status?: string): {
+  label: string;
+  tone: AdminBadgeTone;
+} {
+  const normalized = (status || "").toLowerCase();
+  if (["novo pedido", "new"].includes(normalized)) {
+    return { label: "Novo pedido", tone: "rose" };
+  }
+  if (["approval", "aprovacao", "aprovação"].includes(normalized)) {
+    return { label: "Aprovação", tone: "lilac" };
+  }
+  if (
+    ["aguardando sinal", "waiting_payment", "waiting_deposit", "pending"].includes(
+      normalized
+    )
+  ) {
+    return { label: "Aguardando sinal", tone: "sky" };
+  }
+  if (["em produção", "production", "in_production"].includes(normalized)) {
+    return { label: "Em produção", tone: "warning" };
+  }
+  if (["montagem", "assembly"].includes(normalized)) {
+    return { label: "Montagem", tone: "lilac" };
+  }
+  if (["packaging", "embalagem"].includes(normalized)) {
+    return { label: "Embalagem", tone: "neutral" };
+  }
+  if (["enviado", "delivery"].includes(normalized)) {
+    return { label: "Entrega", tone: "success" };
+  }
+  return { label: status || "Em andamento", tone: "neutral" };
 }
 
 export const DashboardTab: React.FC<DashboardTabProps> = ({
@@ -110,12 +125,35 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   products = [],
   customers = [],
   companyId,
+  userName,
   onAction,
   onOpenOrder,
 }) => {
-  const filteredOrders = useMemo(() => companyId && companyId !== 'all' as any ? orders.filter(o => matchesAtelierScope(o, companyId, 'pedidos')) : orders, [orders, companyId]);
-  const filteredProducts = useMemo(() => companyId && companyId !== 'all' as any ? products.filter(p => matchesAtelierScope(p, companyId, 'produtos')) : products, [products, companyId]);
-  const filteredCustomers = useMemo(() => companyId && companyId !== 'all' as any ? customers.filter(c => matchesAtelierScope(c, companyId, 'clientes')) : customers, [customers, companyId]);
+  const filteredOrders = useMemo(
+    () =>
+      companyId && companyId !== ("all" as any)
+        ? orders.filter((o) => matchesAtelierScope(o, companyId, "pedidos"))
+        : orders,
+    [orders, companyId]
+  );
+  const filteredProducts = useMemo(
+    () =>
+      companyId && companyId !== ("all" as any)
+        ? products.filter((p) => matchesAtelierScope(p, companyId, "produtos"))
+        : products,
+    [products, companyId]
+  );
+  const filteredCustomers = useMemo(
+    () =>
+      companyId && companyId !== ("all" as any)
+        ? customers.filter((c) => matchesAtelierScope(c, companyId, "clientes"))
+        : customers,
+    [customers, companyId]
+  );
+
+  // Keep references to scoped collections preserved for future/child continuity
+  void filteredProducts;
+  void filteredCustomers;
 
   const [checklist, setChecklist] = useState<ChecklistItem[]>([]);
   const [events, setEvents] = useState<EventItem[]>([]);
@@ -123,22 +161,63 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   const [newChecklistItem, setNewChecklistItem] = useState("");
   const [user, setUser] = useState(auth.currentUser);
   const [isEventModalOpen, setIsEventModalOpen] = useState(false);
-  const [newEvent, setNewEvent] = useState({ title: '', date: '', category: 'personalizado' as 'global' | 'nacional' | 'regional' | 'personalizado' });
+  const [newEvent, setNewEvent] = useState({
+    title: "",
+    date: "",
+    category: "personalizado" as
+      | "global"
+      | "nacional"
+      | "regional"
+      | "personalizado",
+  });
   const [liveEvents, setLiveEvents] = useState<any[]>([]);
+
+  useEffect(() => {
+    const unsubAuth = auth.onAuthStateChanged((currentUser) => {
+      setUser(currentUser);
+    });
+    return () => unsubAuth();
+  }, []);
+
+  const firstName = useMemo(() => {
+    const rawName = (
+      userName ||
+      user?.displayName ||
+      user?.email?.split("@")[0] ||
+      "Júlia"
+    ).trim();
+    const firstPart = rawName.split(/\s+/)[0] || rawName;
+    if (!firstPart) return "Júlia";
+    return firstPart.charAt(0).toUpperCase() + firstPart.slice(1);
+  }, [userName, user]);
 
   // Pre-populate with recent filteredOrders when filteredOrders load
   useEffect(() => {
     if (filteredOrders.length > 0 && liveEvents.length === 0) {
-      const initial = filteredOrders.slice(0, 10).map(order => ({
+      const initial = filteredOrders.slice(0, 10).map((order) => ({
         id: `initial-ev-${order.id}`,
-        type: order.status === 'paid' || order.status === 'fully_paid' ? 'ORDER_PAID' : 'ORDER_CREATED',
-        message: order.status === 'paid' || order.status === 'fully_paid' 
-          ? `Pedido #${order.code || ''} de ${order.customerName} confirmado como PAGO!`
-          : `Pedido #${order.code || ''} criado por ${order.customerName} - ${formatCurrency(order.total)}`,
-        color: order.status === 'paid' || order.status === 'fully_paid' ? '#10B981' : '#3B82F6',
-        badge: order.status === 'paid' || order.status === 'fully_paid' ? 'PAGO' : 'NOVO PEDIDO',
-        timestamp: order.createdAt?.toDate ? order.createdAt.toDate() : (order.createdAt?.seconds ? new Date(order.createdAt.seconds * 1000) : new Date()),
-        rawData: order
+        type:
+          order.status === "paid" || order.status === "fully_paid"
+            ? "ORDER_PAID"
+            : "ORDER_CREATED",
+        message:
+          order.status === "paid" || order.status === "fully_paid"
+            ? `Pedido #${order.code || ""} de ${order.customerName} confirmado como pago`
+            : `Pedido #${order.code || ""} criado por ${order.customerName} - ${formatCurrency(order.total)}`,
+        color:
+          order.status === "paid" || order.status === "fully_paid"
+            ? "#10B981"
+            : "#3B82F6",
+        badge:
+          order.status === "paid" || order.status === "fully_paid"
+            ? "Pago"
+            : "Novo pedido",
+        timestamp: order.createdAt?.toDate
+          ? order.createdAt.toDate()
+          : order.createdAt?.seconds
+            ? new Date(order.createdAt.seconds * 1000)
+            : new Date(),
+        rawData: order,
       }));
       setLiveEvents(initial);
     }
@@ -146,7 +225,13 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 
   // Subscribe to real-time eventBus events
   useEffect(() => {
-    const addLiveEvent = (type: string, message: string, color: string, badge: string, rawData: any) => {
+    const addLiveEvent = (
+      type: string,
+      message: string,
+      color: string,
+      badge: string,
+      rawData: any
+    ) => {
       const newEv = {
         id: `live-ev-${Math.random().toString(36).substr(2, 9)}`,
         type,
@@ -154,57 +239,57 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         color,
         badge,
         timestamp: new Date(),
-        rawData
+        rawData,
       };
-      setLiveEvents(prev => [newEv, ...prev].slice(0, 20));
+      setLiveEvents((prev) => [newEv, ...prev].slice(0, 20));
     };
 
-    const unsubCreated = eventBus.on('ORDER_CREATED', ({ order }) => {
+    const unsubCreated = eventBus.on("ORDER_CREATED", ({ order }) => {
       addLiveEvent(
-        'ORDER_CREATED',
-        `Pedido #${order.code || ''} criado por ${order.customerName} - ${formatCurrency(order.total)}`,
-        '#10B981',
-        'NOVO PEDIDO',
+        "ORDER_CREATED",
+        `Pedido #${order.code || ""} criado por ${order.customerName} - ${formatCurrency(order.total)}`,
+        "#10B981",
+        "Novo pedido",
         order
       );
     });
 
-    const unsubPaid = eventBus.on('ORDER_PAID', ({ order }) => {
+    const unsubPaid = eventBus.on("ORDER_PAID", ({ order }) => {
       addLiveEvent(
-        'ORDER_PAID',
-        `Pedido #${order.code || ''} de ${order.customerName} confirmado como PAGO!`,
-        '#10B981',
-        'PAGO',
+        "ORDER_PAID",
+        `Pedido #${order.code || ""} de ${order.customerName} confirmado como pago`,
+        "#10B981",
+        "Pago",
         order
       );
     });
 
-    const unsubUpdated = eventBus.on('ORDER_UPDATED', ({ order }) => {
+    const unsubUpdated = eventBus.on("ORDER_UPDATED", ({ order }) => {
       addLiveEvent(
-        'ORDER_UPDATED',
-        `Status do pedido #${order.code || ''} alterado para "${order.status}"`,
-        '#3B82F6',
-        'ATUALIZADO',
+        "ORDER_UPDATED",
+        `Status do pedido #${order.code || ""} alterado para "${order.status}"`,
+        "#3B82F6",
+        "Atualizado",
         order
       );
     });
 
-    const unsubStock = eventBus.on('STOCK_LOW', ({ product, currentStock }) => {
+    const unsubStock = eventBus.on("STOCK_LOW", ({ product, currentStock }) => {
       addLiveEvent(
-        'STOCK_LOW',
-        `Estoque de "${product.product_name}" caiu para ${currentStock} (crítico!)`,
-        '#F59E0B',
-        'ESTOQUE CRÍTICO',
+        "STOCK_LOW",
+        `Estoque de "${product.product_name}" caiu para ${currentStock}`,
+        "#F59E0B",
+        "Estoque crítico",
         product
       );
     });
 
-    const unsubClient = eventBus.on('CLIENT_CREATED', ({ customer }) => {
+    const unsubClient = eventBus.on("CLIENT_CREATED", ({ customer }) => {
       addLiveEvent(
-        'CLIENT_CREATED',
+        "CLIENT_CREATED",
         `Novo cliente "${customer.name}" registrado no sistema`,
-        '#8B5CF6',
-        'NOVO CLIENTE',
+        "#8B5CF6",
+        "Novo cliente",
         customer
       );
     });
@@ -221,14 +306,26 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   // Fetch Checklist
   useEffect(() => {
     if (!auth.currentUser) return;
-    const q = companyId 
-      ? query(collection(db, "checklist"), where("companyId", "==", companyId), limit(100))
+    const q = companyId
+      ? query(
+          collection(db, "checklist"),
+          where("companyId", "==", companyId),
+          limit(100)
+        )
       : query(collection(db, "checklist"), limit(100));
-    const unsub = onSnapshot(q, (snap) => {
-      setChecklist(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as ChecklistItem)));
-    }, (error) => {
-      handleFirestoreError(error, OperationType.LIST, "checklist", false);
-    });
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        setChecklist(
+          snap.docs.map(
+            (docSnap) => ({ id: docSnap.id, ...docSnap.data() } as ChecklistItem)
+          )
+        );
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, "checklist", false);
+      }
+    );
     return () => unsub();
   }, [companyId]);
 
@@ -238,112 +335,131 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     return () => unsub();
   }, []);
 
-  // Fetch Events (Mocked base + custom from Firestore + commemorative dates)
+  // Fetch Events (Base + custom from Firestore + commemorative dates)
   useEffect(() => {
     let systemCommemorativeDates: any[] = [];
     let customEvents: EventItem[] = [];
 
     function updateEvents() {
       const currentYear = new Date().getFullYear();
-      
+
       const mapCommemorativeDates = (year: number) => {
-          return systemCommemorativeDates.map(c => {
-             const month = c.month.toString().padStart(2, '0');
-             const day = c.day.toString().padStart(2, '0');
-             return {
-                 id: `commemorative-${c.id}-${year}`,
-                 title: c.name,
-                 date: new Date(`${year}-${month}-${day}T00:00:00`),
-                 category: c.categoryId === 'global' ? 'global' : c.categoryId === 'national' ? 'nacional' : 'regional'
-             }
-          });
+        return systemCommemorativeDates.map((c) => {
+          const month = c.month.toString().padStart(2, "0");
+          const day = c.day.toString().padStart(2, "0");
+          return {
+            id: `commemorative-${c.id}-${year}`,
+            title: c.name,
+            date: new Date(`${year}-${month}-${day}T00:00:00`),
+            category:
+              c.categoryId === "global"
+                ? "global"
+                : c.categoryId === "national"
+                  ? "nacional"
+                  : "regional",
+          };
+        });
       };
 
       const generateBaseEvents = (year: number): EventItem[] => [
         // Globais
-        { id: `c-anonovo-${year}`, title: 'Confraternização Universal (Ano Novo)', date: new Date(`${year}-01-01`), category: 'global' },
-        { id: `c-diamulher-${year}`, title: 'Dia Internacional da Mulher', date: new Date(`${year}-03-08`), category: 'global' },
-        { id: `c-consumidor-${year}`, title: 'Dia do Consumidor', date: new Date(`${year}-03-15`), category: 'global' },
-        { id: `c-trabalhador-${year}`, title: 'Dia do Trabalhador', date: new Date(`${year}-05-01`), category: 'global' },
-        { id: `c-amigo-${year}`, title: 'Dia do Amigo', date: new Date(`${year}-07-20`), category: 'global' },
-        { id: `c-halloween-${year}`, title: 'Halloween', date: new Date(`${year}-10-31`), category: 'global' },
-        { id: `c-natal-${year}`, title: 'Natal', date: new Date(`${year}-12-25`), category: 'global' },
-        { id: `c-reveillon-${year}`, title: 'Véspera de Ano Novo', date: new Date(`${year}-12-31`), category: 'global' },
-        
+        { id: `c-anonovo-${year}`, title: "Confraternização Universal (Ano Novo)", date: new Date(`${year}-01-01`), category: "global" },
+        { id: `c-diamulher-${year}`, title: "Dia Internacional da Mulher", date: new Date(`${year}-03-08`), category: "global" },
+        { id: `c-consumidor-${year}`, title: "Dia do Consumidor", date: new Date(`${year}-03-15`), category: "global" },
+        { id: `c-trabalhador-${year}`, title: "Dia do Trabalhador", date: new Date(`${year}-05-01`), category: "global" },
+        { id: `c-amigo-${year}`, title: "Dia do Amigo", date: new Date(`${year}-07-20`), category: "global" },
+        { id: `c-halloween-${year}`, title: "Halloween", date: new Date(`${year}-10-31`), category: "global" },
+        { id: `c-natal-${year}`, title: "Natal", date: new Date(`${year}-12-25`), category: "global" },
+        { id: `c-reveillon-${year}`, title: "Véspera de Ano Novo", date: new Date(`${year}-12-31`), category: "global" },
+
         // Nacionais
-        { id: `c-indio-${year}`, title: 'Dia dos Povos Indígenas', date: new Date(`${year}-04-19`), category: 'nacional' },
-        { id: `c-tiradentes-${year}`, title: 'Tiradentes', date: new Date(`${year}-04-21`), category: 'nacional' },
-        { id: `c-descobrimento-${year}`, title: 'Descobrimento do Brasil', date: new Date(`${year}-04-22`), category: 'nacional' },
-        { id: `c-maes-${year}`, title: 'Dia das Mães', date: new Date(`${year}-05-10`), category: 'nacional' },
-        { id: `c-namorados-${year}`, title: 'Dia dos Namorados', date: new Date(`${year}-06-12`), category: 'nacional' },
-        { id: `c-saojoao-${year}`, title: 'Dia de São João', date: new Date(`${year}-06-24`), category: 'nacional' },
-        { id: `c-avos-${year}`, title: 'Dia dos Avós', date: new Date(`${year}-07-26`), category: 'nacional' },
-        { id: `c-pais-${year}`, title: 'Dia dos Pais', date: new Date(`${year}-08-09`), category: 'nacional' },
-        { id: `c-independencia-${year}`, title: 'Independência do Brasil', date: new Date(`${year}-09-07`), category: 'nacional' },
-        { id: `c-cliente-${year}`, title: 'Dia do Cliente', date: new Date(`${year}-09-15`), category: 'nacional' },
-        { id: `c-arvore-${year}`, title: 'Dia da Árvore', date: new Date(`${year}-09-21`), category: 'nacional' },
-        { id: `c-criancas-${year}`, title: 'Nossa Senhora Aparecida / Crianças', date: new Date(`${year}-10-12`), category: 'nacional' },
-        { id: `c-professores-${year}`, title: 'Dia do Professor', date: new Date(`${year}-10-15`), category: 'nacional' },
-        { id: `c-finados-${year}`, title: 'Finados', date: new Date(`${year}-11-02`), category: 'nacional' },
-        { id: `c-republica-${year}`, title: 'Proclamação da República', date: new Date(`${year}-11-15`), category: 'nacional' },
-        { id: `c-bandeira-${year}`, title: 'Dia da Bandeira', date: new Date(`${year}-11-19`), category: 'nacional' },
-        { id: `c-consciencia-${year}`, title: 'Dia da Consciência Negra', date: new Date(`${year}-11-20`), category: 'nacional' },
+        { id: `c-indio-${year}`, title: "Dia dos Povos Indígenas", date: new Date(`${year}-04-19`), category: "nacional" },
+        { id: `c-tiradentes-${year}`, title: "Tiradentes", date: new Date(`${year}-04-21`), category: "nacional" },
+        { id: `c-descobrimento-${year}`, title: "Descobrimento do Brasil", date: new Date(`${year}-04-22`), category: "nacional" },
+        { id: `c-maes-${year}`, title: "Dia das Mães", date: new Date(`${year}-05-10`), category: "nacional" },
+        { id: `c-namorados-${year}`, title: "Dia dos Namorados", date: new Date(`${year}-06-12`), category: "nacional" },
+        { id: `c-saojoao-${year}`, title: "Dia de São João", date: new Date(`${year}-06-24`), category: "nacional" },
+        { id: `c-avos-${year}`, title: "Dia dos Avós", date: new Date(`${year}-07-26`), category: "nacional" },
+        { id: `c-pais-${year}`, title: "Dia dos Pais", date: new Date(`${year}-08-09`), category: "nacional" },
+        { id: `c-independencia-${year}`, title: "Independência do Brasil", date: new Date(`${year}-09-07`), category: "nacional" },
+        { id: `c-cliente-${year}`, title: "Dia do Cliente", date: new Date(`${year}-09-15`), category: "nacional" },
+        { id: `c-arvore-${year}`, title: "Dia da Árvore", date: new Date(`${year}-09-21`), category: "nacional" },
+        { id: `c-criancas-${year}`, title: "Nossa Senhora Aparecida / Crianças", date: new Date(`${year}-10-12`), category: "nacional" },
+        { id: `c-professores-${year}`, title: "Dia do Professor", date: new Date(`${year}-10-15`), category: "nacional" },
+        { id: `c-finados-${year}`, title: "Finados", date: new Date(`${year}-11-02`), category: "nacional" },
+        { id: `c-republica-${year}`, title: "Proclamação da República", date: new Date(`${year}-11-15`), category: "nacional" },
+        { id: `c-bandeira-${year}`, title: "Dia da Bandeira", date: new Date(`${year}-11-19`), category: "nacional" },
+        { id: `c-consciencia-${year}`, title: "Dia da Consciência Negra", date: new Date(`${year}-11-20`), category: "nacional" },
       ];
 
       const baseEvents = [
         ...generateBaseEvents(currentYear),
         ...generateBaseEvents(currentYear + 1),
         ...mapCommemorativeDates(currentYear),
-        ...mapCommemorativeDates(currentYear + 1)
+        ...mapCommemorativeDates(currentYear + 1),
       ];
 
-      // Remove duplicates by title, keeping the first occurrence (earliest date)
       const allPossibleEvents = [...baseEvents, ...customEvents];
       allPossibleEvents.sort((a, b) => a.date.getTime() - b.date.getTime());
 
       const uniqueEventsMap = new Map();
-      allPossibleEvents.forEach(e => {
+      allPossibleEvents.forEach((e) => {
         if (!uniqueEventsMap.has(e.title)) {
           uniqueEventsMap.set(e.title, e);
         }
       });
 
       const allEvents = Array.from(uniqueEventsMap.values())
-        .filter(e => {
+        .filter((e) => {
           const sixtyDaysFromNow = addDays(new Date(), 60);
-          return isAfter(e.date, subDays(new Date(), 1)) && isBefore(e.date, sixtyDaysFromNow);
+          return (
+            isAfter(e.date, subDays(new Date(), 1)) &&
+            isBefore(e.date, sixtyDaysFromNow)
+          );
         })
         .sort((a, b) => a.date.getTime() - b.date.getTime());
 
       setEvents(allEvents);
     }
 
-    // Subscribe to commemorative dates
     const unsubCommemorative = commemorativeDateService.subscribe((dates) => {
-        systemCommemorativeDates = dates;
-        updateEvents();
+      systemCommemorativeDates = dates;
+      updateEvents();
     });
 
     let unsubEvents = () => {};
     if (auth.currentUser) {
-      const q = companyId 
-        ? query(collection(db, "events"), where("companyId", "==", companyId), limit(100))
+      const q = companyId
+        ? query(
+            collection(db, "events"),
+            where("companyId", "==", companyId),
+            limit(100)
+          )
         : query(collection(db, "events"), limit(100));
-      unsubEvents = onSnapshot(q, (snap) => {
-        customEvents = snap.docs.map(doc => ({ 
-          id: doc.id, 
-          ...doc.data(),
-          date: doc.data().date?.toDate() ? doc.data().date.toDate() : new Date(doc.data().date)
-        } as EventItem));
-        updateEvents();
-      }, (error) => {
-        handleFirestoreError(error, OperationType.LIST, "events", false);
-      });
+      unsubEvents = onSnapshot(
+        q,
+        (snap) => {
+          customEvents = snap.docs.map(
+            (docSnap) =>
+              ({
+                id: docSnap.id,
+                ...docSnap.data(),
+                date: docSnap.data().date?.toDate()
+                  ? docSnap.data().date.toDate()
+                  : new Date(docSnap.data().date),
+              } as EventItem)
+          );
+          updateEvents();
+        },
+        (error) => {
+          handleFirestoreError(error, OperationType.LIST, "events", false);
+        }
+      );
     }
 
     return () => {
-        unsubCommemorative();
-        unsubEvents();
+      unsubCommemorative();
+      unsubEvents();
     };
   }, [companyId]);
 
@@ -351,13 +467,18 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   const monthlyMetrics = useMemo(() => {
     const start = startOfMonth(new Date());
     const end = endOfMonth(new Date());
-    
-    const monthOrders = filteredOrders.filter(o => {
-      const date = o.createdAt?.toDate ? o.createdAt.toDate() : new Date(o.createdAt);
-      return isWithinInterval(date, { start, end }) && o.status !== 'cancelled';
+
+    const monthOrders = filteredOrders.filter((o) => {
+      const date = o.createdAt?.toDate
+        ? o.createdAt.toDate()
+        : new Date(o.createdAt);
+      return isWithinInterval(date, { start, end }) && o.status !== "cancelled";
     });
 
-    const reached = monthOrders.reduce((sum, o) => sum + (Number(o.total) || 0), 0);
+    const reached = monthOrders.reduce(
+      (sum, o) => sum + (Number(o.total) || 0),
+      0
+    );
     const goal = 2500;
     const percent = Math.min(100, (reached / goal) * 100);
     const remaining = Math.max(0, goal - reached);
@@ -367,46 +488,76 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 
   // Total Sales and Faturamento
   const totalMetrics = useMemo(() => {
-    const completedOrders = filteredOrders.filter(o => !['cancelled', 'pending'].includes(o.status));
+    const completedOrders = filteredOrders.filter(
+      (o) => !["cancelled", "pending"].includes(o.status)
+    );
     const count = completedOrders.length;
-    const revenue = completedOrders.reduce((sum, o) => sum + (Number(o.total) || 0), 0);
+    const revenue = completedOrders.reduce(
+      (sum, o) => sum + (Number(o.total) || 0),
+      0
+    );
     return { count, revenue };
   }, [filteredOrders]);
 
-  
   const atelierMetrics = useMemo(() => {
-    const completedOrders = filteredOrders.filter(o => !['cancelled', 'pending'].includes(o.status));
+    const completedOrders = filteredOrders.filter(
+      (o) => !["cancelled", "pending"].includes(o.status)
+    );
     const count = completedOrders.length;
-    const revenue = completedOrders.reduce((sum, o) => sum + (Number(o.total) || 0), 0);
+    const revenue = completedOrders.reduce(
+      (sum, o) => sum + (Number(o.total) || 0),
+      0
+    );
     return [
-      { id: 'madrinha', name: 'Madrinha dos Personalizados', count, revenue }
+      { id: "madrinha", name: "Madrinha dos Personalizados", count, revenue },
     ];
   }, [filteredOrders]);
 
   const activeOrders = useMemo(() => {
     return filteredOrders
-      .filter(o => ['novo pedido', 'approval', 'waiting_payment', 'production', 'in_production', 'assembly', 'packaging', 'delivery'].includes(o.status))
+      .filter((o) =>
+        [
+          "novo pedido",
+          "approval",
+          "waiting_payment",
+          "production",
+          "in_production",
+          "assembly",
+          "packaging",
+          "delivery",
+        ].includes(o.status)
+      )
       .sort((a, b) => {
-        const dateA = a.createdAt?.toDate ? a.createdAt.toDate() : new Date(a.createdAt);
-        const dateB = b.createdAt?.toDate ? b.createdAt.toDate() : new Date(b.createdAt);
+        const dateA = a.createdAt?.toDate
+          ? a.createdAt.toDate()
+          : new Date(a.createdAt);
+        const dateB = b.createdAt?.toDate
+          ? b.createdAt.toDate()
+          : new Date(b.createdAt);
         return dateB.getTime() - dateA.getTime();
       });
   }, [filteredOrders]);
 
+  const sortedChecklist = useMemo(() => {
+    return [...checklist].sort(
+      (a, b) => Number(a.completed) - Number(b.completed)
+    );
+  }, [checklist]);
+
   const handleAddChecklistItem = async () => {
     if (!newChecklistItem.trim()) return;
     await addDoc(collection(db, "checklist"), {
-      text: newChecklistItem,
+      text: newChecklistItem.trim(),
       completed: false,
-      companyId: companyId || 'empresa',
-      createdAt: serverTimestamp()
+      companyId: companyId || "empresa",
+      createdAt: serverTimestamp(),
     });
     setNewChecklistItem("");
   };
 
   const toggleChecklistItem = async (item: ChecklistItem) => {
     await updateDoc(doc(db, "checklist", item.id), {
-      completed: !item.completed
+      completed: !item.completed,
     });
   };
 
@@ -420,73 +571,74 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       title: newEvent.title,
       date: new Date(newEvent.date),
       category: newEvent.category,
-      companyId: companyId || 'empresa',
-      createdAt: serverTimestamp()
+      companyId: companyId || "empresa",
+      createdAt: serverTimestamp(),
     });
-    setNewEvent({ title: '', date: '', category: 'personalizado' });
+    setNewEvent({ title: "", date: "", category: "personalizado" });
     setIsEventModalOpen(false);
   };
-
 
   if (isEventModalOpen) {
     return (
       <AdminFormPageShell
-        title="Novo Evento"
-        subtitle="Cadastre uma data ou marco no calendário do madrinha"
-        breadcrumb="Dashboard / Novo Evento"
+        title="Novo evento"
+        subtitle="Cadastre uma data ou marco no calendário do ateliê"
+        breadcrumb="Dashboard / Novo evento"
         onBack={() => setIsEventModalOpen(false)}
       >
-        <div className="bg-white rounded-2xl border border-[#D4AF37]/25 p-4 sm:p-6 shadow-sm space-y-5">
+        <div className="p-5 sm:p-6 space-y-5">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="md:col-span-3">
-              <label className="text-[10px] font-bold text-[#0F2C59] uppercase tracking-widest block mb-1.5">Título</label>
-              <input
+              <AdminInput
+                label="Título"
                 type="text"
                 value={newEvent.title}
-                onChange={(e) => setNewEvent({ ...newEvent, title: e.target.value })}
-                className="w-full h-12 bg-[#FAF8F5] border border-[#D4AF37]/25 rounded-xl px-4 text-sm font-medium text-[#1B2537] focus:outline-none focus:border-[#0F2C59] focus:bg-white transition-all"
-                placeholder="Ex: Lançamento de Inverno"
+                onChange={(e) =>
+                  setNewEvent({ ...newEvent, title: e.target.value })
+                }
+                placeholder="Ex: Lançamento de inverno"
               />
             </div>
             <div>
-              <label className="text-[10px] font-bold text-[#0F2C59] uppercase tracking-widest block mb-1.5">Data</label>
-              <input
+              <AdminInput
+                label="Data"
                 type="date"
                 value={newEvent.date}
-                onChange={(e) => setNewEvent({ ...newEvent, date: e.target.value })}
-                className="w-full h-12 bg-[#FAF8F5] border border-[#D4AF37]/25 rounded-xl px-4 text-sm font-medium text-[#1B2537] focus:outline-none focus:border-[#0F2C59] focus:bg-white transition-all"
+                onChange={(e) =>
+                  setNewEvent({ ...newEvent, date: e.target.value })
+                }
               />
             </div>
             <div className="md:col-span-2">
-              <label className="text-[10px] font-bold text-[#0F2C59] uppercase tracking-widest block mb-1.5">Categoria</label>
-              <select
+              <AdminSelect
+                label="Categoria"
                 value={newEvent.category}
-                onChange={(e) => setNewEvent({ ...newEvent, category: e.target.value as any })}
-                className="w-full h-12 bg-[#FAF8F5] border border-[#D4AF37]/25 rounded-xl px-4 text-sm font-medium text-[#1B2537] focus:outline-none focus:border-[#0F2C59] focus:bg-white transition-all"
-              >
-                <option value="personalizado">Personalizado</option>
-                <option value="global">Global</option>
-                <option value="nacional">Nacional</option>
-                <option value="regional">Regional</option>
-              </select>
+                onChange={(e) =>
+                  setNewEvent({
+                    ...newEvent,
+                    category: e.target.value as EventItem["category"],
+                  })
+                }
+                options={[
+                  { value: "personalizado", label: "Personalizado" },
+                  { value: "global", label: "Global" },
+                  { value: "nacional", label: "Nacional" },
+                  { value: "regional", label: "Regional" },
+                ]}
+              />
             </div>
           </div>
 
-          <div className="flex flex-col-reverse sm:flex-row justify-end gap-3 pt-4 border-t border-[#D4AF37]/20">
-            <button
-              type="button"
+          <div className="flex flex-col-reverse sm:flex-row justify-end gap-3 pt-4 border-t border-slate-200/75">
+            <AdminButton
+              variant="secondary"
               onClick={() => setIsEventModalOpen(false)}
-              className="px-6 py-3 bg-[#F3ECDF] hover:bg-[#e9decb] text-[#1B2537] rounded-xl text-xs font-bold uppercase tracking-wider transition-all"
             >
               Cancelar
-            </button>
-            <button
-              type="button"
-              onClick={handleCreateEvent}
-              className="px-8 py-3 bg-[#0F2C59] hover:bg-[#163b75] text-white rounded-xl text-xs font-bold uppercase tracking-wider shadow-sm transition-all"
-            >
-              Salvar Evento
-            </button>
+            </AdminButton>
+            <AdminButton variant="primary" onClick={handleCreateEvent}>
+              Salvar evento
+            </AdminButton>
           </div>
         </div>
       </AdminFormPageShell>
@@ -494,371 +646,496 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   }
 
   return (
-    <div className="space-y-10 pb-12 font-sans selection:bg-pink-100 selection:text-pink-900 relative">
-      
-      {/* BLOCO 01: META DO MÊS */}
-      <section>
-        <div className="clean-3d-card p-5 flex flex-col justify-between relative overflow-hidden group border border-slate-100">
-          <div className="absolute top-0 right-0 w-64 h-64 bg-pink-50/30 rounded-full blur-3xl -mr-32 -mt-32 pointer-events-none group-hover:bg-pink-100/30 transition-colors" />
-          
-          <div className="relative z-10">
-            <div className="flex items-center justify-between mb-8">
-              <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-2xl bg-pink-500/10 text-pink-500 flex items-center justify-center border border-pink-200/50 shadow-sm">
-                  <Target size={24} strokeWidth={1.5} />
-                </div>
-                <div>
-                  <h3 className="text-lg font-bold text-gray-800">Meta Mensal</h3>
-                  <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Objetivo de faturamento para o mês atual</p>
-                </div>
-              </div>
-              <div className="text-right">
-                <span className="text-2xl font-black text-gray-800">{monthlyMetrics.percent.toFixed(0)}%</span>
-              </div>
+    <div className="space-y-5 pb-10 relative w-full overflow-x-clip">
+      {/* 1. SAUDAÇÃO */}
+      <header className="text-left space-y-0.5 pt-0.5">
+        <h1 className="whitespace-nowrap text-[clamp(1.375rem,2.6vw,1.625rem)] font-semibold text-[#1E293B] tracking-[-0.02em] leading-tight">
+          Olá, {firstName}!
+        </h1>
+        <p className="text-[14px] font-normal text-[#64748B] leading-snug">
+          Resumo do seu ateliê
+        </p>
+      </header>
+
+      {/* 2. MINI CARDS — AÇÕES RÁPIDAS (4 em linha no desktop, 2x2 no tablet/mobile) */}
+      <DashboardQuickActions onSelect={(actionId) => onAction(actionId)} />
+
+      {/* 3. META MENSAL — VERSÃO HORIZONTAL COMPACTA */}
+      <section aria-label="Meta mensal">
+        <AdminCard
+          tint="rose"
+          padded={false}
+          className="px-4 py-4 sm:px-5 sm:py-4.5 w-full"
+        >
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Target
+                size={16}
+                strokeWidth={1.75}
+                className="text-[#DB2777] shrink-0"
+              />
+              <h2 className="whitespace-nowrap text-[16px] font-semibold text-[#1E293B] tracking-[-0.01em] leading-snug">
+                Meta mensal
+              </h2>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-8 mb-8">
-              <div>
-                <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-1">Alcançado</p>
-                <p className="text-xl font-bold text-emerald-600">{formatCurrency(monthlyMetrics.reached)}</p>
+            <div className="flex items-baseline justify-between gap-3">
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
+                <span className="text-[20px] sm:text-[22px] font-semibold text-[#1E293B] tabular-nums tracking-[-0.02em]">
+                  {formatCurrency(monthlyMetrics.reached)}
+                </span>
+                <span className="text-[14px] font-normal text-[#64748B] tabular-nums">
+                  de {formatCurrency(monthlyMetrics.goal)}
+                </span>
               </div>
-              <div>
-                <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-1">Restante</p>
-                <p className="text-xl font-bold text-gray-800">{formatCurrency(monthlyMetrics.remaining)}</p>
-              </div>
-              <div>
-                <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-1">Meta Fixa</p>
-                <p className="text-xl font-bold text-gray-400">{formatCurrency(2500)}</p>
-              </div>
+              <span className="text-[16px] sm:text-[18px] font-semibold text-[#DB2777] tabular-nums shrink-0">
+                {monthlyMetrics.percent.toFixed(0)}%
+              </span>
             </div>
 
-            <div className="space-y-3">
-              <div className="w-full h-4 bg-gray-50 rounded-full border border-gray-100 overflow-hidden p-0.5 shadow-inner">
-                <motion.div 
-                  initial={{ width: 0 }}
-                  animate={{ width: `${monthlyMetrics.percent}%` }}
-                  transition={{ duration: 1.5, ease: "easeOut" }}
-                  className="h-full rounded-full bg-gradient-to-r from-pink-400 to-pink-600 shadow-[0_0_10px_rgba(255,20,147,0.3)]"
-                />
-              </div>
+            <div className="w-full h-2.5 bg-slate-100/90 rounded-full border border-slate-200/70 overflow-hidden">
+              <motion.div
+                initial={{ width: 0 }}
+                animate={{ width: `${monthlyMetrics.percent}%` }}
+                transition={{ duration: 0.75, ease: "easeOut" }}
+                className="h-full rounded-full bg-gradient-to-r from-[#F472B6] via-[#EC4899] to-[#C084FC]"
+              />
             </div>
+
+            <p className="text-[12px] text-[#64748B] tabular-nums">
+              {monthlyMetrics.remaining > 0 ? (
+                <>Faltam {formatCurrency(monthlyMetrics.remaining)}</>
+              ) : (
+                <span className="font-medium text-emerald-600">
+                  Meta mensal atingida
+                </span>
+              )}
+            </p>
           </div>
-        </div>
+        </AdminCard>
       </section>
 
-
-
-      {/* BLOCO 02: CHECK LIST DIÁRIO */}
-      <section>
-        <div className="clean-3d-card p-5 flex flex-col h-[400px] border border-slate-100">
-          <div className="flex items-center justify-between mb-8">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-pink-500/10 text-pink-500 flex items-center justify-center border border-pink-200/50 shadow-sm">
-                <CheckCircle2 size={20} strokeWidth={1.5} />
+      {/* 4. PEDIDOS ATIVOS (60%) E CHECKLIST DIÁRIO (40%) LADO A LADO */}
+      <section className="grid grid-cols-1 lg:grid-cols-10 gap-4 items-start w-full">
+        {/* PEDIDOS ATIVOS — 60% no desktop */}
+        <AdminCard
+          tint="neutral"
+          padded={false}
+          className="lg:col-span-6 p-4 sm:p-5 w-full"
+        >
+          <div className="flex items-center justify-between gap-3 mb-3.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="admin-icon-orb w-8 h-8 rounded-[10px] flex items-center justify-center text-[#DB2777] shrink-0">
+                <ShoppingBag size={16} strokeWidth={1.7} />
               </div>
-              <h3 className="text-lg font-bold text-gray-800">Checklist Diário</h3>
+              <h2 className="whitespace-nowrap text-[16px] font-semibold text-[#1E293B] tracking-[-0.01em] leading-snug">
+                Pedidos ativos
+              </h2>
+              <span className="text-[12px] font-medium text-[#64748B] tabular-nums bg-slate-100/80 border border-slate-200/80 rounded-[8px] px-2 py-0.5 shrink-0">
+                {activeOrders.length}
+              </span>
             </div>
+
+            {activeOrders.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onAction("orders")}
+                className="admin-btn-ghost admin-btn-compact h-[32px] px-2.5 rounded-[10px] text-[12px] font-medium text-[#64748B] hover:text-[#1E293B] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <span>Ver todos</span>
+                <ChevronRight size={14} strokeWidth={1.75} />
+              </button>
+            )}
           </div>
 
-          <div className="flex-1 overflow-y-auto scrollbar-hide space-y-3 mb-6">
-            <AnimatePresence mode="popLayout">
-              {checklist.sort((a, b) => Number(a.completed) - Number(b.completed)).map((item) => (
-                <motion.div
-                  layout
-                  key={item.id}
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, x: 20 }}
-                  className="flex items-center gap-3 group"
-                >
-                  <button 
-                    onClick={() => toggleChecklistItem(item)}
-                    className={`w-6 h-6 rounded-lg border flex items-center justify-center transition-all ${
-                      item.completed 
-                        ? 'bg-pink-500 border-pink-500 text-white' 
-                        : 'bg-white border-gray-200 text-transparent hover:border-pink-500'
-                    }`}
-                  >
-                    <CheckCircle2 size={14} />
-                  </button>
-                  <span className={`text-sm font-medium flex-1 ${item.completed ? 'text-gray-400 line-through' : 'text-gray-700'}`}>
-                    {item.text}
-                  </span>
-                  <button 
-                    onClick={() => deleteChecklistItem(item.id)}
-                    className="p-2 text-gray-300 hover:text-rose-500 opacity-0 group-hover:opacity-100 transition-all"
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </motion.div>
-              ))}
-            </AnimatePresence>
+          {activeOrders.length === 0 ? (
+            <div className="py-7 px-4 flex flex-col items-center justify-center text-center gap-2.5 rounded-[12px] bg-slate-50/55 border border-dashed border-slate-200/85">
+              <div className="admin-icon-orb w-10 h-10 rounded-[12px] flex items-center justify-center text-[#94A3B8]">
+                <ShoppingBag size={19} strokeWidth={1.5} />
+              </div>
+              <p className="text-[14px] font-medium text-[#64748B]">
+                Nenhum pedido ativo
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2 max-h-[420px] overflow-y-auto pr-0.5">
+              <AnimatePresence mode="popLayout">
+                {activeOrders.slice(0, 20).map((order) => {
+                  const statusInfo = getOrderStatusPresentation(order.status);
+                  return (
+                    <motion.button
+                      layout
+                      type="button"
+                      key={order.id}
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -6 }}
+                      onClick={() => onOpenOrder(order)}
+                      className="admin-order-row w-full px-3.5 py-2.5 flex items-center justify-between gap-3 text-left cursor-pointer group"
+                    >
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-[12px] font-medium text-[#64748B] font-mono tabular-nums">
+                            #{order.code}
+                          </span>
+                          <AdminBadge tone={statusInfo.tone}>
+                            {statusInfo.label}
+                          </AdminBadge>
+                          {order.companyId && (
+                            <AtelierBadge
+                              companyId={order.companyId}
+                              size="xs"
+                              showDot={false}
+                            />
+                          )}
+                        </div>
+                        <p className="text-[14px] font-medium text-[#1E293B] truncate">
+                          {order.customerName}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-[14px] font-semibold text-[#1E293B] tabular-nums">
+                          {formatCurrency(order.total)}
+                        </span>
+                        <ChevronRight
+                          size={15}
+                          strokeWidth={1.75}
+                          className="text-[#94A3B8] group-hover:text-[#DB2777] transition-colors"
+                        />
+                      </div>
+                    </motion.button>
+                  );
+                })}
+              </AnimatePresence>
+            </div>
+          )}
+        </AdminCard>
+
+        {/* CHECKLIST DIÁRIO — 40% no desktop */}
+        <AdminCard
+          tint="lilac"
+          padded={false}
+          className="lg:col-span-4 p-4 sm:p-5 w-full"
+        >
+          <div className="flex items-center justify-between gap-2 mb-3.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="admin-icon-orb w-8 h-8 rounded-[10px] flex items-center justify-center text-[#8B5CF6] shrink-0">
+                <CheckCircle2 size={16} strokeWidth={1.7} />
+              </div>
+              <h2 className="whitespace-nowrap text-[16px] font-semibold text-[#1E293B] tracking-[-0.01em] leading-snug">
+                Checklist diário
+              </h2>
+            </div>
+            {checklist.length > 0 && (
+              <span className="text-[12px] font-medium text-[#64748B] tabular-nums">
+                {checklist.filter((i) => i.completed).length}/{checklist.length}
+              </span>
+            )}
           </div>
 
-          <div className="flex items-center gap-2">
-            <input 
+          {/* Campo adicionar tarefa logo abaixo do título */}
+          <div className="flex items-center gap-2 mb-3.5">
+            <input
               type="text"
               value={newChecklistItem}
               onChange={(e) => setNewChecklistItem(e.target.value)}
-              onKeyPress={(e) => e.key === 'Enter' && handleAddChecklistItem()}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  handleAddChecklistItem();
+                }
+              }}
               placeholder="Adicionar tarefa..."
-              className="flex-1 h-12 bg-white/60 border border-white/70 rounded-xl px-4 text-sm font-medium focus:outline-none focus:border-pink-300 focus:bg-white transition-all shadow-inner"
+              aria-label="Adicionar tarefa ao checklist diário"
+              className="admin-field-control flex-1 h-[40px] px-3.5 rounded-[12px] text-[15px] text-[#1E293B] placeholder:text-[#94A3B8]"
             />
-            <button 
+            <button
+              type="button"
               onClick={handleAddChecklistItem}
-              className="w-12 h-12 bg-gradient-to-b from-pink-400 to-pink-500 hover:from-pink-500 hover:to-pink-600 text-white rounded-xl flex items-center justify-center transition-all shadow-md active:scale-95"
+              aria-label="Adicionar tarefa"
+              title="Adicionar tarefa"
+              className="admin-btn-pink-glass w-[40px] h-[40px] rounded-[12px] flex items-center justify-center shrink-0 cursor-pointer"
             >
-              <Plus size={20} />
+              <Plus size={18} strokeWidth={2} />
             </button>
           </div>
-        </div>
-      </section>
 
-      {/* BLOCO 03: LISTA DE PEDIDOS ATIVOS (CARROSSEL) */}
-      <section>
-        <div className="clean-3d-card p-5 border border-slate-100">
-          <div className="flex items-center justify-between mb-8">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-pink-500 text-white flex items-center justify-center shadow-3d-deep">
-                <ShoppingBag size={20} />
-              </div>
-              <h3 className="text-lg font-black text-slate-900">Pedidos Ativos</h3>
+          {/* Tarefas abaixo do campo */}
+          {sortedChecklist.length === 0 ? (
+            <div className="py-5 px-3 flex flex-col items-center justify-center text-center gap-2 rounded-[12px] bg-slate-50/55 border border-dashed border-slate-200/85">
+              <CheckCircle2
+                size={18}
+                strokeWidth={1.5}
+                className="text-[#94A3B8]"
+              />
+              <p className="text-[13px] font-medium text-[#64748B]">
+                Nenhuma tarefa para hoje
+              </p>
             </div>
-            <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{activeOrders.length} EM ANDAMENTO</span>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {/* LADO ESQUERDO (Top 10) */}
-            <div className="space-y-4">
+          ) : (
+            <div className="space-y-2 max-h-[340px] overflow-y-auto pr-0.5">
               <AnimatePresence mode="popLayout">
-                {activeOrders.slice(0, 10).map((order) => (
+                {sortedChecklist.map((item) => (
                   <motion.div
                     layout
-                    key={order.id}
-                    initial={{ opacity: 0, x: -20 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    onClick={() => onOpenOrder(order)}
-                    className="relative clean-3d-card bg-white p-4 pl-10 border border-slate-50 group cursor-pointer hover:shadow-lg transition-all"
+                    key={item.id}
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, x: 12 }}
+                    className="flex items-center gap-2.5 px-2.5 py-2 rounded-[10px] bg-white/80 border border-slate-200/70 hover:border-pink-200/70 transition-colors group"
                   >
-                    <div className={`absolute left-0 top-0 bottom-0 w-1 rounded-l-2xl z-20 ${
-                      ['em produção', 'production', 'in_production'].includes(order.status?.toLowerCase()) ? 'bg-[#FFD100]' :
-                      ['montagem', 'assembly'].includes(order.status?.toLowerCase()) ? 'bg-[#BD02FC]' :
-                      ['aguardando sinal', 'waiting_payment', 'waiting_deposit', 'pending'].includes(order.status?.toLowerCase()) ? 'bg-[#0080FF]' :
-                      ['enviado', 'delivery'].includes(order.status?.toLowerCase()) ? 'bg-[#FFFFFF]' :
-                      ['novo pedido'].includes(order.status?.toLowerCase()) ? 'bg-[#37FD12]' :
-                      'bg-[#7FFF00]'
-                    }`} style={{ 
-                      boxShadow: `0 0 12px 1px ${
-                        ['em produção', 'production', 'in_production'].includes(order.status?.toLowerCase()) ? '#FFD10060' :
-                        ['montagem', 'assembly'].includes(order.status?.toLowerCase()) ? '#BD02FC60' :
-                        ['aguardando sinal', 'waiting_payment', 'waiting_deposit', 'pending'].includes(order.status?.toLowerCase()) ? '#0080FF60' :
-                        ['enviado', 'delivery'].includes(order.status?.toLowerCase()) ? '#FFFFFF60' :
-                        ['novo pedido'].includes(order.status?.toLowerCase()) ? '#37FD1260' :
-                        '#7FFF0060'
-                      }`
-                    }} />
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-[10px] text-slate-400 font-mono">#{order.code}</span>
-                          {order.companyId && <AtelierBadge companyId={order.companyId} size="xs" />}
-                        </div>
-                        <h4 className="text-sm font-black text-slate-900 line-clamp-1">{order.customerName}</h4>
-                      </div>
-                      <p className="text-sm font-black text-slate-900">{formatCurrency(order.total)}</p>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => toggleChecklistItem(item)}
+                      aria-label={
+                        item.completed
+                          ? `Desmarcar tarefa ${item.text}`
+                          : `Concluir tarefa ${item.text}`
+                      }
+                      className={`admin-checklist-toggle flex items-center justify-center shrink-0 cursor-pointer transition-all ${
+                        item.completed
+                          ? "admin-checklist-toggle-checked"
+                          : "admin-checklist-toggle-idle"
+                      }`}
+                    >
+                      <Check size={13} strokeWidth={2.5} />
+                    </button>
+
+                    <span
+                      className={`text-[14px] flex-1 min-w-0 break-words leading-snug ${
+                        item.completed
+                          ? "text-[#94A3B8] line-through"
+                          : "text-[#1E293B]"
+                      }`}
+                    >
+                      {item.text}
+                    </span>
+
+                    <button
+                      type="button"
+                      onClick={() => deleteChecklistItem(item.id)}
+                      aria-label={`Remover tarefa ${item.text}`}
+                      className="admin-btn-ghost admin-btn-compact w-7 h-7 rounded-[8px] flex items-center justify-center text-[#94A3B8] hover:text-rose-600 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-opacity shrink-0 cursor-pointer"
+                    >
+                      <Trash2 size={14} strokeWidth={1.7} />
+                    </button>
                   </motion.div>
                 ))}
               </AnimatePresence>
             </div>
-
-            {/* LADO DIREITO (11-20) */}
-            <div className="space-y-4">
-              <AnimatePresence mode="popLayout">
-                {activeOrders.slice(10, 20).map((order) => (
-                  <motion.div
-                    layout
-                    key={order.id}
-                    initial={{ opacity: 0, x: 20 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    onClick={() => onOpenOrder(order)}
-                    className="relative clean-3d-card bg-white p-4 pl-10 border border-slate-50 group cursor-pointer hover:shadow-lg transition-all"
-                  >
-                    <div className={`absolute left-0 top-0 bottom-0 w-1 rounded-l-2xl z-20 ${
-                      ['em produção', 'production', 'in_production'].includes(order.status?.toLowerCase()) ? 'bg-[#FFD100]' :
-                      ['montagem', 'assembly'].includes(order.status?.toLowerCase()) ? 'bg-[#BD02FC]' :
-                      ['aguardando sinal', 'waiting_payment', 'waiting_deposit', 'pending'].includes(order.status?.toLowerCase()) ? 'bg-[#0080FF]' :
-                      ['enviado', 'delivery'].includes(order.status?.toLowerCase()) ? 'bg-[#FFFFFF]' :
-                      ['novo pedido'].includes(order.status?.toLowerCase()) ? 'bg-[#37FD12]' :
-                      'bg-[#7FFF00]'
-                    }`} style={{ 
-                      boxShadow: `0 0 12px 1px ${
-                        ['em produção', 'production', 'in_production'].includes(order.status?.toLowerCase()) ? '#FFD10060' :
-                        ['montagem', 'assembly'].includes(order.status?.toLowerCase()) ? '#BD02FC60' :
-                        ['aguardando sinal', 'waiting_payment', 'waiting_deposit', 'pending'].includes(order.status?.toLowerCase()) ? '#0080FF60' :
-                        ['enviado', 'delivery'].includes(order.status?.toLowerCase()) ? '#FFFFFF60' :
-                        ['novo pedido'].includes(order.status?.toLowerCase()) ? '#37FD1260' :
-                        '#7FFF0060'
-                      }`
-                    }} />
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-[10px] text-slate-400 font-mono">#{order.code}</span>
-                          {order.companyId && <AtelierBadge companyId={order.companyId} size="xs" />}
-                        </div>
-                        <h4 className="text-sm font-black text-slate-900 line-clamp-1">{order.customerName}</h4>
-                      </div>
-                      <p className="text-sm font-black text-slate-900">{formatCurrency(order.total)}</p>
-                    </div>
-                  </motion.div>
-                ))}
-              </AnimatePresence>
-              {activeOrders.length <= 10 && (
-                <div className="h-full flex items-center justify-center opacity-10 border-2 border-dashed border-slate-200 rounded-3xl">
-                  <p className="text-[10px] font-black uppercase tracking-widest">Espaço para mais pedidos</p>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
+          )}
+        </AdminCard>
       </section>
 
-      {/* BLOCO 04: MINI CARDS CAMPANHAS */}
-      <section>
-        <div className="clean-3d-card p-5 border border-slate-100">
-          <div className="flex items-center justify-between mb-8">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-sky-500 text-white flex items-center justify-center shadow-3d-deep">
-                <Zap size={20} />
-              </div>
-              <h3 className="text-lg font-black text-slate-900">Campanhas</h3>
-            </div>
-          </div>
+      {/* 5. DEMAIS COMPONENTES EXISTENTES DO DASHBOARD (IDENTIDADE ETAPA 85) */}
 
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            {campaigns.length > 0 ? campaigns.slice(0, 4).map(campaign => (
-              <div key={campaign.id} className="p-4 bg-slate-50 rounded-2xl border border-slate-100 group hover:bg-white transition-all">
-                <span className={`text-[8px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full mb-2 inline-block ${
-                  campaign.active ? 'bg-emerald-100 text-emerald-600' : 'bg-amber-100 text-amber-600'
-                }`}>
-                  {campaign.active ? 'Ativa' : 'Programada'}
-                </span>
-                <h4 className="text-xs font-black text-slate-900 mb-1">{campaign.title}</h4>
-                <p className="text-[10px] text-slate-400">{campaign.type}</p>
+      {/* Campanhas */}
+      <section aria-label="Campanhas">
+        <AdminCard tint="sky" padded={false} className="p-4 sm:p-5 w-full">
+          <div className="flex items-center justify-between gap-3 mb-4">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="admin-icon-orb w-8 h-8 rounded-[10px] flex items-center justify-center text-[#0284C7] shrink-0">
+                <Zap size={16} strokeWidth={1.7} />
               </div>
-            )) : (
-              [1,2,3,4].map(i => (
-                <div key={i} className="p-4 bg-slate-50 rounded-2xl border border-slate-100 opacity-40">
-                  <div className="w-12 h-2 bg-slate-200 rounded-full mb-3" />
-                  <div className="w-full h-3 bg-slate-200 rounded-full" />
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* BLOCO 05: MINI CARDS EVENTOS */}
-      <section>
-        <div className="clean-3d-card p-5 border border-slate-100">
-          <div className="flex items-center justify-between mb-8">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center shadow-3d-deep">
-                <Calendar size={20} />
-              </div>
-              <h3 className="text-lg font-black text-slate-900">Eventos Próximos</h3>
+              <h2 className="whitespace-nowrap text-[16px] font-semibold text-[#1E293B] tracking-[-0.01em]">
+                Campanhas
+              </h2>
             </div>
-            <button onClick={() => setIsEventModalOpen(true)} className="p-2 bg-slate-50 text-slate-400 hover:text-slate-900 rounded-xl transition-all">
-              <Plus size={16} />
+            <button
+              type="button"
+              onClick={() => onAction("campaigns")}
+              className="admin-btn-ghost admin-btn-compact h-[32px] px-2.5 rounded-[10px] text-[12px] font-medium text-[#64748B] hover:text-[#1E293B] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            >
+              <span>Gerenciar</span>
+              <ChevronRight size={14} strokeWidth={1.75} />
             </button>
           </div>
 
-          <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-3">
+          {campaigns.length > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {campaigns.slice(0, 4).map((campaign) => (
+                <div
+                  key={campaign.id}
+                  className="p-3.5 bg-white/85 rounded-[12px] border border-slate-200/75 hover:border-sky-200/80 transition-colors flex flex-col gap-1.5"
+                >
+                  <div>
+                    <AdminBadge tone={campaign.active ? "success" : "warning"}>
+                      {campaign.active ? "Ativa" : "Programada"}
+                    </AdminBadge>
+                  </div>
+                  <h3 className="text-[14px] font-semibold text-[#1E293B] truncate">
+                    {campaign.title}
+                  </h3>
+                  <p className="text-[12px] text-[#64748B] truncate">
+                    {campaign.type}
+                  </p>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="py-5 px-4 rounded-[12px] bg-slate-50/55 border border-dashed border-slate-200/85 text-center">
+              <p className="text-[13px] text-[#64748B]">
+                Nenhuma campanha cadastrada no momento
+              </p>
+            </div>
+          )}
+        </AdminCard>
+      </section>
+
+      {/* Eventos próximos */}
+      <section aria-label="Eventos próximos">
+        <AdminCard tint="neutral" padded={false} className="p-4 sm:p-5 w-full">
+          <div className="flex items-center justify-between gap-3 mb-4">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="admin-icon-orb w-8 h-8 rounded-[10px] flex items-center justify-center text-[#DB2777] shrink-0">
+                <Calendar size={16} strokeWidth={1.7} />
+              </div>
+              <h2 className="whitespace-nowrap text-[16px] font-semibold text-[#1E293B] tracking-[-0.01em]">
+                Eventos próximos
+              </h2>
+            </div>
+
+            <AdminButton
+              variant="secondary"
+              size="sm"
+              leftIcon={<Plus size={15} strokeWidth={1.8} />}
+              onClick={() => setIsEventModalOpen(true)}
+            >
+              Novo evento
+            </AdminButton>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             {events.slice(0, 6).map((event) => (
-              <div key={event.id} className="p-4 bg-white border border-slate-100 rounded-2xl hover:border-amber-200 transition-all shadow-sm">
-                <h4 className="text-[11px] font-black text-slate-900 mb-2 line-clamp-1">{event.title}</h4>
-                <div className="flex items-center justify-between">
-                  <span className="text-[9px] font-black text-amber-600 uppercase">{format(event.date, "dd MMM", { locale: ptBR })}</span>
-                  <div className={`w-1.5 h-1.5 rounded-full ${
-                    event.category === 'global' ? 'bg-sky-400' : event.category === 'nacional' ? 'bg-emerald-400' : 'bg-pink-400'
-                  }`} />
+              <div
+                key={event.id}
+                className="p-3.5 bg-white/88 border border-slate-200/80 rounded-[12px] hover:border-pink-200/80 transition-colors flex flex-col justify-between gap-2"
+              >
+                <h3
+                  className="text-[13px] font-medium text-[#1E293B] line-clamp-2 leading-snug"
+                  title={event.title}
+                >
+                  {event.title}
+                </h3>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-medium text-[#DB2777] capitalize tabular-nums">
+                    {format(event.date, "dd MMM", { locale: ptBR })}
+                  </span>
+                  <span className="text-[11px] text-[#64748B] capitalize truncate">
+                    {event.category}
+                  </span>
                 </div>
               </div>
             ))}
           </div>
-        </div>
+        </AdminCard>
       </section>
 
-      {/* BLOCO 06: FATURAMENTO & PEDIDOS CONCLUÍDOS */}
-      <section className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        {/* LADO ESQUERDO: FATURAMENTO */}
-        <div className="clean-3d-card p-6 flex flex-col items-center justify-center border border-slate-100 group">
-          <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-[0.3em] mb-12">Faturamento Total</h3>
-          <div className="flex items-center gap-2">
-            <span className="text-3xl font-black text-slate-300 mr-2">R$</span>
-            {Math.floor(totalMetrics.revenue).toString().padStart(6, '0').split('').map((digit, i) => (
-              <FlipDigit key={i} digit={digit} color="emerald" />
-            ))}
+      {/* Faturamento total e Pedidos concluídos */}
+      <section className="grid grid-cols-1 lg:grid-cols-2 gap-4 w-full">
+        <AdminCard
+          tint="rose"
+          padded={false}
+          className="p-5 flex flex-col items-center justify-center gap-4"
+        >
+          <h2 className="whitespace-nowrap text-[14px] font-semibold text-[#64748B]">
+            Faturamento total
+          </h2>
+          <div className="flex items-center justify-center gap-1.5 sm:gap-2 flex-wrap">
+            <span className="text-[20px] sm:text-[24px] font-semibold text-[#94A3B8] mr-1">
+              R$
+            </span>
+            {Math.floor(totalMetrics.revenue)
+              .toString()
+              .padStart(6, "0")
+              .split("")
+              .map((digit, i) => (
+                <FlipDigit key={i} digit={digit} color="emerald" />
+              ))}
           </div>
-        </div>
+        </AdminCard>
 
-        {/* DIREITA: PEDIDOS CONCLUÍDOS */}
-        <div className="clean-3d-card p-6 flex flex-col items-center justify-center border border-slate-100 group">
-          <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-[0.3em] mb-12">Pedidos Concluídos</h3>
-          <div className="flex items-center gap-2">
-            {totalMetrics.count.toString().padStart(4, '0').split('').map((digit, i) => (
-              <FlipDigit key={i} digit={digit} color="pink" />
-            ))}
+        <AdminCard
+          tint="lilac"
+          padded={false}
+          className="p-5 flex flex-col items-center justify-center gap-4"
+        >
+          <h2 className="whitespace-nowrap text-[14px] font-semibold text-[#64748B]">
+            Pedidos concluídos
+          </h2>
+          <div className="flex items-center justify-center gap-1.5 sm:gap-2">
+            {totalMetrics.count
+              .toString()
+              .padStart(4, "0")
+              .split("")
+              .map((digit, i) => (
+                <FlipDigit key={i} digit={digit} color="pink" />
+              ))}
           </div>
-        </div>
+        </AdminCard>
       </section>
 
-      {/* BLOCO 07: FATURAMENTO & PEDIDOS */}
-      <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {atelierMetrics.map(atelier => (
-          <div key={atelier.id} className="clean-3d-card p-4 flex flex-col justify-between border border-slate-100/50 relative overflow-hidden group">
-            {/* Soft decorative background glow */}
-            <div className="absolute -right-4 -top-4 w-16 h-16 bg-slate-50 rounded-full blur-2xl opacity-50 pointer-events-none" />
-            
-            <div className="mb-4">
-              <h4 className="text-[10px] font-black text-slate-800 uppercase tracking-widest leading-tight truncate">{atelier.name}</h4>
-              <div className="w-6 h-[2px] bg-slate-200 mt-2 rounded-full" />
+      {/* Resumo por ateliê */}
+      <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 w-full">
+        {atelierMetrics.map((atelier) => (
+          <AdminCard
+            key={atelier.id}
+            tint="neutral"
+            padded={false}
+            className="p-4 sm:p-5 flex flex-col justify-between gap-4"
+          >
+            <div>
+              <h3 className="text-[14px] font-semibold text-[#1E293B] truncate">
+                {atelier.name}
+              </h3>
+              <div className="w-8 h-0.5 bg-gradient-to-r from-pink-300 to-purple-300 mt-2 rounded-full" />
             </div>
-            
-            <div className="space-y-3">
+
+            <div className="grid grid-cols-2 gap-3">
               <div>
-                <p className="text-[8px] font-bold text-slate-400 uppercase tracking-widest mb-0.5">Pedidos</p>
-                <p className="text-sm font-black text-slate-700">{atelier.count.toString().padStart(2, '0')}</p>
+                <p className="text-[12px] text-[#64748B] mb-0.5">Pedidos</p>
+                <p className="text-[16px] font-semibold text-[#1E293B] tabular-nums">
+                  {atelier.count.toString().padStart(2, "0")}
+                </p>
               </div>
-              
+
               <div>
-                <p className="text-[8px] font-bold text-slate-400 uppercase tracking-widest mb-0.5">Faturamento</p>
-                <p className="text-sm font-black text-slate-700">{formatCurrency(atelier.revenue)}</p>
+                <p className="text-[12px] text-[#64748B] mb-0.5">Faturamento</p>
+                <p className="text-[16px] font-semibold text-[#1E293B] tabular-nums">
+                  {formatCurrency(atelier.revenue)}
+                </p>
               </div>
             </div>
-          </div>
+          </AdminCard>
         ))}
       </section>
-
     </div>
   );
 };
 
-// COMPONENTES AUXILIARES
-
-const FlipDigit = ({ digit, color = 'pink' }: { digit: string, color?: 'indigo' | 'emerald' | 'slate' | 'pink' }) => {
+// COMPONENTE AUXILIAR (Liquid Glass FlipDigit)
+const FlipDigit = ({
+  digit,
+  color = "pink",
+}: {
+  digit: string;
+  color?: "indigo" | "emerald" | "slate" | "pink";
+}) => {
   return (
     <motion.div
-      initial={{ y: 15, opacity: 0 }}
+      initial={{ y: 8, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
-      className={`w-14 h-20 rounded-2xl flex items-center justify-center text-4xl font-black shadow-3d-soft border border-white/80 bg-white/80 backdrop-blur-md ${
-        color === 'pink' ? 'text-pink-600' :
-        color === 'emerald' ? 'text-emerald-600' :
-        'text-gray-800'
+      className={`w-10 h-14 sm:w-12 sm:h-16 rounded-[12px] flex items-center justify-center text-[24px] sm:text-[28px] font-semibold tabular-nums border border-slate-200/85 bg-white/92 backdrop-blur-md shadow-[0_6px_16px_-8px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,1)] ${
+        color === "pink"
+          ? "text-[#DB2777]"
+          : color === "emerald"
+            ? "text-emerald-600"
+            : "text-[#1E293B]"
       }`}
     >
       {digit}
     </motion.div>
   );
 };
+

@@ -93,47 +93,48 @@ export function AdminLoginView() {
   const unauthorizedGoogleAccount = Boolean(firebaseUser && !isFirebaseAdmin && !loading);
 
   return (
-    <div className="min-h-screen w-full bg-[#FAF8F5] flex flex-col items-center justify-center px-3 py-6 text-center relative font-sans overflow-x-clip">
+    <div className="admin-login-wrapper min-h-screen w-full bg-[#FFFFFF] flex flex-col items-center justify-center px-3 py-6 text-center relative overflow-x-clip">
       <div className="absolute top-4 left-3 sm:top-6 sm:left-6">
         <button
           type="button"
           onClick={() => navigate('/')}
-          className="w-10 h-10 bg-white text-[#0F2C59] rounded-full flex items-center justify-center hover:border-[#D4AF37] hover:text-[#D4AF37] transition-all border border-[#D4AF37]/30 shadow-md cursor-pointer"
-          title="Voltar para a Loja"
+          className="admin-btn-secondary w-[40px] h-[40px] p-0 rounded-[12px] flex items-center justify-center text-[#1E293B] cursor-pointer"
+          title="Voltar para a loja"
+          aria-label="Voltar para a loja"
         >
-          <ArrowLeft size={16} />
+          <ArrowLeft size={16} strokeWidth={1.75} />
         </button>
       </div>
 
-      <div className="max-w-md w-full bg-white border border-[#D4AF37]/30 p-5 sm:p-9 rounded-3xl sm:rounded-[28px] shadow-xl flex flex-col items-center">
-        <div className="w-16 h-16 bg-[#F3ECDF] rounded-2xl flex items-center justify-center mb-5 border border-[#D4AF37]/40 text-[#D4AF37]">
-          <ShieldCheck size={32} strokeWidth={1.5} />
+      <div className="max-w-md w-full admin-glass-surface admin-glass-elevated admin-glass-reflect-lilac p-6 sm:p-9 rounded-[16px] flex flex-col items-center">
+        <div className="admin-icon-orb w-16 h-16 rounded-[16px] flex items-center justify-center mb-5 text-[#DB2777]">
+          <ShieldCheck size={30} strokeWidth={1.75} />
         </div>
-        <h2 className="whitespace-nowrap text-[clamp(1.1rem,4.5vw,1.5rem)] font-bold text-[#0F2C59] mb-1 uppercase tracking-tight">
-          Painel Administrativo
+        <h2 className="whitespace-nowrap text-[clamp(1.2rem,4vw,1.5rem)] font-semibold text-[#1E293B] mb-1.5 tracking-[-0.02em]">
+          Painel administrativo
         </h2>
-        <p className="text-[#1B2537]/65 mb-6 font-sans text-xs uppercase tracking-widest leading-relaxed">
-          Madrinha VIP • Acesso com Conta Google
+        <p className="text-[#64748B] mb-6 text-[14px] leading-relaxed">
+          Acesso restrito com conta Google autorizada
         </p>
 
         {error && (
-          <p className="w-full text-[11px] font-medium text-rose-600 mb-5 p-3.5 bg-rose-50/80 rounded-xl border border-rose-200/60 leading-relaxed text-left">
+          <p className="w-full text-[13px] font-medium text-rose-700 mb-5 p-3.5 bg-rose-50/90 rounded-[12px] border border-rose-200/75 leading-relaxed text-left">
             {error}
           </p>
         )}
 
         {unauthorizedGoogleAccount && (
-          <div className="w-full mb-5 p-3.5 bg-amber-50/90 rounded-xl border border-amber-200/70 text-left">
-            <p className="text-[11px] font-medium text-amber-900 leading-relaxed mb-2">
+          <div className="w-full mb-5 p-3.5 bg-amber-50/90 rounded-[12px] border border-amber-200/75 text-left">
+            <p className="text-[13px] font-medium text-amber-900 leading-relaxed mb-2">
               A conta Google conectada (<strong>{firebaseUser?.email}</strong>) não possui permissão de administrador.
             </p>
             <button
               type="button"
               onClick={handleSwitchAccount}
               disabled={isGoogleLoading}
-              className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#0F2C59] hover:text-[#A88334] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#1E293B] hover:text-[#DB2777] transition-colors cursor-pointer"
             >
-              <LogOut size={13} />
+              <LogOut size={14} strokeWidth={1.75} />
               <span>Entrar com outro e-mail Google</span>
             </button>
           </div>
@@ -144,17 +145,17 @@ export function AdminLoginView() {
             type="button"
             onClick={unauthorizedGoogleAccount ? handleSwitchAccount : handleGoogleConnect}
             disabled={isGoogleLoading || loading}
-            className="w-full bg-[#0F2C59] hover:bg-[#1B3F7A] disabled:opacity-70 text-white font-bold py-4 px-6 rounded-2xl transition-all text-xs uppercase tracking-widest flex items-center justify-center gap-2.5 shadow-md cursor-pointer border border-[#D4AF37]/50 active:scale-95"
+            className="admin-btn-primary w-full h-[44px] px-6 rounded-[12px] text-[14px] font-medium flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-65"
           >
             {isGoogleLoading || loading ? (
               <>
-                <Loader2 size={18} className="text-[#D4AF37] animate-spin" />
+                <Loader2 size={18} strokeWidth={1.75} className="animate-spin" />
                 <span>Autenticando com Google...</span>
               </>
             ) : (
               <>
-                <LogIn size={18} className="text-[#D4AF37]" />
-                <span>{unauthorizedGoogleAccount ? 'Trocar Conta Google' : 'Entrar com a Conta Google'}</span>
+                <LogIn size={18} strokeWidth={1.75} />
+                <span>{unauthorizedGoogleAccount ? 'Trocar conta Google' : 'Entrar com a conta Google'}</span>
               </>
             )}
           </button>
@@ -164,23 +165,24 @@ export function AdminLoginView() {
               type="button"
               onClick={handleGoogleRedirect}
               disabled={isGoogleLoading}
-              className="w-full bg-[#FAF8F5] hover:bg-[#F3ECDF] text-[#0F2C59] font-bold py-3 px-5 rounded-xl transition-all text-[11px] uppercase tracking-wider border border-[#D4AF37]/40 cursor-pointer"
+              className="admin-btn-secondary w-full h-[42px] px-5 rounded-[12px] text-[14px] font-medium cursor-pointer"
             >
               Continuar por redirecionamento
             </button>
           )}
         </div>
 
-        <p className="mt-4 text-[10px] text-[#1B2537]/55 font-medium tracking-wide">
-          Acesso restrito aos e-mails administrativos autorizados
+        <p className="mt-4 text-[12px] text-[#64748B]">
+          Apenas contas administrativas autorizadas têm acesso ao sistema
         </p>
 
         <button
           type="button"
           onClick={() => navigate('/')}
-          className="text-[#1B2537]/60 hover:text-[#0F2C59] transition-all text-[10px] uppercase font-bold tracking-wider mt-6 flex items-center justify-center gap-1.5 cursor-pointer"
+          className="text-[#64748B] hover:text-[#1E293B] transition-colors text-[13px] font-medium mt-6 flex items-center justify-center gap-1.5 cursor-pointer"
         >
-          <ArrowLeft size={13} /> Ir para a Loja
+          <ArrowLeft size={14} strokeWidth={1.75} />
+          <span>Ir para a loja</span>
         </button>
       </div>
     </div>
