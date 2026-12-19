@@ -81,7 +81,7 @@ interface BrandSettings {
 
 export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId, onNavigateTab }) => {
   const orchestrator = useAdminOrchestrator();
-  const [selectedAtelier, setSelectedAtelier] = useState<CompanyId>(companyId || "pallyra");
+  const selectedAtelier: CompanyId = companyId || "pallyra";
   const [activeSubTab, setActiveSubTab] = useState<
     | "brand"
     | "about"
@@ -110,9 +110,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId, 
 
   const [showEditor, setShowEditor] = useState(false);
   const [tempLogo, setTempLogo] = useState<string | null>(null);
-  const [editingAtelierId, setEditingAtelierId] = useState<CompanyId | null>(
-    null,
-  );
 
   const [confirmInput, setConfirmInput] = useState("");
   const [resetProgress, setResetProgress] = useState<"idle" | "loading" | "success" | "error">("idle");
@@ -132,7 +129,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId, 
 
     if (!(await appConfirm({
       title: "Resetar sistema para uso real",
-      message: "ATENÇÃO: Você confirma que deseja APAGAR os dados de teste e operacionais atuais? Clientes, Produtos, Insumos, Pedidos, Financeiro, Listas e Logs serão apagados em definitivo, mantendo suas marcas, usuários admin e configurações.",
+      message: "ATENÇÃO: Você confirma que deseja APAGAR os dados de teste e operacionais atuais? Clientes, Produtos, Insumos, Pedidos, Financeiro, Listas e Logs serão apagados em definitivo, mantendo os dados da empresa, usuários admin e configurações.",
       danger: true,
       confirmText: "Sim, Resetar Tudo"
     }))) {
@@ -170,39 +167,21 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId, 
     }
   };
 
-  // New state for multi-atelier branding
-  const [allAteliers, setAllAteliers] = useState<
-    Record<CompanyId, Partial<SiteSettings>>
-  >({
-    pallyra: {},
-    guennita: {},
-    mimada: {},
-    tuttymimo: {},
-    madrinha: {},
-  });
-
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
-      const ids: CompanyId[] = ["madrinha"];
-      const [data, globalData, ...atelierDocs] = await Promise.all([
+      const [primaryData, madrinhaData, globalData] = await Promise.all([
         getSiteSettings(selectedAtelier),
+        selectedAtelier !== "madrinha" ? getSiteSettings("madrinha") : Promise.resolve(null),
         getGlobalSettings(),
-        ...ids.map((id) => getSiteSettings(id)),
       ]);
       if (cancelled) return;
 
-      if (data) {
-        setSettings({ ...data, ...globalData });
-      } else if (globalData) {
-        setSettings(globalData);
-      }
-
-      const multi: Record<string, Partial<SiteSettings>> = {};
-      ids.forEach((id, idx) => {
-        multi[id] = atelierDocs[idx] || {};
+      setSettings({
+        ...(madrinhaData || {}),
+        ...(primaryData || {}),
+        ...(globalData || {}),
       });
-      setAllAteliers(multi as any);
       setLoading(false);
     };
     load();
@@ -246,23 +225,12 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId, 
     try {
       if (activeSubTab === "brand") {
         const configUpdate: any = {};
-        // Save branding for all modified
-        for (const id in allAteliers) {
-          const atelierData = allAteliers[id as CompanyId];
-          await saveSiteSettings(id as CompanyId, atelierData);
-
-          // Sync with AppConfig
-          if (id === "pallyra")
-            configUpdate.company_1_logo = atelierData.store_logo;
-          if (id === "guennita")
-            configUpdate.company_2_logo = atelierData.store_logo;
-          if (id === "mimada")
-            configUpdate.company_3_logo = atelierData.store_logo;
-          if (id === "tuttymimo")
-            configUpdate.company_4_logo = atelierData.store_logo;
-          if (id === "madrinha")
-            configUpdate.company_5_logo = atelierData.store_logo;
+        if (settings.store_logo !== undefined) {
+          configUpdate.company_1_logo = settings.store_logo;
+          configUpdate.company_5_logo = settings.store_logo;
         }
+        if (settings.store_qrcode) configUpdate.store_qrcode = settings.store_qrcode;
+        if (settings.store_cnpj) configUpdate.store_cnpj = settings.store_cnpj;
         if (settings.store_contact) {
           configUpdate.whatsapp_number = settings.store_contact;
         }
@@ -271,6 +239,9 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId, 
         }
         await saveGlobalSettings(settings);
         await saveSiteSettings(selectedAtelier, settings);
+        if (selectedAtelier !== "madrinha") {
+          await saveSiteSettings("madrinha", settings);
+        }
       } else if (activeSubTab === "pricing") {
         // Save pricing and shipping globally
         await saveGlobalSettings(settings);
@@ -278,20 +249,15 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId, 
         await saveGlobalSettings(settings);
       } else {
         await saveSiteSettings(selectedAtelier, settings);
+        if (selectedAtelier !== "madrinha") {
+          await saveSiteSettings("madrinha", settings);
+        }
 
         // Sync relevant global config fields
         const configUpdate: any = {};
         if (settings.store_logo) {
-          if (selectedAtelier === "pallyra")
-            configUpdate.company_1_logo = settings.store_logo;
-          if (selectedAtelier === "guennita")
-            configUpdate.company_2_logo = settings.store_logo;
-          if (selectedAtelier === "mimada")
-            configUpdate.company_3_logo = settings.store_logo;
-          if (selectedAtelier === "tuttymimo")
-            configUpdate.company_4_logo = settings.store_logo;
-          if (selectedAtelier === "madrinha")
-            configUpdate.company_5_logo = settings.store_logo;
+          configUpdate.company_1_logo = settings.store_logo;
+          configUpdate.company_5_logo = settings.store_logo;
         }
         if (settings.store_qrcode)
           configUpdate.store_qrcode = settings.store_qrcode;
@@ -330,17 +296,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId, 
 
   const updateField = (field: keyof SiteSettings, value: any) => {
     setSettings((prev) => ({ ...prev, [field]: value }));
-  };
-
-  const updateMultiField = (
-    id: CompanyId,
-    field: keyof SiteSettings,
-    value: any,
-  ) => {
-    setAllAteliers((prev) => ({
-      ...prev,
-      [id]: { ...prev[id], [field]: value },
-    }));
   };
 
   const encryptHex = (str: string) => btoa(str).split('').reverse().join('');
@@ -395,26 +350,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId, 
     );
 
   return (
-    <div className="flex flex-col gap-8 animate-in fade-in slide-in-from-top-4 duration-500 pb-6 w-full">
-      {/* Atelier selector banner for brand-specific settings */}
-      <div className="flex items-center justify-between p-4 bg-white rounded-2xl border border-lilac/10 shadow-sm">
-        <div className="flex items-center gap-3">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Marca Ativa para Edição:</span>
-          <select
-            value="madrinha"
-            onChange={(e) => setSelectedAtelier(e.target.value as CompanyId)}
-            className="px-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none cursor-pointer focus:border-pink-500"
-          >
-            <option value="madrinha">Pallyra</option>
-            
-            
-            
-            <option value="madrinha">Madrinha</option>
-          </select>
-        </div>
-        <p className="text-[11px] text-slate-400">As configurações de marca, PIX e comprovantes serão salvas para este madrinha.</p>
-      </div>
-
+    <div className="flex flex-col gap-6 animate-in fade-in slide-in-from-top-4 duration-500 pb-6 w-full">
       {/* Horizontal Nav */}
       <div className="w-full bg-white p-3 rounded-2xl border border-lilac/10 shadow-sm flex flex-wrap gap-2.5 items-center justify-start">
         {[
@@ -463,228 +399,181 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId, 
               <div className="p-2.5 rounded-xl bg-pink-100/50 text-[#1C1C1E]">
                 <Store size={22} />
               </div>
-              <h3 className="text-lg font-medium text-slate-900 tracking-normal">
-                Gestão de Marcas
-              </h3>
+              <div>
+                <h3 className="text-lg font-medium text-slate-900 tracking-normal">
+                  Dados da Empresa
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Identidade visual, informações institucionais e canais de atendimento da empresa.
+                </p>
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-6">
-              {(
-                [
-                  { id: "pallyra", label: "La Pallyra", color: "text-sky-500" },
-                  { id: "mimada", label: "Mimada Sim", color: "text-pink-600" },
-                  { id: "tuttymimo", label: "Tutty Mimo", color: "text-orange-400" },
-                  {
-                    id: "guennita",
-                    label: "com amor, Guennita",
-                    color: "text-slate-400",
-                  },
-                  {
-                    id: "madrinha",
-                    label: "Madrinha",
-                    color: "text-amber-600",
-                  },
-                ] as const
-              ).map((atl) => {
-                const atlSettings = allAteliers[atl.id] || {};
-                return (
-                  <div
-                    key={atl.id}
-                    className="bg-white border border-slate-100 rounded-2xl p-8 shadow-sm transition-all hover:border-pink-200/50"
-                  >
-                    <div className="flex items-center justify-between border-b border-slate-50 pb-5 mb-8">
-                      <div className="flex items-center gap-3">
-                        <div className={`w-3 h-3 rounded-full bg-current ${atl.color} shadow-sm`} />
-                        <h4 className="text-base font-medium uppercase tracking-tight text-slate-800">
-                          {atl.label}
-                        </h4>
-                      </div>
-                      <span className="px-3 py-1 bg-slate-50 border border-slate-100 rounded-lg text-[8px] font-medium uppercase text-slate-400 tracking-[0.2em]">
-                        ID: {atl.id}
-                      </span>
+            <div className="bg-white border border-slate-100 rounded-2xl p-6 md:p-8 shadow-sm">
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-10">
+                {/* COLUNA ESQUERDA: Logos & Visual Assets */}
+                <div className="space-y-6">
+                  <div className="p-6 bg-slate-50/50 rounded-2xl border border-dashed border-slate-200">
+                    <ImageUpload
+                      label="Logotipo Principal"
+                      path={`catalogos/${selectedAtelier}`}
+                      currentUrl={settings.store_logo}
+                      onUploadComplete={(url) => updateField("store_logo", url)}
+                      onRemove={() => updateField("store_logo", "")}
+                    />
+                  </div>
+                  <div className="p-6 bg-slate-50/50 rounded-2xl border border-dashed border-slate-200">
+                    <ImageUpload
+                      label="Isotipo"
+                      path={`catalogos/${selectedAtelier}/isotipo`}
+                      currentUrl={settings.store_isotipo}
+                      onUploadComplete={(url) => updateField("store_isotipo", url)}
+                      onRemove={() => updateField("store_isotipo", "")}
+                    />
+                  </div>
+                  <div className="p-6 bg-slate-50/50 rounded-2xl border border-dashed border-slate-200">
+                    <ImageUpload
+                      label="Banner Topo Checkout"
+                      path={`catalogos/${selectedAtelier}/banner`}
+                      currentUrl={settings.checkout_banner}
+                      onUploadComplete={(url) => updateField("checkout_banner", url)}
+                      onRemove={() => updateField("checkout_banner", "")}
+                    />
+                  </div>
+                </div>
+
+                {/* COLUNA DIREITA: Identidade & Configurações */}
+                <div className="space-y-6">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-1.5">
+                      <label className="text-[12px] font-medium text-slate-600 ml-1">
+                        Nome da Empresa
+                      </label>
+                      <input
+                        type="text"
+                        value={settings.store_name || ""}
+                        onChange={(e) => updateField("store_name", e.target.value)}
+                        className="w-full bg-[#F5F5F7] border border-slate-100 rounded-xl px-4 py-3 text-sm outline-none focus:border-pink-500 focus:bg-white transition-all shadow-sm"
+                        placeholder="Nome oficial da empresa..."
+                      />
                     </div>
+                    <div className="space-y-1.5">
+                      <label className="text-[12px] font-medium text-slate-600 ml-1">
+                        Razão Social (Legal)
+                      </label>
+                      <input
+                        type="text"
+                        value={settings.store_legal_name || ""}
+                        onChange={(e) => updateField("store_legal_name", e.target.value)}
+                        className="w-full bg-[#F5F5F7] border border-slate-100 rounded-xl px-4 py-3 text-sm outline-none focus:border-pink-500 focus:bg-white transition-all shadow-sm"
+                        placeholder="63.348.579 JULIA GABRIELA..."
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-[12px] font-medium text-slate-600 ml-1">
+                        Slogan Curto
+                      </label>
+                      <input
+                        type="text"
+                        value={settings.store_slogan || ""}
+                        onChange={(e) => updateField("store_slogan", e.target.value)}
+                        className="w-full bg-[#F5F5F7] border border-slate-100 rounded-xl px-4 py-3 text-sm outline-none focus:border-pink-500 focus:bg-white transition-all shadow-sm"
+                        placeholder="Slogan da empresa..."
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-[12px] font-medium text-slate-600 ml-1">
+                        Instagram (@perfil)
+                      </label>
+                      <input
+                        type="text"
+                        value={settings.instagram || ""}
+                        onChange={(e) => updateField("instagram", e.target.value)}
+                        className="w-full bg-[#F5F5F7] border border-slate-100 rounded-xl px-4 py-3 text-sm outline-none focus:border-pink-500 focus:bg-white transition-all shadow-sm"
+                        placeholder="@seuinstagram"
+                      />
+                    </div>
+                  </div>
 
-                    <div className="grid grid-cols-1 xl:grid-cols-2 gap-12">
-                      {/* COLUNA ESQUERDA: Logos & Visual Assets */}
-                      <div className="space-y-6">
-                        <div className="p-6 bg-slate-50/50 rounded-2xl border border-dashed border-slate-200">
-                          <ImageUpload
-                            label="Logotipo Principal"
-                            path={`catalogos/${atl.id}`}
-                            currentUrl={atlSettings.store_logo}
-                            onUploadComplete={(url) =>
-                              updateMultiField(atl.id, "store_logo", url)
-                            }
-                            onRemove={() =>
-                              updateMultiField(atl.id, "store_logo", "")
-                            }
+                  <div className="space-y-1.5">
+                    <label className="text-[12px] font-medium text-slate-600 ml-1">
+                      Descrição da Empresa / Narrativa
+                    </label>
+                    <textarea
+                      value={settings.about_me_bio || ""}
+                      onChange={(e) => updateField("about_me_bio", e.target.value)}
+                      className="w-full bg-[#F5F5F7] border border-slate-100 rounded-2xl px-4 py-4 text-sm outline-none focus:border-pink-500 focus:bg-white transition-all h-28 resize-none shadow-sm"
+                      placeholder="Conte a história da empresa..."
+                    />
+                  </div>
+
+                  <div className="pt-4 space-y-4">
+                    <h5 className="text-xs font-medium tracking-normal text-slate-800 border-b border-slate-50 pb-2">
+                      Identidade Visual (Cores)
+                    </h5>
+                    <div className="grid grid-cols-3 gap-4 sm:gap-6">
+                      <div className="space-y-2">
+                        <label className="text-[11px] font-medium text-slate-500 block text-center">
+                          Primária
+                        </label>
+                        <div className="flex items-center gap-3 bg-[#F5F5F7] p-2 rounded-xl border border-slate-100 shadow-inner">
+                          <input
+                            type="color"
+                            value={settings.theme_primary_color || "#ffffff"}
+                            onChange={(e) => updateField("theme_primary_color", e.target.value)}
+                            className="w-8 h-8 rounded-lg cursor-pointer border-none bg-transparent"
                           />
-                        </div>
-                        <div className="p-6 bg-slate-50/50 rounded-2xl border border-dashed border-slate-200">
-                          <ImageUpload
-                            label="Isotipo"
-                            path={`catalogos/${atl.id}/isotipo`}
-                            currentUrl={atlSettings.store_isotipo}
-                            onUploadComplete={(url) =>
-                              updateMultiField(atl.id, "store_isotipo", url)
-                            }
-                            onRemove={() =>
-                              updateMultiField(atl.id, "store_isotipo", "")
-                            }
-                          />
-                        </div>
-                        <div className="p-6 bg-slate-50/50 rounded-2xl border border-dashed border-slate-200">
-                          <ImageUpload
-                            label="Banner Topo Checkout"
-                            path={`catalogos/${atl.id}/banner`}
-                            currentUrl={atlSettings.checkout_banner}
-                            onUploadComplete={(url) =>
-                              updateMultiField(atl.id, "checkout_banner", url)
-                            }
-                            onRemove={() =>
-                              updateMultiField(atl.id, "checkout_banner", "")
-                            }
-                          />
+                          <span className="text-[11px] font-mono font-semibold text-slate-500">
+                            {settings.theme_primary_color || "#FFF"}
+                          </span>
                         </div>
                       </div>
-
-                      {/* COLUNA DIREITA: Identidade & Configurações */}
-                      <div className="space-y-6">
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                          <div className="space-y-1.5">
-                            <label className="text-[9px] uppercase font-medium text-slate-500 ml-1">
-                              Nome da Marca
-                            </label>
-                            <input
-                              type="text"
-                              value={atlSettings.store_name || atl.label}
-                              onChange={(e) =>
-                                updateMultiField(atl.id, "store_name", e.target.value)
-                              }
-                              className="w-full bg-[#F5F5F7] border border-slate-100 rounded-xl px-4 py-3 text-xs font-bold outline-none focus:border-pink-500 focus:bg-white transition-all shadow-sm"
-                              placeholder="Nome oficial..."
-                            />
-                          </div>
-                          <div className="space-y-1.5">
-                            <label className="text-[9px] uppercase font-medium text-slate-500 ml-1">
-                              Razão Social (Legal)
-                            </label>
-                            <input
-                              type="text"
-                              value={atlSettings.store_legal_name || ""}
-                              onChange={(e) =>
-                                updateMultiField(atl.id, "store_legal_name", e.target.value)
-                              }
-                              className="w-full bg-[#F5F5F7] border border-slate-100 rounded-xl px-4 py-3 text-xs font-bold outline-none focus:border-pink-500 focus:bg-white transition-all shadow-sm"
-                              placeholder="63.348.579 JULIA GABRIELA..."
-                            />
-                          </div>
-                          <div className="space-y-1.5">
-                            <label className="text-[9px] uppercase font-medium text-slate-500 ml-1">
-                              Slogan Curto
-                            </label>
-                            <input
-                              type="text"
-                              value={atlSettings.store_slogan || ""}
-                              onChange={(e) =>
-                                updateMultiField(atl.id, "store_slogan", e.target.value)
-                              }
-                              className="w-full bg-[#F5F5F7] border border-slate-100 rounded-xl px-4 py-3 text-xs font-bold outline-none focus:border-pink-500 focus:bg-white transition-all shadow-sm"
-                              placeholder="Foco da marca..."
-                            />
-                          </div>
-                          <div className="space-y-1.5">
-                            <label className="text-[9px] uppercase font-medium text-slate-500 ml-1">
-                              Instagram (@perfil)
-                            </label>
-                            <input
-                              type="text"
-                              value={atlSettings.instagram || ""}
-                              onChange={(e) =>
-                                updateMultiField(atl.id, "instagram", e.target.value)
-                              }
-                              className="w-full bg-[#F5F5F7] border border-slate-100 rounded-xl px-4 py-3 text-xs font-bold outline-none focus:border-pink-500 focus:bg-white transition-all shadow-sm"
-                              placeholder="@seuinstagram"
-                            />
-                          </div>
-                        </div>
-
-                        <div className="space-y-1.5">
-                          <label className="text-[9px] uppercase font-medium text-slate-500 ml-1">
-                            Descrição da Marca / Narrativa (About)
-                          </label>
-                          <textarea
-                            value={atlSettings.about_me_bio || ""}
-                            onChange={(e) =>
-                              updateMultiField(atl.id, "about_me_bio", e.target.value)
-                            }
-                            className="w-full bg-[#F5F5F7] border border-slate-100 rounded-2xl px-4 py-4 text-xs font-bold outline-none focus:border-pink-500 focus:bg-white transition-all h-28 resize-none shadow-sm"
-                            placeholder="Conte a história deste madrinha específico..."
+                      <div className="space-y-2">
+                        <label className="text-[11px] font-medium text-slate-500 block text-center">
+                          Destaque
+                        </label>
+                        <div className="flex items-center gap-3 bg-[#F5F5F7] p-2 rounded-xl border border-slate-100 shadow-inner">
+                          <input
+                            type="color"
+                            value={settings.theme_accent_color || "#db2777"}
+                            onChange={(e) => updateField("theme_accent_color", e.target.value)}
+                            className="w-8 h-8 rounded-lg cursor-pointer border-none bg-transparent"
                           />
+                          <span className="text-[11px] font-mono font-semibold text-slate-500">
+                            {settings.theme_accent_color || "#DB2777"}
+                          </span>
                         </div>
-
-                        <div className="pt-4 space-y-4">
-                          <h5 className="text-[10px] font-medium tracking-normal text-slate-800 border-b border-slate-50 pb-2">Identidade Visual (Cores)</h5>
-                          <div className="grid grid-cols-3 gap-6">
-                            <div className="space-y-2">
-                              <label className="text-[8px] uppercase font-medium text-slate-400 block text-center">Primária</label>
-                              <div className="flex items-center gap-3 bg-[#F5F5F7] p-2 rounded-xl border border-slate-100 shadow-inner">
-                                <input
-                                  type="color"
-                                  value={atlSettings.theme_primary_color || "#ffffff"}
-                                  onChange={(e) =>
-                                    updateMultiField(atl.id, "theme_primary_color", e.target.value)
-                                  }
-                                  className="w-8 h-8 rounded-lg cursor-pointer border-none bg-transparent"
-                                />
-                                <span className="text-[8px] font-mono font-bold text-slate-400 uppercase">{atlSettings.theme_primary_color || "#FFF"}</span>
-                              </div>
-                            </div>
-                            <div className="space-y-2">
-                              <label className="text-[8px] uppercase font-medium text-slate-400 block text-center">Destaque</label>
-                              <div className="flex items-center gap-3 bg-[#F5F5F7] p-2 rounded-xl border border-slate-100 shadow-inner">
-                                <input
-                                  type="color"
-                                  value={atlSettings.theme_accent_color || "#db2777"}
-                                  onChange={(e) =>
-                                    updateMultiField(atl.id, "theme_accent_color", e.target.value)
-                                  }
-                                  className="w-8 h-8 rounded-lg cursor-pointer border-none bg-transparent"
-                                />
-                                <span className="text-[8px] font-mono font-bold text-slate-400 uppercase">{atlSettings.theme_accent_color || "#DB2777"}</span>
-                              </div>
-                            </div>
-                            <div className="space-y-2">
-                              <label className="text-[8px] uppercase font-medium text-slate-400 block text-center">Texto</label>
-                              <div className="flex items-center gap-3 bg-[#F5F5F7] p-2 rounded-xl border border-slate-100 shadow-inner">
-                                <input
-                                  type="color"
-                                  value={atlSettings.theme_text_color || "#1f2937"}
-                                  onChange={(e) =>
-                                    updateMultiField(atl.id, "theme_text_color", e.target.value)
-                                  }
-                                  className="w-8 h-8 rounded-lg cursor-pointer border-none bg-transparent"
-                                />
-                                <span className="text-[8px] font-mono font-bold text-slate-400 uppercase">{atlSettings.theme_text_color || "#1F2937"}</span>
-                              </div>
-                            </div>
-                          </div>
+                      </div>
+                      <div className="space-y-2">
+                        <label className="text-[11px] font-medium text-slate-500 block text-center">
+                          Texto
+                        </label>
+                        <div className="flex items-center gap-3 bg-[#F5F5F7] p-2 rounded-xl border border-slate-100 shadow-inner">
+                          <input
+                            type="color"
+                            value={settings.theme_text_color || "#1f2937"}
+                            onChange={(e) => updateField("theme_text_color", e.target.value)}
+                            className="w-8 h-8 rounded-lg cursor-pointer border-none bg-transparent"
+                          />
+                          <span className="text-[11px] font-mono font-semibold text-slate-500">
+                            {settings.theme_text_color || "#1F2937"}
+                          </span>
                         </div>
                       </div>
                     </div>
                   </div>
-                );
-              })}
+                </div>
+              </div>
             </div>
 
             {/* WhatsApp & Pixel Configuration */}
-            <div className="bg-white border border-slate-100 rounded-2xl p-8 shadow-sm space-y-8 mt-10">
+            <div className="bg-white border border-slate-100 rounded-2xl p-6 md:p-8 shadow-sm space-y-8 mt-8">
               <div className="flex items-center gap-3 border-b border-slate-50 pb-5">
                 <div className="p-2 bg-pink-100 rounded-lg text-[#1C1C1E]">
                   <Phone size={18} />
                 </div>
-                <h4 className="text-base font-medium uppercase tracking-tight text-slate-800">
-                  Integrações de Contato & Tráfego (WhatsApp e Pixel)
+                <h4 className="text-base font-medium tracking-tight text-slate-800">
+                  Integrações de Contato e Tráfego (WhatsApp e Pixel)
                 </h4>
               </div>
 
@@ -693,13 +582,13 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId, 
                 <div className="space-y-6">
                   <div className="flex items-center gap-2">
                     <Phone size={16} className="text-emerald-500" />
-                    <span className="text-[10px] uppercase font-medium text-slate-600 tracking-wider">
+                    <span className="text-xs font-medium text-slate-600">
                       Configurações do WhatsApp
                     </span>
                   </div>
 
                   <div className="space-y-2">
-                    <label className="text-[9px] uppercase font-medium text-slate-400">
+                    <label className="text-[12px] font-medium text-slate-500">
                       Número Master (WhatsApp + DDD)
                     </label>
                     <input
@@ -707,19 +596,19 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId, 
                       value={settings.store_contact || ""}
                       onChange={(e) => updateField("store_contact", e.target.value)}
                       placeholder={OFFICIAL_WHATSAPP_CONTACT}
-                      className="w-full bg-[#F5F5F7] border border-slate-100 rounded-xl px-4 py-3 text-xs font-mono font-bold outline-none focus:border-pink-500 transition-all shadow-sm"
+                      className="w-full bg-[#F5F5F7] border border-slate-100 rounded-xl px-4 py-3 text-sm font-mono outline-none focus:border-pink-500 transition-all shadow-sm"
                     />
                   </div>
 
                   <div className="space-y-2">
-                    <label className="text-[9px] uppercase font-medium text-slate-400">
+                    <label className="text-[12px] font-medium text-slate-500">
                       Mensagem Automática (Geral)
                     </label>
                     <textarea
                       value={settings.whatsapp_main_message || ""}
                       onChange={(e) => updateField("whatsapp_main_message", e.target.value)}
-                      className="w-full bg-[#F5F5F7] border border-slate-100 rounded-xl px-4 py-3 text-xs font-bold outline-none focus:border-pink-500 transition-all h-24 resize-none shadow-sm"
-                      placeholder="Olá! Gostaria de conversar sobre as marcas..."
+                      className="w-full bg-[#F5F5F7] border border-slate-100 rounded-xl px-4 py-3 text-sm outline-none focus:border-pink-500 transition-all h-24 resize-none shadow-sm"
+                      placeholder="Olá! Gostaria de conversar sobre um pedido..."
                     />
                   </div>
 
@@ -1805,7 +1694,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId, 
                     🟢 MANTER INTACTO (NÃO SERÁ ALTERADO)
                   </h5>
                   <ul className="text-[10px] space-y-2 text-slate-600 font-medium tracking-wide leading-relaxed">
-                    <li>✅ <strong>Empresas & Acessos</strong>: definições de marca, WhatsApp, pixel e usuários admin.</li>
+                    <li>✅ <strong>Empresa & Acessos</strong>: dados da empresa, WhatsApp, pixel e usuários admin.</li>
                     <li>✅ <strong>Estrutura de Frete</strong>: faixas de frete estabelecidas e taxas gerais.</li>
                     <li>✅ <strong>Formação de Preço</strong>: fórmulas, tarifas de transações, custos de mão de obra.</li>
                     <li>✅ <strong>Aparência & Layout</strong>: cores de background, slogans e layouts de páginas.</li>
@@ -1832,7 +1721,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId, 
                 <label className="flex items-center justify-between gap-3 p-4 rounded-xl bg-amber-50/60 border border-amber-200 cursor-pointer">
                   <div>
                     <p className="text-xs font-bold text-amber-900">Desativar Modo Teste no Checkout</p>
-                    <p className="text-[10px] text-amber-700">Alterna todos os madrinhas para operação real.</p>
+                    <p className="text-[10px] text-amber-700">Alterna o checkout da empresa para operação real.</p>
                   </div>
                   <input
                     type="checkbox"
@@ -1912,7 +1801,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId, 
                 <button
                   onClick={() => {
                     setShowEditor(false);
-                    setEditingAtelierId(null);
                   }}
                   className="p-3 rounded-2xl hover:bg-slate-100 transition-colors text-[#8E8E93]"
                 >
@@ -1921,14 +1809,9 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId, 
               </div>
 
               {(() => {
-                const currentObj =
-                  activeSubTab === "brand" && editingAtelierId
-                    ? allAteliers[editingAtelierId]
-                    : settings;
+                const currentObj = settings;
                 const updateFn = (field: keyof SiteSettings, val: any) => {
-                  if (activeSubTab === "brand" && editingAtelierId)
-                    updateMultiField(editingAtelierId, field, val);
-                  else updateField(field, val);
+                  updateField(field, val);
                 };
 
                 return (
@@ -2091,7 +1974,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId, 
                       <button
                         onClick={() => {
                           setShowEditor(false);
-                          setEditingAtelierId(null);
                         }}
                         className="flex-[2] py-5 rounded-2xl bg-black text-white font-medium text-[10px] tracking-normal hover:scale-[1.02] active:scale-[0.98] transition-all shadow-xl"
                       >

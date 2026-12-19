@@ -6,23 +6,40 @@ import { automationEngine } from './services/automationEngine';
 // Initialize the Smart Automation Engine
 automationEngine.init();
 
-// Benign error suppression
+// Benign & third-party browser extension error suppression
 const suppressBenign = (e: any) => {
-  const errStr = String(e?.message || e?.reason?.message || e?.reason || e || '');
+  const errStr = [
+    e?.message,
+    e?.filename,
+    e?.error?.message,
+    e?.error?.stack,
+    e?.reason?.message,
+    e?.reason?.stack,
+    e?.reason,
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
   const suppress = [
-    'The user aborted a request',
-    'Failed to fetch',
-    'Load failed',
+    'the user aborted a request',
+    'failed to fetch',
+    'load failed',
     'signal is aborted without reason',
-    'AbortError',
-    'domexception'
+    'aborterror',
+    'domexception',
+    'chrome-extension://',
+    'frame_ant',
+    'cannot set property fetch of #<window>',
   ].some(s => errStr.includes(s));
-  if (suppress && e.preventDefault) e.preventDefault();
+  if (suppress) {
+    if (e?.preventDefault) e.preventDefault();
+    if (e?.stopImmediatePropagation) e.stopImmediatePropagation();
+  }
   return suppress;
 };
 
-window.addEventListener('unhandledrejection', suppressBenign);
-window.addEventListener('error', suppressBenign);
+window.addEventListener('unhandledrejection', suppressBenign, true);
+window.addEventListener('error', suppressBenign, true);
 
 createRoot(document.getElementById('root')!).render(
   <App />

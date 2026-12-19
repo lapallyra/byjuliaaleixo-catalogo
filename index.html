@@ -40,6 +40,21 @@
     <link href="https://fonts.googleapis.com/css2?family=Mea+Culpa&family=Poppins:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400&family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet">
     <script id="error-filter">
       (function() {
+        try {
+          const fetchDesc = Object.getOwnPropertyDescriptor(window, 'fetch');
+          if (fetchDesc && fetchDesc.configurable && typeof fetchDesc.get === 'function' && !fetchDesc.set) {
+            Object.defineProperty(window, 'fetch', {
+              configurable: true,
+              enumerable: fetchDesc.enumerable !== false,
+              get: fetchDesc.get,
+              set: function() {
+                // Prevent third-party browser extensions (e.g. frame_ant.js) from throwing
+                // "TypeError: Cannot set property fetch of #<Window> which has only a getter"
+              }
+            });
+          }
+        } catch (e) {}
+
         const suppressStrings = [
           'The user aborted a request',
           'Failed to fetch',
@@ -50,12 +65,26 @@
           'AbortError',
           'domexception',
           'chrome-extension://',
+          'frame_ant',
           'cannot set property fetch of #<window>'
         ];
 
         function isSuppressedText(text) {
           const lower = String(text || '').toLowerCase();
           return suppressStrings.some(s => lower.includes(s.toLowerCase()));
+        }
+
+        function extractEventText(event) {
+          return [
+            event && event.reason && event.reason.message,
+            event && event.reason && event.reason.stack,
+            event && event.reason,
+            event && event.message,
+            event && event.filename,
+            event && event.error && event.error.message,
+            event && event.error && event.error.stack,
+            event && event.error
+          ].filter(Boolean).join(' ');
         }
 
         function shouldSuppress(args) {
@@ -70,6 +99,16 @@
           }).join(' ');
           return isSuppressedText(errStr);
         }
+
+        const origAddEventListener = window.addEventListener;
+        const captureGuard = function(event) {
+          if (isSuppressedText(extractEventText(event))) {
+            if (typeof event.preventDefault === 'function') event.preventDefault();
+            if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
+          }
+        };
+        origAddEventListener.call(window, 'error', captureGuard, true);
+        origAddEventListener.call(window, 'unhandledrejection', captureGuard, true);
 
         const origConsoleError = window.console.error;
         window.console.error = function(...args) {
@@ -97,7 +136,7 @@
 
         const origOnUnhandledRejection = window.onunhandledrejection;
         window.onunhandledrejection = function(event) {
-          const errStr = [event.reason?.message, event.reason?.stack, event.reason].filter(Boolean).join(' ');
+          const errStr = extractEventText(event);
           if (isSuppressedText(errStr)) {
             event.preventDefault();
             return true;
@@ -107,23 +146,12 @@
           }
         };
 
-        const origAddEventListener = window.addEventListener;
         window.addEventListener = function(type, listener, options) {
-          if (type === 'unhandledrejection' || type === 'error') {
+          if ((type === 'unhandledrejection' || type === 'error') && typeof listener === 'function') {
             const wrappedListener = function(event) {
-              const errStr = [
-                event.reason?.message,
-                event.reason?.stack,
-                event.reason,
-                event.message,
-                event.filename,
-                event.error?.message,
-                event.error?.stack,
-                event.error
-              ].filter(Boolean).join(' ');
-              if (isSuppressedText(errStr)) {
-                event.preventDefault();
-                event.stopImmediatePropagation();
+              if (isSuppressedText(extractEventText(event))) {
+                if (typeof event.preventDefault === 'function') event.preventDefault();
+                if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
                 return;
               }
               return listener.apply(this, arguments);
@@ -132,7 +160,6 @@
           }
           return origAddEventListener.call(this, type, listener, options);
         };
-
       })();
     </script>
   </head>
