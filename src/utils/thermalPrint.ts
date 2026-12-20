@@ -1,4 +1,5 @@
 import { Order, CompanyId } from '../types';
+import { safeParseDate } from '../lib/dateUtils';
 
 export interface ThermalPrintConfig {
   autoPrintEnabled: boolean;
@@ -11,7 +12,10 @@ export interface ThermalPrintConfig {
 
 const CONFIG_STORAGE_KEY = 'atelie_thermal_print_config_v1';
 const PRINTED_ORDERS_STORAGE_KEY = 'atelie_auto_printed_orders_v1';
+const PENDING_PRINT_QUEUE_STORAGE_KEY = 'atelie_pending_print_queue_v1';
 const MAX_STORED_PRINTED_KEYS = 200;
+const MAX_PENDING_PRINT_JOBS = 30;
+const LISTENER_MAX_ORDER_AGE_MS = 2 * 60 * 60 * 1000; // 2 hours
 
 export const DEFAULT_THERMAL_PRINT_CONFIG: ThermalPrintConfig = {
   autoPrintEnabled: true,
@@ -58,10 +62,11 @@ export const getThermalPrintConfig = (): ThermalPrintConfig => {
 export const saveThermalPrintConfig = (
   patch: Partial<ThermalPrintConfig>
 ): ThermalPrintConfig => {
+  const current = getThermalPrintConfig();
   const next: ThermalPrintConfig = {
-    ...getThermalPrintConfig(),
+    ...current,
     ...patch,
-    copies: (patch.copies ?? getThermalPrintConfig().copies) === 2 ? 2 : 1,
+    copies: (patch.copies ?? current.copies) === 2 ? 2 : 1,
     paperWidthMm: 58,
   };
   try {
@@ -102,21 +107,25 @@ const resolveOrderKeys = (order: Partial<Order> | null | undefined): string[] =>
 };
 
 export const hasOrderBeenAutoPrinted = (order: Partial<Order> | null | undefined): boolean => {
-  const keys = resolveOrderKeys(order);
-  if (keys.length === 0) return false;
-  if (keys.some((k) => inMemoryPrintedKeys.has(k))) return true;
+  try {
+    const keys = resolveOrderKeys(order);
+    if (keys.length === 0) return false;
+    if (keys.some((k) => inMemoryPrintedKeys.has(k))) return true;
 
-  const stored = getStoredPrintedKeys();
-  return keys.some((k) => stored.includes(k));
+    const stored = getStoredPrintedKeys();
+    return keys.some((k) => stored.includes(k));
+  } catch {
+    return false;
+  }
 };
 
 export const markOrderAsAutoPrinted = (order: Partial<Order> | null | undefined): void => {
-  const keys = resolveOrderKeys(order);
-  if (keys.length === 0) return;
-
-  keys.forEach((k) => inMemoryPrintedKeys.add(k));
-
   try {
+    const keys = resolveOrderKeys(order);
+    if (keys.length === 0) return;
+
+    keys.forEach((k) => inMemoryPrintedKeys.add(k));
+
     if (typeof localStorage !== 'undefined') {
       const existing = getStoredPrintedKeys();
       const merged = [...existing];
@@ -131,17 +140,40 @@ export const markOrderAsAutoPrinted = (order: Partial<Order> | null | undefined)
   }
 };
 
+export const clearAutoPrintedCacheForTest = (): void => {
+  inMemoryPrintedKeys.clear();
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(PRINTED_ORDERS_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+};
+
 export const shouldAutoPrintOrder = (
   order: Partial<Order> | null | undefined,
-  triggerOrigin: 'admin' | 'listener'
+  triggerOrigin: 'admin' | 'listener',
+  nowMs: number = Date.now()
 ): boolean => {
   if (!order) return false;
   const config = getThermalPrintConfig();
   if (!config.autoPrintEnabled) return false;
 
   const normalizedStatus = String(order.status || '').toLowerCase().trim();
-  if (triggerOrigin === 'listener' && (normalizedStatus === 'quote' || normalizedStatus === 'cancelled')) {
+  if (triggerOrigin === 'listener' && (normalizedStatus === 'quote' || normalizedStatus === 'cancelled' || normalizedStatus === 'cancelado')) {
     return false;
+  }
+
+  // Prevent old orders from re-printing automatically on reconnect or cache reset
+  if (triggerOrigin === 'listener' && order.createdAt) {
+    const createdDate = safeParseDate(order.createdAt);
+    if (createdDate) {
+      const ageMs = nowMs - createdDate.getTime();
+      if (ageMs > LISTENER_MAX_ORDER_AGE_MS) {
+        return false;
+      }
+    }
   }
 
   const isAdminSource = triggerOrigin === 'admin' || String(order.source || '').toLowerCase() === 'admin';
@@ -151,6 +183,48 @@ export const shouldAutoPrintOrder = (
   if (hasOrderBeenAutoPrinted(order)) return false;
 
   return true;
+};
+
+export interface PendingPrintJob {
+  order: Order;
+  autoPrint: boolean;
+}
+
+export const loadPendingPrintQueue = (): PendingPrintJob[] => {
+  try {
+    if (typeof localStorage === 'undefined') return [];
+    const raw = localStorage.getItem(PENDING_PRINT_QUEUE_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((job) => job && job.order && (job.order.id || job.order.code))
+      .map((job) => ({
+        order: job.order as Order,
+        autoPrint: Boolean(job.autoPrint),
+      }))
+      .slice(0, MAX_PENDING_PRINT_JOBS);
+  } catch {
+    return [];
+  }
+};
+
+export const savePendingPrintQueue = (jobs: PendingPrintJob[]): void => {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const trimmed = Array.isArray(jobs) ? jobs.slice(0, MAX_PENDING_PRINT_JOBS) : [];
+    localStorage.setItem(PENDING_PRINT_QUEUE_STORAGE_KEY, JSON.stringify(trimmed));
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+};
+
+export const findRecoverablePrintOrders = (
+  orders: Order[],
+  nowMs: number = Date.now()
+): Order[] => {
+  if (!Array.isArray(orders)) return [];
+  return orders.filter((order) => shouldAutoPrintOrder(order, 'listener', nowMs));
 };
 
 export const createSampleThermalOrder = (companyId: CompanyId = 'madrinha'): Order => ({
@@ -167,8 +241,9 @@ export const createSampleThermalOrder = (companyId: CompanyId = 'madrinha'): Ord
   status: 'novo pedido',
   paymentMethod: 'pix',
   paymentStatus: 'paid',
-  hasSignal: true,
-  signalValue: 60,
+  paymentModality: 'full',
+  hasSignal: false,
+  signalValue: 0,
   total: 120,
   shippingCost: 0,
   discount: 10,

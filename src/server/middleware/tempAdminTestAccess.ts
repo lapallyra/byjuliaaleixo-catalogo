@@ -32,12 +32,16 @@ export function isLocalDevTestEnvironment(req: Request): boolean {
     return false;
   }
 
-  const hostHeader =
-    typeof req.headers["x-forwarded-host"] === "string"
-      ? req.headers["x-forwarded-host"]
-      : req.headers.host;
-  const hostName = extractHostname(hostHeader) || extractHostname(req.hostname);
+  const remoteAddr = (req.socket?.remoteAddress || "").toLowerCase();
+  const isLoopbackSocket =
+    remoteAddr === "127.0.0.1" ||
+    remoteAddr === "::1" ||
+    remoteAddr === "::ffff:127.0.0.1";
+  if (!isLoopbackSocket) {
+    return false;
+  }
 
+  const hostName = extractHostname(req.headers.host) || extractHostname(req.hostname);
   if (!LOCAL_HOSTNAMES.has(hostName)) {
     return false;
   }

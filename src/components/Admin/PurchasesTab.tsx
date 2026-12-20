@@ -44,8 +44,10 @@ import {
   serverTimestamp,
   increment,
   deleteDoc,
-  setDoc
+  setDoc,
+  limit
 } from "firebase/firestore";
+import { getAdminAuthHeaders } from "../../utils/adminAuthHeader";
 import { SupplierForm } from "./SupplierForm";
 import { PurchaseOrderForm } from "./PurchaseOrderForm";
 import { addInsumo, updateInsumo, deleteInsumo } from "../../services/firebaseService";
@@ -107,14 +109,14 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
       return;
     }
 
-    const qInsumos = query(collection(db, "componentes"));
+    const qInsumos = query(collection(db, "componentes"), limit(500));
     const unsubInsumos = onSnapshot(qInsumos, (snap) => {
       setInsumos(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Componente)));
     }, (err) => {
       console.error("Error loading componentes:", err);
     });
 
-    const qProducts = query(collection(db, "products"));
+    const qProducts = query(collection(db, "products"), limit(500));
     const unsubProducts = onSnapshot(qProducts, (snap) => {
       setProducts(
         snap.docs
@@ -125,7 +127,7 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
       console.error("Error loading products:", err);
     });
 
-    const qPurchases = query(collection(db, "purchase_orders"));
+    const qPurchases = query(collection(db, "purchase_orders"), limit(300));
     const unsubPurchases = onSnapshot(qPurchases, (snap) => {
       const allPurchases = snap.docs
         .map(doc => ({ id: doc.id, ...doc.data() } as PurchaseOrder))
@@ -135,7 +137,7 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
       console.error("Error loading purchase_orders:", err);
     });
 
-    const qSuppliers = query(collection(db, "suppliers"));
+    const qSuppliers = query(collection(db, "suppliers"), limit(200));
     const unsubSuppliers = onSnapshot(qSuppliers, (snap) => {
       setSuppliers(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Supplier)));
     }, (err) => {
@@ -188,7 +190,7 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
         for (const item of purchase.items) {
           await fetch('/api/inventory/movement', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: await getAdminAuthHeaders(true),
             body: JSON.stringify({
               componenteId: item.insumoId,
               type: 'entrada',

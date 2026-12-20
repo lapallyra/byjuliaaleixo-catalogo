@@ -16,13 +16,18 @@ export const AUTHORIZED_ADMIN_EMAILS = new Set([
 ]);
 
 const DEFAULT_TTL_SECONDS = 2 * 60 * 60; // 2 hours
+const EPHEMERAL_SESSION_SECRET = crypto.randomBytes(32).toString("hex");
+let warnedMissingSessionSecret = false;
 
 function getSessionSecret(): string {
   const envSecret = process.env.ADMIN_SESSION_SECRET?.trim();
   if (envSecret) return envSecret;
 
-  const seed = `google-admin-session-v2:${process.env.MERCADOPAGO_ACCESS_TOKEN || "gen-lang-client-0841512066"}`;
-  return crypto.createHash("sha256").update(seed).digest("hex");
+  if (!warnedMissingSessionSecret) {
+    warnedMissingSessionSecret = true;
+    console.warn("[adminSession] ADMIN_SESSION_SECRET não definido; usando segredo efêmero em memória.");
+  }
+  return EPHEMERAL_SESSION_SECRET;
 }
 
 function getSessionTtlSeconds(): number {

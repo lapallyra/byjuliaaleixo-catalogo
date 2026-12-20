@@ -544,7 +544,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                     className="w-full text-left px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2"
                   >
                     <FileText size={14} className="text-slate-500" />
-                    <span>Imprimir Cupom Não Fiscal</span>
+                    <span>Orçamento (A4) / Cupom 58mm</span>
                   </button>
                 )}
                 <button 
@@ -1374,15 +1374,15 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                       <FileText size={16} />
                     </div>
                     <div>
-                      <p className="font-bold text-gray-700">Cupom Não Fiscal</p>
-                      <p className="text-[10px] text-gray-400">Gere e salve a via do cliente</p>
+                      <p className="font-bold text-gray-700">Orçamento (A4) / Cupom 58mm</p>
+                      <p className="text-[10px] text-gray-400">Visualize, baixe em PDF ou imprima o resumo térmico</p>
                     </div>
                   </div>
                   {onPrint ? (
                     <button 
                       onClick={() => onPrint(order)}
                       className="p-1.5 hover:bg-pink-100 rounded-lg text-gray-700 transition-colors"
-                      title="Gerar/Imprimir"
+                      title="Abrir Orçamento (A4) e Cupom 58mm"
                     >
                       <Download size={14} />
                     </button>

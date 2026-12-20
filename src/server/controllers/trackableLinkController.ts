@@ -269,13 +269,12 @@ export function extractApproxGeo(req: Request): TrackableLinkGeo | null {
   return Object.keys(geo).length > 0 ? geo : null;
 }
 
+const EPHEMERAL_LINK_HASH_SECRET = crypto.randomBytes(32).toString("hex");
+
 function getHashSecret(): string {
   const explicit = process.env.LINK_HASH_SECRET?.trim() || process.env.ADMIN_SESSION_SECRET?.trim();
   if (explicit) return explicit;
-  return crypto
-    .createHash("sha256")
-    .update(`madrinha-link-hash-v1:${process.env.ADMIN_PIN || "2810"}:gen-lang-client-0841512066`)
-    .digest("hex");
+  return EPHEMERAL_LINK_HASH_SECRET;
 }
 
 /**

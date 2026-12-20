@@ -4,6 +4,7 @@ import path from "node:path";
 import { dbAdmin } from "./src/server/config/firebaseAdmin.js";
 import { apiRouter } from "./src/server/routes/api.js";
 import { trackableLinkController } from "./src/server/controllers/trackableLinkController.js";
+import { requireAdminAuth } from "./src/server/middleware/adminSession.js";
 
 function isAllowedOrigin(origin: string, reqHost?: string): boolean {
   try {
@@ -69,9 +70,12 @@ export async function createApp() {
   app.use("/api", apiRouter);
 
 
-  app.post("/api/telegram/send", async (req, res) => {
+  app.post("/api/telegram/send", requireAdminAuth, async (req, res) => {
     try {
-      const { type, message } = req.body;
+      const { type, message } = req.body || {};
+      if (typeof message !== "string" || !message.trim() || message.length > 4000) {
+        return res.status(400).json({ error: "Mensagem inválida ou excede o limite permitido." });
+      }
       const token = process.env.TELEGRAM_BOT_TOKEN;
       const chatId = process.env.TELEGRAM_CHAT_ID;
 

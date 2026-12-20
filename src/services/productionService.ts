@@ -1,4 +1,5 @@
 import type { CanonicalProductionStage, Product } from "../types";
+import { getAdminAuthHeaders } from "../utils/adminAuthHeader";
 
 export const startProductProduction = async (
   orderId: string,
@@ -8,7 +9,7 @@ export const startProductProduction = async (
   try {
     const res = await fetch('/api/production/start', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: await getAdminAuthHeaders(true),
       body: JSON.stringify({ orderId, userId })
     });
     const result = await res.json();
@@ -35,7 +36,7 @@ export const startProductionAPI = async (payload: {
   try {
     const res = await fetch('/api/production/start', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: await getAdminAuthHeaders(true),
       body: JSON.stringify(payload)
     });
     const result = await res.json();
@@ -61,7 +62,7 @@ export const cancelProductionAPI = async (payload: {
   try {
     const res = await fetch('/api/production/cancel', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: await getAdminAuthHeaders(true),
       body: JSON.stringify(payload)
     });
     const result = await res.json();
@@ -85,7 +86,7 @@ export const updateProductionStageAPI = async (payload: {
 }) => {
   const res = await fetch('/api/production/stage', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: await getAdminAuthHeaders(true),
     body: JSON.stringify(payload),
   });
   const result = await res.json();
@@ -102,7 +103,7 @@ export const reserveOrderStockAPI = async (payload: {
 }) => {
   const res = await fetch('/api/inventory/reserve-order', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: await getAdminAuthHeaders(true),
     body: JSON.stringify(payload),
   });
   const result = await res.json();
@@ -120,7 +121,7 @@ export const deductOrderStockAPI = async (payload: {
 }) => {
   const res = await fetch('/api/inventory/deduct-order', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: await getAdminAuthHeaders(true),
     body: JSON.stringify(payload),
   });
   const result = await res.json();
@@ -143,7 +144,7 @@ export const cancelAndRecoverOrderAPI = async (payload: {
 }) => {
   const res = await fetch('/api/inventory/cancel-recover-order', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: await getAdminAuthHeaders(true),
     body: JSON.stringify(payload),
   });
   const result = await res.json();

@@ -58,8 +58,10 @@ import {
   collection, 
   query, 
   where, 
-  onSnapshot
+  onSnapshot,
+  limit
 } from "firebase/firestore";
+import { getAdminAuthHeaders } from "../../utils/adminAuthHeader";
 import { appConfirm, appToast } from "../AppDialogProvider";
 
 interface ComponentsTabProps {
@@ -115,7 +117,8 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
     setLoadingMovements(true);
     const q = query(
       collection(db, "insumo_movements"),
-      where("insumoId", "==", selectedItem.id)
+      where("insumoId", "==", selectedItem.id),
+      limit(200)
     );
     const unsub = onSnapshot(q, (snap) => {
       const moves = snap.docs.map(d => {
@@ -251,7 +254,7 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
 
       const res = await fetch('/api/inventory/movement', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await getAdminAuthHeaders(true),
         body: JSON.stringify({
           componenteId: item.id,
           type,

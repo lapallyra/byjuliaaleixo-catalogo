@@ -16,7 +16,7 @@ import {
   normalizeSelectedAddonsForItem,
 } from '../utils/addons';
 import type { CheckoutAddon, SelectedOrderAddon } from '../types';
-import { hydrateProductGallery, isValidProductImageUrl } from '../utils/productPricing';
+import { hydrateProductGallery, isValidProductImageUrl, MAX_PRODUCT_DETAIL_IMAGES } from '../utils/productPricing';
 import { WholesaleTiersTable } from './WholesaleTiersTable';
 import {
   getProductMinPurchaseQty,
@@ -120,7 +120,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   const hydratedGallery = hydrateProductGallery(product);
   const productImages = [
     hydratedGallery.mainImage,
-    ...hydratedGallery.detailImages,
+    ...hydratedGallery.detailImages.slice(0, MAX_PRODUCT_DETAIL_IMAGES),
     ...variationImages,
   ].filter(Boolean) as string[];
   
@@ -197,7 +197,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 md:p-8 space-y-6 sm:space-y-8 no-scrollbar pb-44 sm:pb-40">
           {/* Main image carousel */}
           <div className="space-y-3 flex flex-col items-center">
-            <div className="w-full max-w-[15rem] aspect-square bg-white rounded-2xl overflow-hidden relative border border-[#E8E2D5] shadow-xs flex items-center justify-center">
+            <div className="w-full max-w-[20rem] aspect-square bg-white rounded-2xl overflow-hidden relative border border-[#E8E2D5] shadow-xs flex items-center justify-center">
               <AnimatePresence mode="wait">
                 <motion.div
                   key={imageIndex}

@@ -16,8 +16,13 @@ service firebase.storage {
       // Allow public read for storefront images and brand assets
       allow read: if true;
       
-      // Restrict all write operations (create, update, delete) to authenticated admins
-      allow write: if isAdmin();
+      // Restrict all write operations (create, update, delete) to authenticated admins with upload validation
+      allow write: if isAdmin() && (
+        request.resource == null || (
+          request.resource.size < 20 * 1024 * 1024 &&
+          request.resource.contentType.matches('image/.*|application/pdf')
+        )
+      );
     }
   }
 }

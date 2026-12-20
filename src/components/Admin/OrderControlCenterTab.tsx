@@ -29,8 +29,10 @@ import {
   where, 
   onSnapshot, 
   doc, 
-  serverTimestamp
+  serverTimestamp,
+  limit
 } from "firebase/firestore";
+import { getAdminAuthHeaders } from "../../utils/adminAuthHeader";
 import { formatDistanceToNow, differenceInDays } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { calculateOrderPriority, getPriorityStyles, PriorityResult } from "../../utils/priorityUtils";
@@ -77,7 +79,8 @@ export const OrderControlCenterTab: React.FC<OrderControlCenterTabProps> = React
     }
     const q = query(
       collection(db, "orders"),
-      where("status", "not-in", ["delivered", "cancelled"])
+      where("status", "not-in", ["delivered", "cancelled"]),
+      limit(200)
     );
     
     const unsub = onSnapshot(q, (snap) => {
@@ -105,7 +108,7 @@ export const OrderControlCenterTab: React.FC<OrderControlCenterTabProps> = React
     try {
       await fetch(`/api/orders/${order.id}/update`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await getAdminAuthHeaders(true),
         body: JSON.stringify({ 
           updateData: {
             status: nextStatus as any,

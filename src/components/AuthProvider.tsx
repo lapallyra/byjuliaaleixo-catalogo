@@ -3,6 +3,7 @@ import { User, onIdTokenChanged } from 'firebase/auth';
 import { auth, db } from '../lib/firebase';
 import { collection, query, where, getDocs, limit } from 'firebase/firestore';
 import { UserRole } from '../types';
+import { setInMemoryAdminToken } from '../utils/adminAuthHeader';
 
 export const AUTHORIZED_ADMIN_EMAILS = ['juualleixo@gmail.com', 'lapallyra@gmail.com'] as const;
 
@@ -130,6 +131,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [loading, setLoading] = useState(true);
   const [authInitialized, setAuthInitialized] = useState(false);
   const [role, setRole] = useState<UserRole | null>(null);
+
+  useEffect(() => {
+    setInMemoryAdminToken(adminToken);
+  }, [adminToken]);
 
   const clearAdminSession = useCallback(() => {
     clearLegacyAdminStorage();

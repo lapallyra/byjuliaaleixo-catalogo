@@ -1,5 +1,6 @@
 import { db } from '../lib/firebase';
 import { addDoc, collection, serverTimestamp, doc, getDoc } from 'firebase/firestore';
+import { getAdminAuthHeaders } from '../utils/adminAuthHeader';
 
 export const resendTelegramNotification = async (logId: string, logData: any) => {
    // Re-send it
@@ -10,7 +11,7 @@ export const sendTelegramNotification = async (type: string, message: string) =>
   try {
     const res = await fetch('/api/telegram/send', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: await getAdminAuthHeaders(true),
       body: JSON.stringify({
         type: type,
         message: message

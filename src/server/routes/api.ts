@@ -65,7 +65,7 @@ apiRouter.post("/checkout/create-order", checkoutController.createOrder);
 apiRouter.post("/checkout/update-order", checkoutController.updateOrder);
 
 // Order Routes
-apiRouter.get("/orders", orderController.listOrders);
+apiRouter.get("/orders", requireAdminAuth, orderController.listOrders);
 apiRouter.get("/orders/public/:slug", orderController.getPublicOrderBySlug);
 apiRouter.get("/public/tracking/:code", trackingController.getPublicTracking);
 apiRouter.post(
@@ -74,7 +74,7 @@ apiRouter.post(
   trackingController.getOrCreateAdminTrackingLink
 );
 apiRouter.get("/orders/:id", orderController.getOrder);
-apiRouter.post("/orders/:id/update", orderController.updateOrder);
+apiRouter.post("/orders/:id/update", requireAdminAuth, orderController.updateOrder);
 apiRouter.post("/orders/:id/version", orderController.addVersion);
 
 // Payment Routes
@@ -85,31 +85,31 @@ apiRouter.post("/payment/verify-return", paymentController.verifyReturn);
 // Data Helper Routes
 apiRouter.get("/data/pickup-slots", dataController.getPickupSlots);
 apiRouter.get("/data/prizes", dataController.getPrizes);
-apiRouter.get("/data/customer-by-cpf", dataController.getCustomerByCPF);
-apiRouter.post("/data/sync-customer", dataController.syncCustomer);
+apiRouter.get("/data/customer-by-cpf", requireAdminAuth, dataController.getCustomerByCPF);
+apiRouter.post("/data/sync-customer", requireAdminAuth, dataController.syncCustomer);
 
 // Inventory Routes
-apiRouter.get("/inventory/insumos", inventoryController.listInsumos);
-apiRouter.post("/inventory/insumos", inventoryController.createInsumo);
-apiRouter.post("/inventory/insumos/:id/update", inventoryController.updateInsumo);
-apiRouter.post("/inventory/insumos/:id/delete", inventoryController.deleteInsumo);
-apiRouter.post("/inventory/movement", inventoryController.recordMovement);
-apiRouter.post("/inventory/reserve-order", inventoryController.reserveOrderStock);
-apiRouter.post("/inventory/deduct-order", inventoryController.deductOrderStock);
-apiRouter.post("/inventory/adjust-order", inventoryController.adjustOrderStock);
-apiRouter.post("/inventory/restore-order", inventoryController.restoreOrderStock);
-apiRouter.post("/inventory/cancel-recover-order", inventoryController.cancelAndRecoverOrderStock);
+apiRouter.get("/inventory/insumos", requireAdminAuth, inventoryController.listInsumos);
+apiRouter.post("/inventory/insumos", requireAdminAuth, inventoryController.createInsumo);
+apiRouter.post("/inventory/insumos/:id/update", requireAdminAuth, inventoryController.updateInsumo);
+apiRouter.post("/inventory/insumos/:id/delete", requireAdminAuth, inventoryController.deleteInsumo);
+apiRouter.post("/inventory/movement", requireAdminAuth, inventoryController.recordMovement);
+apiRouter.post("/inventory/reserve-order", requireAdminAuth, inventoryController.reserveOrderStock);
+apiRouter.post("/inventory/deduct-order", requireAdminAuth, inventoryController.deductOrderStock);
+apiRouter.post("/inventory/adjust-order", requireAdminAuth, inventoryController.adjustOrderStock);
+apiRouter.post("/inventory/restore-order", requireAdminAuth, inventoryController.restoreOrderStock);
+apiRouter.post("/inventory/cancel-recover-order", requireAdminAuth, inventoryController.cancelAndRecoverOrderStock);
 
 // Product Routes
-apiRouter.post("/products", productController.createProduct);
-apiRouter.post("/products/:id/update", productController.updateProduct);
-apiRouter.post("/products/:id/delete", productController.deleteProduct);
-apiRouter.get("/products/:id/bom", productController.getProductBOM);
-apiRouter.post("/products/:id/bom", productController.updateProductBOM);
+apiRouter.post("/products", requireAdminAuth, productController.createProduct);
+apiRouter.post("/products/:id/update", requireAdminAuth, productController.updateProduct);
+apiRouter.post("/products/:id/delete", requireAdminAuth, productController.deleteProduct);
+apiRouter.get("/products/:id/bom", requireAdminAuth, productController.getProductBOM);
+apiRouter.post("/products/:id/bom", requireAdminAuth, productController.updateProductBOM);
 
 // Production Routes
-apiRouter.post("/production/start", productionController.startProduction);
-apiRouter.post("/production/cancel", productionController.cancelProduction);
-apiRouter.post("/production/stage", productionController.updateStage);
+apiRouter.post("/production/start", requireAdminAuth, productionController.startProduction);
+apiRouter.post("/production/cancel", requireAdminAuth, productionController.cancelProduction);
+apiRouter.post("/production/stage", requireAdminAuth, productionController.updateStage);
 
 export { apiRouter };

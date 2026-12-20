@@ -1,5 +1,5 @@
 import React from 'react';
-import { TrendingUp, Filter, ChevronDown, Search, X } from 'lucide-react';
+import { ChevronDown, X } from 'lucide-react';
 
 interface CatalogInfoBarProps {
   selectedCategory: string | null;
@@ -31,68 +31,79 @@ export const CatalogInfoBar: React.FC<CatalogInfoBarProps> = ({
   ) as string[];
 
   return (
-    <div className="catalog-info-bar mb-2 py-1.5 border-b border-[#D4AF37]/20 flex flex-col md:flex-row md:items-center justify-between gap-3">
-      {/* Left side: Category Title & Search badge */}
-      <div className="flex flex-col gap-1 min-w-0 overflow-visible">
-        {selectedCategory && (
-          <h2 className="whitespace-nowrap overflow-visible text-[clamp(1.45rem,3vw,2.2rem)] font-mea-culpa text-[#0F2C59] tracking-tight leading-[1.42] py-0.5 px-1">
+    <div className="catalog-info-bar mb-3 py-2 border-b border-[#E2D8C7] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+      {/* Left side: Breadcrumb, Heading & compact count */}
+      <div className="flex flex-col gap-0.5 min-w-0">
+        {selectedCategory ? (
+          <h2 className="whitespace-nowrap overflow-hidden text-ellipsis text-[clamp(1.35rem,3vw,2.1rem)] font-mea-culpa text-[#0F2C59] leading-[1.35]">
             {selectedProductType || selectedSubcategory || selectedCategory}
+          </h2>
+        ) : (
+          <h2 className="whitespace-nowrap overflow-visible text-[clamp(1.35rem,3vw,2.1rem)] font-mea-culpa text-[#0F2C59] leading-[1.35]">
+            Catálogo Completo
           </h2>
         )}
 
-        {breadcrumbParts.length > 1 && (
-          <p className="text-[11px] font-semibold tracking-wide text-[#A88334] px-1">
-            {breadcrumbParts.join(" › ")}
-          </p>
-        )}
-
-        {searchQuery && (
-          <div className="flex items-center gap-2 text-xs text-[#1B2537] mt-0.5 bg-white/80 px-3 py-1 rounded-lg border border-[#D4AF37]/30 w-fit">
-            <Search size={12} className="text-[#D4AF37]" />
-            <span>
-              Busca por: <strong className="font-serif italic text-[#0F2C59]">"{searchQuery}"</strong> 
-              <span className="text-[10px] text-[#1B2537]/50 ml-2 font-mono">({totalResults} {totalResults === 1 ? 'resultado' : 'resultados'})</span>
-            </span>
-            {onClearSearch && (
-              <button 
-                onClick={onClearSearch}
-                className="ml-2 p-0.5 hover:bg-[#FAF8F5] rounded-full text-[#1B2537]/50 hover:text-[#0F2C59] transition-colors cursor-pointer"
-                title="Limpar busca"
-              >
-                <X size={12} />
-              </button>
-            )}
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-poppins text-[#1B2537]/65">
+          {breadcrumbParts.length > 1 && (
+            <>
+              <span className="text-[#A88334] font-medium">
+                {breadcrumbParts.join(" › ")}
+              </span>
+              <span aria-hidden="true">·</span>
+            </>
+          )}
+          <span className="tabular-nums">
+            {totalResults} {totalResults === 1 ? "produto" : "produtos"}
+          </span>
+          {searchQuery && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="inline-flex items-center gap-1 text-[#0F2C59]">
+                Busca: &ldquo;{searchQuery}&rdquo;
+                {onClearSearch && (
+                  <button
+                    type="button"
+                    onClick={onClearSearch}
+                    className="text-[#1B2537]/50 hover:text-[#0F2C59] cursor-pointer"
+                    title="Limpar busca"
+                    aria-label="Limpar busca"
+                  >
+                    <X size={12} />
+                  </button>
+                )}
+              </span>
+            </>
+          )}
+        </div>
       </div>
 
-      {/* Right side: Sorting Dropdown & Active Filter buttons */}
-      <div className="flex items-center gap-3 self-end md:self-auto shrink-0">
-        <div className="flex items-center gap-2 px-3.5 py-1.5 bg-white/85 backdrop-blur-sm rounded-full border border-[#D4AF37]/35 shadow-xs hover:shadow-sm transition-all">
-          <TrendingUp size={13} className="text-[#D4AF37]" />
-          <div className="relative flex items-center">
-            <select 
-              value={sortBy}
-              onChange={(e) => onSortChange(e.target.value)}
-              className="appearance-none text-[10px] font-bold uppercase tracking-widest bg-transparent border-none focus:ring-0 cursor-pointer text-[#0F2C59] pr-5 outline-none"
-            >
-              <option value="latest">Mais Recentes</option>
-              <option value="bestselling">Mais Vendidos</option>
-              <option value="price_asc">Menor Preço</option>
-              <option value="price_desc">Maior Preço</option>
-              <option value="alphabetical">Ordem Alfabética</option>
-            </select>
-            <ChevronDown size={11} className="absolute right-0 text-[#0F2C59]/60 pointer-events-none" />
-          </div>
+      {/* Right side: Sort select & Clear action */}
+      <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
+        <div className="relative flex items-center bg-white border border-[#DFD5C5] hover:border-[#0F2C59]/40 rounded-xl h-9 px-3 transition-colors">
+          <select
+            value={sortBy}
+            onChange={(e) => onSortChange(e.target.value)}
+            aria-label="Ordenar produtos"
+            className="appearance-none text-xs font-poppins font-medium bg-transparent border-none focus:ring-0 cursor-pointer text-[#0F2C59] pr-5 outline-none"
+          >
+            <option value="latest">Mais recentes</option>
+            <option value="bestselling">Mais vendidos</option>
+            <option value="price_asc">Menor preço</option>
+            <option value="price_desc">Maior preço</option>
+            <option value="alphabetical">A–Z</option>
+          </select>
+          <ChevronDown size={13} className="absolute right-2.5 text-[#0F2C59]/60 pointer-events-none" />
         </div>
 
         {hasActiveFilters && (
-          <button 
+          <button
+            type="button"
             onClick={onClearFilters}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-bold uppercase tracking-widest text-[#0F2C59] hover:text-[#D4AF37] transition-colors bg-[#FAF8F5] border border-[#D4AF37]/40 rounded-full cursor-pointer"
+            className="inline-flex items-center gap-1 h-9 px-3 text-xs font-poppins font-medium text-[#0F2C59] bg-[#FAF8F5] hover:bg-[#F3ECDF] border border-[#D4AF37]/50 rounded-xl transition-colors cursor-pointer whitespace-nowrap"
           >
-            <Filter size={11} />
-            Limpar Filtros
+            <X size={12} />
+            <span>Limpar</span>
           </button>
         )}
       </div>

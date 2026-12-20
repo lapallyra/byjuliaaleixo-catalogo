@@ -245,8 +245,8 @@ export const CartSidebar: React.FC<CartSidebarProps> = ({
         <div className={`p-6 border-b ${theme.borderLine} flex items-center ${theme.cardBg} ${isCollapsed ? 'flex-col justify-center gap-6 px-2' : 'justify-between'}`}>
           {!isCollapsed ? (
             <>
-              <h2 className={`text-xl font-serif tracking-[0.2em] uppercase ${theme.textPrimary}`}>
-                Carrinho
+              <h2 className="whitespace-nowrap font-mea-culpa text-[clamp(1.5rem,3vw,2rem)] text-[#0F2C59] leading-none">
+                Meu Carrinho
               </h2>
               <div className="flex items-center gap-2">
                 <button 
@@ -394,13 +394,20 @@ export const CartSidebar: React.FC<CartSidebarProps> = ({
                          </div>
                        )}
 
-                       <div className="flex justify-between items-center mt-auto">
-                         <div className={`flex items-center gap-3 ${theme.searchBg} p-1 rounded-lg border ${theme.borderLine} ${theme.textPrimary}`}>
-                           <button onClick={() => onUpdateQty(item.id, -1)} className={`p-1 ${theme.textSecondary}`}><Minus size={12} /></button>
+                       <div className="flex justify-between items-center mt-auto gap-2 pt-1">
+                         <div className={`flex items-center gap-2 ${theme.searchBg} p-1 rounded-lg border ${theme.borderLine} ${theme.textPrimary}`}>
+                           <button onClick={() => onUpdateQty(item.id, -1)} className={`p-1 ${theme.textSecondary} cursor-pointer`} aria-label="Diminuir quantidade"><Minus size={12} /></button>
                            <QtyInput value={item.quantity} onChange={(val) => onSetQty(item.id, val)} theme={theme} />
-                           <button onClick={() => onUpdateQty(item.id, 1)} className={`p-1 ${theme.textSecondary}`}><Plus size={12} /></button>
+                           <button onClick={() => onUpdateQty(item.id, 1)} className={`p-1 ${theme.textSecondary} cursor-pointer`} aria-label="Aumentar quantidade"><Plus size={12} /></button>
                          </div>
-                         <span className={`text-sm ${theme.textPrimary} font-number font-medium`}>{formatCurrency(computeOrderItemTotals(item).totalItem)}</span>
+                         <div className="text-right">
+                           <p className="text-[10px] text-[#1B2537]/55 tabular-nums leading-tight">
+                             {formatCurrency(computeOrderItemTotals(item).baseUnitPrice)}/un.
+                           </p>
+                           <span className="text-sm text-[#0F2C59] font-poppins font-bold tabular-nums">
+                             {formatCurrency(computeOrderItemTotals(item).totalItem)}
+                           </span>
+                         </div>
                        </div>
                   </div>
               </motion.div>
@@ -454,9 +461,9 @@ export const CartSidebar: React.FC<CartSidebarProps> = ({
                   </div>
                 )}
 
-                <div className={`flex justify-between items-end w-full pt-2 ${theme.textPrimary}`}>
-                  <span className="text-[10px] uppercase tracking-[0.2em] font-bold mb-1">Total Calculado</span>
-                  <span className="font-number font-black text-2xl md:text-3xl">
+                <div className="flex justify-between items-end w-full pt-2 text-[#0F2C59]">
+                  <span className="text-xs font-poppins font-semibold mb-1">Subtotal estimado</span>
+                  <span className="font-poppins font-bold text-2xl tabular-nums">
                     {formatCurrency(total)}
                   </span>
                 </div>
@@ -464,9 +471,9 @@ export const CartSidebar: React.FC<CartSidebarProps> = ({
                 <button 
                   onClick={handleProceedToCheckout}
                   disabled={isCheckoutLoading}
-                  className={`w-full py-5 rounded-xl font-black uppercase tracking-[0.2em] text-[10px] transition-all duration-700 active:scale-95 ${theme.btnPrimary} disabled:opacity-50 flex items-center justify-center gap-2`}
+                  className="w-full py-4 rounded-xl font-poppins font-semibold tracking-wide text-xs transition-colors bg-[#0F2C59] hover:bg-[#163B74] text-[#FAF8F5] disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  {isCheckoutLoading ? 'PROCESSANDO...' : 'Finalizar Pedido'}
+                  {isCheckoutLoading ? 'Processando...' : 'Finalizar pedido'}
                 </button>
               </>
             ) : (

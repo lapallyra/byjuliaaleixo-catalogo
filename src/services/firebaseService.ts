@@ -22,6 +22,7 @@ import {
 import { db, auth } from '../lib/firebase';
 import { sendTelegramNotification } from './telegramService';
 import { createAuditLog } from './auditService';
+import { getAdminAuthHeaders } from '../utils/adminAuthHeader';
 import { Product, SaleNotification, CheckoutData, CompanyId, Order, CartItem, Insumo, Customer, FinanceEntry, SiteSettings, AppConfig, Coupon, ProductionBatch, AuditActionType, AuditLog, Campaign, OrderTimelineEvent, CrmSettings, Memory } from '../types';
 import { eventBus } from './eventBus';
 import { normalizeCustomerAddresses, syncAddressesToLegacy } from '../lib/addressUtils';
@@ -558,7 +559,7 @@ export const addProduct = async (productData: Product) => {
   try {
     const res = await fetch('/api/products', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: await getAdminAuthHeaders(true),
       body: JSON.stringify(normalizedPayload)
     });
     apiStatus = res.status;
@@ -661,7 +662,7 @@ export const updateProduct = async (id: string, productData: Partial<Product>) =
   try {
     const res = await fetch(`/api/products/${id}/update`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: await getAdminAuthHeaders(true),
       body: JSON.stringify(productData)
     });
     apiStatus = res.status;
@@ -780,7 +781,9 @@ export const getProductBOM = async (id: string): Promise<any> => {
   let apiStatus: number | undefined;
 
   try {
-    const res = await fetch(`/api/products/${id}/bom`);
+    const res = await fetch(`/api/products/${id}/bom`, {
+      headers: await getAdminAuthHeaders(false),
+    });
     apiStatus = res.status;
     const result = await parseJsonSafe(res);
     if (res.ok && result?.success) {
@@ -896,7 +899,7 @@ export const updateProductBOM = async (id: string, data: any): Promise<any> => {
   try {
     const res = await fetch(`/api/products/${id}/bom`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: await getAdminAuthHeaders(true),
       body: JSON.stringify(data)
     });
     apiStatus = res.status;
@@ -988,7 +991,7 @@ export const deleteProduct = async (id: string) => {
   try {
     const res = await fetch(`/api/products/${id}/delete`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' }
+      headers: await getAdminAuthHeaders(true)
     });
     apiStatus = res.status;
     const result = await parseJsonSafe(res);
@@ -1056,7 +1059,7 @@ export const addInsumo = async (data: Partial<Insumo>) => {
   try {
     const res = await fetch('/api/inventory/insumos', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: await getAdminAuthHeaders(true),
       body: JSON.stringify(data)
     });
     apiStatus = res.status;
@@ -1148,7 +1151,7 @@ export const updateInsumo = async (id: string, data: Partial<Insumo>) => {
   try {
     const res = await fetch(`/api/inventory/insumos/${id}/update`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: await getAdminAuthHeaders(true),
       body: JSON.stringify(data)
     });
     apiStatus = res.status;
@@ -1228,7 +1231,7 @@ export const deleteInsumo = async (id: string) => {
   try {
     const res = await fetch(`/api/inventory/insumos/${id}/delete`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' }
+      headers: await getAdminAuthHeaders(true)
     });
     apiStatus = res.status;
     const result = await parseJsonSafe(res);
@@ -1508,7 +1511,7 @@ export const adjustStockForOrderItems = async (
   try {
     const res = await fetch('/api/inventory/adjust-order', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: await getAdminAuthHeaders(true),
       body: JSON.stringify({ orderId, newItems, userId })
     });
     const result = await res.json();
@@ -1525,7 +1528,7 @@ export const reserveStockForOrder = async (orderId: string, orderData: Order, us
   try {
     const res = await fetch('/api/inventory/reserve-order', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: await getAdminAuthHeaders(true),
       body: JSON.stringify({ orderId, orderData, userId })
     });
     const result = await res.json();
@@ -1541,7 +1544,7 @@ export const deductStockForOrder = async (orderId: string, orderData: Order, use
   try {
     const res = await fetch('/api/inventory/deduct-order', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: await getAdminAuthHeaders(true),
       body: JSON.stringify({ orderId, orderData, userId, allowPartialStock: true })
     });
     const result = await res.json();
@@ -1563,7 +1566,7 @@ export const restoreStockForOrder = async (
   try {
     const res = await fetch('/api/inventory/restore-order', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: await getAdminAuthHeaders(true),
       body: JSON.stringify({
         orderId,
         orderData,
@@ -2881,7 +2884,7 @@ export const deleteCustomer = async (id: string) => {
 };
 
 export const subscribeToFinance = (callback: (entries: FinanceEntry[]) => void, _companyId?: CompanyId) => {
-  const q = collection(db, 'finance');
+  const q = query(collection(db, 'finance'), limit(500));
     
   return onSnapshot(q, (snapshot) => {
     const raw = snapshot.docs
@@ -2977,7 +2980,9 @@ export const getOrderByCode = async (code: string): Promise<Order | null> => {
 
     // 3. Backend API fallback (for mixed-case doc IDs reopened by non-staff clients)
     try {
-      const res = await fetch(`/api/orders/${encodeURIComponent(rawCode)}`);
+      const res = await fetch(`/api/orders/${encodeURIComponent(rawCode)}`, {
+        headers: await getAdminAuthHeaders(false),
+      });
       if (res.ok) {
         const json = await res.json();
         if (json?.success && json?.order) {
@@ -3385,7 +3390,9 @@ export const getGiftList = async (code: string) => {
 
 export const getCustomerByCpf = async (cpf: string, _companyId?: string): Promise<Customer | null> => {
   try {
-    const res = await fetch(`/api/data/customer-by-cpf?cpf=${cpf}`);
+    const res = await fetch(`/api/data/customer-by-cpf?cpf=${encodeURIComponent(cpf)}`, {
+      headers: await getAdminAuthHeaders(false),
+    });
     const data = await res.json();
     if (data.success && data.customer) {
       return data.customer;

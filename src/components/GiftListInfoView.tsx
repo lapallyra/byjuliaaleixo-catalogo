@@ -58,8 +58,8 @@ export const GiftListInfoView: React.FC = () => {
       answer: 'Você terá acesso total a um painel de controle administrativo onde poderá ver em tempo real quais itens foram presenteados, quem comprou e ler as mensagens especiais enviadas para você.'
     },
     {
-      question: 'Posso adicionar mimos de madrinhas diferentes?',
-      answer: 'Sim! Esse é o nosso maior diferencial. Você pode navegar pelos quatro catálogos exclusivos (La Pallyra, Guennita, Mimada Sim e Tutty Mimo) e adicionar mimos de todos eles na mesma lista unificada.'
+      question: 'Posso adicionar produtos de categorias diferentes?',
+      answer: 'Sim! Você pode navegar por todo o catálogo da Madrinha dos Personalizados e adicionar itens de diferentes categorias e kits em uma única lista unificada.'
     }
   ];
 
@@ -95,7 +95,7 @@ export const GiftListInfoView: React.FC = () => {
             transition={{ delay: 0.2, duration: 0.5 }}
             className="text-sm sm:text-base md:text-lg text-[#1B2537]/75 font-normal leading-relaxed max-w-2xl mx-auto mb-8 sm:mb-10"
           >
-            Reúna mimos apaixonantes de nossos quatro madrinhas exclusivos em uma única página personalizada. Facilite a escolha de quem ama você com um sistema seguro e elegante.
+            Reúna os personalizados favoritos da Madrinha dos Personalizados em uma única página para compartilhar com quem você ama, de forma prática, segura e elegante.
           </motion.p>
 
           <motion.div 
@@ -146,7 +146,7 @@ export const GiftListInfoView: React.FC = () => {
                 </div>
                 <h4 className="font-bold text-sm text-[#0F2C59]">Curadoria Premium</h4>
                 <p className="text-xs text-[#1B2537]/75 leading-relaxed">
-                  Acesso aos catálogos de marcas seletas: La Pallyra, Guennita, Mimada Sim e Tutty Mimo.
+                  Acesso a todo o catálogo da Madrinha dos Personalizados, com itens sob medida e kits especiais.
                 </p>
               </div>
  

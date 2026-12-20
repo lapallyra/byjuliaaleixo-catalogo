@@ -576,7 +576,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
             fetch(`/api/data/pickup-slots?companyId=${encodeURIComponent(companyKey)}`).then(r => r.json()).catch(() => null),
             fetch(`/api/data/prizes?companyId=${encodeURIComponent(companyKey)}`).then(r => r.json()).catch(() => null),
           ]);
-          const settings = primarySettings || (companyKey !== OFFICIAL_COMPANY_ID ? await getSiteSettings(companyKey) : await getSiteSettings("pallyra"));
+          const settings = primarySettings || (companyKey !== OFFICIAL_COMPANY_ID ? await getSiteSettings(companyKey) : null);
           const loadedPrizes =
             prizesRes?.success && Array.isArray(prizesRes.prizes)
               ? getActiveSurpriseCardPrizes(prizesRes.prizes, companyKey)

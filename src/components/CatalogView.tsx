@@ -54,6 +54,7 @@ import { subscribeToProductTaxonomy } from '../services/productTaxonomyService';
 import {
   buildPublicStoreTaxonomyTree,
   EMPTY_PRODUCT_TAXONOMY,
+  isProductActiveInTaxonomy,
   matchesProductHierarchyFilter,
   matchesProductTaxonomySearch,
   normalizeTaxonomyName,
@@ -68,7 +69,6 @@ import { themes, getTheme } from '../lib/theme';
 import { formatCurrency } from '../lib/currencyUtils';
 import { ImageWithFallback } from './ImageWithFallback';
 import { buildWhatsappUrl } from '../lib/whatsapp';
-import { matchesAtelierScope } from '../services/atelierScopePolicy';
 import { OFFICIAL_COMPANY_ID, OFFICIAL_COMPANY_NAME } from '../config/company';
 
 interface CatalogViewProps {
@@ -163,14 +163,11 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     return () => unsubTaxonomy();
   }, []);
 
-  const isLoja = !companyId || companyId === 'madrinha' || (companyId as string) === 'all';
-
   const companyProducts = useMemo(() => {
-    const base = isLoja
-      ? allProducts.filter(p => !p.isKit && p.isVisible !== false)
-      : allProducts.filter(p => matchesAtelierScope(p, companyId, 'produtos') && !p.isKit && p.isVisible !== false);
-    return base;
-  }, [allProducts, companyId, isLoja]);
+    return allProducts.filter(
+      (p) => !p.isKit && isProductActiveInTaxonomy(p, taxonomy)
+    );
+  }, [allProducts, taxonomy]);
 
   const storeTaxonomyTree = useMemo(
     () => buildPublicStoreTaxonomyTree(companyProducts, taxonomy),
@@ -509,8 +506,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
 
   useEffect(() => {
     const loadSettings = async () => {
-      const primary = await getSiteSettings(OFFICIAL_COMPANY_ID);
-      const data = primary || await getSiteSettings('pallyra');
+      const data = await getSiteSettings(OFFICIAL_COMPANY_ID);
       if (data) setSiteSettings(data);
       const global = await getGlobalSettings();
       if (global) setGlobalSettings(global);
@@ -867,6 +863,9 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                     selectedSubcategoryId={selectedSubcategoryId}
                     selectedProductTypeId={selectedProductTypeId}
                     totalAvailableProducts={companyProducts.length}
+                    searchQuery={searchQuery}
+                    suggestions={suggestions}
+                    onSearchChange={handleSearch}
                     onSelectCategory={handleCategoryClick}
                     onSelectSubcategory={handleSubcategoryClick}
                     onSelectProductType={handleProductTypeClick}
@@ -960,54 +959,63 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                       </>
                     ) : (
                       <div className="flex flex-col items-center justify-center py-16 px-3 text-center max-w-3xl mx-auto">
-                        <div className="w-16 h-16 bg-white border border-[#e8dcc8]/40 rounded-full flex items-center justify-center mb-6 text-[#cca062] shadow-sm animate-pulse">
-                          <Search size={28} strokeWidth={1.5} />
+                        <div className="w-14 h-14 bg-white border border-[#E2D8C7] rounded-full flex items-center justify-center mb-5 text-[#A88334]">
+                          <Search size={24} strokeWidth={1.6} />
                         </div>
-                        <h3 className="text-2xl font-serif text-[#3A312D] mb-2 italic">Nenhum tesouro encontrado</h3>
-                        <p className="text-xs text-neutral-500 font-sans tracking-wide max-w-md mb-8 leading-relaxed">
-                          Não encontramos produtos para "<span className="font-semibold text-neutral-800">{searchQuery}</span>" {selectedCategory ? `na categoria ${selectedCategory}` : ''}. Que tal ajustar sua busca ou explorar as coleções do nosso madrinha?
+                        <h3 className="text-[clamp(1.4rem,3vw,2rem)] font-mea-culpa text-[#0F2C59] mb-2 whitespace-nowrap">
+                          Nenhum produto encontrado
+                        </h3>
+                        <p className="text-xs sm:text-sm text-[#1B2537]/70 font-poppins max-w-md mb-6 leading-relaxed">
+                          Não encontramos itens para &ldquo;<strong className="text-[#0F2C59]">{searchQuery}</strong>&rdquo;
+                          {selectedCategory ? ` em ${selectedCategory}` : ''}. Ajuste sua busca ou explore outra categoria.
                         </p>
 
-                        <div className="flex flex-wrap justify-center gap-3 mb-10">
-                          <button 
-                            onClick={() => handleSearch('')}
-                            className="px-5 py-2.5 bg-[#3A312D] text-white rounded-full text-[10px] font-sans font-bold uppercase tracking-widest hover:bg-[#52443e] transition-all shadow-sm cursor-pointer"
-                          >
-                            Limpar Busca
-                          </button>
-                          <button 
+                        <div className="flex flex-wrap justify-center gap-2.5 mb-8">
+                          {searchQuery && (
+                            <button
+                              type="button"
+                              onClick={() => handleSearch('')}
+                              className="px-5 py-2.5 bg-[#0F2C59] hover:bg-[#163B74] text-white rounded-xl text-xs font-poppins font-medium transition-colors cursor-pointer"
+                            >
+                              Limpar busca
+                            </button>
+                          )}
+                          <button
+                            type="button"
                             onClick={clearFilters}
-                            className="px-5 py-2.5 bg-white border border-[#e8dcc8]/60 text-neutral-700 rounded-full text-[10px] font-sans font-bold uppercase tracking-widest hover:bg-neutral-50 transition-all shadow-sm cursor-pointer"
+                            className="px-5 py-2.5 bg-white border border-[#D4AF37]/60 text-[#0F2C59] hover:bg-[#F3ECDF] rounded-xl text-xs font-poppins font-medium transition-colors cursor-pointer"
                           >
-                            Ver Todo o Catálogo
+                            Ver todo o catálogo
                           </button>
                         </div>
 
-                        {/* Smart Category Discovery */}
-                        <div className="w-full bg-white/40 backdrop-blur-sm border border-[#e8dcc8]/20 rounded-2xl p-6 text-left">
-                          <h4 className="text-[10px] font-bold tracking-[0.2em] uppercase text-[#cca062] mb-4 font-poppins text-center">Explorar Outras Coleções</h4>
-                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                            {storeTaxonomyTree.map((cat) => {
-                              return (
+                        {storeTaxonomyTree.length > 0 && (
+                          <div className="w-full bg-white border border-[#E2D8C7] rounded-2xl p-5 text-left">
+                            <h4 className="text-xs font-semibold tracking-wider uppercase text-[#A88334] mb-3 font-poppins text-center">
+                              Explorar categorias
+                            </h4>
+                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                              {storeTaxonomyTree.map((cat) => (
                                 <button
                                   key={cat.key}
+                                  type="button"
                                   onClick={() => {
                                     handleCategoryClick(cat.key);
                                     handleSearch('');
                                   }}
-                                  className="flex items-center gap-3 p-3 bg-white hover:bg-white/95 border border-neutral-100 hover:border-[#cca062]/40 rounded-xl transition-all shadow-sm hover:shadow-md text-left group cursor-pointer"
+                                  className="flex items-center gap-2.5 p-2.5 bg-[#FAF8F5] hover:bg-[#F3ECDF] border border-[#E2D8C7] hover:border-[#D4AF37] rounded-xl transition-colors text-left group cursor-pointer"
                                 >
-                                  <div className="w-8 h-8 flex items-center justify-center rounded-full bg-[#3A312D]/5 group-hover:bg-[#3A312D] text-[#3A312D] group-hover:text-[#cca062] transition-all shrink-0">
+                                  <div className="w-7 h-7 flex items-center justify-center rounded-lg bg-white text-[#0F2C59] border border-[#E2D8C7] shrink-0">
                                     {getCategoryIcon(cat.name)}
                                   </div>
-                                  <span className="text-[11px] font-bold text-neutral-700 group-hover:text-neutral-900 transition-colors uppercase tracking-wider truncate">
+                                  <span className="text-xs font-poppins font-medium text-[#0F2C59] truncate">
                                     {cat.name}
                                   </span>
                                 </button>
-                              );
-                            })}
+                              ))}
+                            </div>
                           </div>
-                        </div>
+                        )}
                       </div>
                     )}
                   </motion.div>

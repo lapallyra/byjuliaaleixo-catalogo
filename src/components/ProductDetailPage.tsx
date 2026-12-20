@@ -1,24 +1,26 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { 
-  X, 
-  Minus, 
-  Plus, 
-  Heart, 
-  Gift, 
-  ShoppingCart, 
-  ChevronLeft, 
+import {
+  ArrowLeft,
+  X,
+  Minus,
+  Plus,
+  Heart,
+  Gift,
+  ShoppingCart,
+  ChevronLeft,
   ChevronRight,
   Check,
   Upload,
   Loader2,
-  Sparkles
+  Clock,
+  Sparkles,
 } from 'lucide-react';
 import { Product, CompanyId, Variation } from '../types';
-import { getTheme } from '../lib/theme';
 import { ImageWithFallback } from './ImageWithFallback';
 import { getAddons } from '../services/firebaseService';
 import { cleanOptionName, extractPriceFromOption } from '../utils/priceUtils';
+import { formatCurrency } from '../lib/currencyUtils';
 import { uploadImage, compressImage } from '../services/firebaseStorageService';
 import { OrderItemAddonsSelector } from './OrderItemAddonsSelector';
 import {
@@ -27,7 +29,11 @@ import {
   normalizeSelectedAddonsForItem,
 } from '../utils/addons';
 import type { CheckoutAddon, SelectedOrderAddon } from '../types';
-import { hydrateProductGallery, isValidProductImageUrl } from '../utils/productPricing';
+import {
+  hydrateProductGallery,
+  isValidProductImageUrl,
+  MAX_PRODUCT_DETAIL_IMAGES,
+} from '../utils/productPricing';
 import { WholesaleTiersTable } from './WholesaleTiersTable';
 import {
   getProductMinPurchaseQty,
@@ -54,21 +60,19 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   onAddToGiftList,
   companyId,
   isExclusive = false,
-  campaignYear
+  campaignYear,
 }) => {
-  const theme = getTheme(companyId);
-
   const [quantity, setQuantity] = useState(1);
   const [selectedVariations, setSelectedVariations] = useState<Record<string, string>>({});
   const [imageIndex, setImageIndex] = useState(0);
-  const [isWholesaleActive, setIsWholesaleActive] = useState(false);
   const [isFavorite, setIsFavorite] = useState(false);
 
-  // Custom personalization states
+  // Personalization states
   const [personalizationValues, setPersonalizationValues] = useState<Record<string, string>>({});
   const [uploadingFieldId, setUploadingFieldId] = useState<string | null>(null);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [addedFeedback, setAddedFeedback] = useState(false);
 
   // Addons states
   const [availableAddons, setAvailableAddons] = useState<CheckoutAddon[]>([]);
@@ -77,39 +81,56 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   useEffect(() => {
     let active = true;
     const fetchAddons = async () => {
-      const addons = await getAddons(companyId);
-      if (!active) return;
-      setAvailableAddons(getLinkedAddonsForProduct(product, addons as CheckoutAddon[], { onlyActive: true }));
+      try {
+        const addons = await getAddons(companyId);
+        if (!active) return;
+        setAvailableAddons(
+          getLinkedAddonsForProduct(product, addons as CheckoutAddon[], { onlyActive: true })
+        );
+      } catch {
+        if (active) setAvailableAddons([]);
+      }
     };
     fetchAddons();
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, [companyId, product]);
 
-  const variationImages = (product.variations || [])
-    .flatMap(v => v.options || [])
-    .map(opt => opt.image)
-    .filter(isValidProductImageUrl) as string[];
+  // Gallery: 1 main showcase photo + up to 5 detail photos (+ variation previews when distinct)
+  const images = useMemo(() => {
+    const hydratedGallery = hydrateProductGallery(product);
+    const coreGallery = [
+      hydratedGallery.mainImage,
+      ...hydratedGallery.detailImages.slice(0, MAX_PRODUCT_DETAIL_IMAGES),
+    ].filter(Boolean) as string[];
 
-  const hydratedGallery = hydrateProductGallery(product);
-  const productImages = [
-    hydratedGallery.mainImage,
-    ...hydratedGallery.detailImages,
-    ...variationImages,
-  ].filter(Boolean) as string[];
+    const variationImages = (product.variations || [])
+      .flatMap((v) => v.options || [])
+      .map((opt) => opt.image)
+      .filter(isValidProductImageUrl) as string[];
 
-  const images = productImages.filter((img, index, self) => self.indexOf(img) === index);
+    const unique: string[] = [];
+    const seen = new Set<string>();
+    for (const url of [...coreGallery, ...variationImages]) {
+      if (!seen.has(url)) {
+        seen.add(url);
+        unique.push(url);
+      }
+    }
+    return unique;
+  }, [product]);
 
   const hasWholesale = isWholesaleEnabledForProduct(product);
   const wholesaleOnly = isWholesaleOnlyProduct(product);
   const minPurchaseQty = getProductMinPurchaseQty(product);
 
   useEffect(() => {
-    // Reset states when product changes
     const nextMinQty = getProductMinPurchaseQty(product);
     setQuantity(nextMinQty);
     setSelectedVariations({});
     setImageIndex(0);
-    setIsWholesaleActive(isWholesaleOnlyProduct(product));
+    setAddedFeedback(false);
     try {
       const savedFavs = JSON.parse(localStorage.getItem('unified_favorites_v2') || '[]');
       setIsFavorite(savedFavs.some((f: any) => f.id === product.id));
@@ -119,603 +140,693 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     setPersonalizationValues({});
     setSelectedAddons([]);
     setUploadError(null);
-    
+
     if (product.variations && product.variations.length > 0) {
       const initial: Record<string, string> = {};
-      product.variations.forEach(v => {
+      product.variations.forEach((v) => {
         if (v.options && v.options.length > 0) {
           initial[v.name] = v.options[0].name;
         }
       });
       setSelectedVariations(initial);
     }
-    
+
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [product]);
 
   const handleQuantityChange = (val: number) => {
     const safeVal = Number.isFinite(val) ? Math.floor(val) : minPurchaseQty;
-    if (safeVal < minPurchaseQty) {
-      setQuantity(minPurchaseQty);
-      return;
-    }
-    setQuantity(safeVal);
+    setQuantity(safeVal < minPurchaseQty ? minPurchaseQty : safeVal);
   };
 
-  const nextImage = () => setImageIndex((prev) => (prev + 1) % images.length);
-  const prevImage = () => setImageIndex((prev) => (prev - 1 + images.length) % images.length);
+  const nextImage = () => {
+    if (images.length <= 1) return;
+    setImageIndex((prev) => (prev + 1) % images.length);
+  };
+  const prevImage = () => {
+    if (images.length <= 1) return;
+    setImageIndex((prev) => (prev - 1 + images.length) % images.length);
+  };
 
-  // Price calculations (progressive wholesale tiers or retail price)
+  // Price calculations (progressive wholesale tier or retail price)
   const resolvedPricing = resolveProductUnitPriceForQty(product, quantity);
   let currentPrice = resolvedPricing.unitPrice;
   const isTierWholesaleApplied = resolvedPricing.isWholesaleTierApplied;
-  
-  // Add variation price if selected
+
   Object.entries(selectedVariations).forEach(([varName, optName]) => {
-    const variation = product.variations?.find(v => v.name === varName);
-    const option = variation?.options.find(o => o.name === optName);
+    const variation = product.variations?.find((v) => v.name === varName);
+    const option = variation?.options.find((o) => o.name === optName);
     if (option && option.price) {
       currentPrice += option.price;
     }
   });
 
-  // Add personalization embedded prices if any
-  Object.values(personalizationValues).forEach(val => {
+  Object.values(personalizationValues).forEach((val) => {
     currentPrice += extractPriceFromOption(val);
   });
 
   const baseUnitPrice = currentPrice;
   const normalizedSelectedAddons = normalizeSelectedAddonsForItem(selectedAddons, quantity);
   const addonsTotal = normalizedSelectedAddons.reduce((sum, a) => sum + a.totalPrice, 0);
-  const subtotalWithAddons = baseUnitPrice * quantity + addonsTotal;
+  const productsSubtotal = baseUnitPrice * quantity;
+  const subtotalWithAddons = productsSubtotal + addonsTotal;
 
-  const originalPrice = product.original_price;
+  const originalPrice = product.original_price || 0;
+  const breadcrumb = [product.category, product.subcategory, product.productType]
+    .filter(Boolean)
+    .join(' › ');
+  const productionDays = product.productionTime || 5;
+
+  const handleToggleFavorite = () => {
+    const nextFav = !isFavorite;
+    setIsFavorite(nextFav);
+    try {
+      const saved = JSON.parse(localStorage.getItem('unified_favorites_v2') || '[]');
+      const updated = nextFav
+        ? saved.some((f: any) => f.id === product.id)
+          ? saved
+          : [...saved, product]
+        : saved.filter((f: any) => f.id !== product.id);
+      localStorage.setItem('unified_favorites_v2', JSON.stringify(updated));
+      window.dispatchEvent(new Event('favorites-updated'));
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const handleAddToCartSubmit = () => {
+    setUploadError(null);
+    if (quantity < minPurchaseQty) {
+      setUploadError(
+        `A quantidade mínima de compra para este produto é ${minPurchaseQty} unidade(s).`
+      );
+      return;
+    }
+    if (product.personalizationSettings) {
+      for (const field of product.personalizationSettings) {
+        if (field.isRequired && !personalizationValues[field.id]?.trim()) {
+          setUploadError(`Por favor, preencha o campo obrigatório "${field.label}".`);
+          return;
+        }
+      }
+    }
+
+    const selectedVariationString = Object.entries(selectedVariations)
+      .map(([varName, optName]) => `${varName}: ${optName}`)
+      .join(', ');
+
+    const itemTotals = computeOrderItemTotals({
+      quantity,
+      baseUnitPrice,
+      selectedAddons: normalizedSelectedAddons,
+    });
+
+    const packedProduct: Product & {
+      selectedVariation?: string;
+      personalizationValues?: Record<string, string>;
+      selectedAddons?: SelectedOrderAddon[];
+      baseUnitPrice?: number;
+      addonsTotal?: number;
+      totalItem?: number;
+      appliedWholesaleTierLabel?: string;
+    } = {
+      ...product,
+      retail_price: baseUnitPrice,
+      current_price: baseUnitPrice,
+      baseUnitPrice,
+      addonsTotal: itemTotals.addonsTotal,
+      totalItem: itemTotals.totalItem,
+      selectedVariation: selectedVariationString || undefined,
+      personalizationValues:
+        Object.keys(personalizationValues).length > 0 ? personalizationValues : undefined,
+      selectedAddons: itemTotals.selectedAddons.length > 0 ? itemTotals.selectedAddons : undefined,
+      appliedWholesaleTierLabel: resolvedPricing.tierLabel || undefined,
+    };
+
+    onAddToCart(packedProduct, quantity);
+    setAddedFeedback(true);
+    setTimeout(() => setAddedFeedback(false), 2000);
+  };
 
   return (
-    <div className="w-full bg-[#FAF8F5] min-h-screen text-[#1B2537] pb-20 font-sans pt-5 sm:pt-6">
-      <div className="w-full px-2 sm:px-3 flex flex-col lg:flex-row gap-6 lg:gap-10 items-start">
-        
-        {/* BLOCO 01 - LADO ESQUERDO: Imagem 15x15 + Miniaturas */}
-        <div className="w-full lg:w-auto shrink-0 flex flex-col items-center space-y-3">
-          <div className="w-full max-w-[15rem] aspect-square bg-white rounded-2xl overflow-hidden relative shadow-sm border border-[#E8E2D5] group shrink-0">
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={imageIndex}
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.3 }}
-                className="w-full h-full"
-              >
-                <ImageWithFallback 
-                  src={images[imageIndex]} 
-                  alt={product.product_name}
-                  className="w-full h-full object-cover"
-                  isCritical={true}
-                  fetchPriority="high"
-                />
-              </motion.div>
-            </AnimatePresence>
+    <div className="w-full bg-[#FAF8F5] min-h-screen text-[#1B2537] pb-16 font-poppins pt-3 sm:pt-5">
+      <div className="w-full px-2 sm:px-3">
+        {/* Compact back link */}
+        <button
+          type="button"
+          onClick={onClose}
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0F2C59] hover:text-[#A88334] mb-3 transition-colors cursor-pointer"
+        >
+          <ArrowLeft size={14} className="text-[#D4AF37]" />
+          <span>Voltar ao catálogo</span>
+        </button>
 
+        {/* Two proportional columns on desktop, single column on mobile */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 lg:gap-8 items-start">
+          {/* COLUNA 1: Galeria (foto principal + até 5 fotos detalhadas) + Tabela atacado imediatamente abaixo */}
+          <div className="w-full flex flex-col gap-3 lg:sticky lg:top-4">
+            <div className="w-full aspect-square bg-white rounded-2xl overflow-hidden relative border border-[#E2D8C7] group">
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={imageIndex}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.22 }}
+                  className="w-full h-full"
+                >
+                  <ImageWithFallback
+                    src={images[imageIndex] || ''}
+                    alt={product.product_name}
+                    className="w-full h-full object-cover"
+                    isCritical={true}
+                    fetchPriority="high"
+                  />
+                </motion.div>
+              </AnimatePresence>
+
+              {images.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={prevImage}
+                    aria-label="Foto anterior"
+                    className="absolute left-2.5 top-1/2 -translate-y-1/2 w-9 h-9 bg-white/90 hover:bg-white rounded-full flex items-center justify-center text-[#0F2C59] border border-[#E2D8C7] shadow-sm transition-opacity cursor-pointer"
+                  >
+                    <ChevronLeft size={18} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={nextImage}
+                    aria-label="Próxima foto"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 w-9 h-9 bg-white/90 hover:bg-white rounded-full flex items-center justify-center text-[#0F2C59] border border-[#E2D8C7] shadow-sm transition-opacity cursor-pointer"
+                  >
+                    <ChevronRight size={18} />
+                  </button>
+                </>
+              )}
+            </div>
+
+            {/* Thumbnails strip (1 main + up to 5 detail images) */}
             {images.length > 1 && (
-              <>
-                <button 
-                  type="button"
-                  onClick={prevImage}
-                  className="absolute left-2 top-1/2 -translate-y-1/2 w-8 h-8 bg-white/90 backdrop-blur-md rounded-full flex items-center justify-center text-[#0F2C59] opacity-0 group-hover:opacity-100 transition-all hover:bg-white shadow-md cursor-pointer"
-                >
-                  <ChevronLeft size={16} />
-                </button>
-                <button 
-                  type="button"
-                  onClick={nextImage}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 bg-white/90 backdrop-blur-md rounded-full flex items-center justify-center text-[#0F2C59] opacity-0 group-hover:opacity-100 transition-all hover:bg-white shadow-md cursor-pointer"
-                >
-                  <ChevronRight size={16} />
-                </button>
-              </>
+              <div className="flex items-center gap-2 overflow-x-auto scrollbar-none pb-1">
+                {images.map((img, i) => (
+                  <button
+                    key={`thumb-${i}`}
+                    type="button"
+                    onClick={() => setImageIndex(i)}
+                    className={`w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-xl overflow-hidden shrink-0 border-2 transition-all cursor-pointer bg-white ${
+                      i === imageIndex
+                        ? 'border-[#0F2C59]'
+                        : 'border-[#E2D8C7] opacity-65 hover:opacity-100'
+                    }`}
+                    aria-label={`Ver foto ${i + 1}`}
+                  >
+                    <ImageWithFallback
+                      src={img}
+                      alt={`${product.product_name} - foto ${i + 1}`}
+                      className="w-full h-full object-cover"
+                      isThumbnail={true}
+                    />
+                  </button>
+                ))}
+              </div>
             )}
-          </div>
 
-          {/* Miniaturas das outras fotos cadastradas do mesmo produto */}
-          {images.length > 1 && (
-            <div className="flex flex-wrap gap-2 justify-center max-w-[16rem]">
-              {images.map((img, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  onClick={() => setImageIndex(i)}
-                  className={`w-12 h-12 sm:w-14 sm:h-14 rounded-xl overflow-hidden shrink-0 border-2 transition-all cursor-pointer bg-white ${
-                    i === imageIndex ? 'border-[#0F2C59] scale-105 shadow-sm' : 'border-[#E8E2D5] opacity-60 hover:opacity-100'
-                  }`}
-                  aria-label={`Ver foto ${i + 1}`}
-                >
-                  <ImageWithFallback src={img} alt={`${product.product_name} ${i + 1}`} className="w-full h-full object-cover" isThumbnail={true} />
-                </button>
-              ))}
-            </div>
-          )}
-
-          {/* Lista clicável de quantidades e preços de atacado */}
-          {hasWholesale && (
-            <div className="w-full max-w-[20rem] lg:w-[17.5rem] pt-1">
-              <WholesaleTiersTable
-                product={product}
-                quantity={quantity}
-                variant="storefront"
-                effectiveUnitPrice={baseUnitPrice}
-                addonsTotal={addonsTotal}
-                onSelectQuantity={(qty) => handleQuantityChange(qty)}
-              />
-            </div>
-          )}
-        </div>
-
-        {/* BLOCO 01 - LADO DIREITO: Detalhes, Ações e Especificações */}
-        <div className="w-full flex-1 min-w-0 flex flex-col py-1">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[10px] font-sans font-bold uppercase tracking-[0.22em] text-[#A88334]">
-                {[product.category, product.subcategory, product.productType].filter(Boolean).join(" › ")}
-              </span>
-              {(isExclusive || product.isExclusive) && (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-widest bg-gradient-to-r from-amber-500 to-amber-600 text-white shadow-xs">
-                  <Sparkles size={11} className="animate-pulse" />
-                  Exclusivo
-                </span>
-              )}
-              {(campaignYear || product.edition_year) && (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-widest bg-[#0F2C59] text-white shadow-xs">
-                  Edição {campaignYear || product.edition_year}
-                </span>
-              )}
-            </div>
-            
-            {/* Badge Atacado / Varejo */}
+            {/* Lista clicável de quantidades e preços de atacado — imediatamente abaixo da galeria */}
             {hasWholesale && (
-              <span
-                className={`px-3 py-1 rounded-full text-[9px] font-sans font-bold uppercase tracking-widest border ${
-                  wholesaleOnly
-                    ? 'bg-[#0F2C59] border-[#0F2C59] text-[#D4AF37]'
-                    : 'bg-[#FCF9F3] border-[#D4AF37]/40 text-[#A88334]'
-                }`}
-              >
-                {wholesaleOnly ? 'Venda no Atacado' : 'Varejo & Atacado'}
-              </span>
-            )}
-          </div>
-
-          <h1 className="whitespace-nowrap overflow-hidden text-ellipsis text-[clamp(1.65rem,2.8vw,2.75rem)] font-serif text-[#0F2C59] mb-4 italic leading-tight">
-            {product.product_name}
-          </h1>
-
-          <div className="flex flex-wrap items-baseline gap-x-4 gap-y-2 mb-6">
-            <span className="text-3xl font-sans font-bold text-[#0F2C59] tabular-nums">
-              R$ {currentPrice.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-              <span className="text-sm font-medium text-[#64748B] ml-1">/un.</span>
-            </span>
-            {originalPrice > currentPrice && (
-              <span className="text-lg font-sans text-neutral-300 line-through tabular-nums">
-                R$ {originalPrice.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-              </span>
-            )}
-            {isTierWholesaleApplied && (
-              <div className="flex items-center gap-1.5 px-3 py-1 bg-emerald-50 text-emerald-700 rounded-full border border-emerald-100">
-                <Check size={12} strokeWidth={3} />
-                <span className="text-[10px] font-sans font-bold uppercase tracking-wider">
-                  {resolvedPricing.tierLabel || 'Preço Atacado'}
-                </span>
+              <div className="w-full pt-1 space-y-1.5">
+                <p className="text-xs font-semibold text-[#0F2C59]">
+                  Tabela de preços por quantidade
+                </p>
+                <WholesaleTiersTable
+                  product={product}
+                  quantity={quantity}
+                  variant="storefront"
+                  effectiveUnitPrice={baseUnitPrice}
+                  addonsTotal={addonsTotal}
+                  onSelectQuantity={(qty) => handleQuantityChange(qty)}
+                />
               </div>
             )}
           </div>
 
-          <div className="prose prose-sm prose-neutral mb-10 max-w-none">
-            <p className="text-neutral-500 leading-relaxed font-sans text-sm md:text-base">
-              {product.description}
-            </p>
-          </div>
-
-          {/* Variações */}
-          {product.variations && product.variations.length > 0 && (
-            <div className="space-y-6 mb-10 pt-6 border-t border-neutral-100">
-              {product.variations.map((v: Variation, vIdx) => (
-                <div key={`v-group-${vIdx}`} className="space-y-3">
-                  <h4 className={`text-[10px] font-black uppercase tracking-[0.2em] ${theme.textMuted}`}>{v.name}:</h4>
-                  <div className="flex flex-wrap gap-2.5">
-                    {v.options.map((opt, oIdx) => (
-                      <button
-                        key={`var-${vIdx}-${oIdx}`}
-                        onClick={() => {
-                          setSelectedVariations({ ...selectedVariations, [v.name]: opt.name });
-                          if (opt.image) {
-                            const idx = images.indexOf(opt.image);
-                            if (idx > -1) setImageIndex(idx);
-                          }
-                        }}
-                        className={`px-5 py-3 text-xs font-bold rounded-2xl border-2 transition-all duration-150 uppercase tracking-widest ${
-                          selectedVariations[v.name] === opt.name 
-                            ? `scale-[1.03] shadow-md ${theme.btnPrimary} border-transparent` 
-                            : `${theme.btnSecondary}`
-                        }`}
-                      >
-                        {cleanOptionName(opt.name)} {opt.price > 0 ? `(+R$ ${opt.price.toFixed(2).replace('.', ',')})` : ''}
-                      </button>
-                    ))}
-                  </div>
+          {/* COLUNA 2: Nome e descrição → Quantidade → Adicionais → Prazo → Total → Adicionar ao carrinho */}
+          <div className="w-full min-w-0 flex flex-col gap-5 bg-white border border-[#E2D8C7] rounded-2xl p-4 sm:p-6">
+            {/* 1. Nome e descrição */}
+            <div className="space-y-2.5 border-b border-[#ECE4D6] pb-4">
+              {(breadcrumb || hasWholesale || isExclusive || product.isExclusive || campaignYear || product.edition_year) && (
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-medium text-[#A88334]">
+                  {breadcrumb && <span>{breadcrumb}</span>}
+                  {breadcrumb && hasWholesale && <span aria-hidden="true">·</span>}
+                  {hasWholesale && (
+                    <span className="text-[#0F2C59] font-semibold">
+                      {wholesaleOnly ? 'Venda no atacado' : 'Varejo e atacado'}
+                    </span>
+                  )}
+                  {(isExclusive || product.isExclusive) && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="inline-flex items-center gap-1 text-[#A88334] font-semibold">
+                        <Sparkles size={11} />
+                        Exclusivo
+                      </span>
+                    </>
+                  )}
+                  {(campaignYear || product.edition_year) && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-[#0F2C59]">
+                        Edição {campaignYear || product.edition_year}
+                      </span>
+                    </>
+                  )}
                 </div>
-              ))}
-            </div>
-          )}
+              )}
 
-          {/* Advanced Personalizations */}
-          {product.personalizationSettings && product.personalizationSettings.length > 0 && (
-            <div className="border-t border-neutral-100 pt-6 space-y-6">
-              <h4 className={`text-[10px] font-black uppercase tracking-[0.2em] ${theme.textMuted}`}>Personalização:</h4>
-              <div className="space-y-4">
-                {product.personalizationSettings.map((field) => (
-                  <div key={field.id} className="space-y-2">
-                    {field.type !== 'image' && (
-                      <label className={`text-[11px] font-bold opacity-60 ${theme.textPrimary} flex items-center gap-1`}>
-                        {field.label} {field.isRequired && <span className="text-rose-500">*</span>}
-                      </label>
-                    )}
-                    {field.type === 'text' && (
-                      <input 
-                        type="text" 
-                        placeholder={field.placeholder || ''}
-                        maxLength={field.charLimit}
-                        value={personalizationValues[field.id] || ''}
-                        onChange={(e) => setPersonalizationValues({...personalizationValues, [field.id]: e.target.value})}
-                        className={`w-full p-4 rounded-xl border border-black/10 text-sm focus:ring-2 outline-none bg-transparent ${theme.textPrimary}`}
-                        style={{ outlineColor: theme.accentColor }}
-                      />
-                    )}
-                    {field.type === 'select' && field.options && (
-                      <div className="flex flex-wrap gap-2">
-                        {field.options.map((opt, oIdx) => (
+              <h1 className="text-[clamp(1.35rem,2.4vw,2rem)] font-serif font-semibold text-[#0F2C59] leading-tight">
+                {product.product_name}
+              </h1>
+
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 pt-1">
+                <span className="text-2xl sm:text-3xl font-bold text-[#0F2C59] tabular-nums">
+                  {formatCurrency(currentPrice)}
+                  <span className="text-xs font-medium text-[#1B2537]/55 ml-1">/unid.</span>
+                </span>
+                {originalPrice > currentPrice && (
+                  <span className="text-sm text-[#1B2537]/40 line-through tabular-nums">
+                    {formatCurrency(originalPrice)}
+                  </span>
+                )}
+                {isTierWholesaleApplied && resolvedPricing.tierLabel && (
+                  <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
+                    <Check size={13} strokeWidth={2.5} />
+                    {resolvedPricing.tierLabel}
+                  </span>
+                )}
+              </div>
+
+              {product.description && (
+                <p className="text-sm text-[#1B2537]/75 leading-relaxed pt-1 whitespace-pre-line">
+                  {product.description}
+                </p>
+              )}
+            </div>
+
+            {/* Variações */}
+            {product.variations && product.variations.length > 0 && (
+              <div className="space-y-4 border-b border-[#ECE4D6] pb-4">
+                {product.variations.map((v: Variation, vIdx) => (
+                  <div key={`v-group-${vIdx}`} className="space-y-2">
+                    <h4 className="text-xs font-semibold text-[#0F2C59]">{v.name}</h4>
+                    <div className="flex flex-wrap gap-2">
+                      {v.options.map((opt, oIdx) => {
+                        const isSelected = selectedVariations[v.name] === opt.name;
+                        return (
                           <button
-                            key={oIdx}
-                            onClick={() => setPersonalizationValues({...personalizationValues, [field.id]: opt})}
-                            className={`px-4 py-2.5 text-[11px] font-bold rounded-xl border-2 transition-all duration-150 uppercase tracking-widest ${
-                              personalizationValues[field.id] === opt 
-                                ? `scale-[1.03] shadow-md ${theme.btnPrimary} border-transparent` 
-                                : `${theme.btnSecondary}`
+                            key={`var-${vIdx}-${oIdx}`}
+                            type="button"
+                            onClick={() => {
+                              setSelectedVariations({ ...selectedVariations, [v.name]: opt.name });
+                              if (opt.image) {
+                                const idx = images.indexOf(opt.image);
+                                if (idx > -1) setImageIndex(idx);
+                              }
+                            }}
+                            className={`px-3.5 py-2 text-xs font-medium rounded-xl border transition-colors cursor-pointer ${
+                              isSelected
+                                ? 'bg-[#0F2C59] text-white border-[#0F2C59]'
+                                : 'bg-[#FAF8F5] text-[#1B2537] border-[#E2D8C7] hover:border-[#0F2C59]/45'
                             }`}
                           >
-                            {cleanOptionName(opt)}
+                            {cleanOptionName(opt.name)}{' '}
+                            {opt.price > 0 ? `(+${formatCurrency(opt.price)})` : ''}
                           </button>
-                        ))}
-                      </div>
-                    )}
-                    {field.type === 'image' && (
-                      <div className="space-y-3 bg-slate-50/50 p-4 rounded-2xl border border-slate-200 text-left">
-                        <div className="flex flex-col gap-1">
-                          <span className="text-[11px] font-bold text-slate-800 flex items-center gap-1">
-                            Imagens de Referência {field.isRequired && <span className="text-rose-500">*</span>}
-                          </span>
-                          <p className="text-[10px] text-slate-500 leading-relaxed font-semibold">
-                            Adicione até 2 imagens que servirão de inspiração.
-                          </p>
-                        </div>
-
-                        {((personalizationValues[field.id] || "").split(",").filter(Boolean)).length > 0 && (
-                          <div className="flex flex-wrap gap-3 pt-1">
-                            {(personalizationValues[field.id] || "").split(",").filter(Boolean).map((imgUrl, imgIdx) => (
-                              <div key={imgIdx} className="relative w-16 h-16 rounded-xl overflow-hidden border border-slate-200 group bg-white shadow-xs">
-                                <img src={imgUrl.trim()} alt={`Referência ${imgIdx + 1}`} className="w-full h-full object-cover" />
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const currentUrls = (personalizationValues[field.id] || "").split(",").filter(Boolean);
-                                    const updatedUrls = currentUrls.filter((_, i) => i !== imgIdx);
-                                    setPersonalizationValues({
-                                      ...personalizationValues,
-                                      [field.id]: updatedUrls.join(",")
-                                    });
-                                  }}
-                                  className="absolute top-1 right-1 p-1 bg-red-500 hover:bg-red-600 text-white rounded-lg opacity-90 hover:opacity-100 shadow-sm transition-all flex items-center justify-center"
-                                >
-                                  <X size={10} />
-                                </button>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-
-                        {((personalizationValues[field.id] || "").split(",").filter(Boolean)).length < 2 && (
-                          <div className="relative">
-                            <input
-                              type="file"
-                              accept="image/*"
-                              id={`ref-upload-page-${field.id}`}
-                              className="hidden"
-                              onChange={async (e) => {
-                                const file = e.target.files?.[0];
-                                if (!file) return;
-
-                                const allowedTypes = ["image/png", "image/jpeg", "image/webp"];
-                                if (!allowedTypes.includes(file.type)) {
-                                  setUploadError("Formato não suportado. PNG, JPG ou WEBP.");
-                                  return;
-                                }
-
-                                try {
-                                  setUploadingFieldId(field.id);
-                                  setUploadProgress(0);
-
-                                  const compressedFile = await compressImage(file);
-                                  const path = `sales_personalization/ref_${Date.now()}`;
-                                  const { promise } = uploadImage(compressedFile, path, (progress) => {
-                                    setUploadProgress(Math.round(progress));
-                                  });
-
-                                  const url = await promise;
-                                  const currentUrls = (personalizationValues[field.id] || "").split(",").filter(Boolean);
-                                  const updatedUrls = [...currentUrls, url];
-                                  setPersonalizationValues({
-                                    ...personalizationValues,
-                                    [field.id]: updatedUrls.join(",")
-                                  });
-                                } catch (err) {
-                                  console.error(err);
-                                  setUploadError("Erro ao enviar a imagem de referência.");
-                                } finally {
-                                  setUploadingFieldId(null);
-                                  setUploadProgress(0);
-                                }
-                              }}
-                              disabled={uploadingFieldId !== null}
-                            />
-                            
-                            {uploadingFieldId === field.id ? (
-                              <div className="flex flex-col items-center justify-center p-6 border border-dashed border-slate-200 bg-white rounded-xl space-y-2">
-                                <Loader2 className="animate-spin text-indigo-500" size={20} />
-                                <span className="text-[10px] uppercase tracking-wider font-bold text-slate-500">
-                                  Enviando... {uploadProgress}%
-                                </span>
-                              </div>
-                            ) : (
-                              <label
-                                htmlFor={`ref-upload-page-${field.id}`}
-                                className="flex flex-col items-center justify-center p-6 border-2 border-dashed border-slate-200 bg-white rounded-xl hover:border-slate-300 transition-all cursor-pointer text-slate-500 hover:text-slate-700"
-                              >
-                                <Upload size={16} className="mb-1" />
-                                <span className="text-[10px] uppercase tracking-wider font-black">
-                                  Enviar Imagem
-                                </span>
-                              </label>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    )}
+                        );
+                      })}
+                    </div>
                   </div>
                 ))}
               </div>
-            </div>
-          )}
+            )}
 
-          {/* Addons (strictly linked to this product) */}
-          {availableAddons.length > 0 && (
-            <div className="border-t border-neutral-100 pt-6">
-              <OrderItemAddonsSelector
-                availableAddons={availableAddons}
-                selectedAddons={normalizedSelectedAddons}
-                itemQuantity={quantity}
-                onChange={(next) => setSelectedAddons(next)}
-                variant="storefront"
-                title="Adicionais disponíveis"
-              />
-            </div>
-          )}
+            {/* Personalizações do produto */}
+            {product.personalizationSettings && product.personalizationSettings.length > 0 && (
+              <div className="space-y-4 border-b border-[#ECE4D6] pb-4">
+                <h4 className="text-xs font-semibold text-[#0F2C59]">Personalização</h4>
+                <div className="space-y-3.5">
+                  {product.personalizationSettings.map((field) => (
+                    <div key={field.id} className="space-y-1.5">
+                      {field.type !== 'image' && (
+                        <label className="text-xs font-medium text-[#1B2537] flex items-center gap-1">
+                          {field.label}{' '}
+                          {field.isRequired && <span className="text-rose-500">*</span>}
+                        </label>
+                      )}
+                      {field.type === 'text' && (
+                        <input
+                          type="text"
+                          placeholder={field.placeholder || ''}
+                          maxLength={field.charLimit}
+                          value={personalizationValues[field.id] || ''}
+                          onChange={(e) =>
+                            setPersonalizationValues({
+                              ...personalizationValues,
+                              [field.id]: e.target.value,
+                            })
+                          }
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-[#DFD5C5] text-sm focus:border-[#0F2C59] outline-none bg-[#FAF8F5] focus:bg-white text-[#1B2537]"
+                        />
+                      )}
+                      {field.type === 'select' && field.options && (
+                        <div className="flex flex-wrap gap-2">
+                          {field.options.map((opt, oIdx) => (
+                            <button
+                              key={oIdx}
+                              type="button"
+                              onClick={() =>
+                                setPersonalizationValues({
+                                  ...personalizationValues,
+                                  [field.id]: opt,
+                                })
+                              }
+                              className={`px-3.5 py-2 text-xs font-medium rounded-xl border transition-colors cursor-pointer ${
+                                personalizationValues[field.id] === opt
+                                  ? 'bg-[#0F2C59] text-white border-[#0F2C59]'
+                                  : 'bg-[#FAF8F5] text-[#1B2537] border-[#E2D8C7] hover:border-[#0F2C59]/45'
+                              }`}
+                            >
+                              {cleanOptionName(opt)}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {field.type === 'image' && (
+                        <div className="space-y-2.5 bg-[#FAF8F5] p-3.5 rounded-xl border border-[#E2D8C7]">
+                          <div className="flex flex-col gap-0.5">
+                            <span className="text-xs font-medium text-[#1B2537] flex items-center gap-1">
+                              Imagens de referência{' '}
+                              {field.isRequired && <span className="text-rose-500">*</span>}
+                            </span>
+                            <p className="text-[11px] text-[#1B2537]/60">
+                              Envie até 2 imagens para referência da arte.
+                            </p>
+                          </div>
 
-          {uploadError && (
-            <div className="mt-4 p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-600 font-semibold">
-              {uploadError}
-            </div>
-          )}
+                          {(personalizationValues[field.id] || '').split(',').filter(Boolean)
+                            .length > 0 && (
+                            <div className="flex flex-wrap gap-2.5 pt-1">
+                              {(personalizationValues[field.id] || '')
+                                .split(',')
+                                .filter(Boolean)
+                                .map((imgUrl, imgIdx) => (
+                                  <div
+                                    key={imgIdx}
+                                    className="relative w-16 h-16 rounded-xl overflow-hidden border border-[#E2D8C7] bg-white"
+                                  >
+                                    <img
+                                      src={imgUrl.trim()}
+                                      alt={`Referência ${imgIdx + 1}`}
+                                      className="w-full h-full object-cover"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const currentUrls = (
+                                          personalizationValues[field.id] || ''
+                                        )
+                                          .split(',')
+                                          .filter(Boolean);
+                                        setPersonalizationValues({
+                                          ...personalizationValues,
+                                          [field.id]: currentUrls
+                                            .filter((_, i) => i !== imgIdx)
+                                            .join(','),
+                                        });
+                                      }}
+                                      aria-label="Remover imagem"
+                                      className="absolute top-1 right-1 p-1 bg-rose-600 text-white rounded-lg cursor-pointer"
+                                    >
+                                      <X size={10} />
+                                    </button>
+                                  </div>
+                                ))}
+                            </div>
+                          )}
 
-          {/* AÇÕES DE COMPRA */}
-          <div className="space-y-6 mt-8 pt-6 border-t border-neutral-100">
-            <div className="flex flex-col sm:flex-row items-center gap-4">
-              {/* Seletor de Quantidade */}
-              <div className="flex flex-col gap-2 w-full sm:w-auto">
-                <div className="flex items-center bg-white rounded-2xl p-1.5 border border-neutral-100 shadow-sm">
-                  <button 
-                    onClick={() => handleQuantityChange(quantity - 1)}
-                    className="w-12 h-12 flex items-center justify-center text-neutral-400 hover:text-neutral-900 transition-colors disabled:opacity-30 cursor-pointer"
-                    disabled={quantity <= minPurchaseQty}
-                  >
-                    <Minus size={18} />
-                  </button>
-                  <input 
-                    type="number" 
-                    value={quantity}
-                    onChange={(e) => {
-                      const val = parseInt(e.target.value);
-                      if (!isNaN(val)) handleQuantityChange(val);
-                    }}
-                    className="w-16 text-center bg-transparent border-none focus:ring-0 text-base font-sans font-bold text-neutral-900 tabular-nums"
-                    min={minPurchaseQty}
-                  />
-                  <button 
-                    onClick={() => handleQuantityChange(quantity + 1)}
-                    className="w-12 h-12 flex items-center justify-center text-neutral-400 hover:text-neutral-900 transition-colors cursor-pointer"
-                  >
-                    <Plus size={18} />
-                  </button>
+                          {(personalizationValues[field.id] || '').split(',').filter(Boolean)
+                            .length < 2 && (
+                            <div>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                id={`ref-upload-page-${field.id}`}
+                                className="hidden"
+                                onChange={async (e) => {
+                                  const file = e.target.files?.[0];
+                                  if (!file) return;
+                                  const allowedTypes = ['image/png', 'image/jpeg', 'image/webp'];
+                                  if (!allowedTypes.includes(file.type)) {
+                                    setUploadError('Formato não suportado. Use PNG, JPG ou WEBP.');
+                                    return;
+                                  }
+                                  try {
+                                    setUploadingFieldId(field.id);
+                                    setUploadProgress(0);
+                                    const compressedFile = await compressImage(file);
+                                    const path = `sales_personalization/ref_${Date.now()}`;
+                                    const { promise } = uploadImage(
+                                      compressedFile,
+                                      path,
+                                      (progress) => setUploadProgress(Math.round(progress))
+                                    );
+                                    const url = await promise;
+                                    const currentUrls = (
+                                      personalizationValues[field.id] || ''
+                                    )
+                                      .split(',')
+                                      .filter(Boolean);
+                                    setPersonalizationValues({
+                                      ...personalizationValues,
+                                      [field.id]: [...currentUrls, url].join(','),
+                                    });
+                                  } catch (err) {
+                                    console.error(err);
+                                    setUploadError('Erro ao enviar a imagem de referência.');
+                                  } finally {
+                                    setUploadingFieldId(null);
+                                    setUploadProgress(0);
+                                  }
+                                }}
+                                disabled={uploadingFieldId !== null}
+                              />
+                              {uploadingFieldId === field.id ? (
+                                <div className="flex flex-col items-center justify-center p-4 border border-dashed border-[#DFD5C5] bg-white rounded-xl gap-1.5">
+                                  <Loader2 className="animate-spin text-[#0F2C59]" size={18} />
+                                  <span className="text-[11px] font-medium text-[#1B2537]/65">
+                                    Enviando... {uploadProgress}%
+                                  </span>
+                                </div>
+                              ) : (
+                                <label
+                                  htmlFor={`ref-upload-page-${field.id}`}
+                                  className="flex flex-col items-center justify-center p-4 border border-dashed border-[#DFD5C5] bg-white rounded-xl hover:border-[#0F2C59]/45 transition-colors cursor-pointer text-[#0F2C59]"
+                                >
+                                  <Upload size={15} className="mb-1 text-[#D4AF37]" />
+                                  <span className="text-xs font-medium">Enviar imagem</span>
+                                </label>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ))}
                 </div>
+              </div>
+            )}
+
+            {/* 2. Seleção de quantidade */}
+            <div className="flex items-center justify-between gap-4 border-b border-[#ECE4D6] pb-4">
+              <div>
+                <p className="text-xs font-semibold text-[#0F2C59]">Quantidade</p>
                 {minPurchaseQty > 1 && (
-                  <p className="text-[9px] font-sans font-bold uppercase tracking-widest text-[#A88334] text-center">
-                    Pedido mínimo: {minPurchaseQty} un.
+                  <p className="text-[11px] text-[#A88334] font-medium tabular-nums">
+                    Pedido mínimo: {minPurchaseQty} unid.
                   </p>
                 )}
               </div>
 
-              {/* Botão Adicionar */}
-              <button 
-                onClick={() => {
-                  if (quantity < minPurchaseQty) {
-                    setUploadError(`A quantidade mínima de compra para este produto é ${minPurchaseQty} unidade(s).`);
-                    return;
-                  }
-                  // Validate required personalization fields
-                  if (product.personalizationSettings) {
-                    for (const field of product.personalizationSettings) {
-                      if (field.isRequired && !personalizationValues[field.id]?.trim()) {
-                        setUploadError(`Por favor, preencha o campo obrigatório "${field.label}"`);
-                        return;
-                      }
-                    }
-                  }
-
-                  const selectedVariationString = Object.entries(selectedVariations)
-                    .map(([varName, optName]) => `${varName}: ${optName}`)
-                    .join(', ');
-
-                  const itemTotals = computeOrderItemTotals({
-                    quantity,
-                    baseUnitPrice,
-                    selectedAddons: normalizedSelectedAddons,
-                  });
-
-                  const packedProduct: Product & { 
-                    selectedVariation?: string; 
-                    personalizationValues?: Record<string, string>; 
-                    selectedAddons?: SelectedOrderAddon[];
-                    baseUnitPrice?: number;
-                    addonsTotal?: number;
-                    totalItem?: number;
-                    appliedWholesaleTierLabel?: string;
-                  } = {
-                    ...product,
-                    retail_price: baseUnitPrice,
-                    current_price: baseUnitPrice,
-                    baseUnitPrice,
-                    addonsTotal: itemTotals.addonsTotal,
-                    totalItem: itemTotals.totalItem,
-                    selectedVariation: selectedVariationString || undefined,
-                    personalizationValues: Object.keys(personalizationValues).length > 0 ? personalizationValues : undefined,
-                    selectedAddons: itemTotals.selectedAddons.length > 0 ? itemTotals.selectedAddons : undefined,
-                    appliedWholesaleTierLabel: resolvedPricing.tierLabel || undefined,
-                  };
-
-                  onAddToCart(packedProduct, quantity);
-                }}
-                className={`flex-1 w-full flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-3 py-4 px-8 rounded-2xl text-xs font-sans font-bold uppercase tracking-[0.2em] transition-all shadow-xl active:scale-[0.98] cursor-pointer ${theme.btnPrimary}`}
-              >
-                <span className="inline-flex items-center gap-2">
-                  <ShoppingCart size={18} />
-                  Adicionar ao Carrinho
-                </span>
-                <span className="text-[11px] font-bold text-[#D4AF37] tabular-nums">
-                  R$ {subtotalWithAddons.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                </span>
-              </button>
-            </div>
-
-            {/* Ícones Secundários */}
-            <div className="flex items-center gap-4">
-              <button 
-                onClick={() => {
-                  const nextFav = !isFavorite;
-                  setIsFavorite(nextFav);
-                  try {
-                    const saved = JSON.parse(localStorage.getItem('unified_favorites_v2') || '[]');
-                    const updated = nextFav
-                      ? (saved.some((f: any) => f.id === product.id) ? saved : [...saved, product])
-                      : saved.filter((f: any) => f.id !== product.id);
-                    localStorage.setItem('unified_favorites_v2', JSON.stringify(updated));
-                    window.dispatchEvent(new Event('favorites-updated'));
-                  } catch (e) {
-                    console.error(e);
-                  }
-                }}
-                title="Favoritar"
-                className={`w-14 h-14 rounded-2xl flex items-center justify-center transition-all border group relative ${
-                  isFavorite ? 'bg-rose-50 border-rose-100 text-rose-500' : 'bg-white border-neutral-100 text-neutral-400 hover:text-neutral-900 hover:border-neutral-200 shadow-sm'
-                }`}
-              >
-                <Heart size={22} fill={isFavorite ? "currentColor" : "none"} />
-                <span className="absolute -top-10 left-1/2 -translate-x-1/2 px-3 py-1.5 bg-neutral-900 text-white text-[10px] font-bold uppercase tracking-widest rounded-lg opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap shadow-xl">
-                  Favoritar
-                </span>
-              </button>
-              <button 
-                onClick={() => onAddToGiftList?.(product)}
-                title="Lista de Presentes"
-                className="w-14 h-14 bg-white border border-neutral-100 rounded-2xl flex items-center justify-center text-neutral-400 hover:text-neutral-900 hover:border-neutral-200 shadow-sm transition-all group relative"
-              >
-                <Gift size={22} />
-                <span className="absolute -top-10 left-1/2 -translate-x-1/2 px-3 py-1.5 bg-neutral-900 text-white text-[10px] font-bold uppercase tracking-widest rounded-lg opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap shadow-xl">
-                  Lista de Presentes
-                </span>
-              </button>
-            </div>
-
-            {/* ESPECIFICAÇÕES & PRAZOS (Movidos para o lado direito) */}
-            <div className="mt-8 pt-6 border-t border-neutral-100 bg-white/70 rounded-2xl p-5 sm:p-6 border shadow-xs space-y-5">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                <div className="space-y-3">
-                  <h3 className="text-sm font-serif text-neutral-900 italic font-semibold">Detalhes Técnicos</h3>
-                  <ul className="space-y-2 text-xs text-neutral-500 font-sans">
-                    <li className="flex justify-between border-b border-neutral-100 pb-1.5">
-                      <span>Código:</span>
-                      <span className="font-bold text-neutral-700">{product.code}</span>
-                    </li>
-                    <li className="flex justify-between border-b border-neutral-100 pb-1.5">
-                      <span>Categoria:</span>
-                      <span className="font-bold text-neutral-700">{product.category}</span>
-                    </li>
-                    {product.dimensions && (
-                      <li className="flex justify-between border-b border-neutral-100 pb-1.5">
-                        <span>Dimensões:</span>
-                        <span className="font-bold text-neutral-700">
-                          {product.dimensions.length}x{product.dimensions.width}x{product.dimensions.height} cm
-                        </span>
-                      </li>
-                    )}
-                    {product.weight && (
-                      <li className="flex justify-between border-b border-neutral-100 pb-1.5">
-                        <span>Peso:</span>
-                        <span className="font-bold text-neutral-700">{product.weight}g</span>
-                      </li>
-                    )}
-                  </ul>
-                </div>
-
-                <div className="space-y-3">
-                  <h3 className="text-sm font-serif text-neutral-900 italic font-semibold">Prazos & Produção</h3>
-                  <p className="text-xs text-neutral-500 leading-relaxed">
-                    Produção sob demanda. Prazo médio de <strong>{product.productionTime || 5} dias úteis</strong> após a confirmação do pedido.
-                  </p>
-                  <div className="p-3 bg-neutral-50 rounded-xl border border-neutral-100 flex items-start gap-2.5">
-                    <div className="w-6 h-6 rounded-full bg-white flex items-center justify-center text-neutral-500 shrink-0 shadow-xs">
-                      <Check size={12} />
-                    </div>
-                    <div>
-                      <p className="text-[10px] font-bold text-neutral-900 uppercase tracking-wider">Qualidade Garantida</p>
-                      <p className="text-[9.5px] text-neutral-500 font-sans">Revisão minuciosa antes do envio.</p>
-                    </div>
-                  </div>
-                </div>
+              <div className="flex items-center bg-[#FAF8F5] rounded-xl p-1 border border-[#E2D8C7]">
+                <button
+                  type="button"
+                  onClick={() => handleQuantityChange(quantity - 1)}
+                  disabled={quantity <= minPurchaseQty}
+                  aria-label="Diminuir quantidade"
+                  className="w-10 h-10 flex items-center justify-center text-[#0F2C59] hover:bg-white rounded-lg transition-colors disabled:opacity-35 cursor-pointer"
+                >
+                  <Minus size={16} />
+                </button>
+                <input
+                  type="number"
+                  value={quantity}
+                  onChange={(e) => {
+                    const val = parseInt(e.target.value, 10);
+                    if (!isNaN(val)) handleQuantityChange(val);
+                  }}
+                  aria-label="Quantidade de unidades"
+                  className="w-16 text-center bg-transparent border-none outline-none text-sm font-bold text-[#0F2C59] tabular-nums"
+                  min={minPurchaseQty}
+                />
+                <button
+                  type="button"
+                  onClick={() => handleQuantityChange(quantity + 1)}
+                  aria-label="Aumentar quantidade"
+                  className="w-10 h-10 flex items-center justify-center text-[#0F2C59] hover:bg-white rounded-lg transition-colors cursor-pointer"
+                >
+                  <Plus size={16} />
+                </button>
               </div>
+            </div>
 
-              {/* Informação de Personalização */}
-              <div className="pt-3 border-t border-neutral-100 flex items-center gap-2.5">
-                <div className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 shadow-xs ${
-                  (product.personalizationSettings && product.personalizationSettings.length > 0) ? 'bg-emerald-50 text-emerald-600' : 'bg-neutral-100 text-neutral-400'
-                }`}>
-                  {(product.personalizationSettings && product.personalizationSettings.length > 0) ? <Check size={12} /> : <X size={12} />}
-                </div>
-                <p className="text-xs font-sans font-medium text-neutral-600">
-                  {(product.personalizationSettings && product.personalizationSettings.length > 0)
-                    ? 'Este produto pode ser personalizado com suas preferências.' 
-                    : 'Este produto é enviado conforme o modelo padrão.'}
+            {/* 3. Adicionais disponíveis */}
+            {availableAddons.length > 0 && (
+              <div className="border-b border-[#ECE4D6] pb-4">
+                <OrderItemAddonsSelector
+                  availableAddons={availableAddons}
+                  selectedAddons={normalizedSelectedAddons}
+                  itemQuantity={quantity}
+                  onChange={(next) => setSelectedAddons(next)}
+                  variant="storefront"
+                  title="Adicionais disponíveis"
+                />
+              </div>
+            )}
+
+            {/* 4. Prazo de produção */}
+            <div className="flex items-center gap-3 p-3.5 rounded-xl bg-[#FCF9F3] border border-[#E8DEC9]">
+              <Clock size={18} className="text-[#A88334] shrink-0" />
+              <div className="text-xs leading-snug text-[#1B2537]/80">
+                <p className="font-semibold text-[#0F2C59]">
+                  Prazo de produção: {productionDays} dias úteis
+                </p>
+                <p className="text-[11px] text-[#1B2537]/60 mt-0.5">
+                  Produção sob medida após confirmação do pagamento integral.
                 </p>
               </div>
             </div>
 
+            {/* 5. Valor total atualizado */}
+            <div className="bg-[#FAF8F5] border border-[#E2D8C7] rounded-xl p-4 space-y-1.5">
+              <div className="flex justify-between text-xs text-[#1B2537]/70 tabular-nums">
+                <span>
+                  Produto ({quantity} × {formatCurrency(baseUnitPrice)})
+                </span>
+                <span>{formatCurrency(productsSubtotal)}</span>
+              </div>
+              {addonsTotal > 0 && (
+                <div className="flex justify-between text-xs text-[#1B2537]/70 tabular-nums">
+                  <span>Adicionais selecionados</span>
+                  <span>{formatCurrency(addonsTotal)}</span>
+                </div>
+              )}
+              <div className="flex justify-between items-baseline pt-2 border-t border-[#E2D8C7]">
+                <span className="text-xs font-semibold text-[#0F2C59]">Valor total</span>
+                <span className="text-xl sm:text-2xl font-bold text-[#0F2C59] tabular-nums">
+                  {formatCurrency(subtotalWithAddons)}
+                </span>
+              </div>
+            </div>
+
+            {uploadError && (
+              <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 font-medium">
+                {uploadError}
+              </div>
+            )}
+
+            {/* 6. Botão Adicionar ao carrinho + Favorito / Lista de presentes */}
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleAddToCartSubmit}
+                className={`flex-1 h-12 px-5 rounded-xl text-xs sm:text-sm font-semibold tracking-wide inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap ${
+                  addedFeedback
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-[#0F2C59] hover:bg-[#163B74] text-[#FAF8F5]'
+                }`}
+              >
+                {addedFeedback ? (
+                  <>
+                    <Check size={17} strokeWidth={2.5} />
+                    <span>Adicionado ao carrinho</span>
+                  </>
+                ) : (
+                  <>
+                    <ShoppingCart size={17} className="text-[#D4AF37]" />
+                    <span>Adicionar ao carrinho</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleToggleFavorite}
+                title={isFavorite ? 'Remover dos favoritos' : 'Favoritar'}
+                aria-label={isFavorite ? 'Remover dos favoritos' : 'Favoritar'}
+                className={`w-12 h-12 rounded-xl flex items-center justify-center border transition-colors cursor-pointer shrink-0 ${
+                  isFavorite
+                    ? 'bg-rose-50 border-rose-200 text-rose-500'
+                    : 'bg-white border-[#E2D8C7] text-[#0F2C59] hover:border-[#D4AF37]'
+                }`}
+              >
+                <Heart size={19} fill={isFavorite ? 'currentColor' : 'none'} />
+              </button>
+
+              {onAddToGiftList && (
+                <button
+                  type="button"
+                  onClick={() => onAddToGiftList(product)}
+                  title="Adicionar à lista de presentes"
+                  aria-label="Adicionar à lista de presentes"
+                  className="w-12 h-12 bg-white border border-[#E2D8C7] hover:border-[#D4AF37] rounded-xl flex items-center justify-center text-[#A88334] transition-colors cursor-pointer shrink-0"
+                >
+                  <Gift size={19} />
+                </button>
+              )}
+            </div>
+
+            {/* Technical Specs (compact, quiet) */}
+            {(product.code || product.category || product.dimensions || product.weight) && (
+              <div className="pt-3 border-t border-[#ECE4D6] grid grid-cols-2 gap-x-4 gap-y-2 text-[11.5px] text-[#1B2537]/70">
+                {product.code && (
+                  <p>
+                    <span className="text-[#1B2537]/45">Código: </span>
+                    <strong className="text-[#0F2C59] font-mono">{product.code}</strong>
+                  </p>
+                )}
+                {product.category && (
+                  <p>
+                    <span className="text-[#1B2537]/45">Categoria: </span>
+                    <strong className="text-[#0F2C59]">{product.category}</strong>
+                  </p>
+                )}
+                {product.dimensions && (
+                  <p>
+                    <span className="text-[#1B2537]/45">Dimensões: </span>
+                    <strong className="text-[#0F2C59]">
+                      {product.dimensions.length}×{product.dimensions.width}×
+                      {product.dimensions.height} cm
+                    </strong>
+                  </p>
+                )}
+                {product.weight && (
+                  <p>
+                    <span className="text-[#1B2537]/45">Peso: </span>
+                    <strong className="text-[#0F2C59]">{product.weight} g</strong>
+                  </p>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>

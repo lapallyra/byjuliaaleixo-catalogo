@@ -1,36 +1,68 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import { createPortal } from "react-dom";
-import { X, Printer } from "lucide-react";
-import { Order, CompanyId, SiteSettings } from "../../types";
+import QRCode from "qrcode";
+import {
+  X,
+  Printer,
+  Download,
+  Eye,
+  Share2,
+  Loader2,
+  AlertCircle,
+  FileText,
+  Receipt,
+} from "lucide-react";
+import { Order, SiteSettings } from "../../types";
 import { getGlobalSettings, getSiteSettings } from "../../services/firebaseService";
-import { safeFormat, safeFormatISO } from "../../lib/dateUtils";
+import { safeFormat } from "../../lib/dateUtils";
+import { formatCurrency } from "../../lib/currencyUtils";
 import { ImageWithFallback } from "../ImageWithFallback";
-import { exportOrderReceiptPDF } from "../../utils/pdfGenerator";
+import { appToast } from "../AppDialogProvider";
+import {
+  buildOrderQuotePDF,
+  exportOrderReceiptPDF,
+  previewOrderQuotePDF,
+} from "../../utils/pdfGenerator";
 import { getThermalPrintConfig } from "../../utils/thermalPrint";
 import { OFFICIAL_COMPANY_ID, OFFICIAL_COMPANY_NAME } from "../../config/company";
+import { computeOrderItemTotals } from "../../utils/addons";
 import {
-  computeOrderItemTotals,
-  computeOrderSubtotalFromItems,
-  getAddonChargeModeLabel,
-} from "../../utils/addons";
+  buildOrderQrPayload,
+  buildQuoteShareText,
+  collectItemCustomizationLines,
+  resolveOrderCode,
+  resolveOrderCreatedDateLabel,
+  resolveOrderDeliveryInfo,
+  resolveOrderFinancials,
+  resolveOrderPaymentStatusInfo,
+  resolveOrderProductCode,
+} from "../../utils/orderDocumentUtils";
 
 interface OrderReceiptModalProps {
   order: Order;
   onClose: () => void;
   autoPrint?: boolean;
+  initialView?: "quote" | "coupon";
 }
 
 export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
   order,
   onClose,
   autoPrint = false,
+  initialView,
 }) => {
   const [settings, setSettings] = useState<Partial<SiteSettings>>({});
   const [settingsLoaded, setSettingsLoaded] = useState(false);
-  const [receiptType, setReceiptType] = useState<"receipt" | "coupon">(
-    "coupon", // Default to coupon for 58mm thermal printers
+  const [viewMode, setViewMode] = useState<"quote" | "coupon">(
+    initialView ?? (autoPrint ? "coupon" : "quote")
   );
   const [copies, setCopies] = useState<1 | 2>(() => getThermalPrintConfig().copies);
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [qrReady, setQrReady] = useState(false);
+  const [pdfAction, setPdfAction] = useState<"idle" | "preview" | "download" | "share">("idle");
+  const [pdfError, setPdfError] = useState<string | null>(null);
+  const [hasPrintedOnce, setHasPrintedOnce] = useState(false);
+
   const hasAutoPrintedRef = useRef(false);
   const onCloseRef = useRef(onClose);
 
@@ -38,6 +70,29 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
     onCloseRef.current = onClose;
   }, [onClose]);
 
+  // Derived canonical order info shared between A4 Quote and 58mm Thermal Receipt
+  const orderCode = useMemo(() => resolveOrderCode(order), [order]);
+  const createdDateLabel = useMemo(() => resolveOrderCreatedDateLabel(order, true), [order]);
+  const emittedAtLabel = useMemo(() => safeFormat(new Date(), "dd/MM/yyyy HH:mm"), []);
+  const paymentInfo = useMemo(() => resolveOrderPaymentStatusInfo(order), [order]);
+  const deliveryInfo = useMemo(() => resolveOrderDeliveryInfo(order), [order]);
+  const financials = useMemo(() => resolveOrderFinancials(order), [order]);
+  const safeItems = useMemo(() => (Array.isArray(order?.items) ? order.items : []), [order]);
+  const storeName = settings.store_name || OFFICIAL_COMPANY_NAME;
+  const storeCnpj = String(settings.store_cnpj || "").trim();
+  const storePhone = String(
+    (settings as any)?.whatsapp_number ||
+      (settings as any)?.store_phone ||
+      (settings as any)?.store_whatsapp ||
+      ""
+  ).trim();
+  const storeAddress = String(settings.store_address || "").trim();
+  const storeEmail = String((settings as any)?.store_email || "").trim();
+  const storeLogo = String(settings.store_logo || "").trim();
+  const customizationAge = String((order as any)?.customizationAge || "").trim();
+  const qrPayload = useMemo(() => buildOrderQrPayload(order), [order]);
+
+  // Load company settings with timeout fallback so documents always open quickly
   useEffect(() => {
     let active = true;
     setSettingsLoaded(false);
@@ -60,6 +115,8 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
         } else if (globalData) {
           setSettings(globalData);
         }
+      } catch {
+        // Ignore network errors; fallback defaults keep document usable
       } finally {
         clearTimeout(fallbackTimer);
         if (active) setSettingsLoaded(true);
@@ -71,10 +128,69 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
       active = false;
       clearTimeout(fallbackTimer);
     };
-  }, [order.companyId, order.id, order.code]);
+  }, [order?.companyId, order?.id, order?.code]);
 
+  // Generate real monochrome QR Code for 58mm thermal receipt (never blocks printing)
   useEffect(() => {
-    if (!autoPrint || receiptType !== "coupon" || !settingsLoaded || hasAutoPrintedRef.current) {
+    let active = true;
+    setQrReady(false);
+
+    const fallbackTimer = setTimeout(() => {
+      if (active) setQrReady(true);
+    }, 800);
+
+    const generateQr = async () => {
+      try {
+        const url = await QRCode.toDataURL(qrPayload || orderCode, {
+          width: 180,
+          margin: 1,
+          errorCorrectionLevel: "M",
+          color: { dark: "#000000", light: "#FFFFFF" },
+        });
+        if (active) setQrDataUrl(url);
+      } catch {
+        if (active) setQrDataUrl(null);
+      } finally {
+        clearTimeout(fallbackTimer);
+        if (active) setQrReady(true);
+      }
+    };
+
+    generateQr();
+    return () => {
+      active = false;
+      clearTimeout(fallbackTimer);
+    };
+  }, [qrPayload, orderCode]);
+
+  const triggerBrowserPrint = (isAuto = false) => {
+    try {
+      setHasPrintedOnce(true);
+      if (isAuto) {
+        appToast(
+          `Diálogo de impressão aberto para o resumo 58mm (#${orderCode}). Confirme ou ative --kiosk-printing para saída silenciosa.`,
+          "info"
+        );
+      }
+      window.print();
+    } catch (err) {
+      console.error("[OrderReceiptModal] Erro ao acionar impressão:", err);
+      appToast(
+        "Não foi possível abrir o diálogo de impressão. Use Baixar PDF ou verifique a impressora.",
+        "error"
+      );
+    }
+  };
+
+  // Auto-print 58mm thermal summary once per modal mount when explicitly requested
+  useEffect(() => {
+    if (
+      !autoPrint ||
+      viewMode !== "coupon" ||
+      !settingsLoaded ||
+      !qrReady ||
+      hasAutoPrintedRef.current
+    ) {
       return;
     }
 
@@ -93,570 +209,807 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
     }
 
     const timer = setTimeout(() => {
-      window.print();
-    }, 250);
+      triggerBrowserPrint(true);
+    }, 220);
 
     return () => {
       clearTimeout(timer);
       window.removeEventListener("afterprint", handleAfterPrint);
     };
-  }, [autoPrint, receiptType, settingsLoaded]);
+  }, [autoPrint, viewMode, settingsLoaded, qrReady]);
 
-  const handlePrint = () => {
-    exportOrderReceiptPDF(order, settings);
-  };
-
-  const studioName = settings.store_name || OFFICIAL_COMPANY_NAME;
-
-  const safeItems = Array.isArray(order?.items) ? order.items : [];
-  const subtotal = computeOrderSubtotalFromItems(safeItems);
-
-  const isPickupOrder = order.deliveryType === "retirada";
-  const shipping = isPickupOrder ? 0 : (Number(order.shippingCost) || 0);
-  const pickupFee = isPickupOrder ? (Number((order as any).pickupFee) || 0) : 0;
-  const discount = Number(order.discount) || 0;
-  const totalPaid =
-    typeof order.paidAmount === "number"
-      ? order.paidAmount
-      : typeof order.signalValue === "number"
-        ? order.signalValue
-        : Array.isArray(order.payments)
-          ? order.payments.reduce((sum, p) => sum + (Number(p?.amount) || 0), 0)
-          : order.hasSignal
-            ? (Number(order.total) || 0) * 0.5
-            : 0;
-  const remaining = Math.max(0, (Number(order.total) || 0) - totalPaid);
-
-  const formatCurrency = (val: number) => {
-    return "R$ " + (Number(val) || 0).toFixed(2).replace(".", ",");
-  };
-
-  const formatPhone = (phone: string) => {
-    const cleaned = String(phone || "").replace(/\D/g, "");
-    if (cleaned.length === 11) {
-      return `(${cleaned.slice(0, 2)}) 9 ${cleaned.slice(2, 6)}-${cleaned.slice(6)}`;
+  const handlePreviewPdf = async () => {
+    setPdfError(null);
+    setPdfAction("preview");
+    try {
+      await previewOrderQuotePDF(order, settings);
+    } catch (err: any) {
+      console.error("[OrderReceiptModal] Erro ao visualizar PDF:", err);
+      const message = err?.message || "Erro ao gerar visualização do orçamento em PDF.";
+      setPdfError(message);
+      appToast(message, "error");
+    } finally {
+      setPdfAction("idle");
     }
-    if (cleaned.length === 10) {
-      return `(${cleaned.slice(0, 2)}) ${cleaned.slice(2, 6)}-${cleaned.slice(6)}`;
+  };
+
+  const handleDownloadPdf = async () => {
+    setPdfError(null);
+    setPdfAction("download");
+    try {
+      await exportOrderReceiptPDF(order, settings);
+      appToast(`PDF do orçamento #${orderCode} gerado para download.`, "success");
+    } catch (err: any) {
+      console.error("[OrderReceiptModal] Erro ao baixar PDF:", err);
+      const message = err?.message || "Erro ao gerar PDF do orçamento.";
+      setPdfError(message);
+      appToast(message, "error");
+    } finally {
+      setPdfAction("idle");
     }
-    return phone;
   };
 
-  const formatOrigin = (source?: string) => {
-    if (!source) return "Sistema";
-    const s = source.toLowerCase();
-    if (s === "catalog" || s === "catalogo" || s === "site" || s === "checkout") return "Site";
-    if (s === "admin") return "Painel Admin";
-    return source;
+  const handleSharePdf = async () => {
+    setPdfError(null);
+    setPdfAction("share");
+    try {
+      const { blob, filename } = await buildOrderQuotePDF(order, settings);
+      const shareText = buildQuoteShareText(order, settings);
+      const file =
+        typeof File !== "undefined"
+          ? new File([blob], filename, { type: "application/pdf" })
+          : null;
+
+      if (
+        typeof navigator !== "undefined" &&
+        typeof navigator.share === "function" &&
+        file &&
+        typeof navigator.canShare === "function" &&
+        navigator.canShare({ files: [file] })
+      ) {
+        await navigator.share({
+          title: `Orçamento Pedido #${orderCode}`,
+          text: shareText,
+          files: [file],
+        });
+        return;
+      }
+
+      // Fallback: download PDF and copy formatted quote summary
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareText).catch(() => {});
+        appToast(
+          "PDF baixado e resumo copiado para a área de transferência.",
+          "success"
+        );
+      } else {
+        appToast("PDF do orçamento baixado para compartilhamento manual.", "info");
+      }
+    } catch (err: any) {
+      if (err?.name === "AbortError") {
+        // User canceled native share sheet
+        return;
+      }
+      console.error("[OrderReceiptModal] Erro ao compartilhar PDF:", err);
+      const message = err?.message || "Não foi possível compartilhar o orçamento.";
+      setPdfError(message);
+      appToast(message, "error");
+    } finally {
+      setPdfAction("idle");
+    }
   };
 
-  const hasOrderCustomization = Boolean(
-    order.customizationName ||
-      order.customizationTheme ||
-      order.customizationColors ||
-      order.customizationArtText ||
-      order.customizationEventDate ||
-      order.customizationNotes,
+  const hasOrderCustomizations = Boolean(
+    order?.customizationName ||
+      customizationAge ||
+      order?.customizationTheme ||
+      order?.customizationColors ||
+      order?.customizationArtText ||
+      order?.customizationEventDate ||
+      order?.customizationNotes
   );
 
-  const renderCouponCopy = (copyIndex: number) => (
+  const renderThermalCopy = (copyIndex: number) => (
     <div
-      key={`coupon-copy-${copyIndex}`}
-      className={`text-[11px] leading-[1.35] text-black bg-white p-[2mm] select-none font-mono ${
-        copyIndex > 0 ? "print:break-before-page mt-6 pt-4 border-t-2 border-dashed border-black print:mt-0 print:border-t-0" : ""
+      key={`copy-${copyIndex}`}
+      className={`thermal-58-sheet bg-white text-black font-mono text-[10px] leading-[1.35] w-full max-w-[58mm] mx-auto px-[2mm] py-[3mm] box-border ${
+        copyIndex > 0 ? "thermal-copy-break mt-6 pt-4 border-t-2 border-dashed border-black" : ""
       }`}
     >
-      {/* Header Branding */}
-      <div className="text-center mb-2">
-        <h2 className="text-[13px] font-black uppercase tracking-tight leading-tight">
-          {studioName}
-        </h2>
-        <p className="text-[9px] font-bold uppercase mt-0.5">
-          *** CUPOM NÃO FISCAL ***
+      {/* Header */}
+      <div className="text-center border-b border-dashed border-black pb-2 mb-2">
+        <p className="font-bold text-[11px] uppercase tracking-tight leading-tight">
+          {storeName}
         </p>
-        {settings.store_contact && (
-          <p className="text-[10px] mt-0.5">{settings.store_contact}</p>
-        )}
-        {copies > 1 && (
-          <p className="text-[9px] font-bold uppercase mt-0.5">
-            VIA {copyIndex + 1}/{copies}
+        {storePhone && <p className="text-[9px] mt-0.5">{storePhone}</p>}
+        <p className="font-bold text-[11px] uppercase tracking-wide mt-1.5 border border-black py-0.5 px-1">
+          RESUMO DO PEDIDO
+        </p>
+        <p className="text-[8.5px] uppercase mt-0.5">Documento sem valor fiscal</p>
+        {copies === 2 && (
+          <p className="text-[8.5px] font-bold mt-0.5">
+            {copyIndex === 0 ? "VIA 1/2 — PRODUÇÃO" : "VIA 2/2 — CLIENTE"}
           </p>
         )}
       </div>
 
-      {/* Order Metadata */}
-      <div className="border-t border-dashed border-black pt-1.5 pb-1.5 space-y-0.5">
-        <p className="text-[12px]">
-          <strong>PEDIDO:</strong> #{order.code || order.id}
-        </p>
-        <p>
-          <strong>ORIGEM:</strong> {formatOrigin(order.source)}
-        </p>
-        <p>
-          <strong>EMISSÃO:</strong> {safeFormat(new Date(), "dd/MM/yyyy HH:mm")}
-        </p>
-        <p className="uppercase">
-          <strong>LOGÍSTICA:</strong>{" "}
-          {order.deliveryType === "retirada"
-            ? "Retirada"
-            : order.deliveryType === "delivery"
-              ? "Entrega"
-              : "Envio"}
-        </p>
-        {order.deliveryType === "retirada" && (order.retiradaDate || order.retiradaTime) ? (
-          <p>
-            <strong>RETIRADA:</strong>{" "}
-            {order.retiradaDate ? safeFormatISO(order.retiradaDate, "dd/MM/yyyy") : ""}{" "}
-            {order.retiradaTime ? `às ${order.retiradaTime}` : ""}
-          </p>
-        ) : (
-          <p>
-            <strong>ENTREGA:</strong>{" "}
-            {order.deliveryDate ? safeFormatISO(order.deliveryDate, "dd/MM/yyyy") : "A combinar"}
-          </p>
-        )}
-        {(order.isEmergency || order.priority === "urgente" || order.priority === "alta") && (
-          <p className="font-black uppercase">*** PRIORIDADE / URGENTE ***</p>
-        )}
-      </div>
-
-      {/* Customer Details */}
-      <div className="border-t border-dashed border-black py-1.5 space-y-0.5">
-        <p className="uppercase break-words">
-          <strong>CLIENTE:</strong> {order.customerName || "Não informado"}
-        </p>
-        <p>
-          <strong>CONTATO:</strong>{" "}
-          {order.contact ? formatPhone(order.contact) : "Não informado"}
-        </p>
-        {order.deliveryType !== "retirada" && (order.address || order.customerAddress) && (
-          <p className="break-words text-[10px]">
-            <strong>ENDEREÇO:</strong> {order.address || order.customerAddress}
-          </p>
-        )}
-      </div>
-
-      {/* Items List */}
-      <div className="border-t border-dashed border-black py-1.5">
-        <p className="font-bold text-center mb-1.5">--- ITENS DO PEDIDO ---</p>
-        <div className="space-y-2">
-          {safeItems.map((item, idx) => {
-            const totals = computeOrderItemTotals(item);
-            const unitPrice = totals.baseUnitPrice;
-            const qty = totals.itemQty;
-            return (
-              <div key={`coupon-item-${copyIndex}-${idx}`} className="space-y-0.5">
-                <div className="font-bold uppercase text-[10px] break-words">
-                  {item.product_name}
-                </div>
-                <div className="flex justify-between text-[10px]">
-                  <span>
-                    {qty}x {formatCurrency(unitPrice)}
-                  </span>
-                  <span className="font-bold">{formatCurrency(unitPrice * qty)}</span>
-                </div>
-                {totals.selectedAddons.length > 0 && (
-                  <div className="pl-1.5 border-l border-black/40 text-[9px] space-y-0.5 break-words">
-                    {totals.selectedAddons.map((addon) => (
-                      <div key={addon.addonId} className="flex justify-between gap-1">
-                        <span>
-                          + {addon.quantity > 1 ? `${addon.quantity}x ` : ""}{addon.name}
-                        </span>
-                        <span className="shrink-0">{formatCurrency(addon.totalPrice)}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {((item as any).appliedWholesaleTierLabel ||
-                  (item as any).selectedVariation ||
-                  (item as any).customName ||
-                  (item as any).customPhrase ||
-                  (item as any).customNotes ||
-                  (Array.isArray((item as any).personalizationList) && (item as any).personalizationList.length > 0)) && (
-                  <div className="pl-1.5 border-l border-black/40 text-[9px] space-y-0.5 break-words">
-                    {(item as any).appliedWholesaleTierLabel && (
-                      <p>• Faixa: {(item as any).appliedWholesaleTierLabel}</p>
-                    )}
-                    {(item as any).selectedVariation && (
-                      <p>• Opção: {(item as any).selectedVariation}</p>
-                    )}
-                    {(item as any).customName && (
-                      <p>• Nome: {(item as any).customName}</p>
-                    )}
-                    {(item as any).customPhrase && (
-                      <p>• Frase: {(item as any).customPhrase}</p>
-                    )}
-                    {Array.isArray((item as any).personalizationList) && (item as any).personalizationList.length > 0 && (
-                      <div className="pt-0.5 space-y-0.5">
-                        <p className="font-bold">Personalizações ({(item as any).personalizationList.length}/{qty}):</p>
-                        {(item as any).personalizationList.map((entry: string, pIdx: number) => (
-                          <p key={pIdx}>{pIdx + 1}. {entry}</p>
-                        ))}
-                      </div>
-                    )}
-                    {(item as any).customNotes && (
-                      <p>• Obs: {(item as any).customNotes}</p>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+      {/* Order ID & Date */}
+      <div className="border-b border-dashed border-black pb-1.5 mb-2 space-y-0.5">
+        <div className="flex justify-between gap-1">
+          <span className="font-bold">PEDIDO:</span>
+          <span className="font-bold">#{orderCode}</span>
+        </div>
+        <div className="flex justify-between gap-1">
+          <span>DATA:</span>
+          <span>{createdDateLabel}</span>
         </div>
       </div>
 
-      {/* Order-level Customization */}
-      {hasOrderCustomization && (
-        <div className="border-t border-dashed border-black py-1.5 space-y-0.5 text-[10px] break-words">
-          <p className="font-bold text-center">--- PERSONALIZAÇÃO ---</p>
-          {order.customizationName && <p><strong>Nome:</strong> {order.customizationName}</p>}
-          {order.customizationTheme && <p><strong>Tema:</strong> {order.customizationTheme}</p>}
-          {order.customizationColors && <p><strong>Cores:</strong> {order.customizationColors}</p>}
-          {order.customizationEventDate && (
-            <p><strong>Evento:</strong> {safeFormatISO(order.customizationEventDate, "dd/MM/yyyy")}</p>
-          )}
-          {order.customizationArtText && <p><strong>Arte:</strong> {order.customizationArtText}</p>}
-          {order.customizationNotes && <p><strong>Notas:</strong> {order.customizationNotes}</p>}
+      {/* Customer */}
+      <div className="border-b border-dashed border-black pb-1.5 mb-2 space-y-0.5 break-words">
+        <p className="font-bold uppercase text-[9.5px]">CLIENTE</p>
+        <p className="font-bold">{order?.customerName || "Cliente"}</p>
+        {(order?.contact || (order as any)?.customerPhone) && (
+          <p>TEL: {order?.contact || (order as any)?.customerPhone}</p>
+        )}
+      </div>
+
+      {/* Items */}
+      <div className="border-b border-dashed border-black pb-1.5 mb-2">
+        <p className="font-bold uppercase text-[9.5px] mb-1">PRODUTOS ({safeItems.length})</p>
+        {safeItems.length === 0 ? (
+          <p className="italic">Nenhum item informado.</p>
+        ) : (
+          <div className="space-y-2">
+            {safeItems.map((item: any, idx: number) => {
+              const totals = computeOrderItemTotals(item);
+              const details = collectItemCustomizationLines(item);
+              const name = String(item?.product_name || item?.name || "Produto").trim();
+              return (
+                <div
+                  key={`t-item-${idx}`}
+                  className={idx > 0 ? "border-t border-dotted border-black pt-1.5" : ""}
+                >
+                  <div className="flex justify-between items-start gap-1 font-bold">
+                    <span className="break-words flex-1">
+                      {details.qty}x {name}
+                    </span>
+                    <span className="whitespace-nowrap shrink-0">
+                      {formatCurrency(totals.totalItem)}
+                    </span>
+                  </div>
+                  <p className="text-[8.5px]">
+                    Unit.: {formatCurrency(totals.baseUnitPrice)}
+                  </p>
+                  {details.variationLines.map((line, vIdx) => (
+                    <p key={`v-${vIdx}`} className="text-[9px] break-words pl-1">
+                      - {line}
+                    </p>
+                  ))}
+                  {details.addonLines.length > 0 && (
+                    <div className="pl-1 mt-0.5">
+                      <p className="text-[8.5px] font-bold">Adicionais:</p>
+                      {details.addonLines.map((addon, aIdx) => (
+                        <div
+                          key={`a-${aIdx}`}
+                          className="flex justify-between gap-1 text-[8.5px]"
+                        >
+                          <span className="break-words">+ {addon.label}</span>
+                          <span className="whitespace-nowrap shrink-0">
+                            {formatCurrency(addon.value)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {details.personalizationList.length > 0 && (
+                    <div className="pl-1 mt-0.5">
+                      <p className="text-[8.5px] font-bold">
+                        Personalização ({details.personalizationList.length}):
+                      </p>
+                      {details.personalizationList.map((entry, pIdx) => (
+                        <p key={`p-${pIdx}`} className="text-[8.5px] break-words">
+                          {pIdx + 1}. {entry}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Order-level Customizations */}
+      {hasOrderCustomizations && (
+        <div className="border-b border-dashed border-black pb-1.5 mb-2 break-words space-y-0.5">
+          <p className="font-bold uppercase text-[9.5px]">PERSONALIZAÇÃO GERAL</p>
+          {order?.customizationName && <p>Nome: {order.customizationName}</p>}
+          {customizationAge && <p>Idade: {customizationAge}</p>}
+          {order?.customizationTheme && <p>Tema: {order.customizationTheme}</p>}
+          {order?.customizationColors && <p>Cores: {order.customizationColors}</p>}
+          {order?.customizationArtText && <p>Texto arte: {order.customizationArtText}</p>}
+          {order?.customizationEventDate && <p>Evento: {order.customizationEventDate}</p>}
+          {order?.customizationNotes && <p>Notas: {order.customizationNotes}</p>}
         </div>
       )}
 
-      {/* Totals Summary */}
-      <div className="border-t border-dashed border-black py-1.5 space-y-0.5">
-        <div className="flex justify-between">
-          <span>Subtotal:</span>
-          <span>{formatCurrency(subtotal)}</span>
+      {/* Totals & Payment Status */}
+      <div className="border-b border-dashed border-black pb-1.5 mb-2 space-y-0.5">
+        <div className="flex justify-between gap-1">
+          <span>SUBTOTAL:</span>
+          <span>{formatCurrency(financials.subtotal)}</span>
         </div>
-        {discount > 0 && (
-          <div className="flex justify-between">
-            <span>Desconto:</span>
-            <span>-{formatCurrency(discount)}</span>
+        {financials.discount > 0 && (
+          <div className="flex justify-between gap-1">
+            <span>DESCONTO:</span>
+            <span>- {formatCurrency(financials.discount)}</span>
           </div>
         )}
-        {isPickupOrder ? (
-          <div className="flex justify-between">
-            <span>Taxa Retirada:</span>
-            <span>{pickupFee > 0 ? formatCurrency(pickupFee) : "Grátis"}</span>
-          </div>
-        ) : (
-          <div className="flex justify-between">
-            <span>Frete/Envio:</span>
-            <span>{formatCurrency(shipping)}</span>
-          </div>
-        )}
-        <div className="flex justify-between font-black text-[12px] border-t border-dotted border-black pt-1 mt-1">
+        <div className="flex justify-between gap-1">
+          <span>{financials.isPickup ? "TAXA RETIRADA:" : "FRETE:"}</span>
+          <span>
+            {financials.isPickup
+              ? financials.pickupFee > 0
+                ? formatCurrency(financials.pickupFee)
+                : "GRÁTIS"
+              : formatCurrency(financials.shipping)}
+          </span>
+        </div>
+        <div className="flex justify-between gap-1 font-bold text-[12px] border-t border-black pt-1 mt-1">
           <span>TOTAL:</span>
-          <span>{formatCurrency(order.total)}</span>
+          <span>{formatCurrency(financials.total)}</span>
         </div>
-        {totalPaid > 0 && (
-          <div className="flex justify-between text-[10px]">
-            <span>{remaining > 0 && (order.hasSignal || order.paymentStatus === "partial") ? "Pago (legado):" : "Pago:"}</span>
-            <span>{formatCurrency(totalPaid)}</span>
-          </div>
-        )}
-        {remaining > 0 && totalPaid > 0 && (
-          <div className="flex justify-between font-bold text-[10px]">
-            <span>Restante:</span>
-            <span>{formatCurrency(remaining)}</span>
-          </div>
-        )}
-        {order.paymentMethod && (
-          <p className="text-[10px] uppercase pt-0.5">
-            <strong>PGTO:</strong> {order.paymentMethod}
-          </p>
+        <div className="flex justify-between gap-1 pt-0.5">
+          <span className="font-bold">PAGAMENTO:</span>
+          <span className="font-bold text-right">{paymentInfo.label}</span>
+        </div>
+        {paymentInfo.tone === "partial" && (
+          <>
+            <div className="flex justify-between gap-1 text-[9px]">
+              <span>PAGO (LEGADO):</span>
+              <span>{formatCurrency(financials.paidAmount)}</span>
+            </div>
+            <div className="flex justify-between gap-1 text-[9px]">
+              <span>SALDO:</span>
+              <span>{formatCurrency(financials.remainingAmount)}</span>
+            </div>
+          </>
         )}
       </div>
 
-      {order.observations && (
-        <div className="border-t border-dashed border-black py-1.5 text-[10px] break-words">
-          <p className="font-bold uppercase">Observações:</p>
-          <p className="whitespace-pre-wrap">{order.observations}</p>
+      {/* Delivery / Pickup Forecast */}
+      <div className="border-b border-dashed border-black pb-1.5 mb-2 break-words space-y-0.5">
+        <p className="font-bold uppercase text-[9.5px]">
+          {deliveryInfo.isPickup ? "RETIRADA" : "ENTREGA / ENVIO"}
+        </p>
+        <p>{deliveryInfo.typeLabel}</p>
+        <p className="font-bold">Previsão: {deliveryInfo.forecastLabel}</p>
+        {deliveryInfo.addressLine && <p>End.: {deliveryInfo.addressLine}</p>}
+      </div>
+
+      {/* Observations */}
+      {order?.observations && String(order.observations).trim() && (
+        <div className="border-b border-dashed border-black pb-1.5 mb-2 break-words">
+          <p className="font-bold uppercase text-[9.5px]">OBSERVAÇÕES</p>
+          <p className="whitespace-pre-wrap">{String(order.observations).trim()}</p>
         </div>
       )}
 
-      {/* Footer text */}
-      <div className="border-t border-dashed border-black pt-2 pb-4 text-center space-y-1">
-        <p className="font-bold text-[10px]">Obrigado pela preferência!</p>
-        {settings.receipt_footer && (
-          <p className="text-[9px] mt-0.5 leading-tight break-words">
-            {settings.receipt_footer}
-          </p>
+      {/* QR Code Identification */}
+      <div className="text-center pt-1.5 flex flex-col items-center">
+        {qrDataUrl ? (
+          <img
+            src={qrDataUrl}
+            alt={`QR Code do pedido ${orderCode}`}
+            className="w-[26mm] h-[26mm] block bg-white"
+          />
+        ) : (
+          <div className="border border-black px-2 py-1 text-[9px] font-bold">
+            #{orderCode}
+          </div>
         )}
-        <p className="text-[8px] mt-1 font-sans uppercase">
-          SISTEMA DE GESTÃO ATELIÊ
+        <p className="font-bold text-[10px] tracking-wider mt-1">#{orderCode}</p>
+        <p className="text-[8.5px] mt-0.5">
+          {order?.trackingToken ? "Escaneie para acompanhar" : "Identificação do pedido"}
+        </p>
+        <p className="text-[8px] mt-2 leading-tight">
+          {settings.receipt_footer || "Obrigado pela preferência!"}
         </p>
       </div>
     </div>
   );
 
   const modalContent = (
-    <div className="thermal-print-portal-root fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm print:static print:inset-auto print:p-0 print:bg-white overflow-y-auto">
-      {/* Printable Area */}
-      <div className="bg-white w-full max-w-screen-lg max-h-[90vh] md:max-h-[95vh] rounded-[2rem] shadow-2xl overflow-y-auto scrollbar-hide flex flex-col relative print:shadow-none print:max-h-none print:w-full print:max-w-none print:rounded-none print:overflow-visible my-auto">
-        {/* Header - Not Printed */}
-        <div className="p-4 sm:p-6 border-b border-[#F0E6D2] flex flex-wrap justify-between items-center gap-3 print:hidden bg-white sticky top-0 z-10">
-          <div className="flex flex-wrap items-center gap-2">
+    <div className="thermal-print-portal-root fixed inset-0 z-[200] flex items-center justify-center p-2 sm:p-4 bg-black/55 backdrop-blur-sm overflow-y-auto print:p-0 print:bg-white print:block">
+      <div className="bg-[#FAF8F5] w-full max-w-4xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[94vh] print:max-h-none print:shadow-none print:w-full print:max-w-none print:rounded-none print:bg-white">
+        {/* Toolbar (Never Printed) */}
+        <div className="px-3 py-3 border-b border-[#E8DFCE] flex flex-wrap justify-between items-center gap-2 bg-white print:hidden sticky top-0 z-10">
+          {/* Document Switcher */}
+          <div className="flex items-center gap-1 p-1 bg-[#F3ECDF] rounded-xl">
             <button
               type="button"
-              onClick={() => setReceiptType("receipt")}
-              className={`px-3 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${receiptType === "receipt" ? "bg-black text-white" : "bg-slate-100 text-[#A09898] hover:text-slate-900"}`}
+              onClick={() => {
+                setViewMode("quote");
+                setPdfError(null);
+              }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all ${
+                viewMode === "quote"
+                  ? "bg-[#0F2C59] text-white shadow-sm"
+                  : "text-[#1B2537]/75 hover:text-[#0F2C59]"
+              }`}
             >
-              COMPROVANTE
+              <FileText size={14} />
+              <span>Orçamento (A4)</span>
             </button>
             <button
               type="button"
-              onClick={() => setReceiptType("coupon")}
-              className={`px-3 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${receiptType === "coupon" ? "bg-black text-white" : "bg-slate-100 text-[#A09898] hover:text-slate-900"}`}
+              onClick={() => {
+                setViewMode("coupon");
+                setPdfError(null);
+              }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all ${
+                viewMode === "coupon"
+                  ? "bg-[#0F2C59] text-white shadow-sm"
+                  : "text-[#1B2537]/75 hover:text-[#0F2C59]"
+              }`}
             >
-              CUPOM 58MM
+              <Receipt size={14} />
+              <span>Cupom 58mm</span>
             </button>
-            {receiptType === "coupon" && (
-              <div className="flex items-center gap-1 ml-1 bg-slate-100 p-1 rounded-xl">
-                <button
-                  type="button"
-                  onClick={() => setCopies(1)}
-                  className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all ${copies === 1 ? "bg-white text-slate-900 shadow-xs" : "text-slate-500"}`}
-                >
-                  1 via
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCopies(2)}
-                  className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all ${copies === 2 ? "bg-white text-slate-900 shadow-xs" : "text-slate-500"}`}
-                >
-                  2 vias
-                </button>
-              </div>
-            )}
           </div>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={receiptType === "receipt" ? handlePrint : () => window.print()}
-              className="flex items-center gap-2 px-4 py-2.5 bg-black text-white rounded-xl hover:bg-gray-800 transition-all text-xs font-bold uppercase tracking-widest"
-              title={receiptType === "receipt" ? "Abrir PDF" : "Imprimir Cupom 58mm"}
-            >
-              <Printer size={18} />
-              {receiptType === "receipt" ? "Abrir PDF" : "Imprimir 58mm"}
-            </button>
+
+          {/* Action Buttons */}
+          <div className="flex items-center gap-1.5 flex-wrap justify-end">
+            {viewMode === "coupon" ? (
+              <>
+                <select
+                  aria-label="Quantidade de vias"
+                  value={copies}
+                  onChange={(e) => setCopies(Number(e.target.value) === 2 ? 2 : 1)}
+                  className="h-9 px-2.5 bg-[#FAF8F5] border border-[#E2D6C0] rounded-xl text-xs font-bold text-[#1B2537] outline-none"
+                >
+                  <option value={1}>1 via</option>
+                  <option value={2}>2 vias</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={() => triggerBrowserPrint(false)}
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 bg-[#0F2C59] hover:bg-[#163B74] text-white rounded-xl text-xs font-bold whitespace-nowrap transition-colors"
+                >
+                  <Printer size={14} />
+                  <span>{hasPrintedOnce ? "Reimprimir 58mm" : "Imprimir 58mm"}</span>
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={handlePreviewPdf}
+                  disabled={pdfAction !== "idle"}
+                  className="inline-flex items-center gap-1.5 h-9 px-3 bg-white hover:bg-[#F3ECDF] border border-[#DFD2BA] text-[#0F2C59] rounded-xl text-xs font-bold whitespace-nowrap disabled:opacity-60 transition-colors"
+                >
+                  {pdfAction === "preview" ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    <Eye size={14} />
+                  )}
+                  <span>Visualizar PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => triggerBrowserPrint(false)}
+                  disabled={pdfAction !== "idle"}
+                  className="inline-flex items-center gap-1.5 h-9 px-3 bg-white hover:bg-[#F3ECDF] border border-[#DFD2BA] text-[#0F2C59] rounded-xl text-xs font-bold whitespace-nowrap disabled:opacity-60 transition-colors"
+                >
+                  <Printer size={14} />
+                  <span>Imprimir</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadPdf}
+                  disabled={pdfAction !== "idle"}
+                  className="inline-flex items-center gap-1.5 h-9 px-3 bg-[#0F2C59] hover:bg-[#163B74] text-white rounded-xl text-xs font-bold whitespace-nowrap disabled:opacity-60 transition-colors"
+                >
+                  {pdfAction === "download" ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    <Download size={14} />
+                  )}
+                  <span>Baixar PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSharePdf}
+                  disabled={pdfAction !== "idle"}
+                  className="inline-flex items-center gap-1.5 h-9 px-3 bg-[#D4AF37] hover:bg-[#C29E2D] text-[#0F2C59] rounded-xl text-xs font-bold whitespace-nowrap disabled:opacity-60 transition-colors"
+                >
+                  {pdfAction === "share" ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    <Share2 size={14} />
+                  )}
+                  <span>Compartilhar</span>
+                </button>
+              </>
+            )}
+
             <button
               type="button"
               onClick={onClose}
-              className="p-2.5 bg-slate-50 text-[#A09898] rounded-xl hover:bg-rose-500 transition-all hover:text-white"
+              aria-label="Fechar"
+              className="h-9 w-9 inline-flex items-center justify-center rounded-xl border border-transparent hover:bg-slate-100 text-[#1B2537] transition-colors"
             >
-              <X size={20} />
+              <X size={18} />
             </button>
           </div>
         </div>
 
-        {/* Dynamic content rendering based on receiptType */}
+        {/* Inline error feedback (never fails silently) */}
+        {pdfError && (
+          <div className="mx-3 mt-3 px-3 py-2.5 bg-red-50 border border-red-200 rounded-xl flex items-start gap-2 text-xs text-red-700 print:hidden">
+            <AlertCircle size={15} className="shrink-0 mt-0.5" />
+            <div className="flex-1">
+              <p className="font-bold">Não foi possível concluir a operação do PDF</p>
+              <p className="mt-0.5">{pdfError}</p>
+            </div>
+          </div>
+        )}
+
+        {/* Document Body */}
         <div
           id="printable-receipt"
-          className={
-            receiptType === "coupon"
-              ? "p-2 font-mono text-black bg-white w-[58mm] max-w-[58mm] mx-auto border border-gray-200 shadow-xs my-6 rounded-xl print:border-none print:shadow-none print:p-0 print:my-0 print:mx-0 print:rounded-none"
-              : "p-8 md:p-12 font-sans text-slate-900 bg-white w-full max-w-[210mm] mx-auto print:p-0 print:m-0 print:max-w-none"
-          }
+          className={`flex-1 overflow-y-auto print:overflow-visible print:p-0 ${
+            viewMode === "coupon"
+              ? "p-4 bg-[#F3ECDF]/60 print:bg-white"
+              : "p-3 sm:p-5 bg-[#FAF8F5] print:bg-white"
+          }`}
         >
-          {receiptType === "coupon" ? (
-            Array.from({ length: copies }).map((_, copyIndex) => renderCouponCopy(copyIndex))
+          {viewMode === "coupon" ? (
+            <div className="flex flex-col items-center">
+              <div className="bg-white shadow-md border border-[#E5DAC5] print:border-none print:shadow-none w-[58mm] max-w-full">
+                {Array.from({ length: copies }).map((_, idx) => renderThermalCopy(idx))}
+              </div>
+              <p className="print:hidden text-[11px] text-[#1B2537]/65 text-center mt-3 max-w-md leading-relaxed">
+                Impressão automática usa o diálogo do navegador, exceto se a estação do ateliê
+                for iniciada com <span className="font-mono font-bold">--kiosk-printing</span> e
+                a impressora térmica 58mm definida como padrão (margens 0mm).
+              </p>
+            </div>
           ) : (
-            /* ==============================================================
-               COMPROVANTE - Elegant Spacious A4 Layout 
-               ============================================================== */
-            <>
+            /* A4 COMMERCIAL QUOTE SHEET */
+            <div className="a4-quote-sheet bg-white text-[#1B2537] border border-[#D8CEBC] shadow-sm print:border-none print:shadow-none mx-auto w-full p-4 sm:p-7 box-border">
+              {/* Top Brand Accent Bar */}
+              <div className="h-[3px] w-full bg-[#0F2C59] mb-4" />
+
               {/* Header */}
-              <div className="flex justify-between items-start mb-12">
-                <div>
-                  <h1
-                    className="text-3xl font-bold uppercase tracking-tight"
-                    style={{ color: settings.theme_primary_color }}
-                  >
-                    {studioName}
-                  </h1>
-                  <p className="whitespace-pre-line text-sm text-gray-600 mt-2">
-                    {settings.store_address || ""}
+              <div className="flex flex-col sm:flex-row justify-between items-start gap-4 pb-4 border-b border-[#D4AF37]">
+                <div className="flex items-start gap-3 min-w-0">
+                  {storeLogo ? (
+                    <div className="w-14 h-14 border border-[#E5DAC5] bg-white flex items-center justify-center shrink-0 overflow-hidden">
+                      <ImageWithFallback
+                        src={storeLogo}
+                        alt={storeName}
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
+                  ) : (
+                    <div className="w-14 h-14 bg-[#0F2C59] text-[#D4AF37] border border-[#D4AF37] flex items-center justify-center shrink-0 font-serif text-lg font-bold tracking-wider">
+                      MP
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <h1 className="text-[clamp(16px,2.2vw,22px)] font-bold text-[#0F2C59] whitespace-nowrap leading-tight">
+                      {storeName}
+                    </h1>
+                    <div className="text-[11px] text-[#475569] mt-1 space-y-0.5 leading-snug">
+                      {storeCnpj && <p>CNPJ: {storeCnpj}</p>}
+                      {storePhone && <p>Contato: {storePhone}</p>}
+                      {storeEmail && <p>E-mail: {storeEmail}</p>}
+                      {storeAddress && <p>{storeAddress}</p>}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Order Meta Box */}
+                <div className="w-full sm:w-auto sm:min-w-[210px] border border-[#0F2C59]/25 bg-[#FCF9F3] px-3.5 py-2.5 text-left sm:text-right shrink-0">
+                  <p className="text-[9.5px] font-bold uppercase tracking-widest text-[#A88334]">
+                    Identificação do Documento
                   </p>
-                  <p className="text-sm text-gray-600">
-                    {settings.store_contact || order.contact}
+                  <p className="text-lg font-bold text-[#0F2C59] leading-tight mt-0.5">
+                    #{orderCode}
+                  </p>
+                  <p className="text-[10.5px] text-[#475569] mt-1">
+                    Data do pedido: <strong className="text-[#1B2537]">{createdDateLabel}</strong>
+                  </p>
+                  <p className="text-[10px] text-[#64748B]">
+                    Emitido em: {emittedAtLabel}
                   </p>
                 </div>
-                <div className="text-right">
-                  {settings.store_logo && (
-                    <ImageWithFallback
-                      src={settings.store_logo}
-                      alt="Logo"
-                      className="w-24 h-24 object-contain"
-                      referrerPolicy="no-referrer"
-                    />
+              </div>
+
+              {/* Mandatory Non-Fiscal Commercial Banner */}
+              <div className="my-3.5 py-2 px-3 bg-[#F3ECDF] border-y border-[#D4AF37]/70 text-center">
+                <h2 className="text-[clamp(11px,1.5vw,13px)] font-bold uppercase tracking-widest text-[#0F2C59] whitespace-nowrap">
+                  ORÇAMENTO — DOCUMENTO SEM VALOR FISCAL
+                </h2>
+              </div>
+
+              {/* Customer, Delivery & Payment Grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mb-4">
+                <div className="border border-[#E2D9C8] p-2.5 bg-white">
+                  <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#A88334] border-b border-[#EFE8DA] pb-1 mb-1.5">
+                    Dados do Cliente
+                  </p>
+                  <p className="text-xs font-bold text-[#0F2C59] break-words">
+                    {order?.customerName || "Cliente não informado"}
+                  </p>
+                  {(order?.contact || (order as any)?.customerPhone) && (
+                    <p className="text-[11px] text-[#334155] mt-0.5">
+                      Tel.: {order?.contact || (order as any)?.customerPhone}
+                    </p>
+                  )}
+                  {order?.customerCpfCnpj && (
+                    <p className="text-[11px] text-[#334155] mt-0.5">
+                      Doc.: {order.customerCpfCnpj}
+                    </p>
+                  )}
+                </div>
+
+                <div className="border border-[#E2D9C8] p-2.5 bg-white">
+                  <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#A88334] border-b border-[#EFE8DA] pb-1 mb-1.5">
+                    Prazo & Entrega
+                  </p>
+                  <p className="text-xs font-bold text-[#0F2C59]">{deliveryInfo.typeLabel}</p>
+                  <p className="text-[11px] text-[#334155] mt-0.5">
+                    Previsão: <strong>{deliveryInfo.forecastLabel}</strong>
+                  </p>
+                  {deliveryInfo.addressLine && (
+                    <p className="text-[10.5px] text-[#475569] mt-0.5 break-words">
+                      {deliveryInfo.addressLine}
+                    </p>
+                  )}
+                </div>
+
+                <div className="border border-[#E2D9C8] p-2.5 bg-white">
+                  <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#A88334] border-b border-[#EFE8DA] pb-1 mb-1.5">
+                    Situação do Pagamento
+                  </p>
+                  <p className="text-xs font-bold text-[#0F2C59]">{paymentInfo.label}</p>
+                  {order?.paymentMethod && (
+                    <p className="text-[11px] text-[#334155] mt-0.5 uppercase">
+                      Meio: {String(order.paymentMethod).replace(/_/g, " ")}
+                    </p>
+                  )}
+                  {order?.isWholesale && (
+                    <p className="text-[10.5px] font-semibold text-[#A88334] mt-0.5">
+                      Modalidade: Atacado
+                    </p>
                   )}
                 </div>
               </div>
 
-              <div className="flex flex-col gap-6 py-8 border-y border-slate-100 mb-10">
-                <div className="space-y-1">
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Código do Pedido</label>
-                  <div className="text-xl font-black text-slate-900 tracking-tighter italic">#{order.code}</div>
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Data de Emissão</label>
-                  <div className="text-xl font-black text-slate-900 tracking-tighter">{safeFormat(new Date(), "dd/MM/yyyy")}</div>
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">
-                    {isPickupOrder ? "Retirada Agendada" : "Previsão de Entrega"}
-                  </label>
-                  <div className="text-xl font-black text-[#D88D85] tracking-tighter">
-                    {isPickupOrder && (order.retiradaDate || order.retiradaTime)
-                      ? `${order.retiradaDate ? safeFormatISO(order.retiradaDate, "dd/MM/yyyy") : ""}${order.retiradaTime ? ` às ${order.retiradaTime}` : ""}`
-                      : order.deliveryDate
-                        ? safeFormatISO(order.deliveryDate, "dd/MM/yyyy")
-                        : "A Combinar"}
+              {/* Items Table */}
+              <div className="overflow-x-auto mb-4">
+                <table className="w-full border-collapse text-[11px]">
+                  <thead>
+                    <tr className="bg-[#0F2C59] text-white">
+                      <th className="py-2 px-2 text-left font-bold uppercase text-[9.5px] tracking-wider border border-[#0F2C59] w-[72px]">
+                        Código
+                      </th>
+                      <th className="py-2 px-2 text-left font-bold uppercase text-[9.5px] tracking-wider border border-[#0F2C59]">
+                        Descrição / Personalizações / Adicionais
+                      </th>
+                      <th className="py-2 px-2 text-center font-bold uppercase text-[9.5px] tracking-wider border border-[#0F2C59] w-[48px]">
+                        Qtd
+                      </th>
+                      <th className="py-2 px-2 text-right font-bold uppercase text-[9.5px] tracking-wider border border-[#0F2C59] w-[86px]">
+                        Vlr. Unit.
+                      </th>
+                      <th className="py-2 px-2 text-right font-bold uppercase text-[9.5px] tracking-wider border border-[#0F2C59] w-[92px]">
+                        Subtotal
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {safeItems.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={5}
+                          className="py-5 px-3 text-center text-[#64748B] border border-[#E2D9C8]"
+                        >
+                          Nenhum item cadastrado neste pedido.
+                        </td>
+                      </tr>
+                    ) : (
+                      safeItems.map((item: any, idx: number) => {
+                        const totals = computeOrderItemTotals(item);
+                        const details = collectItemCustomizationLines(item);
+                        const code = resolveOrderProductCode(item, idx);
+                        const title = String(item?.product_name || item?.name || "Produto").trim();
+                        return (
+                          <tr
+                            key={`q-item-${idx}`}
+                            className={idx % 2 === 1 ? "bg-[#FCF9F3]/70" : "bg-white"}
+                          >
+                            <td className="py-2 px-2 align-top border border-[#E2D9C8] font-mono text-[10px] text-[#475569] break-all">
+                              {code}
+                            </td>
+                            <td className="py-2 px-2 align-top border border-[#E2D9C8] break-words">
+                              <p className="font-bold text-[#0F2C59] leading-snug">{title}</p>
+                              {details.variationLines.length > 0 && (
+                                <ul className="mt-1 space-y-0.5 text-[10px] text-[#334155]">
+                                  {details.variationLines.map((line, vIdx) => (
+                                    <li key={`qv-${vIdx}`}>• {line}</li>
+                                  ))}
+                                </ul>
+                              )}
+                              {details.addonLines.length > 0 && (
+                                <div className="mt-1 text-[10px] text-[#334155]">
+                                  <span className="font-semibold text-[#A88334]">Adicionais: </span>
+                                  {details.addonLines
+                                    .map((a) => `${a.label} (${formatCurrency(a.value)})`)
+                                    .join(" • ")}
+                                </div>
+                              )}
+                              {details.personalizationList.length > 0 && (
+                                <div className="mt-1 pt-1 border-t border-dotted border-[#DED3BF]">
+                                  <p className="text-[9.5px] font-bold uppercase text-[#0F2C59]">
+                                    Lista de personalização ({details.personalizationList.length}):
+                                  </p>
+                                  <p className="text-[9.5px] text-[#334155] leading-relaxed mt-0.5 break-words">
+                                    {details.personalizationList
+                                      .map((entry, pIdx) => `${pIdx + 1}. ${entry}`)
+                                      .join("  |  ")}
+                                  </p>
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-2 px-2 align-top text-center border border-[#E2D9C8] font-semibold">
+                              {details.qty}
+                            </td>
+                            <td className="py-2 px-2 align-top text-right border border-[#E2D9C8] font-mono whitespace-nowrap">
+                              {formatCurrency(totals.baseUnitPrice)}
+                            </td>
+                            <td className="py-2 px-2 align-top text-right border border-[#E2D9C8] font-mono font-bold text-[#0F2C59] whitespace-nowrap">
+                              {formatCurrency(totals.totalItem)}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Order-level Personalizations Box */}
+              {hasOrderCustomizations && (
+                <div className="border border-[#D4AF37]/70 bg-[#FCF9F3] p-2.5 mb-4 text-[11px]">
+                  <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#A88334] mb-1">
+                    Personalizações Gerais do Pedido
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-0.5 text-[#1B2537]">
+                    {order?.customizationName && (
+                      <p>
+                        <strong>Nome:</strong> {order.customizationName}
+                      </p>
+                    )}
+                    {customizationAge && (
+                      <p>
+                        <strong>Idade:</strong> {customizationAge}
+                      </p>
+                    )}
+                    {order?.customizationTheme && (
+                      <p>
+                        <strong>Tema:</strong> {order.customizationTheme}
+                      </p>
+                    )}
+                    {order?.customizationColors && (
+                      <p>
+                        <strong>Cores:</strong> {order.customizationColors}
+                      </p>
+                    )}
+                    {order?.customizationArtText && (
+                      <p>
+                        <strong>Texto da arte:</strong> {order.customizationArtText}
+                      </p>
+                    )}
+                    {order?.customizationEventDate && (
+                      <p>
+                        <strong>Data do evento:</strong> {order.customizationEventDate}
+                      </p>
+                    )}
+                    {order?.customizationNotes && (
+                      <p className="sm:col-span-2 whitespace-pre-wrap">
+                        <strong>Detalhes:</strong> {order.customizationNotes}
+                      </p>
+                    )}
                   </div>
                 </div>
-              </div>
+              )}
 
-              {/* Customer */}
-              <div className="mb-12 flex flex-col gap-6 bg-slate-50/50 p-8 rounded-3xl border border-slate-100">
-                <div className="space-y-1">
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Cliente / Comprador</label>
-                  <div className="text-xl font-black text-slate-900 uppercase tracking-tight">{order.customerName}</div>
+              {/* Bottom Grid: Observations + Financial Summary */}
+              <div className="grid grid-cols-1 sm:grid-cols-5 gap-3 items-start">
+                <div className="sm:col-span-3 border border-[#E2D9C8] p-3 text-[10.5px] leading-relaxed">
+                  <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#A88334] border-b border-[#EFE8DA] pb-1 mb-1.5">
+                    Observações Comerciais
+                  </p>
+                  <p className="whitespace-pre-wrap text-[#334155]">
+                    {order?.observations && String(order.observations).trim()
+                      ? String(order.observations).trim()
+                      : "Nenhuma observação adicional registrada."}
+                  </p>
+                  <p className="text-[9.5px] text-[#64748B] mt-2 pt-2 border-t border-dotted border-[#E2D9C8]">
+                    {settings.receipt_footer ||
+                      "Documento comercial sem validade fiscal. Os prazos de produção iniciam após confirmação do pagamento integral e aprovação da arte quando aplicável."}
+                  </p>
                 </div>
-                <div className="space-y-1">
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Canal de Contato</label>
-                  <div className="text-xl font-black text-slate-600 truncate">{order.contact}</div>
-                </div>
-              </div>
 
-              {/* Items */}
-              <div className="flex flex-col gap-4 mb-12">
-                <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest border-b border-gray-300 pb-2">Itens do Pedido</h3>
-                {safeItems.map((item, idx) => {
-                  const totals = computeOrderItemTotals(item);
-                  return (
-                    <div
-                      key={`receipt-item-${order.id || "ord"}-${item.id || item.product_name}-${idx}`}
-                      className="flex flex-col gap-2 p-4 bg-white border border-slate-100 rounded-xl"
-                    >
-                      <div className="space-y-1">
-                        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Produto</label>
-                        <div className="text-[14px] font-bold text-slate-800 uppercase leading-snug">{item.product_name}</div>
-                      </div>
-
-                      <div className="text-xs text-gray-600 mt-1 mb-2 bg-slate-50 p-3 rounded-lg border border-slate-100">
-                        <span className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">Detalhes / Personalização</span>
-                        {(item as any).selectedVariation && <p className="mb-0.5"><strong>Opção:</strong> {(item as any).selectedVariation}</p>}
-                        {(item as any).customName && <p className="mb-0.5"><strong>Nome:</strong> {(item as any).customName}</p>}
-                        {(item as any).customPhrase && <p className="mb-0.5"><strong>Frase:</strong> {(item as any).customPhrase}</p>}
-                        {(item as any).customFile && (
-                          <p className="mb-0.5">
-                            <strong>Img/Anexo:</strong>{" "}
-                            <a href={(item as any).customFile} target="_blank" rel="noopener noreferrer" className="text-sky-600 hover:underline font-bold">
-                              [Ver Arquivo]
-                            </a>
-                          </p>
-                        )}
-                        {(item as any).customNotes && <p className="mb-0.5 text-neutral-500 italic"><strong>Obs:</strong> {(item as any).customNotes}</p>}
-                        {(item as any).appliedWholesaleTierLabel && (
-                          <p className="mb-1 text-[10px] font-bold text-emerald-700 uppercase tracking-wider">
-                            Faixa: {(item as any).appliedWholesaleTierLabel}
-                          </p>
-                        )}
-                        {totals.selectedAddons.length > 0 && (
-                          <div className="mt-2 pt-2 border-t border-slate-200 space-y-1">
-                            <span className="block text-[9px] font-black text-[#0F2C59] uppercase tracking-widest">Adicionais</span>
-                            {totals.selectedAddons.map((addon) => (
-                              <div key={addon.addonId} className="flex justify-between items-center text-[11px] text-slate-700">
-                                <span>
-                                  + {addon.quantity > 1 ? `${addon.quantity}x ` : ""}{addon.name} ({getAddonChargeModeLabel(addon.chargeMode, true)})
-                                </span>
-                                <span className="font-mono font-bold text-slate-900">{formatCurrency(addon.totalPrice)}</span>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                        {Array.isArray((item as any).personalizationList) && (item as any).personalizationList.length > 0 && (
-                          <div className="mt-2 pt-2 border-t border-slate-200 space-y-1">
-                            <span className="block text-[9px] font-black text-[#0F2C59] uppercase tracking-widest">
-                              Personalizações Individuais ({(item as any).personalizationList.length} / {totals.itemQty})
-                            </span>
-                            <ol className="text-[11px] text-slate-700 pl-4 list-decimal space-y-0.5">
-                              {(item as any).personalizationList.map((entry: string, pIdx: number) => (
-                                <li key={pIdx} className="break-words">{entry}</li>
-                              ))}
-                            </ol>
-                          </div>
-                        )}
-                        {!((item as any).appliedWholesaleTierLabel || (item as any).selectedVariation || (item as any).customName || (item as any).customPhrase || (item as any).customFile || (item as any).customNotes || totals.selectedAddons.length > 0 || (Array.isArray((item as any).personalizationList) && (item as any).personalizationList.length > 0)) && (
-                          <span className="text-gray-400 italic">Padrão</span>
-                        )}
-                      </div>
-
-                      <div className="flex gap-6 border-t border-slate-50 pt-3">
-                        <div className="space-y-1">
-                          <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Qtd</label>
-                          <div className="text-[14px] font-bold text-slate-600">{totals.itemQty}</div>
-                        </div>
-                        <div className="space-y-1">
-                          <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Unitário</label>
-                          <div className="text-[14px] text-slate-500 font-mono">{formatCurrency(totals.baseUnitPrice)}</div>
-                        </div>
-                        <div className="space-y-1 ml-auto text-right">
-                          <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Total do Item</label>
-                          <div className="text-[14px] font-bold text-slate-800 font-mono">{formatCurrency(totals.totalItem)}</div>
-                        </div>
-                      </div>
+                <div className="sm:col-span-2 border border-[#0F2C59]/30 bg-[#FCF9F3] p-3 text-[11px] space-y-1.5">
+                  <div className="flex justify-between gap-2 text-[#475569]">
+                    <span>Subtotal (produtos e adicionais)</span>
+                    <span className="font-mono font-semibold whitespace-nowrap">
+                      {formatCurrency(financials.subtotal)}
+                    </span>
+                  </div>
+                  {financials.discount > 0 && (
+                    <div className="flex justify-between gap-2 text-[#9F1239]">
+                      <span>Desconto</span>
+                      <span className="font-mono font-semibold whitespace-nowrap">
+                        - {formatCurrency(financials.discount)}
+                      </span>
                     </div>
-                  );
-                })}
-              </div>
-
-              {/* Summary */}
-              <div className="flex flex-col gap-6 mb-12 bg-slate-50 border border-slate-100 p-6 rounded-2xl items-end">
-                <div className="w-full md:w-64 flex flex-col gap-6 text-right font-sans">
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Subtotal</label>
-                    <div className="text-[15px] font-black text-slate-700 font-mono">{formatCurrency(subtotal)}</div>
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">
-                      {isPickupOrder ? "Taxa de Retirada" : "Frete / Entrega"}
-                    </label>
-                    <div className="text-[15px] font-black text-slate-700 font-mono">
-                      {isPickupOrder
-                        ? pickupFee > 0
-                          ? formatCurrency(pickupFee)
+                  )}
+                  <div className="flex justify-between gap-2 text-[#475569]">
+                    <span>{financials.isPickup ? "Taxa de retirada" : "Frete / Entrega"}</span>
+                    <span className="font-mono font-semibold whitespace-nowrap">
+                      {financials.isPickup
+                        ? financials.pickupFee > 0
+                          ? formatCurrency(financials.pickupFee)
                           : "Grátis"
-                        : formatCurrency(shipping)}
+                        : formatCurrency(financials.shipping)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-2 pt-2 mt-1 border-t border-[#0F2C59] text-[#0F2C59]">
+                    <span className="font-bold uppercase tracking-wide text-xs">Valor Total</span>
+                    <span className="font-mono font-bold text-base whitespace-nowrap">
+                      {formatCurrency(financials.total)}
+                    </span>
+                  </div>
+                  {paymentInfo.tone === "partial" && (
+                    <div className="pt-1.5 border-t border-dotted border-[#D4AF37] text-[10px] space-y-0.5 text-[#475569]">
+                      <div className="flex justify-between">
+                        <span>Pago anteriormente (legado)</span>
+                        <span className="font-mono">{formatCurrency(financials.paidAmount)}</span>
+                      </div>
+                      <div className="flex justify-between font-bold text-[#0F2C59]">
+                        <span>Saldo restante</span>
+                        <span className="font-mono">
+                          {formatCurrency(financials.remainingAmount)}
+                        </span>
+                      </div>
                     </div>
-                  </div>
-
-                  <div className="space-y-1 pt-6 border-t border-slate-200">
-                    <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest leading-none">Total Geral</label>
-                    <div className="text-2xl font-black text-slate-900 font-mono">{formatCurrency(order.total)}</div>
-                  </div>
+                  )}
                 </div>
               </div>
 
-              {/* Footer Area */}
-              <div className="text-gray-500 text-xs mt-auto">
-                <p className="font-bold mb-2 uppercase">
-                  Observações e Informações Importantes
-                </p>
-                <p className="mb-4 whitespace-pre-wrap">
-                  {order.observations || "Nenhuma observação."}
-                </p>
-                <p className="italic">{settings.receipt_footer || ""}</p>
+              {/* Quiet Footer */}
+              <div className="mt-5 pt-2.5 border-t border-[#E8DFCE] flex justify-between items-center text-[9.5px] text-[#64748B]">
+                <span>{storeName} — Pedido #{orderCode}</span>
+                <span>Documento comercial sem valor fiscal</span>
               </div>
-            </>
+            </div>
           )}
-        </div>
-
-        {/* Footer for desktop view - Not Printed */}
-        <div className="p-8 bg-slate-50 border-t border-[#F0E6D2] print:hidden text-center">
-          <p className="text-[10px] text-[#A09898] font-bold uppercase tracking-widest">
-            Sistema de Gestão Madrinha © 2025
-          </p>
         </div>
       </div>
 
@@ -676,7 +1029,7 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
             position: static !important;
             inset: auto !important;
             display: block !important;
-            width: ${receiptType === "coupon" ? "58mm" : "100%"} !important;
+            width: ${viewMode === "coupon" ? "58mm" : "100%"} !important;
             padding: 0 !important;
             margin: 0 !important;
             background: #ffffff !important;
@@ -694,6 +1047,7 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
             border: none !important;
             border-radius: 0 !important;
             overflow: visible !important;
+            background: #ffffff !important;
           }
           .print\\:hidden {
             display: none !important;
@@ -703,12 +1057,36 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
             display: block !important;
             padding: 0 !important;
             margin: 0 !important;
-            width: ${receiptType === "coupon" ? "58mm" : "100%"} !important;
-            max-width: ${receiptType === "coupon" ? "58mm" : "none"} !important;
+            background: #ffffff !important;
+            width: ${viewMode === "coupon" ? "58mm" : "100%"} !important;
+            max-width: ${viewMode === "coupon" ? "58mm" : "none"} !important;
+          }
+          .thermal-58-sheet {
+            width: 58mm !important;
+            max-width: 58mm !important;
+            margin: 0 !important;
+            padding: 2mm !important;
+            color: #000000 !important;
+            background: #ffffff !important;
+            box-shadow: none !important;
+            border: none !important;
+          }
+          .thermal-copy-break {
+            page-break-before: always !important;
+            break-before: page !important;
+            margin-top: 0 !important;
+            border-top: none !important;
+          }
+          .a4-quote-sheet {
+            width: 100% !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            border: none !important;
+            box-shadow: none !important;
           }
           @page {
-            margin: ${receiptType === "coupon" ? "0mm" : "10mm"};
-            size: ${receiptType === "coupon" ? "58mm auto" : "auto"};
+            margin: ${viewMode === "coupon" ? "0mm" : "10mm"};
+            size: ${viewMode === "coupon" ? "58mm auto" : "A4 portrait"};
           }
         }
       `,

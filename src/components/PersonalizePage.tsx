@@ -35,7 +35,7 @@ const BEFORE_AFTER_ITEMS: BeforeAfterItem[] = [
   {
     id: 'caneca-florais',
     category: 'Caneca de Porcelana Personalizada',
-    atelier: 'Tutty Mimo',
+    atelier: 'Linha Floral',
     atelierColor: '#8C6D37',
     title: 'Caneca com Caligrafia & Florais',
     subtitle: 'De uma simples caneca branca lisa a um mimo cheio de afeto e elegância',
@@ -53,7 +53,7 @@ const BEFORE_AFTER_ITEMS: BeforeAfterItem[] = [
   {
     id: 'caneca-monograma',
     category: 'Caneca de Porcelana Executiva',
-    atelier: 'La Pallyra',
+    atelier: 'Linha Executiva',
     atelierColor: '#6D5443',
     title: 'Caneca com Monograma Dourado',
     subtitle: 'Sofisticação e requinte para acompanhar seu café todos os dias',
@@ -71,7 +71,7 @@ const BEFORE_AFTER_ITEMS: BeforeAfterItem[] = [
   {
     id: 'caneca-foto-frase',
     category: 'Caneca Afetiva com Foto & Mensagem',
-    atelier: 'com amor, Guennita',
+    atelier: 'Linha Afetiva',
     atelierColor: '#B38F4D',
     title: 'Caneca com Foto & Frase Afetiva',
     subtitle: 'Eternize momentos inesquecíveis e frases que aquecem o coração',

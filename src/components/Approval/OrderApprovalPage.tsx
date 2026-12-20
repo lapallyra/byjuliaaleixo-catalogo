@@ -30,10 +30,14 @@ export const OrderApprovalPage: React.FC = () => {
         const orderData = { id: orderDoc.id, ...orderDoc.data() } as Order;
         setOrder(orderData);
 
-        const versionsQ = query(collection(db, 'orders', orderDoc.id, 'versions'), orderBy('version', 'desc'));
-        const versionsSnapshot = await getDocs(versionsQ);
-        const versionsData = versionsSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as OrderVersion));
-        setVersions(versionsData);
+        try {
+          const versionsQ = query(collection(db, 'orders', orderDoc.id, 'versions'), orderBy('version', 'desc'));
+          const versionsSnapshot = await getDocs(versionsQ);
+          const versionsData = versionsSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as OrderVersion));
+          setVersions(versionsData);
+        } catch {
+          setVersions([]);
+        }
       } catch (e) {
         handleFirestoreError(e, OperationType.GET, 'orders');
         setError('Erro ao carregar pedido.');

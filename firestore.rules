@@ -14,7 +14,8 @@ service cloud.firestore {
     }
 
     function isSuperAdmin() {
-      return request.auth != null && (
+      return request.auth != null &&
+             request.auth.token.email_verified == true && (
                request.auth.token.email == 'juualleixo@gmail.com' ||
                request.auth.token.email == 'lapallyra@gmail.com'
              );
@@ -64,8 +65,7 @@ service cloud.firestore {
     }
 
     match /telegram_logs/{logId} {
-      allow create: if true;
-      allow get, list, update, delete: if isStaff();
+      allow create, get, list, update, delete: if isStaff();
     }
 
     // ----------------------------------------------------
@@ -97,14 +97,10 @@ service cloud.firestore {
                     (existing().customerId != null && isCustomerOwner(existing().customerId)) ||
                     (existing().customerEmail != null && isEmailOwner(existing().customerEmail));
 
-      // Consulta de rastreio ou listagem do cliente
-      allow list: if isStaff() || (
-        request.query.filters != null && (
-          "code" in request.query.filters ||
-          ("customerId" in request.query.filters && isCustomerOwner(request.query.filters.customerId)) ||
-          ("customerEmail" in request.query.filters && isEmailOwner(request.query.filters.customerEmail))
-        )
-      );
+      // Listagem do cliente autenticado ou equipe (rastreio público usa /api/public/tracking/:code)
+      allow list: if isStaff() ||
+                    (resource.data.customerId != null && isCustomerOwner(resource.data.customerId)) ||
+                    (resource.data.customerEmail != null && isEmailOwner(resource.data.customerEmail));
 
       // Atualização pós-venda: apenas campos não sensíveis
       allow update: if isStaff() || (
@@ -231,26 +227,18 @@ service cloud.firestore {
     // INVENTORY (INSUMOS)
     // ----------------------------------------------------
     match /insumos/{insumoId} {
-      allow get: if true; // Needed to check stock before taking
-      allow list: if isStaff();
-      allow update: if isStaff() || (
-        incoming().diff(existing()).affectedKeys().hasOnly(['totalQuantity']) &&
-        incoming().totalQuantity < existing().totalQuantity
-      );
-      allow create, delete: if isStaff();
+      allow read, write: if isStaff();
     }
 
     match /insumo_movements/{movementId} {
-      allow create: if true;
-      allow get, list, update, delete: if isStaff();
+      allow create, get, list, update, delete: if isStaff();
     }
 
     // ----------------------------------------------------
     // FINANCE
     // ----------------------------------------------------
     match /finance/{entryId} {
-      allow create: if true; // Allow sale revenue recording
-      allow get, list, update, delete: if isStaff();
+      allow create, get, list, update, delete: if isStaff();
     }
 
     // ----------------------------------------------------

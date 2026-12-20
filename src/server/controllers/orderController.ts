@@ -1,6 +1,7 @@
 import type { Request, Response } from "express";
-import { dbAdmin } from "../config/firebaseAdmin.js";
+import { dbAdmin, authAdmin } from "../config/firebaseAdmin.js";
 import { FieldValue } from "firebase-admin/firestore";
+import { isAuthorizedAdminEmail, verifyAdminToken } from "../middleware/adminSession.js";
 import { getStoreCheckoutConfig, resolveReadyStatusTransition } from "../utils/orderPaymentRules.js";
 import { resolveOrderPaidAmount, resolveOrderRemainingAmount } from "../../utils/orderRules.js";
 import { OFFICIAL_COMPANY_ID, isOfficialOperationRecord } from "../../config/company.js";
@@ -139,19 +140,101 @@ export const orderController = {
 
   /**
    * GET /api/orders/:id
-   * Gets a specific order.
+   * Returns full order for verified admins and a strictly sanitized non-PII checkout view otherwise.
    */
   getOrder: async (req: Request, res: Response): Promise<void> => {
     try {
-      const id = req.params.id as string;
-      const orderDoc = await dbAdmin.collection("orders").doc(id).get();
+      const id = String(req.params.id || "").trim();
+      if (!id || id.length > 128) {
+        res.status(400).json({ success: false, error: "ID do pedido inválido." });
+        return;
+      }
 
+      const orderDoc = await dbAdmin.collection("orders").doc(id).get();
       if (!orderDoc.exists) {
         res.status(404).json({ success: false, error: "Pedido não encontrado." });
         return;
       }
 
-      res.status(200).json({ success: true, order: { id: orderDoc.id, ...orderDoc.data() } });
+      let isVerifiedAdmin = false;
+      const authHeader = req.headers.authorization;
+      if (typeof authHeader === "string") {
+        const match = authHeader.match(/^Bearer\s+(.+)$/i);
+        const token = match?.[1]?.trim();
+        if (token) {
+          if (verifyAdminToken(token)) {
+            isVerifiedAdmin = true;
+          } else {
+            try {
+              const decoded = await authAdmin.verifyIdToken(token);
+              if (decoded.email && isAuthorizedAdminEmail(decoded.email) && decoded.email_verified !== false) {
+                isVerifiedAdmin = true;
+              }
+            } catch {
+              isVerifiedAdmin = false;
+            }
+          }
+        }
+      }
+
+      const data = orderDoc.data() as Record<string, any>;
+      if (isVerifiedAdmin) {
+        res.status(200).json({ success: true, order: { id: orderDoc.id, ...data } });
+        return;
+      }
+
+      // Unauthenticated checkout reopen: omit CPF, full address, phone, email, internal logs, and stock costs
+      res.status(200).json({
+        success: true,
+        order: {
+          id: orderDoc.id,
+          code: data.code || orderDoc.id,
+          companyId: data.companyId || OFFICIAL_COMPANY_ID,
+          status: data.status,
+          productionStage: data.productionStage || "aguardando_producao",
+          deliveryStatus: data.deliveryStatus || "pendente",
+          deliveryType: data.deliveryType || "delivery",
+          deliveryDate: data.deliveryDate || "",
+          retiradaDate: data.retiradaDate || "",
+          retiradaTime: data.retiradaTime || "",
+          pickupFee: Number(data.pickupFee || 0),
+          pickupHolidayName: data.pickupHolidayName || "",
+          shippingCost: Number(data.shippingCost || 0),
+          discount: Number(data.discount || 0),
+          productsTotal: Number(data.productsTotal ?? data.subtotal ?? 0),
+          subtotal: Number(data.subtotal ?? 0),
+          total: Number(data.total || 0),
+          paymentStatus: data.paymentStatus || "pending",
+          paymentModality: data.paymentModality || "full",
+          hasSignal: Boolean(data.hasSignal),
+          signalValue: Number(data.signalValue || 0),
+          paidAmount: resolveOrderPaidAmount(data),
+          remainingValue: resolveOrderRemainingAmount(data),
+          approvalStatus: data.approvalStatus || "",
+          currentVersion: Number(data.currentVersion || 1),
+          roulettePrize: data.roulettePrize || "",
+          roulettePlayed: Boolean(data.roulettePlayed),
+          giftInfo: data.giftInfo || "",
+          items: Array.isArray(data.items)
+            ? data.items.map((it: any) => ({
+                id: it.id || it.productId,
+                productId: it.productId || it.id,
+                product_name: it.product_name || "Produto",
+                quantity: Number(it.quantity || 1),
+                current_price: Number(it.current_price ?? it.retail_price ?? 0),
+                retail_price: Number(it.retail_price ?? it.current_price ?? 0),
+                baseUnitPrice: it.baseUnitPrice,
+                addonsTotal: it.addonsTotal,
+                selectedVariation: it.selectedVariation || "",
+                selectedAddons: Array.isArray(it.selectedAddons) ? it.selectedAddons : [],
+                personalizationList: Array.isArray(it.personalizationList) ? it.personalizationList : [],
+                image: it.image || "",
+              }))
+            : [],
+          createdAt: data.createdAt || null,
+          updatedAt: data.updatedAt || null,
+        },
+      });
     } catch (error: any) {
       console.error("[orderController.getOrder] Error:", error);
       res.status(500).json({ success: false, error: "Erro ao buscar pedido." });
@@ -320,18 +403,43 @@ export const orderController = {
 
   /**
    * POST /api/orders/:id/version
-   * Adds a version to order history.
+   * Adds a validated artwork/adjustment version entry to order history.
    */
   addVersion: async (req: Request, res: Response): Promise<void> => {
     try {
-      const id = req.params.id as string;
-      const { versionData } = req.body;
-      
-      await dbAdmin.collection("orders").doc(id).collection("versions").add({
-        ...versionData,
-        createdAt: new Date()
+      const id = String(req.params.id || "").trim();
+      const { versionData } = req.body || {};
+
+      if (!id || id.length > 128 || !versionData || typeof versionData !== "object") {
+        res.status(400).json({ success: false, error: "Dados de versão inválidos." });
+        return;
+      }
+
+      const comment = typeof versionData.comment === "string" ? versionData.comment.trim() : "";
+      if (comment.length > 2000) {
+        res.status(400).json({ success: false, error: "Comentário excede o limite de 2000 caracteres." });
+        return;
+      }
+
+      const orderRef = dbAdmin.collection("orders").doc(id);
+      const orderSnap = await orderRef.get();
+      if (!orderSnap.exists) {
+        res.status(404).json({ success: false, error: "Pedido não encontrado." });
+        return;
+      }
+
+      const versionNumber = Number.isFinite(Number(versionData.version))
+        ? Math.max(1, Math.floor(Number(versionData.version)))
+        : 1;
+
+      await orderRef.collection("versions").add({
+        orderId: id,
+        version: versionNumber,
+        comment,
+        author: versionData.author === "admin" ? "admin" : "customer",
+        createdAt: new Date(),
       });
-      
+
       res.status(200).json({ success: true, message: "Versão adicionada." });
     } catch (error: any) {
       console.error("[orderController.addVersion] Error:", error);

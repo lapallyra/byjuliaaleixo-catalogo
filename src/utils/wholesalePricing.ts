@@ -416,3 +416,86 @@ export function buildCartPersonalizationListKey(rawList: unknown): string {
   if (list.length === 0) return "";
   return list.join("\u241F");
 }
+
+export interface ProductCardPricingSummary {
+  saleMode: ProductSaleMode;
+  hasWholesale: boolean;
+  isWholesaleOnly: boolean;
+  displayPrice: number;
+  originalPrice: number;
+  minQtyForBestPrice: number;
+  isStartingFromPrice: boolean;
+  wholesaleBadgeLabel: string | null;
+  minPurchaseQty: number;
+}
+
+/**
+ * Computes canonical pricing display info for storefront product cards.
+ * - Progressive wholesale products show "A partir de R$ ..." using the lowest tier unit price
+ *   and the exact quantity required to obtain it.
+ * - Standard retail products show their unit retail price.
+ */
+export function getProductCardPricingSummary(
+  product?: Partial<Product> | null
+): ProductCardPricingSummary {
+  const saleMode = resolveProductSaleMode(product);
+  const hasWholesale = isWholesaleEnabledForProduct(product);
+  const isWholesaleOnly = isWholesaleOnlyProduct(product);
+  const minPurchaseQty = getProductMinPurchaseQty(product);
+  const retailBase = roundCurrency(
+    Math.max(0, asNumber(product?.retail_price ?? product?.current_price ?? product?.price, 0))
+  );
+  const originalPrice = roundCurrency(Math.max(0, asNumber(product?.original_price, 0)));
+
+  if (hasWholesale) {
+    const tiers = getEffectiveWholesaleTiers(product).filter((t) => t.unitPrice > 0);
+    if (tiers.length > 0) {
+      const lowestTier = tiers.reduce((best, curr) => {
+        if (curr.unitPrice < best.unitPrice) return curr;
+        if (curr.unitPrice === best.unitPrice && curr.minQty < best.minQty) return curr;
+        return best;
+      }, tiers[0]);
+
+      const shouldShowStartingFrom =
+        tiers.length > 1 ||
+        lowestTier.minQty > 1 ||
+        (saleMode === "ambos" && retailBase > lowestTier.unitPrice);
+
+      return {
+        saleMode,
+        hasWholesale: true,
+        isWholesaleOnly,
+        displayPrice: roundCurrency(lowestTier.unitPrice),
+        originalPrice: saleMode === "ambos" && retailBase > lowestTier.unitPrice ? retailBase : originalPrice,
+        minQtyForBestPrice: lowestTier.minQty,
+        isStartingFromPrice: shouldShowStartingFrom,
+        wholesaleBadgeLabel: isWholesaleOnly ? "Atacado" : "Varejo & Atacado",
+        minPurchaseQty,
+      };
+    }
+
+    return {
+      saleMode,
+      hasWholesale: true,
+      isWholesaleOnly,
+      displayPrice: retailBase,
+      originalPrice,
+      minQtyForBestPrice: minPurchaseQty,
+      isStartingFromPrice: false,
+      wholesaleBadgeLabel: isWholesaleOnly ? "Atacado" : "Varejo & Atacado",
+      minPurchaseQty,
+    };
+  }
+
+  return {
+    saleMode: "varejo",
+    hasWholesale: false,
+    isWholesaleOnly: false,
+    displayPrice: retailBase,
+    originalPrice,
+    minQtyForBestPrice: 1,
+    isStartingFromPrice: false,
+    wholesaleBadgeLabel: null,
+    minPurchaseQty: 1,
+  };
+}

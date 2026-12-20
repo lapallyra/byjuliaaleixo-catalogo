@@ -223,7 +223,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 
   // Real-time Checklist subscription (exact existing Firestore integration)
   useEffect(() => {
-    if (!auth.currentUser) return;
+    if (!user) return;
     const q = query(collection(db, "checklist"), limit(100));
     const unsub = onSnapshot(
       q,
@@ -239,7 +239,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       }
     );
     return () => unsub();
-  }, []);
+  }, [user]);
 
   const activeOrders = useMemo(() => {
     return filteredOrders

@@ -476,6 +476,23 @@ export function getUnmigratedLegacyProducts(
   });
 }
 
+/**
+ * Checks whether a product is visible and belongs only to active managed taxonomy levels.
+ * Unmigrated legacy products (no Firestore taxonomy ID match) remain visible until migrated.
+ */
+export function isProductActiveInTaxonomy(
+  product: Partial<Product> | null | undefined,
+  taxonomy: ProductTaxonomy = EMPTY_PRODUCT_TAXONOMY
+): boolean {
+  if (!product || product.isVisible === false) return false;
+  const resolved = resolveProductClassification(product, taxonomy);
+  return (
+    resolved.isCategoryActive &&
+    resolved.isSubcategoryActive &&
+    resolved.isTypeActive
+  );
+}
+
 export interface DeleteGuardResult {
   allowed: boolean;
   reason?: string;

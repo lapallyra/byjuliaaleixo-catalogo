@@ -29,7 +29,7 @@ import {
   preloadAdminData,
   hydrateAllSettingsCache,
 } from "../services/firebaseService";
-import { startProductProduction } from "../services/productionService";
+import { startProductionAPI } from "../services/productionService";
 import {
   ArrowLeft,
   LayoutDashboard,
@@ -120,7 +120,14 @@ import { ErrorBoundary } from "./ErrorBoundary";
 import { ImageWithFallback } from "./ImageWithFallback";
 import { appToast } from "./AppDialogProvider";
 import { eventBus } from "../services/eventBus";
-import { markOrderAsAutoPrinted, shouldAutoPrintOrder } from "../utils/thermalPrint";
+import {
+  findRecoverablePrintOrders,
+  loadPendingPrintQueue,
+  markOrderAsAutoPrinted,
+  savePendingPrintQueue,
+  shouldAutoPrintOrder,
+  type PendingPrintJob,
+} from "../utils/thermalPrint";
 
 type TabType =
   | "dashboard"
@@ -288,35 +295,71 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
   const [expandedGroup, setExpandedGroup] = useState<string | null>(() => {
     return localStorage.getItem("admin_sidebar_expanded") || "Operação";
   });
-  const [printQueue, setPrintQueue] = useState<Array<{ order: Order; autoPrint: boolean }>>([]);
+  const [printQueue, setPrintQueue] = useState<PendingPrintJob[]>(() => loadPendingPrintQueue());
   const currentPrintJob = printQueue[0] || null;
 
+  useEffect(() => {
+    savePendingPrintQueue(printQueue);
+  }, [printQueue]);
+
   const enqueuePrintJob = React.useCallback((order: Order, shouldAutoPrint: boolean) => {
-    if (!order) return;
-    if (shouldAutoPrint) {
-      markOrderAsAutoPrinted(order);
-      appToast(`Imprimindo cupom 58mm do pedido #${order.code || order.id}...`, "info");
+    try {
+      if (!order) return;
+      const targetKey = String(order.id || order.code || "").trim().toUpperCase();
+      setPrintQueue((prev) => {
+        if (
+          targetKey &&
+          prev.some(
+            (job) =>
+              String(job.order.id || job.order.code || "").trim().toUpperCase() === targetKey
+          )
+        ) {
+          return prev;
+        }
+        if (shouldAutoPrint) {
+          appToast(
+            `Abrindo resumo 58mm do pedido #${order.code || order.id} para impressão...`,
+            "info"
+          );
+        }
+        return [...prev, { order, autoPrint: shouldAutoPrint }];
+      });
+    } catch (err) {
+      console.error("[PrintStation] Falha ao enfileirar impressão:", err);
+      appToast("Pedido salvo, mas não foi possível abrir a fila de impressão automaticamente.", "error");
     }
-    setPrintQueue((prev) => {
-      const targetKey = order.id || order.code;
-      if (targetKey && prev.some((job) => (job.order.id || job.order.code) === targetKey && job.autoPrint === shouldAutoPrint)) {
-        return prev;
-      }
-      return [...prev, { order, autoPrint: shouldAutoPrint }];
-    });
   }, []);
 
   useEffect(() => {
     if (!isAdmin) return;
     const unsubOrderCreated = eventBus.on("ORDER_CREATED", ({ order }) => {
-      if (shouldAutoPrintOrder(order, "listener")) {
-        enqueuePrintJob(order, true);
+      try {
+        if (shouldAutoPrintOrder(order, "listener")) {
+          enqueuePrintJob(order, true);
+        }
+      } catch (err) {
+        console.error("[PrintStation] Falha no listener ORDER_CREATED:", err);
       }
     });
     return () => {
       unsubOrderCreated();
     };
   }, [isAdmin, firebaseUser, enqueuePrintJob]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    const recoverPending = () => {
+      try {
+        const recoverable = findRecoverablePrintOrders(sales);
+        recoverable.forEach((order) => enqueuePrintJob(order, true));
+      } catch (err) {
+        console.error("[PrintStation] Falha ao recuperar fila de impressão:", err);
+      }
+    };
+    recoverPending();
+    window.addEventListener("online", recoverPending);
+    return () => window.removeEventListener("online", recoverPending);
+  }, [isAdmin, sales, enqueuePrintJob]);
   
   // Shortcuts
   useEffect(() => {
@@ -1035,6 +1078,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                       order={currentPrintJob.order}
                       autoPrint={currentPrintJob.autoPrint}
                       onClose={() => {
+                        if (currentPrintJob.autoPrint) {
+                          markOrderAsAutoPrinted(currentPrintJob.order);
+                        }
                         setPrintQueue((prev) => prev.slice(1));
                       }}
                     />
@@ -1065,16 +1111,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                           }
                           return;
                         }
-                        if (status === 'production') {
-                           const order = sales.find(o => o.id === id);
-                           if (order && user) {
-                               for (const item of order.items) {
-                                   const product = products.find(p => p.id === item.productId || p.id === item.id);
-                                   if (product) {
-                                       await startProductProduction(id, product, user.uid);
-                                   }
-                               }
-                           }
+                        if (status === 'production' && user) {
+                          try {
+                            await startProductionAPI({
+                              orderId: id,
+                              userId: user.uid,
+                              allowPartialStock: true,
+                            });
+                          } catch (prodErr: any) {
+                            console.warn("[AdminDashboard] Aviso ao iniciar produção:", prodErr);
+                            appToast(
+                              prodErr?.message || "Não foi possível baixar o estoque automaticamente ao iniciar produção.",
+                              "warning"
+                            );
+                          }
                         }
                         await updateOrderStatus(id, status);
                         if (["fully_paid", "paid", "ready", "delivered", "planned_active"].includes(status)) {
@@ -1117,8 +1167,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                               id: payload.orderId,
                               code: payload.order?.code || payload.orderId,
                             } as Order;
-                            if (shouldAutoPrintOrder(createdTestOrder, "admin")) {
-                              enqueuePrintJob(createdTestOrder, true);
+                            try {
+                              if (shouldAutoPrintOrder(createdTestOrder, "admin")) {
+                                enqueuePrintJob(createdTestOrder, true);
+                              }
+                            } catch (printErr) {
+                              console.error("[PrintStation] Erro não bloqueante após salvar pedido teste:", printErr);
                             }
                             return payload.orderId;
                           }
@@ -1133,14 +1187,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                           const orderCode = await saveSale(data);
                           playSuccessSound();
                           if (orderCode) {
-                            const fetchedOrder = await getOrderByCode(orderCode);
-                            const createdOrder = fetchedOrder || ({
-                              ...data,
-                              id: orderCode,
-                              code: orderCode,
-                            } as Order);
-                            if (shouldAutoPrintOrder(createdOrder, "admin")) {
-                              enqueuePrintJob(createdOrder, true);
+                            try {
+                              const fetchedOrder = await getOrderByCode(orderCode).catch(() => null);
+                              const createdOrder = fetchedOrder || ({
+                                ...data,
+                                id: orderCode,
+                                code: orderCode,
+                              } as Order);
+                              if (shouldAutoPrintOrder(createdOrder, "admin")) {
+                                enqueuePrintJob(createdOrder, true);
+                              }
+                            } catch (printErr) {
+                              console.error("[PrintStation] Erro não bloqueante após salvar pedido:", printErr);
                             }
                           }
                           return orderCode;
@@ -1222,8 +1280,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                             id: payload.orderId,
                             code: payload.order?.code || payload.orderId,
                           } as Order;
-                          if (shouldAutoPrintOrder(createdTestOrder, "admin")) {
-                            enqueuePrintJob(createdTestOrder, true);
+                          try {
+                            if (shouldAutoPrintOrder(createdTestOrder, "admin")) {
+                              enqueuePrintJob(createdTestOrder, true);
+                            }
+                          } catch (printErr) {
+                            console.error("[PrintStation] Erro não bloqueante após salvar pedido teste:", printErr);
                           }
                           handleSetTab("orders");
                           return payload.orderId;
@@ -1231,14 +1293,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                         const orderCode = await saveSale(data);
                         playSuccessSound();
                         if (orderCode) {
-                          const fetchedOrder = await getOrderByCode(orderCode);
-                          const createdOrder = fetchedOrder || ({
-                            ...data,
-                            id: orderCode,
-                            code: orderCode,
-                          } as Order);
-                          if (shouldAutoPrintOrder(createdOrder, "admin")) {
-                            enqueuePrintJob(createdOrder, true);
+                          try {
+                            const fetchedOrder = await getOrderByCode(orderCode).catch(() => null);
+                            const createdOrder = fetchedOrder || ({
+                              ...data,
+                              id: orderCode,
+                              code: orderCode,
+                            } as Order);
+                            if (shouldAutoPrintOrder(createdOrder, "admin")) {
+                              enqueuePrintJob(createdOrder, true);
+                            }
+                          } catch (printErr) {
+                            console.error("[PrintStation] Erro não bloqueante após salvar pedido:", printErr);
                           }
                         }
                         handleSetTab("orders");
