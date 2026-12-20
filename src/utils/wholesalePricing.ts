@@ -56,11 +56,35 @@ export function normalizeWholesaleTiers(
     const rawMax = hasMax ? Math.floor(asNumber(entry.maxQty, 0)) : null;
     const maxQty = rawMax !== null && rawMax > 0 ? rawMax : null;
     const unitPrice = roundCurrency(Math.max(0, asNumber(entry.unitPrice, 0)));
+    const hasProductionDaysField = Object.prototype.hasOwnProperty.call(
+      entry,
+      "productionDays"
+    );
+    let normalizedProductionDays: number | null | undefined = undefined;
+    if (hasProductionDaysField) {
+      if (
+        entry.productionDays === null ||
+        entry.productionDays === "" ||
+        entry.productionDays === undefined
+      ) {
+        normalizedProductionDays = null;
+      } else {
+        const parsedDays = Number(entry.productionDays);
+        if (Number.isFinite(parsedDays) && parsedDays >= 0) {
+          normalizedProductionDays = Math.floor(parsedDays);
+        } else {
+          normalizedProductionDays = null;
+        }
+      }
+    }
     cleaned.push({
       ...(typeof entry.id === "string" && entry.id.trim() ? { id: entry.id.trim() } : {}),
       minQty,
       maxQty,
       unitPrice,
+      ...(normalizedProductionDays !== undefined
+        ? { productionDays: normalizedProductionDays }
+        : {}),
     });
   }
   return cleaned.sort((a, b) => a.minQty - b.minQty);
@@ -94,10 +118,15 @@ export function getEffectiveWholesaleTiers(
  */
 export function validateWholesaleTiers(
   tiers: WholesalePriceTier[],
-  saleMode: ProductSaleMode
+  saleMode: ProductSaleMode,
+  options?: { minLeadDays?: number }
 ): { isValid: boolean; errors: string[] } {
   if (saleMode === "varejo") return { isValid: true, errors: [] };
   const errors: string[] = [];
+  const minLeadDays =
+    typeof options?.minLeadDays === "number" && Number.isFinite(options.minLeadDays)
+      ? Math.max(0, Math.floor(options.minLeadDays))
+      : 0;
 
   if (tiers.length === 0) {
     return { isValid: true, errors: [] };
@@ -120,6 +149,20 @@ export function validateWholesaleTiers(
     }
     if (!Number.isFinite(t.unitPrice) || t.unitPrice < 0) {
       errors.push(`${rowLabel}: o preço unitário não pode ser negativo.`);
+    }
+    if (
+      t.productionDays !== undefined &&
+      t.productionDays !== null &&
+      String(t.productionDays).trim() !== ""
+    ) {
+      const daysVal = Number(t.productionDays);
+      if (!Number.isFinite(daysVal) || !Number.isInteger(daysVal) || daysVal < 0) {
+        errors.push(`${rowLabel}: informe um número inteiro de dias úteis válido.`);
+      } else if (daysVal < minLeadDays) {
+        errors.push(
+          `${rowLabel}: para produtos fabricados ou personalizados, o prazo mínimo de produção é de ${minLeadDays} dias úteis.`
+        );
+      }
     }
 
     if (i > 0) {
@@ -180,6 +223,7 @@ export interface ResolvedUnitPriceResult {
   minPurchaseQty: number;
   meetsMinimum: boolean;
   nextTier: WholesalePriceTier | null;
+  productionDays: number | null;
 }
 
 /**
@@ -198,6 +242,14 @@ export function resolveProductUnitPriceForQty(
   const minPurchaseQty = getProductMinPurchaseQty(product);
   const meetsMinimum = qty >= minPurchaseQty;
 
+  const extractTierDays = (tier?: WholesalePriceTier | null): number | null => {
+    if (!tier || tier.productionDays === null || tier.productionDays === undefined) {
+      return null;
+    }
+    const d = Number(tier.productionDays);
+    return Number.isFinite(d) && d >= 0 ? Math.floor(d) : null;
+  };
+
   if (!product || saleMode === "varejo") {
     return {
       unitPrice: retailBase,
@@ -208,6 +260,7 @@ export function resolveProductUnitPriceForQty(
       minPurchaseQty: 1,
       meetsMinimum: true,
       nextTier: null,
+      productionDays: null,
     };
   }
 
@@ -230,6 +283,7 @@ export function resolveProductUnitPriceForQty(
       minPurchaseQty,
       meetsMinimum,
       nextTier,
+      productionDays: extractTierDays(matchingTier),
     };
   }
 
@@ -261,6 +315,7 @@ export function resolveProductUnitPriceForQty(
       minPurchaseQty,
       meetsMinimum,
       nextTier,
+      productionDays: extractTierDays(fallbackTier),
     };
   }
 
@@ -276,6 +331,7 @@ export function resolveProductUnitPriceForQty(
       minPurchaseQty,
       meetsMinimum,
       nextTier: null,
+      productionDays: extractTierDays(highestTier),
     };
   }
 
@@ -288,6 +344,7 @@ export function resolveProductUnitPriceForQty(
     minPurchaseQty: 1,
     meetsMinimum: true,
     nextTier,
+    productionDays: null,
   };
 }
 

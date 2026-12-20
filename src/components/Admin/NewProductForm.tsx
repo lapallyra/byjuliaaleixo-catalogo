@@ -38,8 +38,8 @@ import {
 } from "../../types";
 import {
   MIN_FABRICATED_LEAD_TIME_DAYS,
-  formatLeadTimeTierRangeLabel,
   getMinLeadTimeDaysForProduct,
+  matchLegacyLeadTimeDaysForWholesaleTier,
   normalizeProductionLeadTimeTiers,
   validateProductionLeadTimeTiers,
 } from "../../utils/productionLeadTime";
@@ -95,7 +95,6 @@ import {
 } from "../../utils/productPricing";
 import {
   calculateWholesaleTierEconomics,
-  formatWholesaleTierLabel,
   getEffectiveWholesaleTiers,
   normalizeWholesaleTiers,
   resolveProductSaleMode,
@@ -204,6 +203,11 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
     wholesaleTiers: getEffectiveWholesaleTiers(editingProduct).map((t, idx) => ({
       ...t,
       id: t.id || `tier-${Date.now()}-${idx}`,
+      productionDays: matchLegacyLeadTimeDaysForWholesaleTier(
+        t,
+        editingProduct?.productionLeadTimeTiers,
+        editingProduct?.productionTime
+      ),
     })) as WholesalePriceTier[],
     wholesalePersonalizationEnabled: Boolean(editingProduct?.wholesalePersonalizationEnabled),
     wholesalePersonalizationRequired: Boolean(editingProduct?.wholesalePersonalizationRequired),
@@ -220,34 +224,76 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
     isVisible: editingProduct?.isVisible ?? true,
     tags: asStringArray(editingProduct?.tags).join(", "),
     productionTime: Math.max(0, asNumber(editingProduct?.productionTime, 0)),
-    productionLeadTimeTiers: (() => {
-      if (Array.isArray(editingProduct?.productionLeadTimeTiers)) {
-        return editingProduct.productionLeadTimeTiers.map((t, idx) => ({
-          id: t.id || `lt-${Date.now()}-${idx}`,
-          maxQuantity:
+    retailLeadTimeTiers: (() => {
+      const initialMode = resolveProductSaleMode(editingProduct);
+      const effectiveWholesale = getEffectiveWholesaleTiers(editingProduct);
+      const firstWholesaleMin =
+        effectiveWholesale.length > 0 ? effectiveWholesale[0].minQty : Infinity;
+
+      const toRangedRows = (
+        rawArr: ProductionLeadTimeTier[]
+      ): { id: string; minQty: number; maxQty: number | null; days: number | null }[] => {
+        const normalized = normalizeProductionLeadTimeTiers(rawArr);
+        let prevMax = 0;
+        return normalized.map((t, idx) => {
+          const maxQty =
             t.maxQuantity === null || t.maxQuantity === undefined
               ? null
-              : Math.max(1, Math.floor(asNumber(t.maxQuantity, 1))),
-          days: Math.max(0, Math.floor(asNumber(t.days, 0))),
-        })) as ProductionLeadTimeTier[];
+              : Math.max(1, Math.floor(asNumber(t.maxQuantity, 1)));
+          const inferredMin =
+            typeof t.minQty === "number" && Number.isFinite(t.minQty) && t.minQty >= 1
+              ? Math.floor(t.minQty)
+              : idx === 0
+              ? 1
+              : prevMax + 1;
+          if (maxQty !== null) prevMax = maxQty;
+          return {
+            id: t.id || `rlt-${Date.now()}-${idx}`,
+            minQty: inferredMin,
+            maxQty,
+            days: Math.max(0, Math.floor(asNumber(t.days, 0))),
+          };
+        });
+      };
+
+      if (Array.isArray(editingProduct?.productionLeadTimeTiers)) {
+        const ranged = toRangedRows(editingProduct.productionLeadTimeTiers);
+        if (initialMode === "varejo") {
+          return ranged;
+        }
+        if (initialMode === "ambos" && firstWholesaleMin > 1) {
+          // Preserve pre-wholesale retail lead time tiers (e.g. 1..9 un.) inside the unified table
+          return ranged.filter(
+            (row) => row.maxQty !== null && row.maxQty < firstWholesaleMin
+          );
+        }
+        return [];
       }
+
       const legacy = asNumber(editingProduct?.productionTime, 0);
-      if (editingProduct?.id && legacy > 0) {
+      if (editingProduct?.id && legacy > 0 && initialMode === "varejo") {
         return [
           {
-            id: `lt-legacy-${Date.now()}`,
-            maxQuantity: null,
+            id: `rlt-legacy-${Date.now()}`,
+            minQty: 1,
+            maxQty: null,
             days: Math.max(getMinLeadTimeDaysForProduct(editingProduct), Math.floor(legacy)),
           },
-        ] as ProductionLeadTimeTier[];
+        ];
       }
-      return [
-        {
-          id: `lt-init-${Date.now()}`,
-          maxQuantity: 1,
-          days: MIN_FABRICATED_LEAD_TIME_DAYS,
-        },
-      ] as ProductionLeadTimeTier[];
+
+      if (!editingProduct?.id) {
+        return [
+          {
+            id: `rlt-init-${Date.now()}`,
+            minQty: 1,
+            maxQty: 1,
+            days: MIN_FABRICATED_LEAD_TIME_DAYS,
+          },
+        ];
+      }
+
+      return [];
     })(),
     weight: Math.max(0, asNumber(editingProduct?.weight, 0)),
     dimensions: {
@@ -618,18 +664,74 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
       nextErrors.targetMargin = "A margem de lucro deve estar entre 0% e 99,99%.";
     }
 
-    // Validate wholesale progressive tiers (no overlapping intervals)
+    const productLeadTimeContext = {
+      type: formData.type,
+      personalizationSettings: editingProduct?.personalizationSettings,
+      wholesalePersonalizationEnabled:
+        formData.saleMode === "atacado" || formData.saleMode === "ambos"
+          ? formData.wholesalePersonalizationEnabled
+          : false,
+    };
+    const minLeadDays = getMinLeadTimeDaysForProduct(productLeadTimeContext);
+
+    // Validate unified table (wholesale progressive tiers + lead times, or retail lead time tiers)
     if (formData.saleMode === "atacado" || formData.saleMode === "ambos") {
       if (formData.wholesaleMinQty < 1) {
         nextErrors.wholesaleTiers = "A quantidade mínima de atacado deve ser pelo menos 1.";
       } else {
         const tierValidation = validateWholesaleTiers(
           formData.wholesaleTiers,
-          formData.saleMode
+          formData.saleMode,
+          { minLeadDays }
         );
         if (!tierValidation.isValid) {
           nextErrors.wholesaleTiers = tierValidation.errors[0];
+        } else if (formData.saleMode === "ambos" && formData.retailLeadTimeTiers.length > 0) {
+          const retailCheck = validateProductionLeadTimeTiers(
+            formData.retailLeadTimeTiers.map((r) => ({
+              id: r.id,
+              minQty: r.minQty,
+              maxQuantity: r.maxQty,
+              days: r.days,
+            })),
+            productLeadTimeContext
+          );
+          if (!retailCheck.valid && retailCheck.error) {
+            nextErrors.wholesaleTiers = retailCheck.error;
+          } else {
+            // Ensure retail rows do not overlap wholesale rows
+            const combinedRanges = [
+              ...formData.retailLeadTimeTiers.map((r) => ({
+                min: r.minQty,
+                max: r.maxQty === null ? Infinity : r.maxQty,
+              })),
+              ...formData.wholesaleTiers.map((w) => ({
+                min: w.minQty,
+                max: w.maxQty === null || w.maxQty === undefined ? Infinity : w.maxQty,
+              })),
+            ].sort((a, b) => a.min - b.min);
+            for (let i = 1; i < combinedRanges.length; i++) {
+              if (combinedRanges[i].min <= combinedRanges[i - 1].max) {
+                nextErrors.wholesaleTiers =
+                  "Conflito entre faixas de varejo e atacado: ajuste as quantidades para evitar sobreposição.";
+                break;
+              }
+            }
+          }
         }
+      }
+    } else {
+      const retailCheck = validateProductionLeadTimeTiers(
+        formData.retailLeadTimeTiers.map((r) => ({
+          id: r.id,
+          minQty: r.minQty,
+          maxQuantity: r.maxQty,
+          days: r.days,
+        })),
+        productLeadTimeContext
+      );
+      if (!retailCheck.valid && retailCheck.error) {
+        nextErrors.wholesaleTiers = retailCheck.error;
       }
     }
 
@@ -644,22 +746,6 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
         nextErrors.insumos = `Informe uma quantidade maior que zero em todos os itens da composição.`;
         break;
       }
-    }
-
-    // Validate production lead time tiers
-    const leadTimeCheck = validateProductionLeadTimeTiers(
-      formData.productionLeadTimeTiers,
-      {
-        type: formData.type,
-        personalizationSettings: editingProduct?.personalizationSettings,
-        wholesalePersonalizationEnabled:
-          formData.saleMode === "atacado" || formData.saleMode === "ambos"
-            ? formData.wholesalePersonalizationEnabled
-            : false,
-      }
-    );
-    if (!leadTimeCheck.valid && leadTimeCheck.error) {
-      nextErrors.productionLeadTimeTiers = leadTimeCheck.error;
     }
 
     if (Object.keys(nextErrors).length > 0) {
@@ -759,9 +845,43 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
         isVisible: formData.isVisible,
         tags: parsedTags,
         ...(() => {
-          const normalizedLeadTiers = normalizeProductionLeadTimeTiers(
-            formData.productionLeadTimeTiers
-          );
+          const syncedRawLeadTiers: ProductionLeadTimeTier[] = [];
+          if (formData.saleMode === "varejo") {
+            for (const row of formData.retailLeadTimeTiers) {
+              if (row.days === null || row.days === undefined) continue;
+              syncedRawLeadTiers.push({
+                id: row.id,
+                minQty: row.minQty,
+                maxQuantity: row.maxQty,
+                days: row.days,
+              });
+            }
+          } else {
+            if (formData.saleMode === "ambos") {
+              for (const row of formData.retailLeadTimeTiers) {
+                if (row.days === null || row.days === undefined) continue;
+                syncedRawLeadTiers.push({
+                  id: row.id,
+                  minQty: row.minQty,
+                  maxQuantity: row.maxQty,
+                  days: row.days,
+                });
+              }
+            }
+            for (const tier of normalizedTiers) {
+              if (tier.productionDays === null || tier.productionDays === undefined) {
+                continue;
+              }
+              syncedRawLeadTiers.push({
+                ...(tier.id ? { id: tier.id } : {}),
+                minQty: tier.minQty,
+                maxQuantity: tier.maxQty ?? null,
+                days: tier.productionDays,
+              });
+            }
+          }
+
+          const normalizedLeadTiers = normalizeProductionLeadTimeTiers(syncedRawLeadTiers);
           const legacyFallbackDays =
             normalizedLeadTiers.length > 0 ? normalizedLeadTiers[0].days : 0;
           return {
@@ -1524,226 +1644,532 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
               </div>
             </div>
 
-            {(formData.saleMode === "atacado" || formData.saleMode === "ambos") && (
-              <div className="space-y-4 rounded-[14px] border border-slate-200/85 bg-slate-50/45 p-4">
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5 items-end">
-                  <div className="sm:col-span-4 lg:col-span-3">
-                    <label htmlFor="product-wholesale-min-qty" className="admin-form-label">
-                      Quantidade mínima de compra
-                    </label>
-                    <input
-                      id="product-wholesale-min-qty"
-                      type="number"
-                      min="1"
-                      step="1"
-                      value={formData.wholesaleMinQty}
-                      onChange={(e) => {
-                        clearError("wholesaleTiers");
-                        setFormData((prev) => ({
-                          ...prev,
-                          wholesaleMinQty: Math.max(1, Math.floor(Number(e.target.value) || 1)),
-                        }));
-                      }}
-                      className="admin-form-input tabular-nums"
-                    />
-                  </div>
-                  <div className="sm:col-span-8 lg:col-span-9 flex flex-wrap items-center justify-between gap-2 pb-1">
-                    <p className="text-[12px] text-[#64748B]">
-                      {formData.saleMode === "atacado"
-                        ? "Na loja e no Checkout, compras abaixo desta quantidade serão bloqueadas."
-                        : "Abaixo da primeira faixa de atacado, será aplicado o preço de varejo."}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        clearError("wholesaleTiers");
-                        setFormData((prev) => {
-                          const last = prev.wholesaleTiers[prev.wholesaleTiers.length - 1];
-                          const nextMin = last
-                            ? (last.maxQty ? Number(last.maxQty) + 1 : Number(last.minQty) + 10)
-                            : Math.max(1, prev.wholesaleMinQty || 1);
-                          return {
-                            ...prev,
-                            wholesaleTiers: [
-                              ...prev.wholesaleTiers,
-                              {
-                                id: `tier-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                                minQty: nextMin,
-                                maxQty: null,
-                                unitPrice: pricing.salePrice || 0,
-                              },
-                            ],
-                          };
-                        });
-                      }}
-                      className="admin-btn-secondary h-[36px] px-3.5 rounded-[10px] text-[12.5px] font-semibold text-[#0F2C59] inline-flex items-center gap-1.5 cursor-pointer"
+            {(() => {
+              const isWholesaleMode =
+                formData.saleMode === "atacado" || formData.saleMode === "ambos";
+              const minLeadDays = getMinLeadTimeDaysForProduct({
+                type: formData.type,
+                personalizationSettings: editingProduct?.personalizationSettings,
+                wholesalePersonalizationEnabled: isWholesaleMode
+                  ? formData.wholesalePersonalizationEnabled
+                  : false,
+              });
+              const firstWholesaleMin =
+                formData.wholesaleTiers.length > 0
+                  ? Math.min(...formData.wholesaleTiers.map((t) => Number(t.minQty) || 1))
+                  : Infinity;
+              const showAddRetailRangeBtn =
+                formData.saleMode === "ambos" &&
+                firstWholesaleMin > 1 &&
+                firstWholesaleMin < Infinity &&
+                !formData.retailLeadTimeTiers.some((r) => r.minQty === 1);
+
+              const handleAddRow = () => {
+                clearError("wholesaleTiers");
+                if (isWholesaleMode) {
+                  setFormData((prev) => {
+                    const last = prev.wholesaleTiers[prev.wholesaleTiers.length - 1];
+                    const nextMin = last
+                      ? last.maxQty
+                        ? Number(last.maxQty) + 1
+                        : Number(last.minQty) + 10
+                      : Math.max(1, prev.wholesaleMinQty || 1);
+                    const nextDays =
+                      last && typeof last.productionDays === "number"
+                        ? Math.max(minLeadDays, last.productionDays)
+                        : minLeadDays;
+                    return {
+                      ...prev,
+                      wholesaleTiers: [
+                        ...prev.wholesaleTiers,
+                        {
+                          id: `tier-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                          minQty: nextMin,
+                          maxQty: null,
+                          unitPrice: pricing.salePrice || 0,
+                          productionDays: nextDays,
+                        },
+                      ],
+                    };
+                  });
+                } else {
+                  setFormData((prev) => {
+                    const last =
+                      prev.retailLeadTimeTiers[prev.retailLeadTimeTiers.length - 1];
+                    const nextMin = last
+                      ? last.maxQty !== null
+                        ? Number(last.maxQty) + 1
+                        : Number(last.minQty) + 10
+                      : 1;
+                    const nextDays =
+                      last && typeof last.days === "number"
+                        ? Math.max(minLeadDays, last.days)
+                        : minLeadDays;
+                    return {
+                      ...prev,
+                      retailLeadTimeTiers: [
+                        ...prev.retailLeadTimeTiers,
+                        {
+                          id: `rlt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                          minQty: nextMin,
+                          maxQty: null,
+                          days: nextDays,
+                        },
+                      ],
+                    };
+                  });
+                }
+              };
+
+              const handleAddPreWholesaleRetailRow = () => {
+                clearError("wholesaleTiers");
+                setFormData((prev) => ({
+                  ...prev,
+                  retailLeadTimeTiers: [
+                    ...prev.retailLeadTimeTiers,
+                    {
+                      id: `rlt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                      minQty: 1,
+                      maxQty: Math.max(1, firstWholesaleMin - 1),
+                      days: minLeadDays,
+                    },
+                  ].sort((a, b) => a.minQty - b.minQty),
+                }));
+              };
+
+              const visibleRetailRows =
+                formData.saleMode === "varejo" || formData.saleMode === "ambos"
+                  ? formData.retailLeadTimeTiers
+                  : [];
+              const visibleWholesaleRows = isWholesaleMode
+                ? formData.wholesaleTiers
+                : [];
+              const totalRows = visibleRetailRows.length + visibleWholesaleRows.length;
+
+              return (
+                <div className="space-y-4 rounded-[14px] border border-slate-200/85 bg-slate-50/45 p-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5 items-end">
+                    {isWholesaleMode && (
+                      <div className="sm:col-span-4 lg:col-span-3">
+                        <label
+                          htmlFor="product-wholesale-min-qty"
+                          className="admin-form-label"
+                        >
+                          Quantidade mínima de compra
+                        </label>
+                        <input
+                          id="product-wholesale-min-qty"
+                          type="number"
+                          min="1"
+                          step="1"
+                          value={formData.wholesaleMinQty}
+                          onChange={(e) => {
+                            clearError("wholesaleTiers");
+                            setFormData((prev) => ({
+                              ...prev,
+                              wholesaleMinQty: Math.max(
+                                1,
+                                Math.floor(Number(e.target.value) || 1)
+                              ),
+                            }));
+                          }}
+                          className="admin-form-input tabular-nums"
+                        />
+                      </div>
+                    )}
+                    <div
+                      className={`${
+                        isWholesaleMode
+                          ? "sm:col-span-8 lg:col-span-9"
+                          : "sm:col-span-12"
+                      } flex flex-wrap items-center justify-between gap-2 pb-1`}
                     >
-                      <Plus size={14} /> Adicionar faixa
-                    </button>
+                      <div className="space-y-0.5">
+                        <p className="text-[12px] text-[#64748B]">
+                          {formData.saleMode === "atacado"
+                            ? "Na loja e no Checkout, compras abaixo desta quantidade serão bloqueadas."
+                            : formData.saleMode === "ambos"
+                            ? "Abaixo da primeira faixa de atacado, será aplicado o preço de varejo."
+                            : "Configure prazos de produção por faixa de quantidade usando o preço unitário de varejo."}
+                        </p>
+                        <p className="text-[11px] text-[#64748B] flex items-center gap-1">
+                          <Clock size={12} className="text-[#A88334] shrink-0" />
+                          <span>
+                            {minLeadDays > 0
+                              ? `Prazo mínimo de ${minLeadDays} dias úteis para produtos fabricados ou personalizados. Deixe em branco para exibir "a confirmar".`
+                              : `Informe o prazo em dias úteis por faixa ou deixe em branco para exibir "a confirmar".`}
+                          </span>
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {showAddRetailRangeBtn && (
+                          <button
+                            type="button"
+                            onClick={handleAddPreWholesaleRetailRow}
+                            className="admin-btn-secondary h-[36px] px-3 rounded-[10px] text-[12px] font-medium text-[#475569] inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Plus size={13} /> Prazo varejo (1 a {firstWholesaleMin - 1} un.)
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleAddRow}
+                          className="admin-btn-secondary h-[36px] px-3.5 rounded-[10px] text-[12.5px] font-semibold text-[#0F2C59] inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Plus size={14} /> Adicionar faixa
+                        </button>
+                      </div>
+                    </div>
                   </div>
-                </div>
 
-                {errors.wholesaleTiers && (
-                  <div
-                    data-field-error="true"
-                    className="rounded-[10px] border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700 font-medium"
-                  >
-                    {errors.wholesaleTiers}
-                  </div>
-                )}
+                  {errors.wholesaleTiers && (
+                    <div
+                      data-field-error="true"
+                      className="rounded-[10px] border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700 font-medium"
+                    >
+                      {errors.wholesaleTiers}
+                    </div>
+                  )}
 
-                {formData.wholesaleTiers.length > 0 ? (
-                  <div className="w-full overflow-x-auto rounded-[12px] border border-slate-200/80 bg-white">
-                    <table className="w-full text-left border-collapse">
-                      <thead>
-                        <tr className="border-b border-slate-200/80 bg-slate-50/70">
-                          <th className="px-3 py-2 text-[11.5px] font-medium text-[#64748B] w-24">
-                            De (un.)
-                          </th>
-                          <th className="px-3 py-2 text-[11.5px] font-medium text-[#64748B] w-28">
-                            Até (un.)
-                          </th>
-                          <th className="px-3 py-2 text-[11.5px] font-medium text-[#64748B] w-36">
-                            Preço/un. (R$)
-                          </th>
-                          <th className="px-3 py-2 text-[11.5px] font-medium text-[#64748B] text-right">
-                            Faixa
-                          </th>
-                          <th className="px-3 py-2 text-[11.5px] font-medium text-[#64748B] text-right">
-                            Custo
-                          </th>
-                          <th className="px-3 py-2 text-[11.5px] font-medium text-[#64748B] text-right">
-                            Lucro/un.
-                          </th>
-                          <th className="px-3 py-2 text-[11.5px] font-medium text-[#64748B] text-right">
-                            Margem
-                          </th>
-                          <th className="px-3 py-2 text-[11.5px] font-medium text-[#64748B] w-12 text-right">
-                            Ação
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {formData.wholesaleTiers.map((tier, idx) => {
-                          const econ = calculateWholesaleTierEconomics(
-                            tier.unitPrice,
-                            pricing.totalCost
-                          );
-                          return (
-                            <tr key={tier.id || idx} className="hover:bg-slate-50/50">
-                              <td className="px-3 py-2">
-                                <input
-                                  type="number"
-                                  min="1"
-                                  step="1"
-                                  value={tier.minQty}
-                                  onChange={(e) => {
-                                    clearError("wholesaleTiers");
-                                    const val = Math.max(1, Math.floor(Number(e.target.value) || 1));
-                                    setFormData((prev) => ({
-                                      ...prev,
-                                      wholesaleTiers: prev.wholesaleTiers.map((t, i) =>
-                                        i === idx ? { ...t, minQty: val } : t
-                                      ),
-                                    }));
-                                  }}
-                                  className="admin-form-input h-[36px] text-center tabular-nums"
-                                />
-                              </td>
-                              <td className="px-3 py-2">
-                                <input
-                                  type="number"
-                                  min="1"
-                                  step="1"
-                                  placeholder="Em diante"
-                                  value={tier.maxQty ?? ""}
-                                  onChange={(e) => {
-                                    clearError("wholesaleTiers");
-                                    const raw = e.target.value.trim();
-                                    const val =
-                                      raw === "" ? null : Math.max(1, Math.floor(Number(raw) || 1));
-                                    setFormData((prev) => ({
-                                      ...prev,
-                                      wholesaleTiers: prev.wholesaleTiers.map((t, i) =>
-                                        i === idx ? { ...t, maxQty: val } : t
-                                      ),
-                                    }));
-                                  }}
-                                  className="admin-form-input h-[36px] text-center tabular-nums"
-                                />
-                              </td>
-                              <td className="px-3 py-2">
-                                <input
-                                  type="number"
-                                  min="0"
-                                  step="0.01"
-                                  value={tier.unitPrice}
-                                  onChange={(e) => {
-                                    clearError("wholesaleTiers");
-                                    const val = Math.max(0, Number(e.target.value) || 0);
-                                    setFormData((prev) => ({
-                                      ...prev,
-                                      wholesaleTiers: prev.wholesaleTiers.map((t, i) =>
-                                        i === idx ? { ...t, unitPrice: val } : t
-                                      ),
-                                    }));
-                                  }}
-                                  className="admin-form-input h-[36px] text-right font-semibold text-[#0F2C59] tabular-nums"
-                                />
-                              </td>
-                              <td className="px-3 py-2 text-right text-[12px] text-[#475569] whitespace-nowrap">
-                                {formatWholesaleTierLabel(tier)}
-                              </td>
-                              <td className="px-3 py-2 text-right text-[12.5px] text-[#64748B] tabular-nums whitespace-nowrap">
-                                {formatCurrency(econ.totalCost)}
-                              </td>
-                              <td
-                                className={`px-3 py-2 text-right text-[12.5px] font-semibold tabular-nums whitespace-nowrap ${
-                                  econ.profit >= 0 ? "text-emerald-600" : "text-rose-600"
-                                }`}
-                              >
-                                {formatCurrency(econ.profit)}
-                              </td>
-                              <td
-                                className={`px-3 py-2 text-right text-[12.5px] font-semibold tabular-nums whitespace-nowrap ${
-                                  econ.marginPercent > 30
-                                    ? "text-emerald-600"
-                                    : econ.marginPercent >= 0
-                                    ? "text-amber-600"
-                                    : "text-rose-600"
-                                }`}
-                              >
-                                {econ.marginPercent.toFixed(1).replace(".", ",")}%
-                              </td>
-                              <td className="px-3 py-2 text-right">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    clearError("wholesaleTiers");
-                                    setFormData((prev) => ({
-                                      ...prev,
-                                      wholesaleTiers: prev.wholesaleTiers.filter((_, i) => i !== idx),
-                                    }));
-                                  }}
-                                  aria-label={`Remover faixa ${idx + 1}`}
-                                  className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-[#64748B] hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                  {totalRows > 0 ? (
+                    <div className="w-full overflow-x-auto rounded-[12px] border border-slate-200/80 bg-white">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="border-b border-slate-200/80 bg-slate-50/70">
+                            <th className="px-3 py-2 text-[11.5px] font-medium text-[#64748B] w-24">
+                              De (un.)
+                            </th>
+                            <th className="px-3 py-2 text-[11.5px] font-medium text-[#64748B] w-28">
+                              Até (un.)
+                            </th>
+                            <th className="px-3 py-2 text-[11.5px] font-medium text-[#64748B] w-32">
+                              Preço/un. (R$)
+                            </th>
+                            <th className="px-3 py-2 text-[11.5px] font-medium text-[#64748B] w-40 whitespace-nowrap">
+                              Prazo de produção (dias úteis)
+                            </th>
+                            <th className="px-3 py-2 text-[11.5px] font-medium text-[#64748B] text-right">
+                              Custo
+                            </th>
+                            <th className="px-3 py-2 text-[11.5px] font-medium text-[#64748B] text-right">
+                              Lucro/un.
+                            </th>
+                            <th className="px-3 py-2 text-[11.5px] font-medium text-[#64748B] text-right">
+                              Margem
+                            </th>
+                            <th className="px-3 py-2 text-[11.5px] font-medium text-[#64748B] w-12 text-right">
+                              Ação
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {visibleRetailRows.map((row, idx) => {
+                            const econ = calculateWholesaleTierEconomics(
+                              pricing.salePrice || 0,
+                              pricing.totalCost
+                            );
+                            return (
+                              <tr key={row.id || `rlt-${idx}`} className="hover:bg-slate-50/50">
+                                <td className="px-3 py-2">
+                                  <input
+                                    type="number"
+                                    min="1"
+                                    step="1"
+                                    value={row.minQty}
+                                    aria-label={`Quantidade inicial da faixa de varejo ${idx + 1}`}
+                                    onChange={(e) => {
+                                      clearError("wholesaleTiers");
+                                      const val = Math.max(
+                                        1,
+                                        Math.floor(Number(e.target.value) || 1)
+                                      );
+                                      setFormData((prev) => ({
+                                        ...prev,
+                                        retailLeadTimeTiers: prev.retailLeadTimeTiers.map(
+                                          (t, i) => (i === idx ? { ...t, minQty: val } : t)
+                                        ),
+                                      }));
+                                    }}
+                                    className="admin-form-input h-[36px] text-center tabular-nums"
+                                  />
+                                </td>
+                                <td className="px-3 py-2">
+                                  <input
+                                    type="number"
+                                    min="1"
+                                    step="1"
+                                    placeholder="Em diante"
+                                    value={row.maxQty ?? ""}
+                                    aria-label={`Quantidade final da faixa de varejo ${idx + 1}`}
+                                    onChange={(e) => {
+                                      clearError("wholesaleTiers");
+                                      const raw = e.target.value.trim();
+                                      const val =
+                                        raw === ""
+                                          ? null
+                                          : Math.max(1, Math.floor(Number(raw) || 1));
+                                      setFormData((prev) => ({
+                                        ...prev,
+                                        retailLeadTimeTiers: prev.retailLeadTimeTiers.map(
+                                          (t, i) => (i === idx ? { ...t, maxQty: val } : t)
+                                        ),
+                                      }));
+                                    }}
+                                    className="admin-form-input h-[36px] text-center tabular-nums"
+                                  />
+                                </td>
+                                <td className="px-3 py-2">
+                                  <div
+                                    className="admin-form-input h-[36px] bg-slate-50 text-[#475569] flex items-center justify-end text-[12.5px] font-semibold tabular-nums select-none"
+                                    title="Preço unitário de varejo aplicado automaticamente"
+                                  >
+                                    {formatCurrency(pricing.salePrice || 0)}
+                                  </div>
+                                </td>
+                                <td className="px-3 py-2">
+                                  <input
+                                    type="number"
+                                    min={minLeadDays}
+                                    step="1"
+                                    placeholder="A confirmar"
+                                    value={row.days ?? ""}
+                                    aria-label={`Prazo de produção em dias úteis da faixa de varejo ${idx + 1}`}
+                                    onChange={(e) => {
+                                      clearError("wholesaleTiers");
+                                      const raw = e.target.value.trim();
+                                      const parsed =
+                                        raw === "" ? null : Math.max(0, Math.floor(Number(raw)));
+                                      setFormData((prev) => ({
+                                        ...prev,
+                                        retailLeadTimeTiers: prev.retailLeadTimeTiers.map(
+                                          (t, i) =>
+                                            i === idx
+                                              ? {
+                                                  ...t,
+                                                  days:
+                                                    parsed !== null && Number.isFinite(parsed)
+                                                      ? parsed
+                                                      : null,
+                                                }
+                                              : t
+                                        ),
+                                      }));
+                                    }}
+                                    className="admin-form-input h-[36px] text-center tabular-nums"
+                                  />
+                                </td>
+                                <td className="px-3 py-2 text-right text-[12.5px] text-[#64748B] tabular-nums whitespace-nowrap">
+                                  {formatCurrency(econ.totalCost)}
+                                </td>
+                                <td
+                                  className={`px-3 py-2 text-right text-[12.5px] font-semibold tabular-nums whitespace-nowrap ${
+                                    econ.profit >= 0 ? "text-emerald-600" : "text-rose-600"
+                                  }`}
                                 >
-                                  <Trash2 size={14} />
-                                </button>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                ) : (
-                  <p className="text-[12.5px] text-[#64748B] py-3 px-3.5 rounded-[10px] border border-dashed border-slate-200 bg-white">
-                    Nenhuma faixa progressiva cadastrada. Clique em <strong>Adicionar faixa</strong> para definir preços livres por quantidade (ex: 1 a 9, 10 a 29, 30 em diante).
-                  </p>
-                )}
+                                  {formatCurrency(econ.profit)}
+                                </td>
+                                <td
+                                  className={`px-3 py-2 text-right text-[12.5px] font-semibold tabular-nums whitespace-nowrap ${
+                                    econ.marginPercent > 30
+                                      ? "text-emerald-600"
+                                      : econ.marginPercent >= 0
+                                      ? "text-amber-600"
+                                      : "text-rose-600"
+                                  }`}
+                                >
+                                  {econ.marginPercent.toFixed(1).replace(".", ",")}%
+                                </td>
+                                <td className="px-3 py-2 text-right">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      clearError("wholesaleTiers");
+                                      setFormData((prev) => ({
+                                        ...prev,
+                                        retailLeadTimeTiers: prev.retailLeadTimeTiers.filter(
+                                          (_, i) => i !== idx
+                                        ),
+                                      }));
+                                    }}
+                                    aria-label={`Remover faixa de varejo ${idx + 1}`}
+                                    className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-[#64748B] hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                  >
+                                    <Trash2 size={14} />
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
 
-                {/* Personalização individual por unidade no atacado */}
+                          {visibleWholesaleRows.map((tier, idx) => {
+                            const econ = calculateWholesaleTierEconomics(
+                              tier.unitPrice,
+                              pricing.totalCost
+                            );
+                            return (
+                              <tr key={tier.id || `wt-${idx}`} className="hover:bg-slate-50/50">
+                                <td className="px-3 py-2">
+                                  <input
+                                    type="number"
+                                    min="1"
+                                    step="1"
+                                    value={tier.minQty}
+                                    aria-label={`Quantidade inicial da faixa ${idx + 1}`}
+                                    onChange={(e) => {
+                                      clearError("wholesaleTiers");
+                                      const val = Math.max(
+                                        1,
+                                        Math.floor(Number(e.target.value) || 1)
+                                      );
+                                      setFormData((prev) => ({
+                                        ...prev,
+                                        wholesaleTiers: prev.wholesaleTiers.map((t, i) =>
+                                          i === idx ? { ...t, minQty: val } : t
+                                        ),
+                                      }));
+                                    }}
+                                    className="admin-form-input h-[36px] text-center tabular-nums"
+                                  />
+                                </td>
+                                <td className="px-3 py-2">
+                                  <input
+                                    type="number"
+                                    min="1"
+                                    step="1"
+                                    placeholder="Em diante"
+                                    value={tier.maxQty ?? ""}
+                                    aria-label={`Quantidade final da faixa ${idx + 1}`}
+                                    onChange={(e) => {
+                                      clearError("wholesaleTiers");
+                                      const raw = e.target.value.trim();
+                                      const val =
+                                        raw === ""
+                                          ? null
+                                          : Math.max(1, Math.floor(Number(raw) || 1));
+                                      setFormData((prev) => ({
+                                        ...prev,
+                                        wholesaleTiers: prev.wholesaleTiers.map((t, i) =>
+                                          i === idx ? { ...t, maxQty: val } : t
+                                        ),
+                                      }));
+                                    }}
+                                    className="admin-form-input h-[36px] text-center tabular-nums"
+                                  />
+                                </td>
+                                <td className="px-3 py-2">
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="0.01"
+                                    value={tier.unitPrice}
+                                    aria-label={`Preço unitário da faixa ${idx + 1}`}
+                                    onChange={(e) => {
+                                      clearError("wholesaleTiers");
+                                      const val = Math.max(0, Number(e.target.value) || 0);
+                                      setFormData((prev) => ({
+                                        ...prev,
+                                        wholesaleTiers: prev.wholesaleTiers.map((t, i) =>
+                                          i === idx ? { ...t, unitPrice: val } : t
+                                        ),
+                                      }));
+                                    }}
+                                    className="admin-form-input h-[36px] text-right font-semibold text-[#0F2C59] tabular-nums"
+                                  />
+                                </td>
+                                <td className="px-3 py-2">
+                                  <input
+                                    type="number"
+                                    min={minLeadDays}
+                                    step="1"
+                                    placeholder="A confirmar"
+                                    value={tier.productionDays ?? ""}
+                                    aria-label={`Prazo de produção em dias úteis da faixa ${idx + 1}`}
+                                    onChange={(e) => {
+                                      clearError("wholesaleTiers");
+                                      const raw = e.target.value.trim();
+                                      const parsed =
+                                        raw === "" ? null : Math.max(0, Math.floor(Number(raw)));
+                                      setFormData((prev) => ({
+                                        ...prev,
+                                        wholesaleTiers: prev.wholesaleTiers.map((t, i) =>
+                                          i === idx
+                                            ? {
+                                                ...t,
+                                                productionDays:
+                                                  parsed !== null && Number.isFinite(parsed)
+                                                    ? parsed
+                                                    : null,
+                                              }
+                                            : t
+                                        ),
+                                      }));
+                                    }}
+                                    className="admin-form-input h-[36px] text-center tabular-nums"
+                                  />
+                                </td>
+                                <td className="px-3 py-2 text-right text-[12.5px] text-[#64748B] tabular-nums whitespace-nowrap">
+                                  {formatCurrency(econ.totalCost)}
+                                </td>
+                                <td
+                                  className={`px-3 py-2 text-right text-[12.5px] font-semibold tabular-nums whitespace-nowrap ${
+                                    econ.profit >= 0 ? "text-emerald-600" : "text-rose-600"
+                                  }`}
+                                >
+                                  {formatCurrency(econ.profit)}
+                                </td>
+                                <td
+                                  className={`px-3 py-2 text-right text-[12.5px] font-semibold tabular-nums whitespace-nowrap ${
+                                    econ.marginPercent > 30
+                                      ? "text-emerald-600"
+                                      : econ.marginPercent >= 0
+                                      ? "text-amber-600"
+                                      : "text-rose-600"
+                                  }`}
+                                >
+                                  {econ.marginPercent.toFixed(1).replace(".", ",")}%
+                                </td>
+                                <td className="px-3 py-2 text-right">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      clearError("wholesaleTiers");
+                                      setFormData((prev) => ({
+                                        ...prev,
+                                        wholesaleTiers: prev.wholesaleTiers.filter(
+                                          (_, i) => i !== idx
+                                        ),
+                                      }));
+                                    }}
+                                    aria-label={`Remover faixa ${idx + 1}`}
+                                    className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-[#64748B] hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                  >
+                                    <Trash2 size={14} />
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <p className="text-[12.5px] text-[#64748B] py-3 px-3.5 rounded-[10px] border border-dashed border-slate-200 bg-white">
+                      {isWholesaleMode ? (
+                        <>
+                          Nenhuma faixa configurada. Clique em <strong>Adicionar faixa</strong> para definir preços e prazos de produção por quantidade (ex: 1 a 9, 10 a 29, 30 em diante).
+                        </>
+                      ) : (
+                        <>
+                          Nenhuma faixa configurada — o produto exibirá{" "}
+                          <strong>&ldquo;Prazo de produção a confirmar&rdquo;</strong>. Clique em{" "}
+                          <strong>Adicionar faixa</strong> para informar os dias úteis por quantidade.
+                        </>
+                      )}
+                    </p>
+                  )}
+
+                  {isWholesaleMode && (
+                /* Personalização individual por unidade no atacado */
                 <div className="pt-3 border-t border-slate-200/75 space-y-3">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div>
@@ -1844,8 +2270,10 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                     </div>
                   )}
                 </div>
-              </div>
-            )}
+                  )}
+                </div>
+              );
+            })()}
           </div>
         </AdminFormSection>
 
@@ -2226,223 +2654,6 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                 }
                 className="admin-form-input tabular-nums"
               />
-            </div>
-
-            <div className="sm:col-span-2 lg:col-span-5 space-y-2.5">
-              {(() => {
-                const minLeadDays = getMinLeadTimeDaysForProduct({
-                  type: formData.type,
-                  personalizationSettings: editingProduct?.personalizationSettings,
-                  wholesalePersonalizationEnabled:
-                    formData.saleMode === "atacado" || formData.saleMode === "ambos"
-                      ? formData.wholesalePersonalizationEnabled
-                      : false,
-                });
-                const hasUnlimitedRow = formData.productionLeadTimeTiers.some(
-                  (t) => t.maxQuantity === null
-                );
-
-                const addLeadTimeTier = () => {
-                  clearError("productionLeadTimeTiers");
-                  setFormData((prev) => {
-                    const finiteMaxes = prev.productionLeadTimeTiers
-                      .map((t) => (typeof t.maxQuantity === "number" ? t.maxQuantity : 0))
-                      .filter((n) => n > 0);
-                    const highestMax = finiteMaxes.length > 0 ? Math.max(...finiteMaxes) : 0;
-                    const highestDays =
-                      prev.productionLeadTimeTiers.length > 0
-                        ? Math.max(...prev.productionLeadTimeTiers.map((t) => Number(t.days) || 0))
-                        : minLeadDays;
-                    const nextRow: ProductionLeadTimeTier = {
-                      id: `lt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                      maxQuantity: highestMax > 0 ? highestMax + 10 : 1,
-                      days: Math.max(minLeadDays, highestDays),
-                    };
-                    return {
-                      ...prev,
-                      productionLeadTimeTiers: [...prev.productionLeadTimeTiers, nextRow],
-                    };
-                  });
-                };
-
-                const updateLeadTimeTier = (
-                  rowIndex: number,
-                  patch: Partial<ProductionLeadTimeTier>
-                ) => {
-                  clearError("productionLeadTimeTiers");
-                  setFormData((prev) => ({
-                    ...prev,
-                    productionLeadTimeTiers: prev.productionLeadTimeTiers.map((row, idx) =>
-                      idx === rowIndex ? { ...row, ...patch } : row
-                    ),
-                  }));
-                };
-
-                const removeLeadTimeTier = (rowIndex: number) => {
-                  clearError("productionLeadTimeTiers");
-                  setFormData((prev) => ({
-                    ...prev,
-                    productionLeadTimeTiers: prev.productionLeadTimeTiers.filter(
-                      (_, idx) => idx !== rowIndex
-                    ),
-                  }));
-                };
-
-                return (
-                  <>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <span className="admin-form-label flex items-center gap-1.5 mb-0">
-                          <Clock size={13} className="text-[#64748B]" />
-                          Prazos de produção por quantidade
-                        </span>
-                        <p className="text-[11px] text-[#64748B] mt-0.5">
-                          {minLeadDays > 0
-                            ? `Prazo mínimo de ${minLeadDays} dias úteis para produtos fabricados ou personalizados.`
-                            : "Defina faixas de quantidade ou marque uma faixa final sem limite."}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={addLeadTimeTier}
-                        className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#0F2C59] text-white text-[12px] font-semibold hover:bg-[#0B2246] transition-colors cursor-pointer shrink-0"
-                        title="Incluir nova faixa de prazo"
-                      >
-                        <Plus size={14} strokeWidth={2.25} />
-                        <span>Nova faixa</span>
-                      </button>
-                    </div>
-
-                    {formData.productionLeadTimeTiers.length === 0 ? (
-                      <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-[12px] text-slate-600">
-                        Nenhuma faixa configurada — o produto exibirá{" "}
-                        <strong>&ldquo;Prazo de produção a confirmar&rdquo;</strong>.
-                      </div>
-                    ) : (
-                      <div className="rounded-xl border border-slate-200/90 bg-white/80 backdrop-blur-sm overflow-hidden">
-                        <div className="grid grid-cols-[1fr_1fr_auto] sm:grid-cols-[1.2fr_1fr_auto_auto] gap-2 px-3 py-2 bg-slate-50/90 border-b border-slate-200/70 text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">
-                          <span>Qtd. máxima</span>
-                          <span>Dias de produção</span>
-                          <span className="hidden sm:inline">Sem limite</span>
-                          <span className="w-7" aria-hidden="true" />
-                        </div>
-                        <div className="divide-y divide-slate-100">
-                          {formData.productionLeadTimeTiers.map((row, idx) => {
-                            const isUnlimited = row.maxQuantity === null;
-                            const prevRowMax =
-                              idx > 0 && typeof formData.productionLeadTimeTiers[idx - 1].maxQuantity === "number"
-                                ? formData.productionLeadTimeTiers[idx - 1].maxQuantity
-                                : null;
-                            const otherHasUnlimited = hasUnlimitedRow && !isUnlimited;
-                            return (
-                              <div
-                                key={row.id || idx}
-                                className="grid grid-cols-[1fr_1fr_auto] sm:grid-cols-[1.2fr_1fr_auto_auto] gap-2 items-center px-3 py-2"
-                              >
-                                <div className="flex flex-col gap-0.5 min-w-0">
-                                  {isUnlimited ? (
-                                    <div className="h-9 px-3 rounded-lg border border-dashed border-[#D4AF37]/60 bg-[#FCF9F3] flex items-center text-[12px] font-medium text-[#0F2C59]">
-                                      {formatLeadTimeTierRangeLabel(row, prevRowMax)}
-                                    </div>
-                                  ) : (
-                                    <input
-                                      type="number"
-                                      min="1"
-                                      step="1"
-                                      value={row.maxQuantity ?? ""}
-                                      onChange={(e) => {
-                                        const val = parseInt(e.target.value, 10);
-                                        updateLeadTimeTier(idx, {
-                                          maxQuantity: Number.isFinite(val) ? Math.max(1, val) : 1,
-                                        });
-                                      }}
-                                      aria-label={`Quantidade máxima da faixa ${idx + 1}`}
-                                      placeholder="Ex: 10"
-                                      className="h-9 w-full px-3 rounded-lg border border-slate-200 bg-white text-[13px] tabular-nums text-[#1B2537] focus:outline-none focus:border-[#0F2C59]/50"
-                                    />
-                                  )}
-                                  <label className="sm:hidden inline-flex items-center gap-1.5 text-[10.5px] text-slate-500 mt-0.5 cursor-pointer">
-                                    <input
-                                      type="checkbox"
-                                      checked={isUnlimited}
-                                      disabled={otherHasUnlimited}
-                                      onChange={(e) =>
-                                        updateLeadTimeTier(idx, {
-                                          maxQuantity: e.target.checked ? null : (prevRowMax || 0) + 10,
-                                        })
-                                      }
-                                      className="rounded border-slate-300 text-[#0F2C59]"
-                                    />
-                                    Sem limite máximo
-                                  </label>
-                                </div>
-
-                                <div className="relative">
-                                  <input
-                                    type="number"
-                                    min={minLeadDays}
-                                    step="1"
-                                    value={row.days}
-                                    onChange={(e) => {
-                                      const val = parseInt(e.target.value, 10);
-                                      updateLeadTimeTier(idx, {
-                                        days: Number.isFinite(val) ? Math.max(0, val) : 0,
-                                      });
-                                    }}
-                                    aria-label={`Dias de produção da faixa ${idx + 1}`}
-                                    className="h-9 w-full pl-3 pr-11 rounded-lg border border-slate-200 bg-white text-[13px] tabular-nums text-[#1B2537] focus:outline-none focus:border-[#0F2C59]/50"
-                                  />
-                                  <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-slate-400">
-                                    dias
-                                  </span>
-                                </div>
-
-                                <label
-                                  className={`hidden sm:inline-flex items-center gap-1.5 px-2 h-9 text-[11.5px] rounded-lg select-none ${
-                                    otherHasUnlimited
-                                      ? "text-slate-300 cursor-not-allowed"
-                                      : "text-slate-600 cursor-pointer hover:bg-slate-50"
-                                  }`}
-                                  title="Marcar como faixa final sem limite máximo de quantidade"
-                                >
-                                  <input
-                                    type="checkbox"
-                                    checked={isUnlimited}
-                                    disabled={otherHasUnlimited}
-                                    onChange={(e) =>
-                                      updateLeadTimeTier(idx, {
-                                        maxQuantity: e.target.checked ? null : (prevRowMax || 0) + 10,
-                                      })
-                                    }
-                                    className="rounded border-slate-300 text-[#0F2C59]"
-                                  />
-                                  Final
-                                </label>
-
-                                <button
-                                  type="button"
-                                  onClick={() => removeLeadTimeTier(idx)}
-                                  aria-label={`Remover faixa ${idx + 1}`}
-                                  title="Remover faixa"
-                                  className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 transition-colors cursor-pointer"
-                                >
-                                  <X size={14} />
-                                </button>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-
-                    {errors.productionLeadTimeTiers && (
-                      <p className="text-[12px] text-rose-600 font-medium">
-                        {errors.productionLeadTimeTiers}
-                      </p>
-                    )}
-                  </>
-                );
-              })()}
             </div>
 
             <div className="sm:col-span-2 lg:col-span-5">

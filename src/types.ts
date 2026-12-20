@@ -58,6 +58,7 @@ export interface WholesalePriceTier {
   minQty: number;
   maxQty?: number | null;
   unitPrice: number;
+  productionDays?: number | null; // Prazo de produção (dias úteis) da faixa; null = a confirmar
 }
 
 export interface Product {
@@ -159,6 +160,7 @@ export interface Product {
 
 export interface ProductionLeadTimeTier {
   id?: string;
+  minQty?: number; // opcional para compatibilidade legada; usado na tabela unificada
   maxQuantity: number | null; // null = sem limite máximo (faixa final)
   days: number;
 }

@@ -305,24 +305,28 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
           <h1 className="text-2xl font-bold text-slate-900">Insumos & Reposição</h1>
           <p className="text-slate-500 text-sm">Gestão de insumos, materiais e reposições</p>
         </div>
-        <div className="flex items-center gap-3">
-          <button 
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
             onClick={() => {
               if (onNavigateNewInsumo) onNavigateNewInsumo();
               else setIsInsumoModalOpen(true);
             }}
-            className="flex items-center gap-2 bg-gradient-to-b from-pink-400 to-pink-500 hover:from-pink-500 hover:to-pink-600 text-white px-4 py-2.5 rounded-xl font-bold transition-all text-sm shadow-md"
+            className="purchases-header-action h-[38px] px-3.5 rounded-[12px] inline-flex items-center justify-center gap-1.5 font-poppins text-[13px] font-medium text-[#1E293B] bg-white/90 backdrop-blur-md whitespace-nowrap cursor-pointer"
           >
-            <Plus size={18} /> + (NOVO) Insumo
+            <Plus size={14} strokeWidth={2} className="text-[#0F2C59] shrink-0" />
+            <span>Insumo</span>
           </button>
-          <button 
+          <button
+            type="button"
             onClick={() => {
               if (onNavigateNewPurchase) onNavigateNewPurchase();
               else setIsPurchaseModalOpen(true);
             }}
-            className="flex items-center gap-2 bg-slate-950 text-white px-4 py-2.5 rounded-xl font-bold hover:bg-slate-800 transition-all text-sm"
+            className="purchases-header-action h-[38px] px-3.5 rounded-[12px] inline-flex items-center justify-center gap-1.5 font-poppins text-[13px] font-medium text-[#1E293B] bg-white/90 backdrop-blur-md whitespace-nowrap cursor-pointer"
           >
-            <Plus size={18} /> Novo Pedido de Compra
+            <Plus size={14} strokeWidth={2} className="text-[#0F2C59] shrink-0" />
+            <span>Lista de compras</span>
           </button>
         </div>
       </div>

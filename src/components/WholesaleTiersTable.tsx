@@ -8,6 +8,7 @@ import {
   resolveProductUnitPriceForQty,
 } from "../utils/wholesalePricing";
 import { roundCurrency } from "../utils/addons";
+import { resolveProductLeadTimeForQty } from "../utils/productionLeadTime";
 
 interface WholesaleTiersTableProps {
   product: Partial<Product>;
@@ -26,6 +27,7 @@ interface SelectableTierRow {
   key: string;
   qty: number;
   unitPrice: number;
+  leadTimeLabel: string;
   isRetailOption: boolean;
   isActive: boolean;
 }
@@ -55,10 +57,12 @@ export const WholesaleTiersTable: React.FC<WholesaleTiersTableProps> = ({
   // Preserve the single-unit retail option when the product sells in both retail and wholesale
   // and the first wholesale tier starts above 1 unit.
   if (saleMode === "ambos" && tiers[0].minQty > 1 && retailBase > 0) {
+    const retailLead = resolveProductLeadTimeForQty(product, 1);
     rows.push({
       key: "retail-1",
       qty: 1,
       unitPrice: retailBase,
+      leadTimeLabel: retailLead.isPending ? "Prazo a confirmar" : retailLead.label,
       isRetailOption: true,
       isActive: !resolved.isWholesaleTierApplied,
     });
@@ -70,10 +74,13 @@ export const WholesaleTiersTable: React.FC<WholesaleTiersTableProps> = ({
       resolved.appliedTier!.minQty === tier.minQty &&
       (resolved.appliedTier!.maxQty ?? null) === (tier.maxQty ?? null);
 
+    const tierLead = resolveProductLeadTimeForQty(product, tier.minQty);
+
     rows.push({
       key: tier.id || `tier-${idx}-${tier.minQty}`,
       qty: tier.minQty,
       unitPrice: tier.unitPrice,
+      leadTimeLabel: tierLead.isPending ? "Prazo a confirmar" : tierLead.label,
       isRetailOption: false,
       isActive,
     });
@@ -152,13 +159,22 @@ export const WholesaleTiersTable: React.FC<WholesaleTiersTableProps> = ({
 
           const content = (
             <>
-              <span
-                className={`font-semibold tabular-nums whitespace-nowrap ${
-                  row.isActive ? "text-white" : "text-[#0F2C59]"
-                }`}
-              >
-                {qtyLabel}
-              </span>
+              <div className="flex flex-col min-w-0">
+                <span
+                  className={`font-semibold tabular-nums whitespace-nowrap ${
+                    row.isActive ? "text-white" : "text-[#0F2C59]"
+                  }`}
+                >
+                  {qtyLabel}
+                </span>
+                <span
+                  className={`text-[11px] tabular-nums whitespace-nowrap ${
+                    row.isActive ? "text-white/75" : "text-[#64748B]"
+                  }`}
+                >
+                  {row.leadTimeLabel}
+                </span>
+              </div>
               <span
                 className={`pl-3 border-l font-bold tabular-nums whitespace-nowrap ${
                   row.isActive
