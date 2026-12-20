@@ -28,8 +28,16 @@ import {
   CartItem,
   OrderOperationType,
   OrderPayment,
+  CheckoutAddon,
 } from "../../types";
-import { addCustomer } from "../../services/firebaseService";
+import { addCustomer, subscribeToAddons } from "../../services/firebaseService";
+import { OrderItemAddonsSelector } from "../OrderItemAddonsSelector";
+import {
+  computeOrderItemTotals,
+  computeOrderSubtotalFromItems,
+  getLinkedAddonsForProduct,
+  normalizeSelectedAddonsForItem,
+} from "../../utils/addons";
 import { safeFormatISO, safeToISOString, addBusinessDays } from "../../lib/dateUtils";
 import { formatCurrency } from "../../lib/currencyUtils";
 import { formatPhone } from "../../utils/masks";
@@ -142,6 +150,14 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
   const [customizationNotes, setCustomizationNotes] = useState("");
 
   const [items, setItems] = useState<CartItem[]>([]);
+  const [allAddons, setAllAddons] = useState<CheckoutAddon[]>([]);
+
+  useEffect(() => {
+    const unsub = subscribeToAddons((data) => {
+      setAllAddons((data || []) as CheckoutAddon[]);
+    });
+    return () => unsub();
+  }, []);
   const [deliveryType, setDeliveryType] = useState<"retirada" | "delivery" | "shipping">(
     "retirada"
   );
@@ -387,6 +403,10 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
           productId: product.id,
           current_price: initialPrice,
           retail_price: initialPrice,
+          baseUnitPrice: initialPrice,
+          addonsTotal: 0,
+          totalItem: initialPrice,
+          selectedAddons: [],
         },
       ];
     });
@@ -399,7 +419,14 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
       prev.map((i) => {
         if (i.id === id) {
           const newQ = Math.max(1, i.quantity + delta);
-          return { ...i, quantity: newQ };
+          const totals = computeOrderItemTotals({ ...i, quantity: newQ });
+          return {
+            ...i,
+            quantity: newQ,
+            selectedAddons: totals.selectedAddons.length > 0 ? totals.selectedAddons : i.selectedAddons,
+            addonsTotal: totals.addonsTotal,
+            totalItem: totals.totalItem,
+          };
         }
         return i;
       })
@@ -409,9 +436,23 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
   const handleUpdateItemPrice = (id: string, price: number) => {
     const cleanPrice = Math.max(0, isNaN(price) ? 0 : price);
     setItems((prev) =>
-      prev.map((i) =>
-        i.id === id ? { ...i, current_price: cleanPrice, retail_price: cleanPrice } : i
-      )
+      prev.map((i) => {
+        if (i.id !== id) return i;
+        const totals = computeOrderItemTotals({
+          ...i,
+          current_price: cleanPrice,
+          retail_price: cleanPrice,
+          baseUnitPrice: cleanPrice,
+        });
+        return {
+          ...i,
+          current_price: cleanPrice,
+          retail_price: cleanPrice,
+          baseUnitPrice: cleanPrice,
+          addonsTotal: totals.addonsTotal,
+          totalItem: totals.totalItem,
+        };
+      })
     );
   };
 
@@ -522,11 +563,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
   }, [items]);
 
   const subtotalItems = useMemo(() => {
-    return items.reduce(
-      (acc, item) =>
-        acc + item.quantity * Number(item.current_price ?? item.retail_price ?? item.price ?? 0),
-      0
-    );
+    return computeOrderSubtotalFromItems(items);
   }, [items]);
 
   const todayBrazilIso = useMemo(() => getTodayBrazilISODate(), []);
@@ -688,12 +725,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
 
     setIsSaving(true);
     try {
-      const subtotal = items.reduce(
-        (acc, item) =>
-          acc +
-          item.quantity * Number(item.current_price ?? item.retail_price ?? item.price ?? 0),
-        0
-      );
+      const subtotal = computeOrderSubtotalFromItems(items);
       const isPickup = deliveryType === "retirada";
       const resolvedShipping = isPickup ? 0 : shippingCost;
       const resolvedPickupFee = isPickup ? pickupEvaluation.fee : 0;
@@ -787,7 +819,18 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
         pickupHolidayName: resolvedPickupHoliday,
         observations:
           description + (productionDate ? `\n[Previsão Produção]: ${productionDate}` : ""),
-        items: items,
+        items: items.map((item) => {
+          const totals = computeOrderItemTotals(item);
+          return {
+            ...item,
+            baseUnitPrice: totals.baseUnitPrice,
+            retail_price: totals.baseUnitPrice,
+            current_price: totals.baseUnitPrice,
+            addonsTotal: totals.addonsTotal,
+            totalItem: totals.totalItem,
+            selectedAddons: totals.selectedAddons.length > 0 ? totals.selectedAddons : [],
+          };
+        }),
         shippingCost: resolvedShipping,
         discount: discount,
         payments: finalPayments,
@@ -1429,103 +1472,153 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
 
                 <div className="divide-y divide-slate-100">
                   {items.map((item, idx) => {
-                    const price = Number(
-                      item.current_price ?? item.retail_price ?? item.price ?? 0
+                    const totals = computeOrderItemTotals(item);
+                    const price = totals.baseUnitPrice;
+                    const rowSubtotal = totals.totalItem;
+                    const catalogProd = products.find(
+                      (p) => p.id === (item.productId || item.id)
                     );
-                    const rowSubtotal = price * item.quantity;
+                    const currentSelected = normalizeSelectedAddonsForItem(
+                      item.selectedAddons,
+                      item.quantity
+                    );
+                    const linkedAddons = getLinkedAddonsForProduct(
+                      catalogProd || item,
+                      allAddons,
+                      {
+                        onlyActive: true,
+                        includeIds: currentSelected.map((s) => s.addonId),
+                      }
+                    );
                     return (
-                      <div
-                        key={`${item.id}-${idx}`}
-                        className="py-3 grid grid-cols-1 sm:grid-cols-12 items-center gap-3"
-                      >
-                        {/* Product info + proportional thumbnail */}
-                        <div className="sm:col-span-5 flex items-center gap-3 min-w-0">
-                          {item.image ? (
-                            <img
-                              src={item.image}
-                              alt={item.product_name}
-                              referrerPolicy="no-referrer"
-                              className="w-10 h-10 rounded-[10px] object-cover border border-slate-200/80 shrink-0"
-                            />
-                          ) : (
-                            <div className="w-10 h-10 rounded-[10px] bg-slate-50 border border-slate-200/80 flex items-center justify-center shrink-0">
-                              <Package size={16} strokeWidth={1.6} className="text-[#94A3B8]" />
-                            </div>
-                          )}
-                          <div className="min-w-0">
-                            <p className="text-[13px] font-medium text-[#1E293B] truncate">
-                              {item.product_name}
-                            </p>
-                            {item.code && (
-                              <p className="text-[11px] text-[#64748B] font-mono">
-                                #{item.code}
-                              </p>
+                      <div key={`${item.id}-${idx}`} className="py-3 space-y-2.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-12 items-center gap-3">
+                          {/* Product info + proportional thumbnail */}
+                          <div className="sm:col-span-5 flex items-center gap-3 min-w-0">
+                            {item.image ? (
+                              <img
+                                src={item.image}
+                                alt={item.product_name}
+                                referrerPolicy="no-referrer"
+                                className="w-10 h-10 rounded-[10px] object-cover border border-slate-200/80 shrink-0"
+                              />
+                            ) : (
+                              <div className="w-10 h-10 rounded-[10px] bg-slate-50 border border-slate-200/80 flex items-center justify-center shrink-0">
+                                <Package size={16} strokeWidth={1.6} className="text-[#94A3B8]" />
+                              </div>
                             )}
+                            <div className="min-w-0">
+                              <p className="text-[13px] font-medium text-[#1E293B] truncate">
+                                {item.product_name}
+                              </p>
+                              <div className="flex flex-wrap items-center gap-2">
+                                {item.code && (
+                                  <p className="text-[11px] text-[#64748B] font-mono">
+                                    #{item.code}
+                                  </p>
+                                )}
+                                {totals.addonsTotal > 0 && (
+                                  <p className="text-[11px] text-emerald-700 font-semibold">
+                                    + {formatCurrency(totals.addonsTotal)} adicionais
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Unit price editable */}
+                          <div className="sm:col-span-2 flex items-center justify-between sm:block gap-2">
+                            <span className="text-[12px] text-[#64748B] sm:hidden">
+                              Unitário (R$)
+                            </span>
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              aria-label={`Preço unitário ${item.product_name}`}
+                              value={price}
+                              onChange={(e) =>
+                                handleUpdateItemPrice(item.id, parseFloat(e.target.value) || 0)
+                              }
+                              className="admin-wizard-field w-28 sm:w-full px-2.5 text-right tabular-nums outline-none"
+                            />
+                          </div>
+
+                          {/* Quantity stepper */}
+                          <div className="sm:col-span-2 flex items-center justify-between sm:justify-center gap-1.5">
+                            <span className="text-[12px] text-[#64748B] sm:hidden">Quantidade</span>
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                aria-label={`Diminuir quantidade de ${item.product_name}`}
+                                onClick={() => handleUpdateItemQuantity(item.id, -1)}
+                                className="admin-btn-compact admin-wizard-icon-btn inline-flex items-center justify-center cursor-pointer"
+                              >
+                                <Minus size={14} strokeWidth={1.75} />
+                              </button>
+                              <span className="w-7 text-center text-[13px] font-semibold text-[#1E293B] tabular-nums">
+                                {item.quantity}
+                              </span>
+                              <button
+                                type="button"
+                                aria-label={`Aumentar quantidade de ${item.product_name}`}
+                                onClick={() => handleUpdateItemQuantity(item.id, 1)}
+                                className="admin-btn-compact admin-wizard-icon-btn inline-flex items-center justify-center cursor-pointer"
+                              >
+                                <Plus size={14} strokeWidth={1.75} />
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Subtotal + remove */}
+                          <div className="sm:col-span-3 flex items-center justify-between sm:justify-end gap-2">
+                            <span className="text-[12px] text-[#64748B] sm:hidden">Subtotal</span>
+                            <div className="flex items-center gap-2">
+                              <span className="text-[13px] font-semibold text-[#1E293B] tabular-nums whitespace-nowrap">
+                                {formatCurrency(rowSubtotal)}
+                              </span>
+                              <button
+                                type="button"
+                                aria-label={`Remover ${item.product_name}`}
+                                onClick={() => handleRemoveItem(item.id)}
+                                className="admin-btn-compact admin-orders-menu-trigger inline-flex items-center justify-center text-[#94A3B8] hover:text-rose-600 cursor-pointer"
+                                title="Remover item"
+                              >
+                                <Trash2 size={16} strokeWidth={1.65} />
+                              </button>
+                            </div>
                           </div>
                         </div>
 
-                        {/* Unit price editable */}
-                        <div className="sm:col-span-2 flex items-center justify-between sm:block gap-2">
-                          <span className="text-[12px] text-[#64748B] sm:hidden">
-                            Unitário (R$)
-                          </span>
-                          <input
-                            type="number"
-                            step="0.01"
-                            min="0"
-                            aria-label={`Preço unitário ${item.product_name}`}
-                            value={price}
-                            onChange={(e) =>
-                              handleUpdateItemPrice(item.id, parseFloat(e.target.value) || 0)
-                            }
-                            className="admin-wizard-field w-28 sm:w-full px-2.5 text-right tabular-nums outline-none"
+                        {(linkedAddons.length > 0 || currentSelected.length > 0) && (
+                          <OrderItemAddonsSelector
+                            availableAddons={linkedAddons}
+                            selectedAddons={currentSelected}
+                            itemQuantity={item.quantity}
+                            variant="admin"
+                            title="Adicionais disponíveis deste produto"
+                            onChange={(nextSelected) => {
+                              setItems((prev) =>
+                                prev.map((curr, i) => {
+                                  if (i !== idx) return curr;
+                                  const nextTotals = computeOrderItemTotals({
+                                    ...curr,
+                                    selectedAddons: nextSelected,
+                                  });
+                                  return {
+                                    ...curr,
+                                    baseUnitPrice: nextTotals.baseUnitPrice,
+                                    retail_price: nextTotals.baseUnitPrice,
+                                    current_price: nextTotals.baseUnitPrice,
+                                    selectedAddons: nextTotals.selectedAddons,
+                                    addonsTotal: nextTotals.addonsTotal,
+                                    totalItem: nextTotals.totalItem,
+                                  };
+                                })
+                              );
+                            }}
                           />
-                        </div>
-
-                        {/* Quantity stepper */}
-                        <div className="sm:col-span-2 flex items-center justify-between sm:justify-center gap-1.5">
-                          <span className="text-[12px] text-[#64748B] sm:hidden">Quantidade</span>
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              aria-label={`Diminuir quantidade de ${item.product_name}`}
-                              onClick={() => handleUpdateItemQuantity(item.id, -1)}
-                              className="admin-btn-compact admin-wizard-icon-btn inline-flex items-center justify-center cursor-pointer"
-                            >
-                              <Minus size={14} strokeWidth={1.75} />
-                            </button>
-                            <span className="w-7 text-center text-[13px] font-semibold text-[#1E293B] tabular-nums">
-                              {item.quantity}
-                            </span>
-                            <button
-                              type="button"
-                              aria-label={`Aumentar quantidade de ${item.product_name}`}
-                              onClick={() => handleUpdateItemQuantity(item.id, 1)}
-                              className="admin-btn-compact admin-wizard-icon-btn inline-flex items-center justify-center cursor-pointer"
-                            >
-                              <Plus size={14} strokeWidth={1.75} />
-                            </button>
-                          </div>
-                        </div>
-
-                        {/* Subtotal + remove */}
-                        <div className="sm:col-span-3 flex items-center justify-between sm:justify-end gap-2">
-                          <span className="text-[12px] text-[#64748B] sm:hidden">Subtotal</span>
-                          <div className="flex items-center gap-2">
-                            <span className="text-[13px] font-semibold text-[#1E293B] tabular-nums whitespace-nowrap">
-                              {formatCurrency(rowSubtotal)}
-                            </span>
-                            <button
-                              type="button"
-                              aria-label={`Remover ${item.product_name}`}
-                              onClick={() => handleRemoveItem(item.id)}
-                              className="admin-btn-compact admin-orders-menu-trigger inline-flex items-center justify-center text-[#94A3B8] hover:text-rose-600 cursor-pointer"
-                              title="Remover item"
-                            >
-                              <Trash2 size={16} strokeWidth={1.65} />
-                            </button>
-                          </div>
-                        </div>
+                        )}
                       </div>
                     );
                   })}

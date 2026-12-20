@@ -580,17 +580,17 @@ service cloud.firestore {
       function isValidSkuCounter(data) {
         return data.keys().hasAll(['prefix', 'lastSequence', 'updatedAt']) &&
                data.keys().hasOnly(['prefix', 'lastSequence', 'updatedAt']) &&
-               data.prefix in ['INS', 'CMP'] &&
+               data.prefix in ['INS', 'CMP', 'PRD'] &&
                data.prefix == prefix &&
                data.lastSequence is int &&
                data.lastSequence >= 1;
       }
 
-      allow get: if isStaff() && prefix in ['INS', 'CMP'];
+      allow get: if isStaff() && prefix in ['INS', 'CMP', 'PRD'];
       allow list: if isStaff();
-      allow create: if isStaff() && prefix in ['INS', 'CMP'] && isValidSkuCounter(incoming()) &&
+      allow create: if isStaff() && prefix in ['INS', 'CMP', 'PRD'] && isValidSkuCounter(incoming()) &&
                        incoming().updatedAt == request.time;
-      allow update: if isStaff() && prefix in ['INS', 'CMP'] && isValidSkuCounter(incoming()) &&
+      allow update: if isStaff() && prefix in ['INS', 'CMP', 'PRD'] && isValidSkuCounter(incoming()) &&
                        incoming().prefix == existing().prefix &&
                        incoming().lastSequence > existing().lastSequence &&
                        incoming().updatedAt == request.time;

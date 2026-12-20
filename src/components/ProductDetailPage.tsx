@@ -20,6 +20,14 @@ import { ImageWithFallback } from './ImageWithFallback';
 import { getAddons } from '../services/firebaseService';
 import { cleanOptionName, extractPriceFromOption } from '../utils/priceUtils';
 import { uploadImage, compressImage } from '../services/firebaseStorageService';
+import { OrderItemAddonsSelector } from './OrderItemAddonsSelector';
+import {
+  computeOrderItemTotals,
+  getLinkedAddonsForProduct,
+  normalizeSelectedAddonsForItem,
+} from '../utils/addons';
+import type { CheckoutAddon, SelectedOrderAddon } from '../types';
+import { hydrateProductGallery, isValidProductImageUrl } from '../utils/productPricing';
 
 interface ProductDetailPageProps {
   product: Product;
@@ -56,28 +64,30 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const [uploadError, setUploadError] = useState<string | null>(null);
 
   // Addons states
-  const [availableAddons, setAvailableAddons] = useState<any[]>([]);
-  const [selectedAddons, setSelectedAddons] = useState<any[]>([]);
+  const [availableAddons, setAvailableAddons] = useState<CheckoutAddon[]>([]);
+  const [selectedAddons, setSelectedAddons] = useState<SelectedOrderAddon[]>([]);
 
   useEffect(() => {
+    let active = true;
     const fetchAddons = async () => {
       const addons = await getAddons(companyId);
-      setAvailableAddons(addons.filter(a => a.active));
+      if (!active) return;
+      setAvailableAddons(getLinkedAddonsForProduct(product, addons as CheckoutAddon[], { onlyActive: true }));
     };
     fetchAddons();
-  }, [companyId]);
+    return () => { active = false; };
+  }, [companyId, product]);
 
   const variationImages = (product.variations || [])
     .flatMap(v => v.options || [])
     .map(opt => opt.image)
-    .filter(Boolean) as string[];
+    .filter(isValidProductImageUrl) as string[];
 
+  const hydratedGallery = hydrateProductGallery(product);
   const productImages = [
-    product.image,
-    product.main_image,
-    product.image_hover,
-    ...(product.images || []),
-    ...variationImages
+    hydratedGallery.mainImage,
+    ...hydratedGallery.detailImages,
+    ...variationImages,
   ].filter(Boolean) as string[];
 
   const images = productImages.filter((img, index, self) => self.indexOf(img) === index);
@@ -155,13 +165,9 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     currentPrice += extractPriceFromOption(val);
   });
 
-  // Add selected addons prices
-  selectedAddons.forEach(addonId => {
-    const addon = availableAddons.find(a => a.id === addonId);
-    if (addon && addon.price) {
-      currentPrice += addon.price;
-    }
-  });
+  const baseUnitPrice = currentPrice;
+  const normalizedSelectedAddons = normalizeSelectedAddonsForItem(selectedAddons, quantity);
+  const addonsTotal = normalizedSelectedAddons.reduce((sum, a) => sum + a.totalPrice, 0);
 
   const originalPrice = product.original_price;
 
@@ -476,42 +482,17 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             </div>
           )}
 
-          {/* Addons */}
+          {/* Addons (strictly linked to this product) */}
           {availableAddons.length > 0 && (
-            <div className="border-t border-neutral-100 pt-6 space-y-4">
-              <h4 className={`text-[10px] font-black uppercase tracking-[0.2em] ${theme.textMuted}`}>Serviços Adicionais:</h4>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {availableAddons.map(addon => (
-                  <button
-                    key={addon.id}
-                    onClick={() => {
-                      if (selectedAddons.includes(addon.id)) {
-                        setSelectedAddons(selectedAddons.filter(id => id !== addon.id));
-                      } else {
-                        setSelectedAddons([...selectedAddons, addon.id]);
-                      }
-                    }}
-                    className={`flex items-center gap-3 p-3 rounded-xl border-2 text-left transition-all ${
-                      selectedAddons.includes(addon.id) 
-                        ? 'border-transparent shadow-md bg-black/5' 
-                        : 'border-black/5 bg-transparent opacity-70 hover:opacity-100'
-                    }`}
-                    style={{
-                      borderColor: selectedAddons.includes(addon.id) ? theme.accentColor : undefined
-                    }}
-                  >
-                    {addon.image && (
-                      <div className="w-10 h-10 rounded-lg overflow-hidden shrink-0 border border-black/5 bg-white">
-                        <ImageWithFallback src={addon.image} alt={addon.name} className="w-full h-full object-cover" />
-                      </div>
-                    )}
-                    <div className="flex-1 min-w-0">
-                      <p className={`text-xs font-bold ${theme.textPrimary} truncate`}>{addon.name}</p>
-                      {addon.price > 0 && <p className="text-[10px] text-neutral-400 font-semibold">+ R$ {addon.price.toFixed(2)}</p>}
-                    </div>
-                  </button>
-                ))}
-              </div>
+            <div className="border-t border-neutral-100 pt-6">
+              <OrderItemAddonsSelector
+                availableAddons={availableAddons}
+                selectedAddons={normalizedSelectedAddons}
+                itemQuantity={quantity}
+                onChange={(next) => setSelectedAddons(next)}
+                variant="storefront"
+                title="Adicionais disponíveis"
+              />
             </div>
           )}
 
@@ -575,16 +556,29 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                     .map(([varName, optName]) => `${varName}: ${optName}`)
                     .join(', ');
 
+                  const itemTotals = computeOrderItemTotals({
+                    quantity,
+                    baseUnitPrice,
+                    selectedAddons: normalizedSelectedAddons,
+                  });
+
                   const packedProduct: Product & { 
                     selectedVariation?: string; 
                     personalizationValues?: Record<string, string>; 
-                    selectedAddons?: any[];
+                    selectedAddons?: SelectedOrderAddon[];
+                    baseUnitPrice?: number;
+                    addonsTotal?: number;
+                    totalItem?: number;
                   } = {
                     ...product,
-                    retail_price: currentPrice,
+                    retail_price: baseUnitPrice,
+                    current_price: baseUnitPrice,
+                    baseUnitPrice,
+                    addonsTotal: itemTotals.addonsTotal,
+                    totalItem: itemTotals.totalItem,
                     selectedVariation: selectedVariationString || undefined,
                     personalizationValues: Object.keys(personalizationValues).length > 0 ? personalizationValues : undefined,
-                    selectedAddons: selectedAddons.length > 0 ? selectedAddons : undefined
+                    selectedAddons: itemTotals.selectedAddons.length > 0 ? itemTotals.selectedAddons : undefined
                   };
 
                   onAddToCart(packedProduct, quantity);
@@ -592,7 +586,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 className={`flex-1 w-full flex items-center justify-center gap-3 py-5 px-8 rounded-2xl text-xs font-sans font-bold uppercase tracking-[0.2em] transition-all shadow-xl active:scale-[0.98] ${theme.btnPrimary}`}
               >
                 <ShoppingCart size={18} />
-                Adicionar ao Carrinho
+                Adicionar ao Carrinho{addonsTotal > 0 ? ` (+ R$ ${addonsTotal.toFixed(2).replace('.', ',')})` : ''}
               </button>
             </div>
 

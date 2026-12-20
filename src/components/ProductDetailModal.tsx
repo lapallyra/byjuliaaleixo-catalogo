@@ -9,6 +9,14 @@ import { getAddons } from '../services/firebaseService';
 import { cleanOptionName, extractPriceFromOption } from '../utils/priceUtils';
 import { ImageWithFallback } from './ImageWithFallback';
 import { uploadImage, compressImage } from '../services/firebaseStorageService';
+import { OrderItemAddonsSelector } from './OrderItemAddonsSelector';
+import {
+  computeOrderItemTotals,
+  getLinkedAddonsForProduct,
+  normalizeSelectedAddonsForItem,
+} from '../utils/addons';
+import type { CheckoutAddon, SelectedOrderAddon } from '../types';
+import { hydrateProductGallery, isValidProductImageUrl } from '../utils/productPricing';
 
 interface ProductDetailModalProps {
   product: Product;
@@ -59,16 +67,19 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   const [uploadProgress, setUploadProgress] = useState(0);
   
   // Addons states
-  const [availableAddons, setAvailableAddons] = useState<any[]>([]);
-  const [selectedAddons, setSelectedAddons] = useState<any[]>([]);
+  const [availableAddons, setAvailableAddons] = useState<CheckoutAddon[]>([]);
+  const [selectedAddons, setSelectedAddons] = useState<SelectedOrderAddon[]>([]);
 
   useEffect(() => {
+    let active = true;
     const fetchAddons = async () => {
       const addons = await getAddons(companyId);
-      setAvailableAddons(addons.filter(a => a.active));
+      if (!active) return;
+      setAvailableAddons(getLinkedAddonsForProduct(product, addons as CheckoutAddon[], { onlyActive: true }));
     };
     fetchAddons();
-  }, [companyId]);
+    return () => { active = false; };
+  }, [companyId, product]);
 
   useEffect(() => {
     if (product.variations && product.variations.length > 0) {
@@ -83,6 +94,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
       setSelectedVariations({});
     }
     setImageIndex(0);
+    setSelectedAddons([]);
   }, [product]);
 
   const handleShare = () => {
@@ -96,14 +108,13 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   const variationImages = (product.variations || [])
     .flatMap(v => v.options || [])
     .map(opt => opt.image)
-    .filter(Boolean) as string[];
+    .filter(isValidProductImageUrl) as string[];
 
+  const hydratedGallery = hydrateProductGallery(product);
   const productImages = [
-    product.image,
-    product.main_image,
-    product.image_hover,
-    ...(product.images || []),
-    ...variationImages
+    hydratedGallery.mainImage,
+    ...hydratedGallery.detailImages,
+    ...variationImages,
   ].filter(Boolean) as string[];
   
   const images = productImages.filter((img, index, self) => self.indexOf(img) === index); 
@@ -128,15 +139,12 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
     currentPrice += extractPriceFromOption(val);
   });
 
-  // Add selected addons prices
-  selectedAddons.forEach(addonId => {
-    const addon = availableAddons.find(a => a.id === addonId);
-    if (addon && addon.price) {
-      currentPrice += addon.price;
-    }
-  });
-  
-  const oldPrice = product.original_price || (currentPrice * 1.25);
+  const baseUnitPrice = currentPrice;
+  const normalizedSelectedAddons = normalizeSelectedAddonsForItem(selectedAddons, quantity);
+  const addonsTotal = normalizedSelectedAddons.reduce((sum, a) => sum + a.totalPrice, 0);
+  const displayedTotal = baseUnitPrice * quantity + addonsTotal;
+
+  const oldPrice = product.original_price || (baseUnitPrice * 1.25);
 
   return (
     <div className="fixed inset-0 z-[2000] flex justify-end overflow-hidden">
@@ -469,39 +477,17 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
             </div>
           )}
 
-          {/* Addons */}
+          {/* Addons (strictly linked to this product) */}
           {availableAddons.length > 0 && (
-            <div className="border-t border-[#E8E2D5] pt-6 space-y-4 text-left">
-              <h4 className="text-[10px] font-black uppercase tracking-[0.2em] text-[#0F2C59]">Serviços Adicionais:</h4>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {availableAddons.map(addon => (
-                  <button
-                    key={addon.id}
-                    onClick={() => {
-                      if (selectedAddons.includes(addon.id)) {
-                        setSelectedAddons(selectedAddons.filter(id => id !== addon.id));
-                      } else {
-                        setSelectedAddons([...selectedAddons, addon.id]);
-                      }
-                    }}
-                    className={`flex items-center gap-3 p-3 rounded-2xl border-2 text-left transition-all cursor-pointer ${
-                      selectedAddons.includes(addon.id) 
-                        ? 'border-[#0F2C59] shadow-sm bg-[#0F2C59]/5' 
-                        : 'border-[#E8E2D5] bg-white hover:border-[#0F2C59]/30'
-                    }`}
-                  >
-                    {addon.image && (
-                      <div className="w-10 h-10 rounded-xl overflow-hidden shrink-0 border border-[#E8E2D5] bg-[#FAF8F5]">
-                        <ImageWithFallback src={addon.image} alt={addon.name} className="w-full h-full object-cover" />
-                      </div>
-                    )}
-                    <div className="flex-1 min-w-0">
-                      <p className="text-xs font-bold text-[#1B2537] truncate">{addon.name}</p>
-                      {addon.price > 0 && <p className="text-[10px] text-[#D4AF37] font-bold">+ R$ {addon.price.toFixed(2)}</p>}
-                    </div>
-                  </button>
-                ))}
-              </div>
+            <div className="border-t border-[#E8E2D5] pt-6 text-left">
+              <OrderItemAddonsSelector
+                availableAddons={availableAddons}
+                selectedAddons={normalizedSelectedAddons}
+                itemQuantity={quantity}
+                onChange={(next) => setSelectedAddons(next)}
+                variant="storefront"
+                title="Adicionais disponíveis"
+              />
             </div>
           )}
         </div>
@@ -547,8 +533,13 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
             <div className="shrink-0">
               <p className="text-[8.5px] sm:text-[9px] font-bold uppercase tracking-widest text-[#4A5568]">Valor Total</p>
               <p className="text-lg sm:text-xl font-black text-[#D4AF37] whitespace-nowrap">
-                {formatCurrency(currentPrice * quantity)}
+                {formatCurrency(displayedTotal)}
               </p>
+              {addonsTotal > 0 && (
+                <p className="text-[9px] text-[#4A5568] font-medium whitespace-nowrap">
+                  Inclui + {formatCurrency(addonsTotal)} em adicionais
+                </p>
+              )}
             </div>
 
             <button
@@ -566,12 +557,28 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                 const selectedVariationString = Object.entries(selectedVariations)
                   .map(([varName, optName]) => `${varName}: ${optName}`)
                   .join(', ');
-                const packedProduct: Product & { selectedVariation?: string, personalizationValues?: Record<string, string>, selectedAddons?: any[] } = {
+                const itemTotals = computeOrderItemTotals({
+                  quantity,
+                  baseUnitPrice,
+                  selectedAddons: normalizedSelectedAddons,
+                });
+                const packedProduct: Product & {
+                  selectedVariation?: string;
+                  personalizationValues?: Record<string, string>;
+                  selectedAddons?: SelectedOrderAddon[];
+                  baseUnitPrice?: number;
+                  addonsTotal?: number;
+                  totalItem?: number;
+                } = {
                   ...product,
-                  retail_price: currentPrice,
+                  retail_price: baseUnitPrice,
+                  current_price: baseUnitPrice,
+                  baseUnitPrice,
+                  addonsTotal: itemTotals.addonsTotal,
+                  totalItem: itemTotals.totalItem,
                   selectedVariation: selectedVariationString || undefined,
                   personalizationValues: Object.keys(personalizationValues).length > 0 ? personalizationValues : undefined,
-                  selectedAddons: selectedAddons.length > 0 ? selectedAddons : undefined
+                  selectedAddons: itemTotals.selectedAddons.length > 0 ? itemTotals.selectedAddons : undefined
                 };
                 onAddToCart(packedProduct, quantity);
                 onClose();

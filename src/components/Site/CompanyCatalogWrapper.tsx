@@ -4,6 +4,7 @@ import { Product, AppConfig, CompanyId, CartItem } from '../../types';
 import { CatalogView } from '../CatalogView';
 import { SuccessOverlay } from '../SuccessOverlay';
 import { checkIsAdminDomain } from '../../lib/utils';
+import { buildCartAddonKey } from '../../utils/addons';
 
 export function CompanyCatalogWrapper({ 
   companyId, 
@@ -55,9 +56,7 @@ export function CompanyCatalogWrapper({
     const personalizationKey = (product as any).personalizationValues 
       ? Object.entries((product as any).personalizationValues).map(([k, v]) => `${k}:${v}`).join(',')
       : "";
-    const addonKey = (product as any).selectedAddons 
-      ? (product as any).selectedAddons.join(',') 
-      : "";
+    const addonKey = buildCartAddonKey((product as any).selectedAddons);
     
     // Create unique cart item ID
     const cartItemId = [product.id, variationKey, personalizationKey, addonKey]

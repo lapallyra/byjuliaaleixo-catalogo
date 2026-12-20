@@ -7,26 +7,38 @@ import {
   DollarSign,
   Layers,
   Clock,
-  Info,
   Maximize2,
   Weight,
   TrendingUp,
   AlertTriangle,
   Save,
-  FolderTree,
+  Sparkles,
+  Search,
+  Package,
+  Wrench,
+  X,
+  Camera,
+  Truck,
+  Lock,
+  ArrowRight,
+  Info,
 } from "lucide-react";
-import { Product, Componente, CompanyId, ProductTaxonomy } from "../../types";
+import { Product, Componente, CompanyId, ProductTaxonomy, CheckoutAddon, InsumoUnit } from "../../types";
 import { formatCurrency } from "../../lib/currencyUtils";
 import { calculateInsumoLineCost, calculateProductCost } from "../../lib/finance";
 import {
+  areUnitsCompatible,
+  convertUnitQuantity,
   formatUnitCost,
+  getCompatibleContentUnits,
   getComponentProductionMode,
   getEffectiveInsumoUnitCost,
   getUnitShortLabel,
   isManufacturedComponent,
+  normalizeInsumoUnit,
 } from "../../utils/insumoPricing";
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
-import { ImageUpload } from "./ImageUpload";
+import { ProductGalleryManager } from "./ProductGalleryManager";
 import {
   AdminFormPageShell,
   AdminFormSection,
@@ -49,6 +61,19 @@ import {
   subscribeToProductTaxonomy,
 } from "../../services/productTaxonomyService";
 import { TaxonomyCombobox } from "./TaxonomyCombobox";
+import { subscribeToAddons } from "../../services/firebaseService";
+import {
+  getAddonChargeModeLabel,
+  normalizeAddonChargeMode,
+  normalizeAddonSourceType,
+} from "../../utils/addons";
+import {
+  ProductGalleryState,
+  calculateProductPricing,
+  getProductSkuDisplay,
+  hydrateProductGallery,
+  normalizeProductGalleryForSave,
+} from "../../utils/productPricing";
 
 interface NewProductFormProps {
   companyId?: CompanyId;
@@ -72,6 +97,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
   const orchestrator = useAdminOrchestrator();
   const formRef = useRef<HTMLFormElement>(null);
   const safeComponents = asArray<Componente>(components);
+  const isEditing = Boolean(editingProduct?.id);
 
   const [internalTaxonomy, setInternalTaxonomy] = useState<ProductTaxonomy>(
     externalTaxonomy || EMPTY_PRODUCT_TAXONOMY
@@ -90,7 +116,6 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
 
   const initialResolved = useMemo(
     () => resolveProductClassification(editingProduct, taxonomy),
-    // Only used to initialize or sync legacy IDs once taxonomy loads
     [editingProduct, taxonomy]
   );
 
@@ -98,9 +123,37 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
     ? preserveOrDefaultCompanyId(editingProduct.companyId || (editingProduct as any)?.company)
     : OFFICIAL_COMPANY_ID;
 
+  // 1. Gallery state (1 main showcase photo + up to 5 detail gallery photos)
+  const [gallery, setGallery] = useState<ProductGalleryState>(() =>
+    hydrateProductGallery(editingProduct)
+  );
+  const [isUploadingImages, setIsUploadingImages] = useState(false);
+
+  // Initial margin estimation without mutating published prices
+  const initialManufacturingCost = useMemo(() => {
+    if (!editingProduct) return 0;
+    return calculateProductCost(editingProduct as Product, safeComponents);
+  }, [editingProduct, safeComponents]);
+
+  const initialTargetMargin = useMemo(() => {
+    if (typeof editingProduct?.profitMargin === "number" && Number.isFinite(editingProduct.profitMargin)) {
+      return editingProduct.profitMargin;
+    }
+    const initialTotalCost =
+      initialManufacturingCost +
+      Math.max(0, asNumber(editingProduct?.additionalCosts, 0)) +
+      Math.max(0, asNumber(editingProduct?.laborCost, 0));
+    const initialPrice = Math.max(0, asNumber(editingProduct?.retail_price, 0));
+    if (initialPrice > 0 && initialTotalCost >= 0) {
+      return Math.round(((initialPrice - initialTotalCost) / initialPrice) * 10000) / 100;
+    }
+    return 0;
+  }, [editingProduct, initialManufacturingCost]);
+
   const [formData, setFormData] = useState({
     name: asString(editingProduct?.product_name),
     code: asString(editingProduct?.code),
+    description: asString(editingProduct?.description),
     categoryId: asString(editingProduct?.categoryId) || initialResolved.categoryId || "",
     category: asString(editingProduct?.category) || initialResolved.categoryName || "",
     subcategoryId:
@@ -118,33 +171,49 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
         | "revenda"
         | "digital"
         | "servico") || "fabricado",
-    price: asNumber(editingProduct?.retail_price, 0),
-    original_price: asNumber(editingProduct?.original_price, 0),
+    availableAddonIds: asStringArray(editingProduct?.availableAddonIds),
+    additionalCosts: Math.max(0, asNumber(editingProduct?.additionalCosts, 0)),
+    laborCost: Math.max(0, asNumber(editingProduct?.laborCost, 0)),
+    targetMargin: initialTargetMargin,
+    price: Math.max(0, asNumber(editingProduct?.retail_price, 0)),
+    original_price: Math.max(0, asNumber(editingProduct?.original_price, 0)),
     isVisible: editingProduct?.isVisible ?? true,
-    image: asString(editingProduct?.image),
     tags: asStringArray(editingProduct?.tags).join(", "),
-    description: asString(editingProduct?.description),
-    productionTime: asNumber(editingProduct?.productionTime, 5),
-    weight: asNumber(editingProduct?.weight, 0),
+    productionTime: Math.max(0, asNumber(editingProduct?.productionTime, 5)),
+    weight: Math.max(0, asNumber(editingProduct?.weight, 0)),
     dimensions: {
-      length: asNumber(editingProduct?.dimensions?.length, 0),
-      width: asNumber(editingProduct?.dimensions?.width, 0),
-      height: asNumber(editingProduct?.dimensions?.height, 0),
+      height: Math.max(0, asNumber(editingProduct?.dimensions?.height, 0)),
+      width: Math.max(0, asNumber(editingProduct?.dimensions?.width, 0)),
+      length: Math.max(0, asNumber(editingProduct?.dimensions?.length, 0)),
     },
+    shippingNotes: asString(editingProduct?.shippingNotes),
+    internalNotes: asString(editingProduct?.internalNotes),
     insumos: asArray<any>(editingProduct?.insumos)
-      .filter((i) => i && typeof i === "object")
+      .filter((i) => i && typeof i === "object" && i.insumoId)
       .map((i) => {
         const comp = safeComponents.find((c) => c?.id === i.insumoId);
         return {
           insumoId: asString(i.insumoId),
           quantity: asNumber(i.quantity, 1),
-          unit: comp?.unit || asString(i.unit, "unid"),
+          unit: normalizeInsumoUnit(i.unit || comp?.unit || "unid"),
         };
       }),
   });
 
-  // When taxonomy finishes loading for an existing product, auto-link matching IDs
-  // without overriding user selections.
+  const [allAddons, setAllAddons] = useState<CheckoutAddon[]>([]);
+  const [addonSearch, setAddonSearch] = useState("");
+  const [componentSearch, setComponentSearch] = useState("");
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const unsub = subscribeToAddons((data) => {
+      setAllAddons(asArray<CheckoutAddon>(data));
+    });
+    return () => unsub();
+  }, []);
+
+  // Hydrate taxonomy IDs once taxonomy finishes loading for legacy products
   const hasHydratedIdsRef = useRef(false);
   useEffect(() => {
     if (hasHydratedIdsRef.current) return;
@@ -171,9 +240,6 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
       productType: resolved.productTypeName || prev.productType,
     }));
   }, [editingProduct, taxonomy]);
-
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [loading, setLoading] = useState(false);
 
   const categoryOptions = useMemo(
     () =>
@@ -203,25 +269,103 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
   );
 
   const hasLegacyUnlinkedClassification =
-    Boolean(editingProduct?.id) &&
+    isEditing &&
     ((Boolean(formData.category) && !formData.categoryId) ||
       (Boolean(formData.subcategory) && !formData.subcategoryId) ||
       (Boolean(formData.productType) && !formData.productTypeId));
 
-  const generateCode = (category: string): string => {
-    if (formData.code) return formData.code;
-    const categoryPrefix = (category || "PRD").substring(0, 3).toUpperCase();
-    const sequence = Math.floor(1000 + Math.random() * 9000);
-    return `${categoryPrefix}${sequence}`;
+  // Addons filtering
+  const linkedAddons = useMemo(() => {
+    const map = new Map<string, CheckoutAddon>();
+    for (const a of allAddons) {
+      if (a?.id) map.set(a.id, a);
+    }
+    return formData.availableAddonIds
+      .map((id) => map.get(id) || null)
+      .filter(Boolean) as CheckoutAddon[];
+  }, [allAddons, formData.availableAddonIds]);
+
+  const unlinkedMatchingAddons = useMemo(() => {
+    const selectedSet = new Set(formData.availableAddonIds);
+    const q = addonSearch.trim().toLowerCase();
+    return allAddons
+      .filter((a) => {
+        if (!a?.id || selectedSet.has(a.id)) return false;
+        if (!q) return true;
+        return (
+          asString(a.name).toLowerCase().includes(q) ||
+          asString(a.description).toLowerCase().includes(q) ||
+          asString(a.sourceCode).toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => asString(a.name).localeCompare(asString(b.name), "pt-BR"));
+  }, [allAddons, addonSearch, formData.availableAddonIds]);
+
+  const toggleProductAddon = (addonId: string) => {
+    setFormData((prev) => {
+      const exists = prev.availableAddonIds.includes(addonId);
+      return {
+        ...prev,
+        availableAddonIds: exists
+          ? prev.availableAddonIds.filter((id) => id !== addonId)
+          : [...prev.availableAddonIds, addonId],
+      };
+    });
   };
 
-  const estimatedCost = useMemo(() => {
-    const tempProduct = { ...editingProduct, insumos: formData.insumos } as Product;
-    return calculateProductCost(tempProduct, components);
-  }, [formData.insumos, components, editingProduct]);
+  // Composition catalog search
+  const componentMap = useMemo(() => {
+    const map = new Map<string, Componente>();
+    for (const c of safeComponents) {
+      if (c?.id) map.set(c.id, c);
+    }
+    return map;
+  }, [safeComponents]);
 
-  const profit = formData.price - estimatedCost;
-  const margin = formData.price > 0 ? (profit / formData.price) * 100 : 0;
+  const matchingComponents = useMemo(() => {
+    const q = componentSearch.trim().toLowerCase();
+    return safeComponents
+      .filter((c) => {
+        if (!c?.id) return false;
+        if (!q) return true;
+        return (
+          asString(c.name).toLowerCase().includes(q) ||
+          asString(c.code).toLowerCase().includes(q) ||
+          asString(c.description).toLowerCase().includes(q) ||
+          asString(c.category).toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => asString(a.name).localeCompare(asString(b.name), "pt-BR"));
+  }, [safeComponents, componentSearch]);
+
+  // Real-time composition & pricing calculations (NEVER auto-mutates published price)
+  const manufacturingCost = useMemo(() => {
+    const tempProduct = { ...editingProduct, insumos: formData.insumos } as Product;
+    return calculateProductCost(tempProduct, safeComponents);
+  }, [formData.insumos, safeComponents, editingProduct]);
+
+  const pricing = useMemo(
+    () =>
+      calculateProductPricing({
+        manufacturingCost,
+        additionalCosts: formData.additionalCosts,
+        laborCost: formData.laborCost,
+        salePrice: formData.price,
+        targetMarginPercent: formData.targetMargin,
+      }),
+    [
+      manufacturingCost,
+      formData.additionalCosts,
+      formData.laborCost,
+      formData.price,
+      formData.targetMargin,
+    ]
+  );
+
+  const suggestedDiffersFromCurrent =
+    pricing.suggestedPrice !== null &&
+    Math.abs(pricing.suggestedPrice - pricing.salePrice) >= 0.01 &&
+    pricing.totalCost > 0;
 
   const clearError = (field: string) => {
     setErrors((prev) => {
@@ -285,8 +429,73 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
     return created;
   };
 
+  const addInsumoById = (insumoId: string) => {
+    const comp = componentMap.get(insumoId);
+    if (!comp) return;
+    setFormData((prev) => ({
+      ...prev,
+      insumos: [
+        ...prev.insumos,
+        {
+          insumoId: comp.id,
+          quantity: 1,
+          unit: normalizeInsumoUnit(comp.unit || "unid"),
+        },
+      ],
+    }));
+  };
+
+  const addBlankInsumoRow = () => {
+    const first = safeComponents[0];
+    if (!first) return;
+    addInsumoById(first.id);
+  };
+
+  const removeInsumo = (index: number) => {
+    setFormData((prev) => ({
+      ...prev,
+      insumos: prev.insumos.filter((_, i) => i !== index),
+    }));
+  };
+
+  const updateInsumo = (index: number, field: "insumoId" | "quantity" | "unit", value: any) => {
+    setFormData((prev) => {
+      const next = [...prev.insumos];
+      next[index] = { ...next[index], [field]: value };
+      if (field === "insumoId") {
+        const comp = componentMap.get(value);
+        if (comp) {
+          next[index].unit = normalizeInsumoUnit(comp.unit || "unid");
+        }
+      }
+      return { ...prev, insumos: next };
+    });
+  };
+
+  const applySuggestedPrice = () => {
+    if (pricing.suggestedPrice === null) return;
+    clearError("original_price");
+    setFormData((prev) => ({
+      ...prev,
+      price: pricing.suggestedPrice!,
+    }));
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (isUploadingImages) {
+      orchestrator.dispatchEvent({
+        type: "FEEDBACK",
+        message: "Aguarde o término do envio das imagens antes de salvar.",
+        priority: "MEDIUM",
+        customerName: "",
+        productName: "",
+        companyId: OFFICIAL_COMPANY_ID,
+        data: { success: false, title: "Upload em andamento" },
+      });
+      return;
+    }
 
     const nextErrors: Record<string, string> = {};
     if (!formData.name.trim()) {
@@ -298,6 +507,22 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
     if (formData.original_price > 0 && formData.original_price < formData.price) {
       nextErrors.original_price =
         "O preço original deve ser maior ou igual ao preço de venda.";
+    }
+    if (formData.targetMargin >= 100 || formData.targetMargin < 0) {
+      nextErrors.targetMargin = "A margem de lucro deve estar entre 0% e 99,99%.";
+    }
+
+    // Validate composition rows
+    for (const row of formData.insumos) {
+      const comp = componentMap.get(row.insumoId);
+      if (comp && !areUnitsCompatible(row.unit, normalizeInsumoUnit(comp.unit || "unid"))) {
+        nextErrors.insumos = `Unidade incompatível em "${comp.name}". Ajuste antes de salvar.`;
+        break;
+      }
+      if (row.quantity <= 0) {
+        nextErrors.insumos = `Informe uma quantidade maior que zero em todos os itens da composição.`;
+        break;
+      }
     }
 
     if (Object.keys(nextErrors).length > 0) {
@@ -321,8 +546,6 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
     setErrors({});
     setLoading(true);
     try {
-      const code = generateCode(formData.category);
-
       const parsedTags = formData.tags
         .split(",")
         .map((t) => t.trim())
@@ -333,31 +556,54 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
         parsedTags.unshift(defaultBrandTag);
       }
 
+      const galleryPayload = normalizeProductGalleryForSave(
+        gallery.mainImage,
+        gallery.detailImages
+      );
+
+      // Preserve existing SKU on edit; omit/blank on create so the server/Firestore transaction allocates PRD-0001+
+      const preservedCode = isEditing ? asString(editingProduct?.code).trim() : "";
+
       await onSave({
         ...editingProduct,
         product_name: formData.name.trim(),
+        description: formData.description.trim(),
         category: formData.category.trim(),
         subcategory: formData.subcategory.trim(),
         productType: formData.productType.trim(),
         categoryId: formData.categoryId || "",
         subcategoryId: formData.subcategoryId || "",
         productTypeId: formData.productTypeId || "",
-        retail_price: formData.price,
-        original_price: formData.original_price,
+        code: preservedCode,
+        type: formData.type,
+        isKit: formData.type === "kit" ? true : editingProduct?.isKit ?? false,
+        ...galleryPayload,
+        availableAddonIds: Array.from(new Set(formData.availableAddonIds.filter(Boolean))),
+        manufacturingCost: pricing.manufacturingCost,
+        additionalCosts: pricing.additionalCosts,
+        laborCost: pricing.laborCost,
+        profitMargin: Number.isFinite(formData.targetMargin) ? formData.targetMargin : 0,
+        estimatedCost: pricing.totalCost,
+        retail_price: pricing.salePrice,
+        current_price: pricing.salePrice,
+        original_price: Math.max(0, asNumber(formData.original_price, 0)),
         isVisible: formData.isVisible,
-        image: formData.image,
-        description: formData.description,
-        productionTime: formData.productionTime,
-        weight: formData.weight,
-        dimensions: formData.dimensions,
-        code,
+        tags: parsedTags,
+        productionTime: Math.max(0, Math.floor(asNumber(formData.productionTime, 0))),
+        weight: Math.max(0, asNumber(formData.weight, 0)),
+        dimensions: {
+          height: Math.max(0, asNumber(formData.dimensions.height, 0)),
+          width: Math.max(0, asNumber(formData.dimensions.width, 0)),
+          length: Math.max(0, asNumber(formData.dimensions.length, 0)),
+        },
+        shippingNotes: formData.shippingNotes.trim(),
+        internalNotes: formData.internalNotes.trim(),
         company: resolvedCompany,
         companyId: resolvedCompany,
-        tags: parsedTags,
-        type: formData.type,
         insumos: formData.insumos.map((i) => ({
           insumoId: i.insumoId,
           quantity: i.quantity,
+          unit: normalizeInsumoUnit(i.unit),
         })),
       });
       onClose();
@@ -377,270 +623,492 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
     }
   };
 
-  const addInsumo = () => {
-    setFormData((prev) => ({
-      ...prev,
-      insumos: [
-        ...prev.insumos,
-        {
-          insumoId: components[0]?.id || "",
-          quantity: 1,
-          unit: components[0]?.unit || "unid",
-        },
-      ],
-    }));
-  };
-
-  const removeInsumo = (index: number) => {
-    setFormData((prev) => ({
-      ...prev,
-      insumos: prev.insumos.filter((_, i) => i !== index),
-    }));
-  };
-
-  const updateInsumo = (index: number, field: string, value: any) => {
-    setFormData((prev) => {
-      const newInsumos = [...prev.insumos];
-      newInsumos[index] = { ...newInsumos[index], [field]: value };
-      if (field === "insumoId") {
-        const comp = components.find((c) => c.id === value);
-        if (comp) newInsumos[index].unit = comp.unit;
-      }
-      return { ...prev, insumos: newInsumos };
-    });
-  };
-
   return (
     <AdminFormPageShell
-      title={editingProduct?.id ? "Editar produto" : "Novo produto"}
+      title={isEditing ? "Editar produto" : "Novo produto"}
       backLabel="Voltar"
       icon={<Box size={18} strokeWidth={1.75} />}
       onBack={onClose}
     >
       <form ref={formRef} onSubmit={handleSubmit} noValidate className="w-full flex flex-col">
-        {/* 1. Identificação do Produto */}
+        {/* 1. FOTOS DO PRODUTO */}
         <AdminFormSection
-          title="Identificação do produto"
-          icon={<Tag size={16} strokeWidth={1.75} />}
+          title="1. Fotos do produto"
+          icon={<Camera size={16} strokeWidth={1.75} />}
           tint="rose"
         >
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-            <div className="lg:col-span-4">
-              <label className="admin-form-label">Imagem do produto</label>
-              <ImageUpload
-                label="Upload de imagem"
-                path={`products/${OFFICIAL_COMPANY_ID}`}
-                currentUrl={formData.image}
-                onUploadComplete={(url) => setFormData((prev) => ({ ...prev, image: url }))}
-                onRemove={() => setFormData((prev) => ({ ...prev, image: "" }))}
+          <ProductGalleryManager
+            value={gallery}
+            onChange={setGallery}
+            storagePath={`products/${OFFICIAL_COMPANY_ID}`}
+            onUploadingChange={setIsUploadingImages}
+          />
+        </AdminFormSection>
+
+        {/* 2. IDENTIFICAÇÃO */}
+        <AdminFormSection
+          title="2. Identificação"
+          icon={<Tag size={16} strokeWidth={1.75} />}
+          tint="neutral"
+        >
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 items-start">
+            <div className="md:col-span-6">
+              <label htmlFor="product-name" className="admin-form-label">
+                Nome do produto <span className="text-rose-500">*</span>
+              </label>
+              <input
+                id="product-name"
+                type="text"
+                required
+                aria-invalid={Boolean(errors.name)}
+                value={formData.name}
+                onChange={(e) => {
+                  clearError("name");
+                  setFormData((prev) => ({ ...prev, name: e.target.value }));
+                }}
+                placeholder="Ex: Planner Anual Personalizado"
+                className={`admin-form-input ${errors.name ? "admin-form-input-error" : ""}`}
+              />
+              {errors.name && (
+                <p className="text-[12px] text-rose-600 mt-1">{errors.name}</p>
+              )}
+            </div>
+
+            <div className="md:col-span-3">
+              <label htmlFor="product-code" className="admin-form-label flex items-center gap-1.5">
+                <Lock size={12} className="text-[#64748B]" />
+                Código interno / SKU
+              </label>
+              <input
+                id="product-code"
+                type="text"
+                readOnly
+                disabled
+                value={getProductSkuDisplay(formData.code)}
+                className="admin-form-input font-mono text-[13px] bg-slate-50/90 text-[#475569] cursor-not-allowed"
+                title="Código gerado automaticamente ao salvar"
               />
             </div>
 
-            <div className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div className="sm:col-span-2">
-                <label htmlFor="product-name" className="admin-form-label">
-                  Nome do produto <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  id="product-name"
-                  type="text"
-                  required
-                  aria-invalid={Boolean(errors.name)}
-                  value={formData.name}
-                  onChange={(e) => {
-                    clearError("name");
-                    setFormData((prev) => ({ ...prev, name: e.target.value }));
-                  }}
-                  placeholder="Ex: Planner Anual Personalizado"
-                  className={`admin-form-input ${errors.name ? "admin-form-input-error" : ""}`}
-                />
-                {errors.name && (
-                  <p className="text-[12px] text-rose-600 mt-1">{errors.name}</p>
-                )}
-              </div>
-
-              <div>
-                <label htmlFor="product-code" className="admin-form-label">
-                  Código interno / SKU
-                </label>
-                <input
-                  id="product-code"
-                  type="text"
-                  value={formData.code}
-                  onChange={(e) => setFormData((prev) => ({ ...prev, code: e.target.value }))}
-                  placeholder="Gerado automaticamente"
-                  className="admin-form-input"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="product-operational-type" className="admin-form-label">
-                  Classificação operacional
-                </label>
-                <select
-                  id="product-operational-type"
-                  value={formData.type}
-                  onChange={(e) =>
-                    setFormData((prev) => ({ ...prev, type: e.target.value as any }))
-                  }
-                  className="admin-form-select"
-                >
-                  <option value="fabricado">Fabricado no ateliê</option>
-                  <option value="revenda">Revenda</option>
-                  <option value="kit">Kit</option>
-                  <option value="digital">Digital</option>
-                  <option value="servico">Serviço</option>
-                </select>
-              </div>
-
-              <div className="sm:col-span-2">
-                <label htmlFor="product-tags" className="admin-form-label">
-                  Tags (separadas por vírgula)
-                </label>
-                <input
-                  id="product-tags"
-                  type="text"
-                  value={formData.tags}
-                  onChange={(e) => setFormData((prev) => ({ ...prev, tags: e.target.value }))}
-                  placeholder="Ex: presentes, personalizados, luxo"
-                  className="admin-form-input"
-                />
-              </div>
+            <div className="md:col-span-3">
+              <label htmlFor="product-operational-type" className="admin-form-label">
+                Classificação operacional
+              </label>
+              <select
+                id="product-operational-type"
+                value={formData.type}
+                onChange={(e) =>
+                  setFormData((prev) => ({ ...prev, type: e.target.value as any }))
+                }
+                className="admin-form-select"
+              >
+                <option value="fabricado">Fabricado</option>
+                <option value="revenda">Revenda</option>
+                <option value="kit">Kit</option>
+                <option value="digital">Digital</option>
+                <option value="servico">Serviço</option>
+              </select>
             </div>
-          </div>
-        </AdminFormSection>
 
-        {/* 2. Classificação Hierárquica (Categoria > Subcategoria > Tipo) */}
-        <AdminFormSection
-          title="Classificação do catálogo"
-          icon={<FolderTree size={16} strokeWidth={1.75} />}
-          tint="neutral"
-        >
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 items-start">
-            <TaxonomyCombobox
-              id="product-category"
-              label="Categoria"
-              required
-              options={categoryOptions}
-              selectedId={formData.categoryId || null}
-              selectedName={formData.category}
-              placeholder="Selecione ou crie..."
-              error={errors.category}
-              createPlaceholder="Ex: Lembrancinhas, Encadernação..."
-              createButtonTitle="Nova categoria"
-              onSelect={(opt) => {
-                clearError("category");
-                if (!opt) {
+            <div className="md:col-span-12">
+              <label htmlFor="product-description" className="admin-form-label">
+                Descrição
+              </label>
+              <textarea
+                id="product-description"
+                rows={3}
+                value={formData.description}
+                onChange={(e) =>
+                  setFormData((prev) => ({ ...prev, description: e.target.value }))
+                }
+                placeholder="Descreva os detalhes, materiais, acabamento e diferenciais do produto exibidos aos clientes..."
+                className="admin-form-textarea"
+              />
+            </div>
+
+            <div className="md:col-span-4">
+              <TaxonomyCombobox
+                id="product-category"
+                label="Categoria"
+                required
+                options={categoryOptions}
+                selectedId={formData.categoryId || null}
+                selectedName={formData.category}
+                placeholder="Selecione ou crie..."
+                error={errors.category}
+                createPlaceholder="Ex: Lembrancinhas, Encadernação..."
+                createButtonTitle="Nova categoria"
+                onSelect={(opt) => {
+                  clearError("category");
+                  if (!opt) {
+                    setFormData((prev) => ({
+                      ...prev,
+                      categoryId: "",
+                      category: "",
+                      subcategoryId: "",
+                      subcategory: "",
+                      productTypeId: "",
+                      productType: "",
+                    }));
+                    return;
+                  }
+                  setFormData((prev) => {
+                    const categoryChanged = prev.categoryId !== opt.id;
+                    return {
+                      ...prev,
+                      categoryId: opt.id,
+                      category: opt.name,
+                      ...(categoryChanged
+                        ? {
+                            subcategoryId: "",
+                            subcategory: "",
+                            productTypeId: "",
+                            productType: "",
+                          }
+                        : {}),
+                    };
+                  });
+                }}
+                onCreate={handleCreateCategoryInline}
+              />
+            </div>
+
+            <div className="md:col-span-4">
+              <TaxonomyCombobox
+                id="product-subcategory"
+                label="Subcategoria"
+                options={subcategoryOptions}
+                selectedId={formData.subcategoryId || null}
+                selectedName={formData.subcategory}
+                placeholder="Selecione ou crie..."
+                disabled={!formData.categoryId}
+                disabledHint="Selecione uma categoria primeiro"
+                createPlaceholder="Ex: Tubolata, Agenda, Caneca..."
+                createButtonTitle="Nova subcategoria"
+                onSelect={(opt) => {
+                  if (!opt) {
+                    setFormData((prev) => ({
+                      ...prev,
+                      subcategoryId: "",
+                      subcategory: "",
+                      productTypeId: "",
+                      productType: "",
+                    }));
+                    return;
+                  }
+                  setFormData((prev) => {
+                    const subChanged = prev.subcategoryId !== opt.id;
+                    return {
+                      ...prev,
+                      subcategoryId: opt.id,
+                      subcategory: opt.name,
+                      ...(subChanged ? { productTypeId: "", productType: "" } : {}),
+                    };
+                  });
+                }}
+                onCreate={handleCreateSubcategoryInline}
+              />
+            </div>
+
+            <div className="md:col-span-4">
+              <TaxonomyCombobox
+                id="product-hierarchy-type"
+                label="Tipo"
+                options={typeOptions}
+                selectedId={formData.productTypeId || null}
+                selectedName={formData.productType}
+                placeholder="Selecione ou crie..."
+                disabled={!formData.subcategoryId}
+                disabledHint="Selecione uma subcategoria primeiro"
+                createPlaceholder="Ex: Simples, Luxo, Mini, A5..."
+                createButtonTitle="Novo tipo"
+                onSelect={(opt) => {
                   setFormData((prev) => ({
                     ...prev,
-                    categoryId: "",
-                    category: "",
-                    subcategoryId: "",
-                    subcategory: "",
-                    productTypeId: "",
-                    productType: "",
+                    productTypeId: opt?.id || "",
+                    productType: opt?.name || "",
                   }));
-                  return;
-                }
-                setFormData((prev) => {
-                  const categoryChanged = prev.categoryId !== opt.id;
-                  return {
-                    ...prev,
-                    categoryId: opt.id,
-                    category: opt.name,
-                    ...(categoryChanged
-                      ? {
-                          subcategoryId: "",
-                          subcategory: "",
-                          productTypeId: "",
-                          productType: "",
-                        }
-                      : {}),
-                  };
-                });
-              }}
-              onCreate={handleCreateCategoryInline}
-            />
-
-            <TaxonomyCombobox
-              id="product-subcategory"
-              label="Subcategoria"
-              options={subcategoryOptions}
-              selectedId={formData.subcategoryId || null}
-              selectedName={formData.subcategory}
-              placeholder="Selecione ou crie..."
-              disabled={!formData.categoryId}
-              disabledHint="Selecione uma categoria primeiro"
-              createPlaceholder="Ex: Tubolata, Agenda, Caneca..."
-              createButtonTitle="Nova subcategoria"
-              onSelect={(opt) => {
-                if (!opt) {
-                  setFormData((prev) => ({
-                    ...prev,
-                    subcategoryId: "",
-                    subcategory: "",
-                    productTypeId: "",
-                    productType: "",
-                  }));
-                  return;
-                }
-                setFormData((prev) => {
-                  const subChanged = prev.subcategoryId !== opt.id;
-                  return {
-                    ...prev,
-                    subcategoryId: opt.id,
-                    subcategory: opt.name,
-                    ...(subChanged ? { productTypeId: "", productType: "" } : {}),
-                  };
-                });
-              }}
-              onCreate={handleCreateSubcategoryInline}
-            />
-
-            <TaxonomyCombobox
-              id="product-hierarchy-type"
-              label="Tipo"
-              options={typeOptions}
-              selectedId={formData.productTypeId || null}
-              selectedName={formData.productType}
-              placeholder="Selecione ou crie..."
-              disabled={!formData.subcategoryId}
-              disabledHint="Selecione uma subcategoria primeiro"
-              createPlaceholder="Ex: Simples, Luxo, Mini, A5..."
-              createButtonTitle="Novo tipo"
-              onSelect={(opt) => {
-                setFormData((prev) => ({
-                  ...prev,
-                  productTypeId: opt?.id || "",
-                  productType: opt?.name || "",
-                }));
-              }}
-              onCreate={handleCreateTypeInline}
-            />
+                }}
+                onCreate={handleCreateTypeInline}
+              />
+            </div>
           </div>
 
           {hasLegacyUnlinkedClassification && (
-            <div className="mt-3 rounded-[12px] border border-amber-200/80 bg-amber-50/70 px-3.5 py-2.5 text-[12.5px] text-amber-900 flex flex-wrap items-center justify-between gap-2">
-              <span>
-                Classificação anterior preservada:{" "}
-                <strong>
-                  {[formData.category, formData.subcategory, formData.productType]
-                    .filter(Boolean)
-                    .join(" > ")}
-                </strong>
-                . Você pode manter como está ou vincular/criar na nova estrutura acima.
-              </span>
+            <div className="mt-3 rounded-[12px] border border-amber-200/80 bg-amber-50/70 px-3.5 py-2.5 text-[12.5px] text-amber-900">
+              Classificação anterior preservada:{" "}
+              <strong>
+                {[formData.category, formData.subcategory, formData.productType]
+                  .filter(Boolean)
+                  .join(" > ")}
+              </strong>
+              . Você pode manter como está ou vincular/criar na nova estrutura acima.
             </div>
           )}
         </AdminFormSection>
 
-        {/* 3. Posicionamento Comercial e Precificação */}
+        {/* 3. ADICIONAIS */}
         <AdminFormSection
-          title="Posicionamento comercial e precificação"
-          icon={<DollarSign size={16} strokeWidth={1.75} />}
+          title="3. Adicionais"
+          icon={<Sparkles size={16} strokeWidth={1.75} />}
           tint="lilac"
         >
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 items-start">
+          <div className="space-y-4">
+            <p className="text-[12.5px] text-[#64748B]">
+              Pesquise e vincule insumos, componentes ou serviços cadastrados como adicionais que o cliente poderá selecionar neste produto.
+            </p>
+
+            {formData.availableAddonIds.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
+                  Vinculados a este produto ({formData.availableAddonIds.length})
+                </p>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                  {formData.availableAddonIds.map((addonId) => {
+                    const addon = linkedAddons.find((a) => a.id === addonId);
+                    if (!addon) {
+                      return (
+                        <div
+                          key={addonId}
+                          className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-amber-50 border border-amber-200/80 text-xs text-amber-900"
+                        >
+                          <span className="truncate">
+                            Adicional removido ou indisponível ({addonId})
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => toggleProductAddon(addonId)}
+                            className="p-1 rounded-lg hover:bg-amber-100 text-amber-800 shrink-0 cursor-pointer"
+                            title="Remover vínculo"
+                          >
+                            <X size={14} />
+                          </button>
+                        </div>
+                      );
+                    }
+                    const isStock = normalizeAddonSourceType(addon) === "stock";
+                    return (
+                      <div
+                        key={addon.id}
+                        className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-white border border-slate-200/90 shadow-2xs"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[13px] font-semibold text-slate-900 truncate">
+                              {addon.name}
+                            </span>
+                            <span
+                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                                isStock
+                                  ? "bg-blue-50 text-[#0F2C59]"
+                                  : "bg-amber-50 text-amber-800"
+                              }`}
+                            >
+                              {isStock ? <Package size={10} /> : <Wrench size={10} />}
+                              {isStock ? addon.sourceCode || "Físico" : "Serviço"}
+                            </span>
+                            {addon.active === false && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-50 text-rose-700">
+                                Inativo
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                            {formatCurrency(addon.price)} •{" "}
+                            {getAddonChargeModeLabel(addon.chargeMode, true)}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => toggleProductAddon(addon.id)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-rose-600 hover:bg-rose-50 transition-colors shrink-0 cursor-pointer"
+                        >
+                          <Trash2 size={13} /> Remover
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <div className="relative">
+                <Search
+                  size={15}
+                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+                />
+                <input
+                  type="text"
+                  value={addonSearch}
+                  onChange={(e) => setAddonSearch(e.target.value)}
+                  placeholder="Pesquisar adicional cadastrado por nome, descrição ou código..."
+                  className="admin-form-input pl-10"
+                />
+              </div>
+
+              {allAddons.length === 0 ? (
+                <p className="text-[12.5px] text-slate-500 py-3 px-3.5 rounded-xl bg-slate-50 border border-dashed border-slate-200">
+                  Nenhum adicional cadastrado ainda. Ative &ldquo;Disponível como adicional?&rdquo; no Estoque ou cadastre serviços na aba Adicionais.
+                </p>
+              ) : unlinkedMatchingAddons.length === 0 ? (
+                <p className="text-[12.5px] text-slate-500 py-3 px-3.5 rounded-xl bg-slate-50 border border-dashed border-slate-200">
+                  {addonSearch.trim()
+                    ? "Nenhum adicional disponível corresponde à busca."
+                    : "Todos os adicionais cadastrados já estão vinculados a este produto."}
+                </p>
+              ) : (
+                <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
+                  {unlinkedMatchingAddons.slice(0, 40).map((addon) => {
+                    const isStock = normalizeAddonSourceType(addon) === "stock";
+                    const chargeMode = normalizeAddonChargeMode(addon.chargeMode);
+                    return (
+                      <button
+                        key={addon.id}
+                        type="button"
+                        onClick={() => toggleProductAddon(addon.id)}
+                        className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-left hover:bg-slate-50 transition-colors cursor-pointer"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[13px] font-medium text-slate-800 truncate">
+                              {addon.name}
+                            </span>
+                            <span
+                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                                isStock
+                                  ? "bg-blue-50 text-[#0F2C59]"
+                                  : "bg-amber-50 text-amber-800"
+                              }`}
+                            >
+                              {isStock ? <Package size={10} /> : <Wrench size={10} />}
+                              {isStock ? addon.sourceCode || "Físico" : "Serviço"}
+                            </span>
+                            <span className="text-[10px] text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
+                              {getAddonChargeModeLabel(chargeMode, true)}
+                            </span>
+                            {addon.active === false && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-50 text-rose-700">
+                                Inativo
+                              </span>
+                            )}
+                          </div>
+                          {addon.description && (
+                            <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                              {addon.description}
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-3 shrink-0">
+                          <span className="text-[12px] font-semibold text-[#0F2C59] tabular-nums">
+                            {formatCurrency(addon.price)}
+                          </span>
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0F2C59] text-white text-[11px] font-semibold">
+                            <Plus size={12} /> Vincular
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </AdminFormSection>
+
+        {/* 4. PRECIFICAÇÃO */}
+        <AdminFormSection
+          title="4. Precificação"
+          icon={<DollarSign size={16} strokeWidth={1.75} />}
+          tint="neutral"
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 items-start">
+            <div>
+              <label htmlFor="product-manufacturing-cost" className="admin-form-label flex items-center gap-1">
+                Custo de fabricação
+              </label>
+              <input
+                id="product-manufacturing-cost"
+                type="text"
+                readOnly
+                disabled
+                value={formatCurrency(pricing.manufacturingCost)}
+                className="admin-form-input font-medium tabular-nums bg-slate-50/90 text-[#334155] cursor-not-allowed"
+                title="Calculado automaticamente pela seção Composição abaixo"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="product-additional-costs" className="admin-form-label">
+                Custos complementares (R$)
+              </label>
+              <input
+                id="product-additional-costs"
+                type="number"
+                step="0.01"
+                min="0"
+                value={formData.additionalCosts}
+                onChange={(e) =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    additionalCosts: Math.max(0, Number(e.target.value) || 0),
+                  }))
+                }
+                placeholder="0,00"
+                className="admin-form-input tabular-nums"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="product-labor-cost" className="admin-form-label">
+                Mão de obra (R$)
+              </label>
+              <input
+                id="product-labor-cost"
+                type="number"
+                step="0.01"
+                min="0"
+                value={formData.laborCost}
+                onChange={(e) =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    laborCost: Math.max(0, Number(e.target.value) || 0),
+                  }))
+                }
+                placeholder="0,00"
+                className="admin-form-input tabular-nums"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="product-target-margin" className="admin-form-label">
+                Margem de lucro (%)
+              </label>
+              <input
+                id="product-target-margin"
+                type="number"
+                step="0.1"
+                min="0"
+                max="99.9"
+                aria-invalid={Boolean(errors.targetMargin)}
+                value={formData.targetMargin}
+                onChange={(e) => {
+                  clearError("targetMargin");
+                  setFormData((prev) => ({
+                    ...prev,
+                    targetMargin: Number(e.target.value) || 0,
+                  }));
+                }}
+                placeholder="Ex: 50"
+                className={`admin-form-input tabular-nums ${
+                  errors.targetMargin ? "admin-form-input-error" : ""
+                }`}
+              />
+              {errors.targetMargin && (
+                <p className="text-[12px] text-rose-600 mt-1">{errors.targetMargin}</p>
+              )}
+            </div>
+
             <div>
               <label htmlFor="product-price" className="admin-form-label">
                 Preço de venda (R$)
@@ -653,12 +1121,79 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                 value={formData.price}
                 onChange={(e) => {
                   clearError("original_price");
-                  setFormData((prev) => ({ ...prev, price: Number(e.target.value) }));
+                  setFormData((prev) => ({
+                    ...prev,
+                    price: Math.max(0, Number(e.target.value) || 0),
+                  }));
                 }}
-                className="admin-form-input font-medium tabular-nums"
+                className="admin-form-input font-semibold text-[#0F2C59] tabular-nums"
               />
             </div>
+          </div>
 
+          <div className="mt-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 p-3.5 rounded-[14px] border border-slate-200/80 bg-slate-50/60 items-center">
+            <div className="lg:col-span-2 flex items-center justify-between sm:flex-col sm:items-start gap-0.5">
+              <span className="text-[11.5px] font-medium text-[#64748B]">Custo total</span>
+              <span className="text-[16px] font-semibold text-[#1E293B] tabular-nums">
+                {formatCurrency(pricing.totalCost)}
+              </span>
+            </div>
+
+            <div className="lg:col-span-2 flex items-center justify-between sm:flex-col sm:items-start gap-0.5">
+              <span className="text-[11.5px] font-medium text-[#64748B]">Lucro bruto</span>
+              <span
+                className={`text-[16px] font-semibold tabular-nums ${
+                  pricing.profit >= 0 ? "text-emerald-600" : "text-rose-600"
+                }`}
+              >
+                {formatCurrency(pricing.profit)}
+              </span>
+            </div>
+
+            <div className="lg:col-span-2 flex items-center justify-between sm:flex-col sm:items-start gap-0.5">
+              <span className="text-[11.5px] font-medium text-[#64748B] flex items-center gap-1">
+                <TrendingUp size={13} className="text-[#DB2777]" />
+                Margem real
+              </span>
+              <span
+                className={`text-[16px] font-semibold tabular-nums ${
+                  pricing.actualMarginPercent > 30
+                    ? "text-emerald-600"
+                    : pricing.actualMarginPercent >= 0
+                    ? "text-amber-600"
+                    : "text-rose-600"
+                }`}
+              >
+                {pricing.actualMarginPercent.toFixed(1).replace(".", ",")}%
+              </span>
+            </div>
+
+            <div className="lg:col-span-3 flex items-center justify-between sm:flex-col sm:items-start gap-0.5">
+              <span className="text-[11.5px] font-medium text-[#64748B]">
+                Preço sugerido (margem alvo)
+              </span>
+              <span className="text-[16px] font-semibold text-[#0F2C59] tabular-nums">
+                {pricing.suggestedPrice !== null
+                  ? formatCurrency(pricing.suggestedPrice)
+                  : "—"}
+              </span>
+            </div>
+
+            <div className="lg:col-span-3 flex items-center justify-start lg:justify-end">
+              {suggestedDiffersFromCurrent && (
+                <button
+                  type="button"
+                  onClick={applySuggestedPrice}
+                  className="h-[36px] px-3.5 rounded-[10px] bg-[#0F2C59] hover:bg-[#0B2246] text-white text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <span>Aplicar sugerido</span>
+                  <ArrowRight size={13} />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 items-start">
             <div>
               <label htmlFor="product-original-price" className="admin-form-label">
                 Preço original / de tabela (R$)
@@ -674,7 +1209,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                   clearError("original_price");
                   setFormData((prev) => ({
                     ...prev,
-                    original_price: Number(e.target.value),
+                    original_price: Math.max(0, Number(e.target.value) || 0),
                   }));
                 }}
                 className={`admin-form-input tabular-nums ${
@@ -686,77 +1221,36 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
               )}
             </div>
 
-            <div>
-              <span className="admin-form-label">Visibilidade no catálogo</span>
-              <button
-                type="button"
-                onClick={() =>
-                  setFormData((prev) => ({ ...prev, isVisible: !prev.isVisible }))
-                }
-                className="w-full h-[42px] px-3.5 rounded-[12px] border border-slate-200/90 bg-white flex items-center justify-between gap-3 cursor-pointer hover:border-pink-200 transition-colors"
-              >
-                <span className="text-[14px] font-medium text-[#1E293B]">
-                  {formData.isVisible ? "Produto ativo no catálogo" : "Oculto no catálogo"}
+            <div className="sm:col-span-1 lg:col-span-2 flex items-center h-full pt-0 sm:pt-6">
+              <p className="text-[12px] text-[#64748B] flex items-start gap-1.5">
+                <Info size={14} className="shrink-0 mt-0.5 text-[#0F2C59]" />
+                <span>
+                  Alterar a composição, custos complementares ou mão de obra recalcula custos e preço sugerido em tempo real, mas <strong>não altera automaticamente o preço de venda publicado</strong>.
                 </span>
-                <span
-                  className={`w-10 h-5 rounded-full relative transition-colors shrink-0 ${
-                    formData.isVisible ? "bg-emerald-500" : "bg-slate-300"
-                  }`}
-                >
-                  <span
-                    className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow-xs transition-all ${
-                      formData.isVisible ? "left-5" : "left-0.5"
-                    }`}
-                  />
-                </span>
-              </button>
+              </p>
             </div>
           </div>
 
-          {/* Discreet real-time pricing summary strip */}
-          <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-[14px] border border-slate-200/75 bg-slate-50/55">
-            <div className="flex items-center justify-between sm:flex-col sm:items-start gap-1">
-              <span className="text-[12px] font-medium text-[#64748B]">Custo estimado</span>
-              <span className="text-[16px] font-semibold text-[#1E293B] tabular-nums">
-                {formatCurrency(estimatedCost)}
+          {pricing.isBelowCost && (
+            <div className="mt-3 rounded-[12px] border border-rose-200 bg-rose-50/75 px-3.5 py-2.5 text-[12.5px] text-rose-700 flex items-center gap-2">
+              <AlertTriangle size={15} className="shrink-0" />
+              <span>
+                Atenção: o preço de venda atual está abaixo do custo total calculado ({formatCurrency(pricing.totalCost)}).
               </span>
             </div>
-            <div className="flex items-center justify-between sm:flex-col sm:items-start gap-1">
-              <span className="text-[12px] font-medium text-[#64748B]">Lucro bruto</span>
-              <span
-                className={`text-[16px] font-semibold tabular-nums ${
-                  profit >= 0 ? "text-emerald-600" : "text-rose-600"
-                }`}
-              >
-                {formatCurrency(profit)}
-              </span>
-            </div>
-            <div className="flex items-center justify-between sm:flex-col sm:items-start gap-1">
-              <span className="text-[12px] font-medium text-[#64748B] flex items-center gap-1">
-                <TrendingUp size={13} className="text-[#DB2777]" />
-                Margem operacional
-              </span>
-              <span
-                className={`text-[16px] font-semibold tabular-nums ${
-                  margin > 30 ? "text-emerald-600" : "text-rose-600"
-                }`}
-              >
-                {Math.round(margin)}%
-              </span>
-            </div>
-          </div>
+          )}
         </AdminFormSection>
 
-        {/* 4. Ficha Técnica e Composição */}
+        {/* 5. COMPOSIÇÃO */}
         <AdminFormSection
-          title="Ficha técnica e composição"
+          title="5. Composição"
           icon={<Layers size={16} strokeWidth={1.75} />}
           tint="sky"
           rightSlot={
             <button
               type="button"
-              onClick={addInsumo}
-              disabled={components.length === 0}
+              onClick={addBlankInsumoRow}
+              disabled={safeComponents.length === 0}
               className="admin-btn-secondary h-[36px] px-3.5 rounded-[10px] text-[13px] font-medium text-[#1E293B] flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
               <Plus size={15} />
@@ -764,199 +1258,289 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
             </button>
           }
         >
-          {formData.insumos.length > 0 ? (
-            <div className="w-full overflow-x-auto rounded-[12px] border border-slate-200/80 bg-white">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-slate-200/80 bg-slate-50/70">
-                    <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B]">
-                      Componente / Insumo
-                    </th>
-                    <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B] w-28 text-center">
-                      Quantidade
-                    </th>
-                    <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B] w-20">
-                      Unidade
-                    </th>
-                    <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B] w-36 text-right">
-                      Custo / unid.
-                    </th>
-                    <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B] w-28 text-right">
-                      Subtotal
-                    </th>
-                    <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B] w-14 text-right">
-                      Ação
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {formData.insumos.map((item, index) => {
-                    const matchedComp = components.find((c) => c.id === item.insumoId);
-                    const unitCostVal = getEffectiveInsumoUnitCost(matchedComp, components);
-                    const lineSubtotal = calculateInsumoLineCost(item, matchedComp, components);
-                    const unitLabel = getUnitShortLabel(item.unit || matchedComp?.unit || "unid");
-                    const isCompManufactured = isManufacturedComponent(matchedComp);
-                    const compMode = getComponentProductionMode(matchedComp);
-                    return (
-                      <tr key={index} className="hover:bg-slate-50/50 transition-colors">
-                        <td className="px-3.5 py-2.5">
-                          <select
-                            className="admin-form-select"
-                            value={item.insumoId}
-                            onChange={(e) => updateInsumo(index, "insumoId", e.target.value)}
-                          >
-                            {components.map((c) => {
-                              const cMfg = isManufacturedComponent(c);
-                              const cMode = getComponentProductionMode(c);
-                              const cSku = c.code ? `[${c.code}] ` : "";
-                              const cTag = cMfg
-                                ? cMode === "sob_encomenda"
-                                  ? " • Sob encomenda"
-                                  : " • Fabricado"
-                                : "";
-                              return (
-                                <option key={c.id} value={c.id}>
-                                  {cSku}{c.name}{cTag} ({formatUnitCost(getEffectiveInsumoUnitCost(c, components))}/{getUnitShortLabel(c.unit)})
-                                </option>
-                              );
-                            })}
-                          </select>
-                          {isCompManufactured && (
-                            <span className="inline-block mt-1 text-[11px] font-medium text-indigo-700">
-                              Componente fabricado • {compMode === "sob_encomenda" ? "baixa pelos insumos da receita" : "baixa direta do componente pronto"}
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-3.5 py-2.5">
-                          <input
-                            type="number"
-                            step="any"
-                            min="0"
-                            className="admin-form-input text-center tabular-nums"
-                            value={item.quantity}
-                            onChange={(e) =>
-                              updateInsumo(index, "quantity", Number(e.target.value))
-                            }
-                          />
-                        </td>
-                        <td className="px-3.5 py-2.5">
-                          <span className="text-[13px] font-medium text-[#64748B]">
-                            {unitLabel}
-                          </span>
-                        </td>
-                        <td className="px-3.5 py-2.5 text-right">
-                          <span className="text-[12.5px] font-medium text-[#64748B] tabular-nums">
-                            {formatUnitCost(unitCostVal)}/{getUnitShortLabel(matchedComp?.unit || unitLabel)}
-                          </span>
-                        </td>
-                        <td className="px-3.5 py-2.5 text-right">
-                          <span className="text-[13px] font-semibold text-[#1E293B] tabular-nums">
-                            {formatCurrency(lineSubtotal)}
-                          </span>
-                        </td>
-                        <td className="px-3.5 py-2.5 text-right">
+          <div className="space-y-3.5">
+            {/* Pesquisa rápida para adicionar insumos e componentes */}
+            {safeComponents.length > 0 && (
+              <div className="space-y-2">
+                <div className="relative">
+                  <Search
+                    size={15}
+                    className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+                  />
+                  <input
+                    type="text"
+                    value={componentSearch}
+                    onChange={(e) => setComponentSearch(e.target.value)}
+                    placeholder="Buscar insumo ou componente por nome, código (INS/CMP) ou categoria para adicionar..."
+                    className="admin-form-input pl-10"
+                  />
+                </div>
+                {componentSearch.trim().length > 0 && (
+                  <div className="max-h-52 overflow-y-auto divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
+                    {matchingComponents.length === 0 ? (
+                      <p className="px-3.5 py-3 text-[12.5px] text-slate-500">
+                        Nenhum insumo ou componente encontrado para &ldquo;{componentSearch}&rdquo;.
+                      </p>
+                    ) : (
+                      matchingComponents.slice(0, 30).map((c) => {
+                        const cMfg = isManufacturedComponent(c);
+                        const cMode = getComponentProductionMode(c);
+                        const cCost = getEffectiveInsumoUnitCost(c, safeComponents);
+                        return (
                           <button
+                            key={c.id}
                             type="button"
-                            onClick={() => removeInsumo(index)}
-                            aria-label="Remover item"
-                            className="w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-[#64748B] hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                            onClick={() => {
+                              addInsumoById(c.id);
+                              setComponentSearch("");
+                            }}
+                            className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-left hover:bg-slate-50 transition-colors cursor-pointer"
                           >
-                            <Trash2 size={16} />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-[13px] font-medium text-slate-800 truncate">
+                                  {c.name}
+                                </span>
+                                {c.code && (
+                                  <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                                    {c.code}
+                                  </span>
+                                )}
+                                {cMfg && (
+                                  <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700">
+                                    {cMode === "sob_encomenda" ? "Sob encomenda" : "Fabricado"}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-3 shrink-0">
+                              <span className="text-[12px] text-slate-600 tabular-nums">
+                                {formatUnitCost(cCost)}/{getUnitShortLabel(c.unit)}
+                              </span>
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0F2C59] text-white text-[11px] font-semibold">
+                                <Plus size={12} /> Incluir
+                              </span>
+                            </div>
                           </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <div className="py-7 px-4 rounded-[12px] border border-dashed border-slate-200/90 bg-slate-50/40 text-center flex flex-col items-center gap-2">
-              <AlertTriangle size={20} strokeWidth={1.6} className="text-[#94A3B8]" />
-              <p className="text-[13px] text-[#64748B]">
-                Nenhum componente adicionado à ficha técnica.
-              </p>
-            </div>
-          )}
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {errors.insumos && (
+              <div
+                data-field-error="true"
+                className="rounded-[12px] border border-rose-200 bg-rose-50/80 px-3.5 py-2.5 text-[12.5px] text-rose-700 font-medium"
+              >
+                {errors.insumos}
+              </div>
+            )}
+
+            {formData.insumos.length > 0 ? (
+              <div className="w-full overflow-x-auto rounded-[12px] border border-slate-200/80 bg-white">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200/80 bg-slate-50/70">
+                      <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B]">
+                        Insumo / Componente
+                      </th>
+                      <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B] w-28 text-center">
+                        Quantidade
+                      </th>
+                      <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B] w-36">
+                        Unidade
+                      </th>
+                      <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B] w-36 text-right">
+                        Custo unit.
+                      </th>
+                      <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B] w-32 text-right">
+                        Custo item
+                      </th>
+                      <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B] w-14 text-right">
+                        Ação
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {formData.insumos.map((item, index) => {
+                      const matchedComp = componentMap.get(item.insumoId);
+                      const compBaseUnit = normalizeInsumoUnit(matchedComp?.unit || "unid");
+                      const selectedUnit = normalizeInsumoUnit(item.unit || compBaseUnit);
+                      const compatibleUnits = matchedComp
+                        ? getCompatibleContentUnits(compBaseUnit)
+                        : [{ value: selectedUnit, label: getUnitShortLabel(selectedUnit), shortLabel: getUnitShortLabel(selectedUnit) }];
+                      const unitCostVal = getEffectiveInsumoUnitCost(matchedComp, safeComponents);
+                      const lineSubtotal = calculateInsumoLineCost(item, matchedComp, safeComponents);
+                      const isUnitDifferent = matchedComp && selectedUnit !== compBaseUnit;
+                      const convertedPreview =
+                        isUnitDifferent && item.quantity > 0
+                          ? convertUnitQuantity(item.quantity, selectedUnit, compBaseUnit)
+                          : null;
+                      const isCompManufactured = isManufacturedComponent(matchedComp);
+                      const compMode = getComponentProductionMode(matchedComp);
+
+                      return (
+                        <tr key={index} className="hover:bg-slate-50/50 transition-colors">
+                          <td className="px-3.5 py-2.5">
+                            <select
+                              className="admin-form-select"
+                              value={item.insumoId}
+                              onChange={(e) => {
+                                clearError("insumos");
+                                updateInsumo(index, "insumoId", e.target.value);
+                              }}
+                            >
+                              {!matchedComp && item.insumoId && (
+                                <option value={item.insumoId}>
+                                  Item não encontrado ({item.insumoId})
+                                </option>
+                              )}
+                              {safeComponents.map((c) => {
+                                const cMfg = isManufacturedComponent(c);
+                                const cMode = getComponentProductionMode(c);
+                                const cSku = c.code ? `[${c.code}] ` : "";
+                                const cTag = cMfg
+                                  ? cMode === "sob_encomenda"
+                                    ? " • Sob encomenda"
+                                    : " • Fabricado"
+                                  : "";
+                                return (
+                                  <option key={c.id} value={c.id}>
+                                    {cSku}
+                                    {c.name}
+                                    {cTag} (
+                                    {formatUnitCost(getEffectiveInsumoUnitCost(c, safeComponents))}/
+                                    {getUnitShortLabel(c.unit)})
+                                  </option>
+                                );
+                              })}
+                            </select>
+                            <div className="flex flex-wrap items-center gap-2 mt-1">
+                              {isCompManufactured && (
+                                <span className="text-[11px] font-medium text-indigo-700">
+                                  Componente fabricado •{" "}
+                                  {compMode === "sob_encomenda"
+                                    ? "baixa pelos insumos da receita"
+                                    : "baixa direta do componente pronto"}
+                                </span>
+                              )}
+                              {isUnitDifferent && convertedPreview !== null && (
+                                <span className="text-[11px] font-medium text-[#0F2C59]">
+                                  Conversão: {item.quantity} {getUnitShortLabel(selectedUnit)} ={" "}
+                                  {convertedPreview} {getUnitShortLabel(compBaseUnit)}
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="px-3.5 py-2.5 align-top">
+                            <input
+                              type="number"
+                              step="any"
+                              min="0"
+                              className="admin-form-input text-center tabular-nums"
+                              value={item.quantity}
+                              onChange={(e) => {
+                                clearError("insumos");
+                                updateInsumo(index, "quantity", Number(e.target.value));
+                              }}
+                            />
+                          </td>
+                          <td className="px-3.5 py-2.5 align-top">
+                            <select
+                              aria-label="Unidade de consumo"
+                              className="admin-form-select"
+                              value={selectedUnit}
+                              onChange={(e) => {
+                                clearError("insumos");
+                                updateInsumo(index, "unit", e.target.value as InsumoUnit);
+                              }}
+                            >
+                              {compatibleUnits.map((u) => (
+                                <option key={u.value} value={u.value}>
+                                  {u.shortLabel}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="px-3.5 py-2.5 text-right align-top pt-4">
+                            <span className="text-[12.5px] font-medium text-[#64748B] tabular-nums">
+                              {formatUnitCost(unitCostVal)}/{getUnitShortLabel(compBaseUnit)}
+                            </span>
+                          </td>
+                          <td className="px-3.5 py-2.5 text-right align-top pt-4">
+                            <span className="text-[13px] font-semibold text-[#1E293B] tabular-nums">
+                              {formatCurrency(lineSubtotal)}
+                            </span>
+                          </td>
+                          <td className="px-3.5 py-2.5 text-right align-top pt-3">
+                            <button
+                              type="button"
+                              onClick={() => removeInsumo(index)}
+                              aria-label="Remover item"
+                              className="w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-[#64748B] hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                  <tfoot>
+                    <tr className="bg-slate-50/85 border-t border-slate-200">
+                      <td
+                        colSpan={4}
+                        className="px-3.5 py-3 text-right text-[13px] font-semibold text-[#334155]"
+                      >
+                        Custo total da composição
+                      </td>
+                      <td className="px-3.5 py-3 text-right text-[15px] font-bold text-[#0F2C59] tabular-nums">
+                        {formatCurrency(pricing.manufacturingCost)}
+                      </td>
+                      <td />
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            ) : (
+              <div className="py-7 px-4 rounded-[12px] border border-dashed border-slate-200/90 bg-slate-50/40 text-center flex flex-col items-center gap-2">
+                <AlertTriangle size={20} strokeWidth={1.6} className="text-[#94A3B8]" />
+                <p className="text-[13px] text-[#64748B]">
+                  Nenhum insumo ou componente adicionado à composição deste produto.
+                </p>
+              </div>
+            )}
+          </div>
         </AdminFormSection>
 
-        {/* 5. Produção, Dimensões e Informações Adicionais */}
+        {/* 6. INFORMAÇÕES ADICIONAIS PARA FRETE E ENVIO */}
         <AdminFormSection
-          title="Produção, dimensões e informações adicionais"
-          icon={<Info size={16} strokeWidth={1.75} />}
+          title="6. Informações adicionais para frete e envio"
+          icon={<Truck size={16} strokeWidth={1.75} />}
           tint="neutral"
         >
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
             <div>
-              <label htmlFor="product-production-time" className="admin-form-label flex items-center gap-1.5">
-                <Clock size={13} className="text-[#64748B]" />
-                Produção (dias)
-              </label>
-              <input
-                id="product-production-time"
-                type="number"
-                min="0"
-                value={formData.productionTime}
-                onChange={(e) =>
-                  setFormData((prev) => ({
-                    ...prev,
-                    productionTime: Number(e.target.value),
-                  }))
-                }
-                className="admin-form-input tabular-nums"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="product-weight" className="admin-form-label flex items-center gap-1.5">
+              <label
+                htmlFor="product-weight"
+                className="admin-form-label flex items-center gap-1.5"
+              >
                 <Weight size={13} className="text-[#64748B]" />
-                Peso estimado (g)
+                Peso embalado (g)
               </label>
               <input
                 id="product-weight"
                 type="number"
                 min="0"
+                step="1"
                 value={formData.weight}
                 onChange={(e) =>
-                  setFormData((prev) => ({ ...prev, weight: Number(e.target.value) }))
-                }
-                className="admin-form-input tabular-nums"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="product-dim-length" className="admin-form-label flex items-center gap-1.5">
-                <Maximize2 size={13} className="text-[#64748B]" />
-                Comprimento (cm)
-              </label>
-              <input
-                id="product-dim-length"
-                type="number"
-                min="0"
-                value={formData.dimensions.length}
-                onChange={(e) =>
                   setFormData((prev) => ({
                     ...prev,
-                    dimensions: { ...prev.dimensions, length: Number(e.target.value) },
-                  }))
-                }
-                className="admin-form-input tabular-nums"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="product-dim-width" className="admin-form-label">
-                Largura (cm)
-              </label>
-              <input
-                id="product-dim-width"
-                type="number"
-                min="0"
-                value={formData.dimensions.width}
-                onChange={(e) =>
-                  setFormData((prev) => ({
-                    ...prev,
-                    dimensions: { ...prev.dimensions, width: Number(e.target.value) },
+                    weight: Math.max(0, Number(e.target.value) || 0),
                   }))
                 }
                 className="admin-form-input tabular-nums"
@@ -971,29 +1555,163 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                 id="product-dim-height"
                 type="number"
                 min="0"
+                step="0.1"
                 value={formData.dimensions.height}
                 onChange={(e) =>
                   setFormData((prev) => ({
                     ...prev,
-                    dimensions: { ...prev.dimensions, height: Number(e.target.value) },
+                    dimensions: {
+                      ...prev.dimensions,
+                      height: Math.max(0, Number(e.target.value) || 0),
+                    },
                   }))
                 }
                 className="admin-form-input tabular-nums"
               />
             </div>
 
-            <div className="md:col-span-2 lg:col-span-5">
-              <label htmlFor="product-description" className="admin-form-label">
+            <div>
+              <label htmlFor="product-dim-width" className="admin-form-label">
+                Largura (cm)
+              </label>
+              <input
+                id="product-dim-width"
+                type="number"
+                min="0"
+                step="0.1"
+                value={formData.dimensions.width}
+                onChange={(e) =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    dimensions: {
+                      ...prev.dimensions,
+                      width: Math.max(0, Number(e.target.value) || 0),
+                    },
+                  }))
+                }
+                className="admin-form-input tabular-nums"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="product-dim-length"
+                className="admin-form-label flex items-center gap-1.5"
+              >
+                <Maximize2 size={13} className="text-[#64748B]" />
+                Comprimento (cm)
+              </label>
+              <input
+                id="product-dim-length"
+                type="number"
+                min="0"
+                step="0.1"
+                value={formData.dimensions.length}
+                onChange={(e) =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    dimensions: {
+                      ...prev.dimensions,
+                      length: Math.max(0, Number(e.target.value) || 0),
+                    },
+                  }))
+                }
+                className="admin-form-input tabular-nums"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="product-production-time"
+                className="admin-form-label flex items-center gap-1.5"
+              >
+                <Clock size={13} className="text-[#64748B]" />
+                Prazo de produção (dias)
+              </label>
+              <input
+                id="product-production-time"
+                type="number"
+                min="0"
+                step="1"
+                value={formData.productionTime}
+                onChange={(e) =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    productionTime: Math.max(0, Number(e.target.value) || 0),
+                  }))
+                }
+                className="admin-form-input tabular-nums"
+              />
+            </div>
+
+            <div className="sm:col-span-2 lg:col-span-5">
+              <label htmlFor="product-shipping-notes" className="admin-form-label">
+                Informações complementares de envio
+              </label>
+              <textarea
+                id="product-shipping-notes"
+                rows={2}
+                value={formData.shippingNotes}
+                onChange={(e) =>
+                  setFormData((prev) => ({ ...prev, shippingNotes: e.target.value }))
+                }
+                placeholder="Ex: Enviar em caixa rígida com papel bolha, item frágil, embalagem de presente..."
+                className="admin-form-textarea"
+              />
+            </div>
+
+            <div className="sm:col-span-1 lg:col-span-2">
+              <span className="admin-form-label">Visibilidade no catálogo</span>
+              <button
+                type="button"
+                onClick={() =>
+                  setFormData((prev) => ({ ...prev, isVisible: !prev.isVisible }))
+                }
+                className="w-full h-[42px] px-3.5 rounded-[12px] border border-slate-200/90 bg-white flex items-center justify-between gap-3 cursor-pointer hover:border-pink-200 transition-colors"
+              >
+                <span className="text-[13.5px] font-medium text-[#1E293B]">
+                  {formData.isVisible ? "Ativo no catálogo" : "Oculto no catálogo"}
+                </span>
+                <span
+                  className={`w-10 h-5 rounded-full relative transition-colors shrink-0 ${
+                    formData.isVisible ? "bg-emerald-500" : "bg-slate-300"
+                  }`}
+                >
+                  <span
+                    className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow-xs transition-all ${
+                      formData.isVisible ? "left-5" : "left-0.5"
+                    }`}
+                  />
+                </span>
+              </button>
+            </div>
+
+            <div className="sm:col-span-1 lg:col-span-3">
+              <label htmlFor="product-tags" className="admin-form-label">
+                Tags (separadas por vírgula)
+              </label>
+              <input
+                id="product-tags"
+                type="text"
+                value={formData.tags}
+                onChange={(e) => setFormData((prev) => ({ ...prev, tags: e.target.value }))}
+                placeholder="Ex: presentes, personalizados, luxo"
+                className="admin-form-input"
+              />
+            </div>
+
+            <div className="sm:col-span-2 lg:col-span-5">
+              <label htmlFor="product-internal-notes" className="admin-form-label">
                 Observações internas
               </label>
               <textarea
-                id="product-description"
-                rows={3}
-                value={formData.description}
+                id="product-internal-notes"
+                rows={2}
+                value={formData.internalNotes}
                 onChange={(e) =>
-                  setFormData((prev) => ({ ...prev, description: e.target.value }))
+                  setFormData((prev) => ({ ...prev, internalNotes: e.target.value }))
                 }
-                placeholder="Instruções de embalagem, detalhes de acabamento, cuidados especiais..."
+                placeholder="Anotações de produção, fornecedores preferenciais ou cuidados internos (não exibido aos clientes)..."
                 className="admin-form-textarea"
               />
             </div>
@@ -1003,9 +1721,10 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
         <AdminFormActions
           onCancel={onClose}
           cancelLabel="Cancelar"
-          submitLabel={editingProduct?.id ? "Salvar alterações" : "Salvar produto"}
+          submitLabel={isEditing ? "Salvar alterações" : "Salvar produto"}
           savingLabel="Salvando..."
           isSaving={loading}
+          disabled={isUploadingImages}
           submitIcon={<Save size={16} />}
         />
       </form>

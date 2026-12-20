@@ -8,6 +8,11 @@ import { ImageWithFallback } from "../ImageWithFallback";
 import { exportOrderReceiptPDF } from "../../utils/pdfGenerator";
 import { getThermalPrintConfig } from "../../utils/thermalPrint";
 import { OFFICIAL_COMPANY_ID, OFFICIAL_COMPANY_NAME } from "../../config/company";
+import {
+  computeOrderItemTotals,
+  computeOrderSubtotalFromItems,
+  getAddonChargeModeLabel,
+} from "../../utils/addons";
 
 interface OrderReceiptModalProps {
   order: Order;
@@ -103,15 +108,8 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
 
   const studioName = settings.store_name || OFFICIAL_COMPANY_NAME;
 
-  const getItemUnitPrice = (item: any) =>
-    Number(item?.current_price ?? item?.retail_price ?? item?.price ?? 0);
-
   const safeItems = Array.isArray(order?.items) ? order.items : [];
-  const subtotal =
-    safeItems.reduce(
-      (sum, item) => sum + getItemUnitPrice(item) * (Number(item?.quantity) || 1),
-      0,
-    ) || 0;
+  const subtotal = computeOrderSubtotalFromItems(safeItems);
 
   const isPickupOrder = order.deliveryType === "retirada";
   const shipping = isPickupOrder ? 0 : (Number(order.shippingCost) || 0);
@@ -243,8 +241,9 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
         <p className="font-bold text-center mb-1.5">--- ITENS DO PEDIDO ---</p>
         <div className="space-y-2">
           {safeItems.map((item, idx) => {
-            const unitPrice = getItemUnitPrice(item);
-            const qty = Number(item.quantity) || 1;
+            const totals = computeOrderItemTotals(item);
+            const unitPrice = totals.baseUnitPrice;
+            const qty = totals.itemQty;
             return (
               <div key={`coupon-item-${copyIndex}-${idx}`} className="space-y-0.5">
                 <div className="font-bold uppercase text-[10px] break-words">
@@ -256,6 +255,18 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
                   </span>
                   <span className="font-bold">{formatCurrency(unitPrice * qty)}</span>
                 </div>
+                {totals.selectedAddons.length > 0 && (
+                  <div className="pl-1.5 border-l border-black/40 text-[9px] space-y-0.5 break-words">
+                    {totals.selectedAddons.map((addon) => (
+                      <div key={addon.addonId} className="flex justify-between gap-1">
+                        <span>
+                          + {addon.quantity > 1 ? `${addon.quantity}x ` : ""}{addon.name}
+                        </span>
+                        <span className="shrink-0">{formatCurrency(addon.totalPrice)}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 {((item as any).selectedVariation ||
                   (item as any).customName ||
                   (item as any).customPhrase ||
@@ -506,51 +517,67 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
               {/* Items */}
               <div className="flex flex-col gap-4 mb-12">
                 <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest border-b border-gray-300 pb-2">Itens do Pedido</h3>
-                {safeItems.map((item, idx) => (
-                  <div
-                    key={`receipt-item-${order.id || "ord"}-${item.id || item.product_name}-${idx}`}
-                    className="flex flex-col gap-2 p-4 bg-white border border-slate-100 rounded-xl"
-                  >
-                    <div className="space-y-1">
-                      <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Produto</label>
-                      <div className="text-[14px] font-bold text-slate-800 uppercase leading-snug">{item.product_name}</div>
-                    </div>
-
-                    <div className="text-xs text-gray-600 mt-1 mb-2 bg-slate-50 p-3 rounded-lg border border-slate-100">
-                      <span className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">Detalhes / Personalização</span>
-                      {(item as any).selectedVariation && <p className="mb-0.5"><strong>Opção:</strong> {(item as any).selectedVariation}</p>}
-                      {(item as any).customName && <p className="mb-0.5"><strong>Nome:</strong> {(item as any).customName}</p>}
-                      {(item as any).customPhrase && <p className="mb-0.5"><strong>Frase:</strong> {(item as any).customPhrase}</p>}
-                      {(item as any).customFile && (
-                        <p className="mb-0.5">
-                          <strong>Img/Anexo:</strong>{" "}
-                          <a href={(item as any).customFile} target="_blank" rel="noopener noreferrer" className="text-sky-600 hover:underline font-bold">
-                            [Ver Arquivo]
-                          </a>
-                        </p>
-                      )}
-                      {(item as any).customNotes && <p className="mb-0.5 text-neutral-500 italic"><strong>Obs:</strong> {(item as any).customNotes}</p>}
-                      {!((item as any).selectedVariation || (item as any).customName || (item as any).customPhrase || (item as any).customFile || (item as any).customNotes) && (
-                        <span className="text-gray-400 italic">Padrão</span>
-                      )}
-                    </div>
-
-                    <div className="flex gap-6 border-t border-slate-50 pt-3">
+                {safeItems.map((item, idx) => {
+                  const totals = computeOrderItemTotals(item);
+                  return (
+                    <div
+                      key={`receipt-item-${order.id || "ord"}-${item.id || item.product_name}-${idx}`}
+                      className="flex flex-col gap-2 p-4 bg-white border border-slate-100 rounded-xl"
+                    >
                       <div className="space-y-1">
-                        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Qtd</label>
-                        <div className="text-[14px] font-bold text-slate-600">{item.quantity}</div>
+                        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Produto</label>
+                        <div className="text-[14px] font-bold text-slate-800 uppercase leading-snug">{item.product_name}</div>
                       </div>
-                      <div className="space-y-1">
-                        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Unitário</label>
-                        <div className="text-[14px] text-slate-500 font-mono">{formatCurrency(getItemUnitPrice(item))}</div>
+
+                      <div className="text-xs text-gray-600 mt-1 mb-2 bg-slate-50 p-3 rounded-lg border border-slate-100">
+                        <span className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">Detalhes / Personalização</span>
+                        {(item as any).selectedVariation && <p className="mb-0.5"><strong>Opção:</strong> {(item as any).selectedVariation}</p>}
+                        {(item as any).customName && <p className="mb-0.5"><strong>Nome:</strong> {(item as any).customName}</p>}
+                        {(item as any).customPhrase && <p className="mb-0.5"><strong>Frase:</strong> {(item as any).customPhrase}</p>}
+                        {(item as any).customFile && (
+                          <p className="mb-0.5">
+                            <strong>Img/Anexo:</strong>{" "}
+                            <a href={(item as any).customFile} target="_blank" rel="noopener noreferrer" className="text-sky-600 hover:underline font-bold">
+                              [Ver Arquivo]
+                            </a>
+                          </p>
+                        )}
+                        {(item as any).customNotes && <p className="mb-0.5 text-neutral-500 italic"><strong>Obs:</strong> {(item as any).customNotes}</p>}
+                        {totals.selectedAddons.length > 0 && (
+                          <div className="mt-2 pt-2 border-t border-slate-200 space-y-1">
+                            <span className="block text-[9px] font-black text-[#0F2C59] uppercase tracking-widest">Adicionais</span>
+                            {totals.selectedAddons.map((addon) => (
+                              <div key={addon.addonId} className="flex justify-between items-center text-[11px] text-slate-700">
+                                <span>
+                                  + {addon.quantity > 1 ? `${addon.quantity}x ` : ""}{addon.name} ({getAddonChargeModeLabel(addon.chargeMode, true)})
+                                </span>
+                                <span className="font-mono font-bold text-slate-900">{formatCurrency(addon.totalPrice)}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {!((item as any).selectedVariation || (item as any).customName || (item as any).customPhrase || (item as any).customFile || (item as any).customNotes || totals.selectedAddons.length > 0) && (
+                          <span className="text-gray-400 italic">Padrão</span>
+                        )}
                       </div>
-                      <div className="space-y-1 ml-auto text-right">
-                        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Total do Item</label>
-                        <div className="text-[14px] font-bold text-slate-800 font-mono">{formatCurrency(getItemUnitPrice(item) * (item.quantity || 1))}</div>
+
+                      <div className="flex gap-6 border-t border-slate-50 pt-3">
+                        <div className="space-y-1">
+                          <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Qtd</label>
+                          <div className="text-[14px] font-bold text-slate-600">{totals.itemQty}</div>
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Unitário</label>
+                          <div className="text-[14px] text-slate-500 font-mono">{formatCurrency(totals.baseUnitPrice)}</div>
+                        </div>
+                        <div className="space-y-1 ml-auto text-right">
+                          <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Total do Item</label>
+                          <div className="text-[14px] font-bold text-slate-800 font-mono">{formatCurrency(totals.totalItem)}</div>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               {/* Summary */}

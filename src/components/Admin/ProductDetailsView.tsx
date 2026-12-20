@@ -17,10 +17,18 @@ import {
   ArrowUpRight,
   Calculator,
   ShieldCheck,
-  ChevronRight
+  ChevronRight,
+  Sparkles,
+  Wrench,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
-import { Product, Insumo, AuditLog, Order } from "../../types";
+import { Product, Insumo, AuditLog, Order, CheckoutAddon } from "../../types";
+import { subscribeToAddons } from "../../services/firebaseService";
+import {
+  getAddonChargeModeLabel,
+  getLinkedAddonsForProduct,
+  normalizeAddonSourceType,
+} from "../../utils/addons";
 import { formatCurrency } from "../../lib/currencyUtils";
 import { safeFormatISO } from "../../lib/dateUtils";
 import { calculateInsumoLineCost, calculateProductCost } from "../../lib/finance";
@@ -32,6 +40,7 @@ import {
   getUnitShortLabel,
   isManufacturedComponent,
 } from "../../utils/insumoPricing";
+import { getProductTotalCost, hydrateProductGallery } from "../../utils/productPricing";
 
 interface ProductDetailsViewProps {
   product: Product;
@@ -55,6 +64,18 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
   onStatusToggle
 }) => {
   const [activeTab, setActiveTab] = useState<"geral" | "producao" | "historico" | "vendas">("geral");
+  const [allAddons, setAllAddons] = useState<CheckoutAddon[]>([]);
+
+  useEffect(() => {
+    const unsub = subscribeToAddons((data) => {
+      setAllAddons(asArray<CheckoutAddon>(data));
+    });
+    return () => unsub();
+  }, []);
+
+  const linkedAddons = getLinkedAddonsForProduct(product, allAddons, {
+    onlyActive: false,
+  });
 
   const safeInsumos = asArray<Insumo>(insumos);
   const safeOrders = asArray<Order>(orders);
@@ -75,9 +96,14 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
     )
     .sort((a, b) => asDateMs(b?.createdAt) - asDateMs(a?.createdAt));
 
-  const cost = calculateProductCost(product, safeInsumos);
+  const manufacturingCost = calculateProductCost(product, safeInsumos);
+  const additionalCosts = Math.max(0, asNumber(product?.additionalCosts, 0));
+  const laborCost = Math.max(0, asNumber(product?.laborCost, 0));
+  const cost = getProductTotalCost(product, manufacturingCost);
   const profit = retailPrice - cost;
   const margin = retailPrice > 0 ? (profit / retailPrice) * 100 : 0;
+  const galleryState = hydrateProductGallery(product);
+  const allGalleryImages = [galleryState.mainImage, ...galleryState.detailImages].filter(Boolean);
 
   const totalSold = productOrders.reduce((acc, order) => {
     const item = asArray<any>(order?.items).find(
@@ -334,6 +360,66 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                     </div>
                   </div>
 
+                  {allGalleryImages.length > 0 && (
+                    <div className="space-y-4">
+                      <h3 className="text-xs font-black text-[#1C1C1E] uppercase tracking-[0.3em] border-b border-[#E5E5EA] pb-3">
+                        Galeria do Produto ({allGalleryImages.length})
+                      </h3>
+                      <div className="grid grid-cols-3 sm:grid-cols-6 gap-3">
+                        {allGalleryImages.map((imgUrl, idx) => (
+                          <div
+                            key={`${imgUrl}-${idx}`}
+                            className="relative aspect-square rounded-2xl overflow-hidden border border-[#E5E5EA] bg-white shadow-3d-soft"
+                          >
+                            <img src={imgUrl} alt={`${product.product_name} ${idx + 1}`} className="w-full h-full object-cover" />
+                            {idx === 0 && (
+                              <span className="absolute bottom-1.5 left-1.5 px-2 py-0.5 rounded-full bg-[#0F2C59]/90 text-white text-[8px] font-black uppercase tracking-wider">
+                                Principal
+                              </span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {(asNumber(product.weight, 0) > 0 ||
+                    asNumber(product.dimensions?.height, 0) > 0 ||
+                    asNumber(product.dimensions?.width, 0) > 0 ||
+                    asNumber(product.dimensions?.length, 0) > 0 ||
+                    Boolean(product.shippingNotes)) && (
+                    <div className="space-y-4">
+                      <h3 className="text-xs font-black text-[#1C1C1E] uppercase tracking-[0.3em] border-b border-[#E5E5EA] pb-3">
+                        Frete e Embalagem
+                      </h3>
+                      <div className="bg-white border border-[#E5E5EA] rounded-[2rem] p-6 shadow-3d-soft space-y-3">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                          <div>
+                            <span className="text-[9px] font-black text-[#AEAEB2] uppercase tracking-widest block">Peso</span>
+                            <span className="font-bold text-[#1C1C1E]">{asNumber(product.weight, 0)} g</span>
+                          </div>
+                          <div>
+                            <span className="text-[9px] font-black text-[#AEAEB2] uppercase tracking-widest block">Altura</span>
+                            <span className="font-bold text-[#1C1C1E]">{asNumber(product.dimensions?.height, 0)} cm</span>
+                          </div>
+                          <div>
+                            <span className="text-[9px] font-black text-[#AEAEB2] uppercase tracking-widest block">Largura</span>
+                            <span className="font-bold text-[#1C1C1E]">{asNumber(product.dimensions?.width, 0)} cm</span>
+                          </div>
+                          <div>
+                            <span className="text-[9px] font-black text-[#AEAEB2] uppercase tracking-widest block">Comprimento</span>
+                            <span className="font-bold text-[#1C1C1E]">{asNumber(product.dimensions?.length, 0)} cm</span>
+                          </div>
+                        </div>
+                        {product.shippingNotes && (
+                          <p className="text-xs text-[#475569] leading-relaxed pt-2 border-t border-[#F5F5F7] whitespace-pre-wrap">
+                            {product.shippingNotes}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
                   <div className="space-y-6">
                     <h3 className="text-xs font-black text-[#1C1C1E] uppercase tracking-[0.3em] border-b border-[#E5E5EA] pb-3">Descrição Estratégica</h3>
                     <div className="bg-white border border-[#E5E5EA] rounded-[2.5rem] p-8 shadow-3d-soft elevated-3d">
@@ -443,15 +529,66 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                             <span>Preço de Venda</span>
                             <span className="text-[#1C1C1E]">{formatCurrency(product.retail_price || 0)}</span>
                           </div>
+                          <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-widest text-[#8E8E93]">
+                            <span>Fabricação / Composição (-)</span>
+                            <span>{formatCurrency(manufacturingCost)}</span>
+                          </div>
+                          {additionalCosts > 0 && (
+                            <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-widest text-[#8E8E93]">
+                              <span>Custos Complementares (-)</span>
+                              <span>{formatCurrency(additionalCosts)}</span>
+                            </div>
+                          )}
+                          {laborCost > 0 && (
+                            <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-widest text-[#8E8E93]">
+                              <span>Mão de Obra (-)</span>
+                              <span>{formatCurrency(laborCost)}</span>
+                            </div>
+                          )}
                           <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-widest text-rose-500">
-                            <span>Custo Produção (-)</span>
+                            <span>Custo Total (-)</span>
                             <span>{formatCurrency(cost)}</span>
                           </div>
                           <div className="pt-4 border-t border-[#F5F5F7] flex justify-between items-center">
                             <span className="text-xs font-black uppercase tracking-widest text-[#1C1C1E]">Lucro Bruto Un.</span>
-                            <span className="text-xl font-black text-emerald-600 tracking-tighter">{formatCurrency(profit)}</span>
+                            <span className={`text-xl font-black tracking-tighter ${profit >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>{formatCurrency(profit)}</span>
                           </div>
                         </div>
+
+                        {linkedAddons.length > 0 && (
+                          <div className="pt-4 border-t border-[#F5F5F7] space-y-2.5">
+                            <h4 className="text-[10px] font-black text-[#1C1C1E] uppercase tracking-[0.2em] flex items-center gap-1.5">
+                              <Sparkles size={13} className="text-[#A88334]" /> Adicionais disponíveis ({linkedAddons.length})
+                            </h4>
+                            <div className="space-y-1.5">
+                              {linkedAddons.map((addon) => {
+                                const isStock = normalizeAddonSourceType(addon) === "stock";
+                                return (
+                                  <div
+                                    key={addon.id}
+                                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#F5F5F7] border border-[#E5E5EA] text-xs"
+                                  >
+                                    <div className="min-w-0">
+                                      <p className="font-bold text-[#1C1C1E] truncate flex items-center gap-1.5">
+                                        {isStock ? <Package size={11} className="text-[#0F2C59]" /> : <Wrench size={11} className="text-[#A88334]" />}
+                                        {addon.name}
+                                        {addon.active === false && (
+                                          <span className="text-[9px] text-rose-600 font-semibold">(Inativo)</span>
+                                        )}
+                                      </p>
+                                      <p className="text-[10px] text-[#8E8E93]">
+                                        {isStock ? (addon.sourceCode || "Estoque") : "Serviço"} • {getAddonChargeModeLabel(addon.chargeMode, true)}
+                                      </p>
+                                    </div>
+                                    <span className="font-black text-[#0F2C59] shrink-0">
+                                      {formatCurrency(addon.price)}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
 
                         <div className="p-6 bg-emerald-50/50 rounded-2xl border border-emerald-100/50 space-y-2">
                            <div className="flex justify-between items-center">

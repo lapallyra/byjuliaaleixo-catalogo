@@ -9,6 +9,11 @@ import { themes, getTheme } from '../lib/theme';
 import { getCoupons } from '../services/firebaseService';
 import { appToast } from './AppDialogProvider';
 import { OFFICIAL_COMPANY_ID } from '../config/company';
+import {
+  computeOrderItemTotals,
+  computeOrderSubtotalFromItems,
+  getAddonChargeModeLabel,
+} from '../utils/addons';
 
 interface CartSidebarProps {
   cart: CartItem[];
@@ -82,13 +87,13 @@ export const CartSidebar: React.FC<CartSidebarProps> = ({
     loadCoupons();
   }, [companyId]);
 
-  const subtotal = cart.reduce((sum, item) => sum + (item.retail_price * item.quantity), 0);
+  const subtotal = computeOrderSubtotalFromItems(cart);
 
   const discountAmount = useMemo(() => {
     if (!appliedCoupon) return 0;
     const nonExcludedSubtotal = cart.reduce((sum, item) => {
       const isExcluded = appliedCoupon.excludedProducts?.includes(item.id);
-      return sum + (isExcluded ? 0 : (item.retail_price * item.quantity));
+      return sum + (isExcluded ? 0 : computeOrderItemTotals(item).totalItem);
     }, 0);
 
     if (appliedCoupon.discountType === 'percentage') {
@@ -305,11 +310,29 @@ export const CartSidebar: React.FC<CartSidebarProps> = ({
                              <p className="font-semibold text-slate-800">Variação: <span className="font-normal">{item.selectedVariation}</span></p>
                            )}
                            
-                           {item.selectedAddons && item.selectedAddons.length > 0 && (
-                             <p className="font-semibold text-slate-800">
-                               Serviços: <span className="font-normal">+{item.selectedAddons.length} Adicional(is)</span>
-                             </p>
-                           )}
+                           {item.selectedAddons && item.selectedAddons.length > 0 && (() => {
+                             const itemTotals = computeOrderItemTotals(item);
+                             if (itemTotals.selectedAddons.length === 0) {
+                               return (
+                                 <p className="font-semibold text-slate-800">
+                                   Adicionais: <span className="font-normal">+{item.selectedAddons.length} selecionado(s)</span>
+                                 </p>
+                               );
+                             }
+                             return (
+                               <div className="space-y-0.5">
+                                 <p className="font-semibold text-slate-800">Adicionais:</p>
+                                 {itemTotals.selectedAddons.map((addon) => (
+                                   <p key={addon.addonId} className="text-[10px] text-slate-700 flex items-center justify-between gap-2">
+                                     <span className="truncate">
+                                       + {addon.quantity > 1 ? `${addon.quantity}x ` : ''}{addon.name} ({getAddonChargeModeLabel(addon.chargeMode, true)})
+                                     </span>
+                                     <span className="font-semibold shrink-0">{formatCurrency(addon.totalPrice)}</span>
+                                   </p>
+                                 ))}
+                               </div>
+                             );
+                           })()}
 
                            {item.personalizationValues && Object.keys(item.personalizationValues).length > 0 && (
                              <div className="space-y-1">
@@ -366,7 +389,7 @@ export const CartSidebar: React.FC<CartSidebarProps> = ({
                            <QtyInput value={item.quantity} onChange={(val) => onSetQty(item.id, val)} theme={theme} />
                            <button onClick={() => onUpdateQty(item.id, 1)} className={`p-1 ${theme.textSecondary}`}><Plus size={12} /></button>
                          </div>
-                         <span className={`text-sm ${theme.textPrimary} font-number font-medium`}>{formatCurrency(item.retail_price * item.quantity)}</span>
+                         <span className={`text-sm ${theme.textPrimary} font-number font-medium`}>{formatCurrency(computeOrderItemTotals(item).totalItem)}</span>
                        </div>
                   </div>
               </motion.div>

@@ -38,8 +38,17 @@ import {
   addCustomer,
   syncCustomerFromCheckout,
   createPublicCheckoutOrder,
-  updateCheckoutOrderClient
+  updateCheckoutOrderClient,
+  getAddons
 } from "../services/firebaseService";
+import { OrderItemAddonsSelector } from "./OrderItemAddonsSelector";
+import {
+  computeOrderItemTotals,
+  computeOrderSubtotalFromItems,
+  getAddonChargeModeLabel,
+  getLinkedAddonsForProduct,
+  normalizeSelectedAddonsForItem,
+} from "../utils/addons";
 import { playSuccessSound } from "../utils/audio";
 import { 
   Order, 
@@ -48,7 +57,8 @@ import {
   CartItem, 
   CompanyId, 
   AppConfig,
-  Variation
+  Variation,
+  CheckoutAddon
 } from "../types";
 import { useAuth } from "./AuthProvider";
 import { LoadingScreen } from "./LoadingScreen";
@@ -165,6 +175,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
   
   const [allCustomers, setAllCustomers] = useState<Customer[]>([]);
   const [allProducts, setAllProducts] = useState<Product[]>([]);
+  const [allAddons, setAllAddons] = useState<CheckoutAddon[]>([]);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>("");
   const [isCreatingCustomer, setIsCreatingCustomer] = useState(false);
   const [newCustomerData, setNewCustomerData] = useState({ name: "", contact: "" });
@@ -289,8 +300,12 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
     const fetchData = async () => {
       setLoading(true);
       try {
-        const products = await getProducts();
+        const [products, addons] = await Promise.all([
+          getProducts(),
+          getAddons().catch(() => [])
+        ]);
         setAllProducts(products);
+        setAllAddons(addons as CheckoutAddon[]);
 
         let unsubCustomers;
         if (isAdmin && firebaseUser) {
@@ -804,7 +819,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
     return valid.length > 0 ? valid : PICKUP_TIME_SLOTS;
   }, [pickupHours]);
 
-  const subtotal = items.reduce((acc, item) => acc + ((item.current_price || item.retail_price || 0) * (item.quantity || 1)), 0);
+  const subtotal = computeOrderSubtotalFromItems(items);
   const effectiveFreight = isPickupSelected ? 0 : (order?.source === "admin" ? freight : localDeliveryFee);
   const total = Math.max(0, subtotal - discount + effectiveFreight + pickupFee);
   const signalBreakdown = calculateSignalBreakdown(subtotal, total);
@@ -937,7 +952,20 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
   };
 
   const handleUpdateQty = (id: string, qty: number) => {
-    setItems(prev => prev.map(i => (i.id === id || i.productId === id) ? { ...i, quantity: Math.max(1, qty) } : i));
+    const safeQty = Math.max(1, qty);
+    setItems(prev => prev.map(i => {
+      if (i.id === id || i.productId === id) {
+        const totals = computeOrderItemTotals({ ...i, quantity: safeQty });
+        return {
+          ...i,
+          quantity: safeQty,
+          selectedAddons: totals.selectedAddons.length > 0 ? totals.selectedAddons : i.selectedAddons,
+          addonsTotal: totals.addonsTotal,
+          totalItem: totals.totalItem,
+        };
+      }
+      return i;
+    }));
   };
 
   const handleRemoveItem = (id: string) => {
@@ -1201,15 +1229,22 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
           customerCpfCnpj: customerForm.cpfCnpj.trim(),
           contact: customerForm.contato.trim(),
           customerEmail: customerForm.email.trim(),
-          items: items.map(item => ({
-            ...item,
-            productId: item.productId || (typeof item.id === "string" ? item.id.split("_")[0] : item.id),
-            product_name: item.product_name,
-            retail_price: item.retail_price || item.current_price,
-            current_price: item.current_price || item.retail_price,
-            quantity: item.quantity || 1,
-            insumos: item.insumos || []
-          })),
+          items: items.map(item => {
+            const totals = computeOrderItemTotals(item);
+            return {
+              ...item,
+              productId: item.productId || (typeof item.id === "string" ? item.id.split("_")[0] : item.id),
+              product_name: item.product_name,
+              retail_price: totals.baseUnitPrice,
+              current_price: totals.baseUnitPrice,
+              baseUnitPrice: totals.baseUnitPrice,
+              addonsTotal: totals.addonsTotal,
+              totalItem: totals.totalItem,
+              selectedAddons: totals.selectedAddons.length > 0 ? totals.selectedAddons : [],
+              quantity: totals.itemQty,
+              insumos: item.insumos || []
+            };
+          }),
           deliveryType: (isPickup ? "retirada" : "delivery") as "retirada" | "delivery",
           shippingCost: resolvedShippingCost,
           pickupFee: resolvedPickupFee,
@@ -1767,6 +1802,25 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                               ) : !item.selectedVariation ? (
                                 <p className="text-xs italic text-slate-400">Personalização descrita em observações gerais.</p>
                               ) : null}
+                              {(() => {
+                                const itemTotals = computeOrderItemTotals(item);
+                                if (itemTotals.selectedAddons.length === 0) return null;
+                                return (
+                                  <div className="pt-1.5 mt-1.5 border-t border-slate-200/70 space-y-0.5">
+                                    <span className="font-bold uppercase text-[9px] text-[#0F2C59] block">Adicionais selecionados:</span>
+                                    {itemTotals.selectedAddons.map((addon) => (
+                                      <p key={addon.addonId} className="text-xs text-slate-700 font-medium flex items-center justify-between gap-2">
+                                        <span>
+                                          + {addon.quantity > 1 ? `${addon.quantity}x ` : ""}{addon.name} ({getAddonChargeModeLabel(addon.chargeMode, true)})
+                                        </span>
+                                        <span className="font-bold text-[#0F2C59] shrink-0">
+                                          R$ {addon.totalPrice.toFixed(2).replace(".", ",")}
+                                        </span>
+                                      </p>
+                                    ))}
+                                  </div>
+                                );
+                              })()}
                             </div>
                           </div>
                         )})}
@@ -1974,7 +2028,18 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                                       {item.product_name}
                                     </h4>
                                     <p className="text-[11px] font-semibold text-[#A88334]">
-                                      Qtd: {item.quantity} · R$ {(item.current_price || item.retail_price || 0).toFixed(2).replace(".", ",")} un.
+                                      {(() => {
+                                        const itemTotals = computeOrderItemTotals(item);
+                                        return (
+                                          <>
+                                            Qtd: {itemTotals.itemQty} · R$ {itemTotals.baseUnitPrice.toFixed(2).replace(".", ",")} un.
+                                            {itemTotals.addonsTotal > 0 && (
+                                              <> · + R$ {itemTotals.addonsTotal.toFixed(2).replace(".", ",")} adicionais</>
+                                            )}
+                                            {" "}· Total: R$ {itemTotals.totalItem.toFixed(2).replace(".", ",")}
+                                          </>
+                                        );
+                                      })()}
                                     </p>
                                   </div>
                                 </div>
@@ -2250,6 +2315,46 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                                   ))}
                                 </div>
                               )}
+
+                              {/* Adicionais vinculados exclusivamente a este produto */}
+                              {(() => {
+                                const currentSelected = normalizeSelectedAddonsForItem(item.selectedAddons, item.quantity || 1);
+                                const linkedAddons = getLinkedAddonsForProduct(prod || item, allAddons, {
+                                  onlyActive: true,
+                                  includeIds: currentSelected.map((s) => s.addonId),
+                                });
+                                if (linkedAddons.length === 0 && currentSelected.length === 0) return null;
+                                return (
+                                  <OrderItemAddonsSelector
+                                    availableAddons={linkedAddons}
+                                    selectedAddons={currentSelected}
+                                    itemQuantity={item.quantity || 1}
+                                    variant="storefront"
+                                    readOnly={Boolean(order?.id)}
+                                    onChange={(nextSelected) => {
+                                      setStep1Error(null);
+                                      setItems((prev) =>
+                                        prev.map((curr, i) => {
+                                          if (i !== idx) return curr;
+                                          const totals = computeOrderItemTotals({
+                                            ...curr,
+                                            selectedAddons: nextSelected,
+                                          });
+                                          return {
+                                            ...curr,
+                                            baseUnitPrice: totals.baseUnitPrice,
+                                            retail_price: totals.baseUnitPrice,
+                                            current_price: totals.baseUnitPrice,
+                                            selectedAddons: totals.selectedAddons,
+                                            addonsTotal: totals.addonsTotal,
+                                            totalItem: totals.totalItem,
+                                          };
+                                        })
+                                      );
+                                    }}
+                                  />
+                                );
+                              })()}
                             </div>
                           );
                         })}

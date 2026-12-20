@@ -9,6 +9,12 @@ import {
 import { getStoreCheckoutConfig } from "../utils/orderPaymentRules.js";
 import { OFFICIAL_COMPANY_ID, isAuthorizedCompanyId } from "../../config/company.js";
 import { validatePickupSelection } from "../../utils/pickupScheduling.js";
+import {
+  buildSelectedAddonSnapshot,
+  isStructuredSelectedAddon,
+  roundCurrency,
+} from "../../utils/addons.js";
+import type { CheckoutAddon, SelectedOrderAddon } from "../../types.js";
 
 /**
  * Validates the order payload received from the client checkout.
@@ -109,20 +115,33 @@ async function validateAndRecalculateOrder(
 
   for (const item of items) {
     const productId = item.productId || (typeof item.id === "string" ? item.id.split("_")[0] : item.id);
-    let officialPrice = Number(item.current_price || item.retail_price || item.unit_price || 0);
+    const qty = Math.max(1, Number(item.quantity) || 1);
+    let officialBasePrice = Number(
+      item.baseUnitPrice ?? item.current_price ?? item.retail_price ?? item.unit_price ?? 0
+    );
     let productName = item.product_name || item.title || "Produto";
     let officialInsumos = item.insumos || [];
+    let linkedAddonIds = new Set<string>();
+    let hasProdDoc = false;
 
     if (productId) {
       const prodSnap = await dbAdmin.collection("products").doc(productId).get();
       if (prodSnap.exists) {
+        hasProdDoc = true;
         const prodData = prodSnap.data() as any;
         productName = prodData.product_name || productName;
         officialInsumos = prodData.insumos || officialInsumos;
-        const retail = Number(prodData.retail_price || prodData.current_price || officialPrice);
+        if (Array.isArray(prodData.availableAddonIds)) {
+          linkedAddonIds = new Set(
+            prodData.availableAddonIds
+              .map((id: any) => String(id || "").trim())
+              .filter(Boolean)
+          );
+        }
+
+        const retail = Number(prodData.retail_price || prodData.current_price || officialBasePrice);
         const wholesale = Number(prodData.wholesale_price || retail);
         const minQty = Number(prodData.wholesale_min_qty || 5);
-        const qty = Number(item.quantity || 1);
 
         let calculated = isWholesale && prodData.isWholesaleEnabled && qty >= minQty ? wholesale : retail;
 
@@ -144,25 +163,68 @@ async function validateAndRecalculateOrder(
           }
         }
 
-        if (calculated > 0 && officialPrice < calculated) {
-          officialPrice = calculated;
-        } else if (officialPrice <= 0) {
-          officialPrice = calculated;
+        if (calculated > 0 && officialBasePrice < calculated) {
+          officialBasePrice = calculated;
+        } else if (officialBasePrice <= 0) {
+          officialBasePrice = calculated;
         }
       }
     }
 
-    const itemTotal = Number((officialPrice * (Number(item.quantity) || 1)).toFixed(2));
-    subtotal = Number((subtotal + itemTotal).toFixed(2));
+    // Validate structured selected addons strictly against product link + authoritative Firestore /addons price
+    const validatedAddons: SelectedOrderAddon[] = [];
+    if (Array.isArray(item.selectedAddons) && item.selectedAddons.length > 0) {
+      const seenAddonIds = new Map<string, number>();
+      for (const rawEntry of item.selectedAddons) {
+        if (!isStructuredSelectedAddon(rawEntry)) continue;
+        const addonId = String(rawEntry.addonId).trim();
+        const addonQty = Math.max(1, Math.floor(Number(rawEntry.quantity) || 1));
+        seenAddonIds.set(addonId, (seenAddonIds.get(addonId) || 0) + addonQty);
+      }
+
+      for (const [addonId, addonQty] of seenAddonIds.entries()) {
+        if (hasProdDoc && !linkedAddonIds.has(addonId)) {
+          // Reject unlinked addons silently/explicitly by ignoring tampered selection
+          console.warn(
+            `[checkoutController] Addon "${addonId}" is not linked to product "${productId}". Ignoring.`
+          );
+          continue;
+        }
+
+        const addonSnap = await dbAdmin.collection("addons").doc(addonId).get();
+        if (!addonSnap.exists) {
+          console.warn(`[checkoutController] Addon "${addonId}" not found. Ignoring.`);
+          continue;
+        }
+
+        const addonData = { id: addonSnap.id, ...(addonSnap.data() as any) } as CheckoutAddon;
+        if (addonData.active === false) {
+          console.warn(`[checkoutController] Addon "${addonId}" is inactive. Ignoring.`);
+          continue;
+        }
+
+        validatedAddons.push(buildSelectedAddonSnapshot(addonData, addonQty, qty));
+      }
+    }
+
+    const baseUnitPrice = roundCurrency(Math.max(0, officialBasePrice));
+    const addonsTotal = roundCurrency(
+      validatedAddons.reduce((sum, a) => sum + a.totalPrice, 0)
+    );
+    const itemTotal = roundCurrency(baseUnitPrice * qty + addonsTotal);
+    subtotal = roundCurrency(subtotal + itemTotal);
 
     validatedItems.push({
       ...item,
       id: productId,
       productId: productId,
       product_name: productName,
-      retail_price: officialPrice,
-      current_price: officialPrice,
-      unit_price: officialPrice,
+      retail_price: baseUnitPrice,
+      current_price: baseUnitPrice,
+      unit_price: baseUnitPrice,
+      baseUnitPrice,
+      addonsTotal,
+      selectedAddons: validatedAddons,
       insumos: officialInsumos,
       totalItem: itemTotal,
     });

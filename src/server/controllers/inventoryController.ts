@@ -9,6 +9,65 @@ import {
   parseMaxSkuSequence,
   wouldCreateCircularComposition,
 } from "../../utils/insumoPricing.js";
+import {
+  buildStockAddonPayloadFromInsumo,
+  expandAddonStockRequirements,
+  getStockAddonDocId,
+} from "../../utils/addons.js";
+
+const syncStockAddonDoc = async (
+  insumoId: string,
+  insumoData: Record<string, any> | null,
+  options?: { forceDeactivate?: boolean }
+) => {
+  try {
+    const addonDocId = getStockAddonDocId(insumoId);
+    const addonRef = dbAdmin.collection("addons").doc(addonDocId);
+    const existingSnap = await addonRef.get();
+    const existingData = existingSnap.exists ? (existingSnap.data() as Record<string, any>) : null;
+
+    if (options?.forceDeactivate || !insumoData) {
+      if (existingSnap.exists) {
+        await addonRef.update({
+          active: false,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      }
+      return;
+    }
+
+    const wantsAddon =
+      insumoData.availableAsAddon === true &&
+      Number(insumoData.addonSalePrice) > 0;
+
+    if (!wantsAddon && !existingSnap.exists) {
+      return;
+    }
+
+    const payload = buildStockAddonPayloadFromInsumo(
+      { ...insumoData, id: insumoId } as any,
+      existingData
+    );
+
+    if (existingSnap.exists) {
+      await addonRef.set(
+        {
+          ...payload,
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+    } else {
+      await addonRef.set({
+        ...payload,
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    console.error("[syncStockAddonDoc] Error syncing addon doc:", error);
+  }
+};
 
 // Helper to notify low stock via Telegram (replicates sendTelegramNotification)
 const notifyLowStock = async (insumoName: string, quantity: number) => {
@@ -161,6 +220,8 @@ export const inventoryController = {
         transaction.set(compRef, payload);
       });
 
+      await syncStockAddonDoc(id, { ...payload, code: generatedCode });
+
       await createAuditLog(
         'Estoque',
         'Criação',
@@ -242,6 +303,8 @@ export const inventoryController = {
         await compRef.set({ ...oldData, ...payload });
       }
 
+      await syncStockAddonDoc(id, { ...oldData, ...payload, id });
+
       const action = data.quantity !== undefined ? 'Entrada de Estoque' : 'Alteração';
 
       await createAuditLog(
@@ -285,6 +348,7 @@ export const inventoryController = {
 
       await insumoRef.delete();
       await compRef.delete();
+      await syncStockAddonDoc(id, null, { forceDeactivate: true });
 
       if (oldData) {
         await createAuditLog('Estoque', 'Exclusão', id, oldData.name || id, { oldData }, oldData.companyId);
@@ -524,6 +588,13 @@ export const inventoryController = {
           }
         }
 
+        // Add physical addon stock requirements (service addons never deduct stock)
+        const addonStockReqs = expandAddonStockRequirements(items, allCatalogItems);
+        for (const addonReq of addonStockReqs) {
+          const path = `insumos/${addonReq.insumoId}`;
+          requiredInsumos.set(path, (requiredInsumos.get(path) || 0) + addonReq.quantity);
+        }
+
         const warnings: string[] = [];
 
         requiredProducts.forEach((qtyNeeded, path) => {
@@ -678,6 +749,40 @@ export const inventoryController = {
                   }
                 }
               }
+            }
+          }
+        }
+        // 4. Physical Addons Stock Deduction (service addons are automatically excluded)
+        for (const addonReq of addonStockReqs) {
+          const pathInsumo = `insumos/${addonReq.insumoId}`;
+          const pathComp = `componentes/${addonReq.insumoId}`;
+          const insumoSnap = snapMap.get(pathInsumo);
+
+          if (insumoSnap && insumoSnap.exists) {
+            const currentQty = insumoSnap.data()?.quantity || 0;
+            const reduction = addonReq.quantity;
+            const newQty = Math.max(0, currentQty - reduction);
+
+            transaction.update(refMap.get(pathInsumo), { quantity: newQty, updatedAt: FieldValue.serverTimestamp() });
+            if (refMap.has(pathComp)) {
+              transaction.update(refMap.get(pathComp), { quantity: newQty, updatedAt: FieldValue.serverTimestamp() });
+            }
+
+            const moveRef = dbAdmin.collection("insumo_movements").doc();
+            transaction.set(moveRef, {
+              insumoId: addonReq.insumoId,
+              insumoName: insumoSnap.data()?.name || addonReq.addonName || 'Adicional',
+              orderId: orderId,
+              orderCode: orderData.code || orderId,
+              companyId: orderData.companyId || null,
+              productName: `[Adicional] ${addonReq.addonName}`,
+              quantityDeducted: reduction,
+              timestamp: new Date().toISOString(),
+              type: 'out'
+            });
+
+            if (newQty <= 10) {
+              lowStockAlerts.push({ name: insumoSnap.data()?.name || addonReq.addonName || 'Adicional', qty: newQty });
             }
           }
         }
@@ -901,6 +1006,37 @@ export const inventoryController = {
                 }
               }
             }
+          }
+        }
+        // 4. Physical Addons Stock Restoration (symmetric reversal; service addons ignored)
+        const addonRestoreReqs = expandAddonStockRequirements(items, allCatalogItems);
+        for (const addonReq of addonRestoreReqs) {
+          const pathInsumo = `insumos/${addonReq.insumoId}`;
+          const pathComp = `componentes/${addonReq.insumoId}`;
+          const insumoSnap = snapMap.get(pathInsumo);
+
+          if (insumoSnap && insumoSnap.exists) {
+            const currentQty = insumoSnap.data()?.quantity || 0;
+            const addition = addonReq.quantity;
+            const newQty = currentQty + addition;
+
+            transaction.update(refMap.get(pathInsumo), { quantity: newQty, updatedAt: FieldValue.serverTimestamp() });
+            if (refMap.has(pathComp)) {
+              transaction.update(refMap.get(pathComp), { quantity: newQty, updatedAt: FieldValue.serverTimestamp() });
+            }
+
+            const moveRef = dbAdmin.collection("insumo_movements").doc();
+            transaction.set(moveRef, {
+              insumoId: addonReq.insumoId,
+              insumoName: insumoSnap.data()?.name || addonReq.addonName || 'Adicional',
+              orderId: orderId,
+              orderCode: orderData.code || orderId,
+              companyId: orderData.companyId || null,
+              productName: `[Adicional] ${addonReq.addonName}`,
+              quantityDeducted: addition,
+              timestamp: new Date().toISOString(),
+              type: 'in'
+            });
           }
         }
       });

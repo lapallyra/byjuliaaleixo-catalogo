@@ -1388,7 +1388,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                     <MigrationTab />
                   )}
                   {activeTab === "addons" && (
-                    <AddonsTab />
+                    <AddonsTab products={products} insumos={insumos} />
                   )}
                   {activeTab === "prizes" && (
                     <PrizesTab />

@@ -176,13 +176,13 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
   };
 
   const handleDuplicate = async (product: Product) => {
-    const { id, ...data } = product;
+    const { id, code: _legacyCode, ...data } = product;
     await onSaveProduct({
       ...data,
       company: OFFICIAL_COMPANY_ID,
       companyId: OFFICIAL_COMPANY_ID,
       product_name: `${product.product_name} (Cópia)`,
-      code: `${product.code}-COPY`,
+      code: "",
       createdAt: new Date(),
     });
   };

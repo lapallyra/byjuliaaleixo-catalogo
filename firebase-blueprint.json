@@ -6,6 +6,7 @@
       "type": "object",
       "properties": {
         "id": { "type": "string" },
+        "code": { "type": "string", "maxLength": 60 },
         "company": { "type": "string", "enum": ["pallyra", "guennita", "mimada", "tuttymimo", "madrinha"] },
         "product_name": { "type": "string" },
         "description": { "type": "string" },
@@ -15,13 +16,43 @@
         "original_price": { "type": "number" },
         "current_price": { "type": "number" },
         "image": { "type": "string" },
+        "main_image": { "type": "string" },
         "image_hover": { "type": "string" },
+        "images": { "type": "array", "items": { "type": "string" } },
         "category": { "type": "string", "maxLength": 80 },
         "subcategory": { "type": "string", "maxLength": 80 },
         "productType": { "type": "string", "maxLength": 80 },
         "categoryId": { "type": "string", "maxLength": 128 },
         "subcategoryId": { "type": "string", "maxLength": 128 },
         "productTypeId": { "type": "string", "maxLength": 128 },
+        "availableAddonIds": { "type": "array", "items": { "type": "string" } },
+        "insumos": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "insumoId": { "type": "string" },
+              "quantity": { "type": "number" },
+              "unit": { "type": "string" }
+            }
+          }
+        },
+        "manufacturingCost": { "type": "number" },
+        "additionalCosts": { "type": "number" },
+        "laborCost": { "type": "number" },
+        "profitMargin": { "type": "number" },
+        "productionTime": { "type": "number" },
+        "weight": { "type": "number" },
+        "dimensions": {
+          "type": "object",
+          "properties": {
+            "length": { "type": "number" },
+            "width": { "type": "number" },
+            "height": { "type": "number" }
+          }
+        },
+        "shippingNotes": { "type": "string" },
+        "internalNotes": { "type": "string" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["company", "product_name", "retail_price"]
@@ -204,10 +235,16 @@
       "properties": {
         "id": { "type": "string" },
         "name": { "type": "string" },
+        "description": { "type": "string", "maxLength": 500 },
         "price": { "type": "number" },
         "image": { "type": "string" },
         "active": { "type": "boolean" },
-        "companyId": { "type": "string" }
+        "companyId": { "type": "string" },
+        "sourceType": { "type": "string", "enum": ["stock", "service"] },
+        "sourceInsumoId": { "type": "string" },
+        "sourceCode": { "type": "string" },
+        "unit": { "type": "string" },
+        "chargeMode": { "type": "string", "enum": ["per_unit", "per_item"] }
       },
       "required": ["name", "price", "active", "companyId"]
     },

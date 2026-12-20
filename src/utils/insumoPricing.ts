@@ -491,6 +491,7 @@ export function resolveInsumoClassification(
  * ========================================================================== */
 
 export type InventorySkuPrefix = "INS" | "CMP";
+export type SkuPrefix = InventorySkuPrefix | "PRD";
 
 export function isManufacturedComponent(
   item: Partial<Componente> | null | undefined
@@ -510,19 +511,19 @@ export function getInsumoSkuPrefix(
   return "INS";
 }
 
-export function formatSkuCode(prefix: InventorySkuPrefix, sequence: number): string {
+export function formatSkuCode(prefix: SkuPrefix, sequence: number): string {
   const safeSeq = Math.max(1, Math.floor(sequence));
   return `${prefix}-${String(safeSeq).padStart(4, "0")}`;
 }
 
 export function parseMaxSkuSequence(
-  items: Array<Pick<Componente, "code">>,
-  prefix: InventorySkuPrefix
+  items: Array<{ code?: string | null }>,
+  prefix: SkuPrefix
 ): number {
   const regex = new RegExp(`^${prefix}-(\\d+)$`, "i");
   let maxNumber = 0;
 
-  for (const item of asArray<Pick<Componente, "code">>(items)) {
+  for (const item of asArray<{ code?: string | null }>(items)) {
     const code = asString(item?.code).trim();
     const match = code.match(regex);
     if (match) {

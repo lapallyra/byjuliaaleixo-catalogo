@@ -1,5 +1,13 @@
 import React, { useState, useEffect, useRef } from "react";
-import { Order, Product, CompanyId, OrderOperationType, OrderPayment } from "../../types";
+import { Order, Product, CompanyId, OrderOperationType, OrderPayment, CheckoutAddon } from "../../types";
+import { subscribeToAddons } from "../../services/firebaseService";
+import { OrderItemAddonsSelector } from "../OrderItemAddonsSelector";
+import {
+  computeOrderItemTotals,
+  computeOrderSubtotalFromItems,
+  getLinkedAddonsForProduct,
+  normalizeSelectedAddonsForItem,
+} from "../../utils/addons";
 import { formatCurrency } from "../../lib/currencyUtils";
 import { addBusinessDays } from "../../lib/dateUtils";
 import { formatPhone, formatCPFOrCNPJ } from "../../utils/masks";
@@ -62,6 +70,14 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
   const isSavingRef = useRef(false);
 
   const [items, setItems] = useState<any[]>(() => asArray(editingOrder?.items));
+  const [allAddons, setAllAddons] = useState<CheckoutAddon[]>([]);
+
+  useEffect(() => {
+    const unsub = subscribeToAddons((data) => {
+      setAllAddons((data || []) as CheckoutAddon[]);
+    });
+    return () => unsub();
+  }, []);
   const [shipping, setShipping] = useState(() => asNumber(editingOrder?.shippingCost, 0));
   const [discount, setDiscount] = useState(() => asNumber(editingOrder?.discount, 0));
   const [payments, setPayments] = useState<OrderPayment[]>(() => {
@@ -212,13 +228,7 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
     },
   });
 
-  const subtotal = items.reduce(
-    (sum, it) =>
-      sum +
-      asNumber(it?.current_price ?? it?.retail_price ?? it?.price, 0) *
-        asNumber(it?.quantity, 0),
-    0
-  );
+  const subtotal = computeOrderSubtotalFromItems(items);
   const totalWithShipping = Math.max(0, subtotal - asNumber(discount, 0) + effectiveShipping + pickupFee);
 
   const totalPaidSum = payments.reduce((sum, p) => sum + asNumber(p?.amount, 0), 0);
@@ -1114,63 +1124,135 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {items.map((item, idx) => {
-                    const unitPrice = Number(
-                      item.current_price ?? item.retail_price ?? item.price ?? 0
+                    const totals = computeOrderItemTotals(item);
+                    const unitPrice = totals.baseUnitPrice;
+                    const catalogProd = products.find(
+                      (p) => p.id === (item.productId || item.id)
                     );
+                    const currentSelected = normalizeSelectedAddonsForItem(
+                      item.selectedAddons,
+                      totals.itemQty
+                    );
+                    const linkedAddons = getLinkedAddonsForProduct(
+                      catalogProd || item,
+                      allAddons,
+                      {
+                        onlyActive: true,
+                        includeIds: currentSelected.map((s) => s.addonId),
+                      }
+                    );
+                    const hasAddonRow = linkedAddons.length > 0 || currentSelected.length > 0;
                     return (
-                      <tr key={`edit-cart-item-${item.id || "new"}-${idx}`}>
-                        <td className="px-3.5 py-2.5 text-[14px] font-medium text-[#1E293B]">
-                          {item.product_name}
-                        </td>
-                        <td className="px-3.5 py-2.5">
-                          <input
-                            type="number"
-                            step="0.01"
-                            min="0"
-                            value={unitPrice}
-                            onChange={(e) => {
-                              const val = Math.max(0, parseFloat(e.target.value) || 0);
-                              const newItems = [...items];
-                              newItems[idx] = {
-                                ...newItems[idx],
-                                retail_price: val,
-                                current_price: val,
-                              };
-                              setItems(newItems);
-                            }}
-                            className="admin-form-input tabular-nums"
-                          />
-                        </td>
-                        <td className="px-3.5 py-2.5">
-                          <input
-                            type="number"
-                            min="1"
-                            value={item.quantity}
-                            onChange={(e) => {
-                              const newItems = [...items];
-                              newItems[idx].quantity = Math.max(
-                                1,
-                                Number(e.target.value) || 1
-                              );
-                              setItems(newItems);
-                            }}
-                            className="admin-form-input text-center tabular-nums"
-                          />
-                        </td>
-                        <td className="px-3.5 py-2.5 text-right text-[14px] font-semibold text-[#1E293B] tabular-nums">
-                          {formatCurrency(unitPrice * (Number(item.quantity) || 0))}
-                        </td>
-                        <td className="px-3.5 py-2.5 text-right">
-                          <button
-                            type="button"
-                            onClick={() => setItems(items.filter((_, i) => i !== idx))}
-                            aria-label="Remover produto"
-                            className="w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-[#64748B] hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                          >
-                            <Trash2 size={16} />
-                          </button>
-                        </td>
-                      </tr>
+                      <React.Fragment key={`edit-cart-item-${item.id || "new"}-${idx}`}>
+                        <tr>
+                          <td className="px-3.5 py-2.5 text-[14px] font-medium text-[#1E293B]">
+                            {item.product_name}
+                            {totals.addonsTotal > 0 && (
+                              <span className="block text-[11px] text-emerald-700 font-semibold">
+                                + {formatCurrency(totals.addonsTotal)} em adicionais
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-3.5 py-2.5">
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              value={unitPrice}
+                              onChange={(e) => {
+                                const val = Math.max(0, parseFloat(e.target.value) || 0);
+                                const newItems = [...items];
+                                const nextTotals = computeOrderItemTotals({
+                                  ...newItems[idx],
+                                  baseUnitPrice: val,
+                                  retail_price: val,
+                                  current_price: val,
+                                });
+                                newItems[idx] = {
+                                  ...newItems[idx],
+                                  baseUnitPrice: val,
+                                  retail_price: val,
+                                  current_price: val,
+                                  addonsTotal: nextTotals.addonsTotal,
+                                  totalItem: nextTotals.totalItem,
+                                };
+                                setItems(newItems);
+                              }}
+                              className="admin-form-input tabular-nums"
+                            />
+                          </td>
+                          <td className="px-3.5 py-2.5">
+                            <input
+                              type="number"
+                              min="1"
+                              value={item.quantity}
+                              onChange={(e) => {
+                                const nextQty = Math.max(1, Number(e.target.value) || 1);
+                                const newItems = [...items];
+                                const nextTotals = computeOrderItemTotals({
+                                  ...newItems[idx],
+                                  quantity: nextQty,
+                                });
+                                newItems[idx] = {
+                                  ...newItems[idx],
+                                  quantity: nextQty,
+                                  selectedAddons:
+                                    nextTotals.selectedAddons.length > 0
+                                      ? nextTotals.selectedAddons
+                                      : newItems[idx].selectedAddons,
+                                  addonsTotal: nextTotals.addonsTotal,
+                                  totalItem: nextTotals.totalItem,
+                                };
+                                setItems(newItems);
+                              }}
+                              className="admin-form-input text-center tabular-nums"
+                            />
+                          </td>
+                          <td className="px-3.5 py-2.5 text-right text-[14px] font-semibold text-[#1E293B] tabular-nums">
+                            {formatCurrency(totals.totalItem)}
+                          </td>
+                          <td className="px-3.5 py-2.5 text-right">
+                            <button
+                              type="button"
+                              onClick={() => setItems(items.filter((_, i) => i !== idx))}
+                              aria-label="Remover produto"
+                              className="w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-[#64748B] hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </td>
+                        </tr>
+                        {hasAddonRow && (
+                          <tr>
+                            <td colSpan={5} className="px-3.5 pb-3 pt-1 bg-slate-50/40">
+                              <OrderItemAddonsSelector
+                                availableAddons={linkedAddons}
+                                selectedAddons={currentSelected}
+                                itemQuantity={totals.itemQty}
+                                variant="admin"
+                                title="Adicionais deste item"
+                                onChange={(nextSelected) => {
+                                  const newItems = [...items];
+                                  const nextTotals = computeOrderItemTotals({
+                                    ...newItems[idx],
+                                    selectedAddons: nextSelected,
+                                  });
+                                  newItems[idx] = {
+                                    ...newItems[idx],
+                                    baseUnitPrice: nextTotals.baseUnitPrice,
+                                    retail_price: nextTotals.baseUnitPrice,
+                                    current_price: nextTotals.baseUnitPrice,
+                                    selectedAddons: nextTotals.selectedAddons,
+                                    addonsTotal: nextTotals.addonsTotal,
+                                    totalItem: nextTotals.totalItem,
+                                  };
+                                  setItems(newItems);
+                                }}
+                              />
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
                     );
                   })}
                 </tbody>

@@ -4,6 +4,11 @@ import { Order, SiteSettings } from "../types";
 import { formatCurrency } from "../lib/currencyUtils";
 import { safeFormat, safeFormatISO } from "../lib/dateUtils";
 import { openExternalUrl } from "../lib/openExternal";
+import {
+  computeOrderItemTotals,
+  computeOrderSubtotalFromItems,
+  getAddonChargeModeLabel,
+} from "./addons";
 
 /**
  * Interface para a configuração do relatório genérico
@@ -244,13 +249,31 @@ export const exportOrderReceiptPDF = (order: Order, settings: Partial<SiteSettin
       doc.setFont("Helvetica", "normal");
     }
 
-    const price = Number(item.current_price ?? item.retail_price ?? 0);
-    const qty = Number(item.quantity) || 1;
+    const totals = computeOrderItemTotals(item);
     doc.text(item.product_name || "Item", 17, y, { maxWidth: 90 });
-    doc.text(qty.toString(), 119, y, { align: "center" });
-    doc.text(formatCurrency(price), 155, y, { align: "right" });
-    doc.text(formatCurrency(price * qty), 192, y, { align: "right" });
-    y += 8;
+    doc.text(totals.itemQty.toString(), 119, y, { align: "center" });
+    doc.text(formatCurrency(totals.baseUnitPrice), 155, y, { align: "right" });
+    doc.text(formatCurrency(totals.totalItem), 192, y, { align: "right" });
+    y += 5;
+
+    if (totals.selectedAddons.length > 0) {
+      doc.setFontSize(8);
+      doc.setTextColor("#475569");
+      for (const addon of totals.selectedAddons) {
+        if (y > 274) {
+          doc.addPage();
+          y = 20;
+        }
+        const qtyPrefix = addon.quantity > 1 ? `${addon.quantity}x ` : "";
+        const addonText = `  + ${qtyPrefix}${addon.name} (${getAddonChargeModeLabel(addon.chargeMode, true)})`;
+        doc.text(addonText, 19, y, { maxWidth: 120 });
+        doc.text(formatCurrency(addon.totalPrice), 192, y, { align: "right" });
+        y += 4;
+      }
+      doc.setFontSize(9);
+      doc.setTextColor("#1e293b");
+    }
+    y += 3;
   });
 
   y += 4;
@@ -263,7 +286,7 @@ export const exportOrderReceiptPDF = (order: Order, settings: Partial<SiteSettin
     y = 20;
   }
 
-  const subtotalVal = safePdfItems.reduce((sum, item) => sum + (Number(item.current_price ?? item.retail_price ?? 0) * (Number(item.quantity) || 1)), 0) || 0;
+  const subtotalVal = computeOrderSubtotalFromItems(safePdfItems);
   const isPickupPdf = order.deliveryType === "retirada";
   const shippingVal = isPickupPdf ? 0 : (Number(order.shippingCost) || 0);
   const pickupFeeVal = isPickupPdf ? (Number((order as any).pickupFee) || 0) : 0;

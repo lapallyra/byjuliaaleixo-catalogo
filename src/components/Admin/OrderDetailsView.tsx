@@ -17,6 +17,11 @@ import { appConfirm, appToast } from "../AppDialogProvider";
 import { openExternalUrl } from "../../lib/openExternal";
 import { buildWhatsappUrl } from "../../lib/whatsapp";
 import { asArray, asNumber, asString, formatSafeISODate } from "../../utils/safeData";
+import {
+  computeOrderItemTotals,
+  computeOrderSubtotalFromItems,
+  getAddonChargeModeLabel,
+} from "../../utils/addons";
 
 interface OrderDetailsViewProps {
   order: Order;
@@ -89,10 +94,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
   const items = asArray<any>(order?.items).filter(Boolean);
   const safeProducts = asArray<Product>(products);
   const safeInsumos = asArray<Insumo>(insumos);
-  const subtotal = items.reduce(
-    (sum, item) => sum + asNumber(item.retail_price ?? item.current_price ?? item.price, 0) * asNumber(item.quantity, 1),
-    0
-  );
+  const subtotal = computeOrderSubtotalFromItems(items);
   const discount = asNumber(order?.discount, 0);
   const shipping = asNumber(order?.shippingCost, 0);
   const pickupFee = asNumber((order as any)?.pickupFee, 0);
@@ -823,12 +825,13 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                   </thead>
                   <tbody className="divide-y divide-white/40 text-xs">
                     {items.map((item, idx) => {
-                      const price = item.retail_price || item.current_price || 0;
-                      const qty = item.quantity || 1;
+                      const totals = computeOrderItemTotals(item);
+                      const price = totals.baseUnitPrice;
+                      const qty = totals.itemQty;
                       return (
-                        <tr key={idx} className="hover:bg-pink-50/20">
+                        <tr key={idx} className="hover:bg-pink-50/20 align-top">
                           <td className="py-2.5">
-                            <div className="flex items-center gap-2.5">
+                            <div className="flex items-start gap-2.5">
                               <div className="w-8 h-8 rounded-lg bg-white border border-white overflow-hidden shrink-0 flex items-center justify-center">
                                 {item.image ? (
                                   <img src={item.image} alt={item.product_name} className="w-full h-full object-cover" />
@@ -836,9 +839,26 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                                   <Package size={14} className="text-gray-400" />
                                 )}
                               </div>
-                              <div>
+                              <div className="min-w-0">
                                 <p className="font-bold text-gray-700">{item.product_name}</p>
                                 {item.selectedVariation && <p className="text-[10px] text-gray-400 mt-0.5">{item.selectedVariation}</p>}
+                                {totals.selectedAddons.length > 0 && (
+                                  <div className="mt-1 space-y-0.5">
+                                    {totals.selectedAddons.map((addon) => (
+                                      <p key={addon.addonId} className="text-[10px] text-[#0F2C59] flex flex-wrap items-center gap-1.5">
+                                        <span>
+                                          + {addon.quantity > 1 ? `${addon.quantity}x ` : ""}{addon.name}
+                                        </span>
+                                        <span className="text-[9px] text-slate-500">
+                                          ({addon.sourceType === "stock" ? "Físico" : "Serviço"} • {getAddonChargeModeLabel(addon.chargeMode, true)})
+                                        </span>
+                                        <span className="font-bold text-emerald-700">
+                                          {formatCurrency(addon.totalPrice)}
+                                        </span>
+                                      </p>
+                                    ))}
+                                  </div>
+                                )}
                                 {item.observations && <p className="text-[10px] text-amber-600 italic mt-0.5">Obs: {item.observations}</p>}
                               </div>
                             </div>
@@ -849,7 +869,14 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                             </span>
                           </td>
                           <td className="py-2.5 text-right font-medium text-gray-500">{formatCurrency(price)}</td>
-                          <td className="py-2.5 text-right font-bold text-gray-700">{formatCurrency(price * qty)}</td>
+                          <td className="py-2.5 text-right font-bold text-gray-700">
+                            {formatCurrency(totals.totalItem)}
+                            {totals.addonsTotal > 0 && (
+                              <span className="block text-[9px] font-normal text-emerald-700">
+                                +{formatCurrency(totals.addonsTotal)} adic.
+                              </span>
+                            )}
+                          </td>
                         </tr>
                       );
                     })}

@@ -34,38 +34,60 @@ export interface UploadTaskResult {
   task: ReturnType<typeof uploadBytesResumable>;
 }
 
+export const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const;
+export const MAX_UPLOAD_IMAGE_BYTES = 5 * 1024 * 1024; // 5MB
+
+const generateUniqueUploadSuffix = (): string => {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID().replace(/-/g, '').slice(0, 12);
+  }
+  return Math.random().toString(36).slice(2, 14);
+};
+
+const getSafeImageExtension = (file: File): string => {
+  if (file.type === 'image/webp') return 'webp';
+  if (file.type === 'image/png') return 'png';
+  if (file.type === 'image/jpeg') return 'jpg';
+  const raw = file.name.split('.').pop()?.toLowerCase() || '';
+  if (['webp', 'png', 'jpg', 'jpeg'].includes(raw)) return raw === 'jpeg' ? 'jpg' : raw;
+  return 'webp';
+};
+
 export const uploadImage = (
   file: File,
   path: string,
   onProgress?: (progress: number) => void
 ): UploadTaskResult => {
-  const fileExtension = file.name.split('.').pop() || 'webp';
-  const fullPath = `${path}/${Date.now()}_${Date.now()}.${fileExtension}`;
+  const cleanPath = path.replace(/^\/+|\/+$/g, '');
+  const fileExtension = getSafeImageExtension(file);
+  const fullPath = `${cleanPath}/${Date.now()}_${generateUniqueUploadSuffix()}.${fileExtension}`;
   console.log('Firebase Storage: Starting upload to path:', fullPath);
   
   const storageRef = ref(storage, fullPath);
-  console.log('Firebase Storage: Reference created');
+  const metadata = {
+    contentType: file.type || 'image/webp',
+    cacheControl: 'public,max-age=31536000',
+  };
   
-  const uploadTask = uploadBytesResumable(storageRef, file);
-  console.log('Firebase Storage: uploadTask initiated');
+  const uploadTask = uploadBytesResumable(storageRef, file, metadata);
 
   const promise = new Promise<string>((resolve, reject) => {
     uploadTask.on(
       'state_changed',
       (snapshot) => {
-        const progress = (snapshot.bytesTransferred / snapshot.totalBytes) * 100;
-        console.log('Firebase Storage: Upload progress:', progress.toFixed(2), '%');
+        const progress =
+          snapshot.totalBytes > 0
+            ? (snapshot.bytesTransferred / snapshot.totalBytes) * 100
+            : 0;
         if (onProgress) onProgress(progress);
       },
       (error) => {
-        console.error('Firebase Storage: CRITICAL Upload error:', error.code, error.message, error);
+        console.error('Firebase Storage: Upload error:', error.code, error.message, error);
         reject(error);
       },
       async () => {
-        console.log('Firebase Storage: Upload complete. Attempting to get download URL...');
         try {
           const downloadURL = await getDownloadURL(uploadTask.snapshot.ref);
-          console.log('Firebase Storage: Download URL successfully generated:', downloadURL);
           resolve(downloadURL);
         } catch (error) {
           console.error('Firebase Storage: Error getting download URL:', error);

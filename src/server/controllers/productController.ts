@@ -3,6 +3,7 @@ import { dbAdmin } from "../config/firebaseAdmin.js";
 import { FieldValue } from "firebase-admin/firestore";
 import type { Product } from "../../types.js";
 import { OFFICIAL_COMPANY_ID, preserveOrDefaultCompanyId } from "../../config/company.js";
+import { formatSkuCode, parseMaxSkuSequence } from "../../utils/insumoPricing.js";
 
 // Helper to create audit logs on the server side
 const createAuditLog = async (
@@ -78,41 +79,67 @@ export const productController = {
       const productData = req.body as Product;
       const { id, ...data } = productData;
       const companyVal = preserveOrDefaultCompanyId(productData.company || (productData as any).companyId || OFFICIAL_COMPANY_ID);
+      const providedCode = typeof data.code === 'string' ? data.code.trim() : '';
 
-      const sanitizedData = sanitize({
-        ...data,
-        company: companyVal,
-        companyId: companyVal,
-        createdAt: FieldValue.serverTimestamp(),
-        salesCount: data.salesCount ?? 0,
-        clicksCount: data.clicksCount ?? 0
+      const prodRef = id
+        ? dbAdmin.collection('products').doc(id)
+        : dbAdmin.collection('products').doc();
+      const finalId = prodRef.id;
+      const counterRef = dbAdmin.collection('sku_counters').doc('PRD');
+
+      let assignedCode = providedCode;
+      let sanitizedData: Record<string, any> = {};
+
+      await dbAdmin.runTransaction(async (transaction) => {
+        if (!assignedCode) {
+          const counterSnap = await transaction.get(counterRef);
+          let nextSeq = 1;
+          if (counterSnap.exists) {
+            const current = Number(counterSnap.data()?.lastSequence) || 0;
+            nextSeq = Math.max(1, Math.floor(current) + 1);
+          } else {
+            const existingSnap = await transaction.get(dbAdmin.collection('products'));
+            const maxExisting = parseMaxSkuSequence(
+              existingSnap.docs.map((d) => ({ code: d.data()?.code })),
+              'PRD'
+            );
+            nextSeq = maxExisting + 1;
+          }
+          assignedCode = formatSkuCode('PRD', nextSeq);
+          transaction.set(
+            counterRef,
+            {
+              prefix: 'PRD',
+              lastSequence: nextSeq,
+              updatedAt: FieldValue.serverTimestamp(),
+            },
+            { merge: false }
+          );
+        }
+
+        sanitizedData = sanitize({
+          ...data,
+          code: assignedCode,
+          company: companyVal,
+          companyId: companyVal,
+          createdAt: FieldValue.serverTimestamp(),
+          salesCount: data.salesCount ?? 0,
+          clicksCount: data.clicksCount ?? 0
+        });
+
+        transaction.set(prodRef, sanitizedData);
       });
 
-      let finalId = id;
-      if (id) {
-        await dbAdmin.collection('products').doc(id).set(sanitizedData);
-        await createAuditLog(
-          'Produtos',
-          'Criação',
-          id,
-          productData.product_name || 'Novo Produto',
-          { newData: sanitizedData },
-          companyVal
-        );
-      } else {
-        const docRef = await dbAdmin.collection('products').add(sanitizedData);
-        finalId = docRef.id;
-        await createAuditLog(
-          'Produtos',
-          'Criação',
-          docRef.id,
-          productData.product_name || 'Novo Produto',
-          { newData: sanitizedData },
-          companyVal
-        );
-      }
+      await createAuditLog(
+        'Produtos',
+        'Criação',
+        finalId,
+        productData.product_name || 'Novo Produto',
+        { newData: sanitizedData },
+        companyVal
+      );
 
-      res.status(201).json({ success: true, id: finalId });
+      res.status(201).json({ success: true, id: finalId, code: assignedCode });
     } catch (error: any) {
       console.error("[createProduct] Error:", error);
       res.status(500).json({ success: false, error: error.message || "Erro interno ao criar produto." });
@@ -133,20 +160,61 @@ export const productController = {
       }
 
       const prodRef = dbAdmin.collection('products').doc(id);
-      const snap = await prodRef.get();
-      const oldData = snap.exists ? snap.data() : {};
+      const counterRef = dbAdmin.collection('sku_counters').doc('PRD');
 
-      const { id: _, ...dataWithoutId } = productData as any;
-      const companyVal = preserveOrDefaultCompanyId(productData.company || (productData as any).companyId || oldData?.company || oldData?.companyId);
+      let oldData: Record<string, any> = {};
+      let sanitizedData: Record<string, any> = {};
+      let companyVal = OFFICIAL_COMPANY_ID as string;
+      let assignedCode = '';
 
-      const sanitizedData = sanitize({
-        ...dataWithoutId,
-        company: companyVal,
-        companyId: companyVal,
-        updatedAt: FieldValue.serverTimestamp()
+      await dbAdmin.runTransaction(async (transaction) => {
+        const snap = await transaction.get(prodRef);
+        oldData = snap.exists ? (snap.data() || {}) : {};
+        const existingCode = typeof oldData?.code === 'string' ? oldData.code.trim() : '';
+
+        const { id: _, code: _incomingCode, ...dataWithoutId } = productData as any;
+        companyVal = preserveOrDefaultCompanyId(
+          productData.company || (productData as any).companyId || oldData?.company || oldData?.companyId
+        );
+
+        // Preserve existing product SKU unconditionally; allocate only for legacy products missing a code.
+        assignedCode = existingCode;
+        if (!assignedCode) {
+          const counterSnap = await transaction.get(counterRef);
+          let nextSeq = 1;
+          if (counterSnap.exists) {
+            const current = Number(counterSnap.data()?.lastSequence) || 0;
+            nextSeq = Math.max(1, Math.floor(current) + 1);
+          } else {
+            const existingSnap = await transaction.get(dbAdmin.collection('products'));
+            const maxExisting = parseMaxSkuSequence(
+              existingSnap.docs.map((d) => ({ code: d.data()?.code })),
+              'PRD'
+            );
+            nextSeq = maxExisting + 1;
+          }
+          assignedCode = formatSkuCode('PRD', nextSeq);
+          transaction.set(
+            counterRef,
+            {
+              prefix: 'PRD',
+              lastSequence: nextSeq,
+              updatedAt: FieldValue.serverTimestamp(),
+            },
+            { merge: false }
+          );
+        }
+
+        sanitizedData = sanitize({
+          ...dataWithoutId,
+          code: assignedCode,
+          company: companyVal,
+          companyId: companyVal,
+          updatedAt: FieldValue.serverTimestamp()
+        });
+
+        transaction.update(prodRef, sanitizedData);
       });
-
-      await prodRef.update(sanitizedData);
 
       // Setup details for pricing change audit if any
       const priceObservations = productData.current_price !== undefined && oldData?.current_price !== productData.current_price
@@ -168,7 +236,7 @@ export const productController = {
         companyVal
       );
 
-      res.status(200).json({ success: true });
+      res.status(200).json({ success: true, code: assignedCode });
     } catch (error: any) {
       console.error("[updateProduct] Error:", error);
       res.status(500).json({ success: false, error: error.message || "Erro interno ao atualizar produto." });

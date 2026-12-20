@@ -21,8 +21,13 @@ export const OrderProductionLabel: React.FC<OrderProductionLabelProps> = ({ orde
     }
   }, [order.code]);
 
-  // Block 1: Get first product name
-  const productName = order.items?.[0]?.product_name || "Produto Sem Nome";
+  // Block 1: Get first product name + compact selected addons summary
+  const firstItem = order.items?.[0];
+  const productName = firstItem?.product_name || "Produto Sem Nome";
+  const allAddonLabels = (order.items || [])
+    .flatMap((it) => (Array.isArray(it?.selectedAddons) ? it.selectedAddons : []))
+    .filter((a: any) => a && typeof a === "object" && a.name)
+    .map((a: any) => `${a.quantity > 1 ? `${a.quantity}x ` : ""}${a.name}`);
 
   return (
     <div className="w-[80mm] h-[40mm] p-[2mm] bg-white text-black font-sans flex flex-col justify-between box-border overflow-hidden print:m-0">
@@ -32,8 +37,15 @@ export const OrderProductionLabel: React.FC<OrderProductionLabelProps> = ({ orde
       </div>
 
       {/* BLOCO 1: Product Name */}
-      <div className="font-bold text-[14px] truncate" title={productName}>
-        {productName}
+      <div className="min-w-0">
+        <div className="font-bold text-[13px] truncate" title={productName}>
+          {productName}
+        </div>
+        {allAddonLabels.length > 0 && (
+          <div className="text-[8px] font-semibold text-gray-700 truncate">
+            + {allAddonLabels.join(", ")}
+          </div>
+        )}
       </div>
 
       {/* BLOCO 2: PEDIDO & Number */}

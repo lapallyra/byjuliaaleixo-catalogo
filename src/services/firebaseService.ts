@@ -45,6 +45,50 @@ import {
   getInsumoSkuPrefix,
   parseMaxSkuSequence,
 } from '../utils/insumoPricing';
+import {
+  buildStockAddonPayloadFromInsumo,
+  getStockAddonDocId,
+} from '../utils/addons';
+
+const syncStockAddonDocClient = async (
+  insumoId: string,
+  insumoData: Record<string, any> | null,
+  options?: { forceDeactivate?: boolean }
+) => {
+  try {
+    const addonRef = doc(db, 'addons', getStockAddonDocId(insumoId));
+    const existingSnap = await getDoc(addonRef);
+    const existingData = existingSnap.exists() ? (existingSnap.data() as Record<string, any>) : null;
+
+    if (options?.forceDeactivate || !insumoData) {
+      if (existingSnap.exists()) {
+        await updateDoc(addonRef, {
+          active: false,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      return;
+    }
+
+    const wantsAddon =
+      insumoData.availableAsAddon === true &&
+      Number(insumoData.addonSalePrice) > 0;
+
+    if (!wantsAddon && !existingSnap.exists()) return;
+
+    const payload = sanitize(
+      buildStockAddonPayloadFromInsumo({ ...insumoData, id: insumoId } as any, existingData)
+    );
+
+    if (existingSnap.exists()) {
+      await setDoc(addonRef, { ...payload, updatedAt: serverTimestamp() }, { merge: true });
+    } else {
+      await setDoc(addonRef, { ...payload, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+    }
+  } catch (err) {
+    console.error('[syncStockAddonDocClient] Error:', err);
+  }
+};
 
 // --- Smart Cache & Subscription Multiplexing Layer ---
 const getTimestampMillis = (ts: any): number => {
@@ -532,27 +576,58 @@ export const addProduct = async (productData: Product) => {
     const safeName = rawName.length > 0 ? rawName.slice(0, 200) : 'Novo Produto';
     const rawRetailPrice = Number(productData.retail_price ?? productData.current_price ?? 0);
     const safeRetailPrice = Number.isFinite(rawRetailPrice) && rawRetailPrice >= 0 ? rawRetailPrice : 0;
+    const providedCode = typeof data.code === 'string' ? data.code.trim() : '';
 
-    const sanitizedData = sanitize({
-      ...data,
-      product_name: safeName,
-      retail_price: safeRetailPrice,
-      current_price: Number.isFinite(Number(data.current_price)) ? Number(data.current_price) : safeRetailPrice,
-      company: companyVal,
-      companyId: (productData as any).companyId || companyVal,
-      createdAt: serverTimestamp(),
-      salesCount: data.salesCount ?? 0,
-      clicksCount: data.clicksCount ?? 0
-    });
+    const hasValidId = id && typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id);
+    const prodRef = hasValidId ? doc(db, 'products', id) : doc(collection(db, 'products'));
+    const finalId = prodRef.id;
+    const counterRef = doc(db, 'sku_counters', 'PRD');
 
-    let finalId: string;
-    if (id && typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id)) {
-      await setDoc(doc(db, 'products', id), sanitizedData);
-      finalId = id;
-    } else {
-      const docRef = await addDoc(collection(db, 'products'), sanitizedData);
-      finalId = docRef.id;
+    let maxExistingSeed = 0;
+    if (!providedCode) {
+      const existingCounterSnap = await getDoc(counterRef).catch(() => null);
+      if (!existingCounterSnap || !existingCounterSnap.exists()) {
+        const existingSnap = await getDocs(query(collection(db, 'products'), limit(500)));
+        maxExistingSeed = parseMaxSkuSequence(
+          existingSnap.docs.map((d) => ({ code: d.data()?.code })),
+          'PRD'
+        );
+      }
     }
+
+    let assignedCode = providedCode;
+    let sanitizedData: Record<string, any> = {};
+
+    await runTransaction(db, async (transaction) => {
+      if (!assignedCode) {
+        const counterSnap = await transaction.get(counterRef);
+        const nextSeq = counterSnap.exists()
+          ? Math.max(1, Math.floor(Number(counterSnap.data()?.lastSequence) || 0) + 1)
+          : maxExistingSeed + 1;
+
+        assignedCode = formatSkuCode('PRD', nextSeq);
+        transaction.set(counterRef, {
+          prefix: 'PRD',
+          lastSequence: nextSeq,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      sanitizedData = sanitize({
+        ...data,
+        code: assignedCode,
+        product_name: safeName,
+        retail_price: safeRetailPrice,
+        current_price: Number.isFinite(Number(data.current_price)) ? Number(data.current_price) : safeRetailPrice,
+        company: companyVal,
+        companyId: (productData as any).companyId || companyVal,
+        createdAt: serverTimestamp(),
+        salesCount: data.salesCount ?? 0,
+        clicksCount: data.clicksCount ?? 0
+      });
+
+      transaction.set(prodRef, sanitizedData);
+    });
 
     await createAuditLog(
       'Produtos',
@@ -600,32 +675,73 @@ export const updateProduct = async (id: string, productData: Partial<Product>) =
   try {
     console.warn("[updateProduct] API indisponível/sem credenciais Admin. Atualizando diretamente via Firestore autenticado.");
     const prodRef = doc(db, 'products', id);
-    const snap = await getDoc(prodRef);
-    const oldData = snap.exists() ? (snap.data() as Record<string, any>) : {};
+    const counterRef = doc(db, 'sku_counters', 'PRD');
 
-    const { id: _, ...dataWithoutId } = productData as any;
-    const companyVal = normalizeProductCompany(
-      productData.company || (productData as any).companyId || oldData?.company || oldData?.companyId
-    );
-    const compliancePatch = buildLegacyProductCompliancePatch(oldData, dataWithoutId);
+    const preReadSnap = await getDoc(prodRef);
+    const preOldData = preReadSnap.exists() ? (preReadSnap.data() as Record<string, any>) : {};
+    const needsSku = !(typeof preOldData?.code === 'string' && preOldData.code.trim().length > 0);
+    let maxExistingSeed = 0;
 
-    const sanitizedData = sanitize({
-      ...dataWithoutId,
-      ...compliancePatch,
-      ...(productData.company ? { company: normalizeProductCompany(productData.company) } : {}),
-      ...(productData.company || (productData as any).companyId
-        ? { companyId: (productData as any).companyId || normalizeProductCompany(productData.company) }
-        : {}),
-      ...(productData.product_name !== undefined
-        ? { product_name: String(productData.product_name).trim().slice(0, 200) || oldData?.product_name || 'Produto' }
-        : {}),
-      ...(productData.retail_price !== undefined
-        ? { retail_price: Math.max(0, Number(productData.retail_price) || 0) }
-        : {}),
-      updatedAt: serverTimestamp()
+    if (needsSku) {
+      const existingCounterSnap = await getDoc(counterRef).catch(() => null);
+      if (!existingCounterSnap || !existingCounterSnap.exists()) {
+        const existingSnap = await getDocs(query(collection(db, 'products'), limit(500)));
+        maxExistingSeed = parseMaxSkuSequence(
+          existingSnap.docs.map((d) => ({ code: d.data()?.code })),
+          'PRD'
+        );
+      }
+    }
+
+    let oldData: Record<string, any> = preOldData;
+    let sanitizedData: Record<string, any> = {};
+    let companyVal = OFFICIAL_COMPANY_ID as CompanyId;
+
+    await runTransaction(db, async (transaction) => {
+      const snap = await transaction.get(prodRef);
+      oldData = snap.exists() ? (snap.data() as Record<string, any>) : {};
+      const existingCode = typeof oldData?.code === 'string' ? oldData.code.trim() : '';
+
+      const { id: _, code: _incomingCode, ...dataWithoutId } = productData as any;
+      companyVal = normalizeProductCompany(
+        productData.company || (productData as any).companyId || oldData?.company || oldData?.companyId
+      );
+
+      let assignedCode = existingCode;
+      if (!assignedCode) {
+        const counterSnap = await transaction.get(counterRef);
+        const nextSeq = counterSnap.exists()
+          ? Math.max(1, Math.floor(Number(counterSnap.data()?.lastSequence) || 0) + 1)
+          : maxExistingSeed + 1;
+        assignedCode = formatSkuCode('PRD', nextSeq);
+        transaction.set(counterRef, {
+          prefix: 'PRD',
+          lastSequence: nextSeq,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      const compliancePatch = buildLegacyProductCompliancePatch(oldData, dataWithoutId);
+
+      sanitizedData = sanitize({
+        ...dataWithoutId,
+        ...compliancePatch,
+        code: assignedCode,
+        ...(productData.company ? { company: normalizeProductCompany(productData.company) } : {}),
+        ...(productData.company || (productData as any).companyId
+          ? { companyId: (productData as any).companyId || normalizeProductCompany(productData.company) }
+          : {}),
+        ...(productData.product_name !== undefined
+          ? { product_name: String(productData.product_name).trim().slice(0, 200) || oldData?.product_name || 'Produto' }
+          : {}),
+        ...(productData.retail_price !== undefined
+          ? { retail_price: Math.max(0, Number(productData.retail_price) || 0) }
+          : {}),
+        updatedAt: serverTimestamp()
+      });
+
+      transaction.update(prodRef, sanitizedData);
     });
-
-    await updateDoc(prodRef, sanitizedData);
 
     const priceObservations =
       productData.current_price !== undefined && oldData?.current_price !== productData.current_price
@@ -999,6 +1115,8 @@ export const addInsumo = async (data: Partial<Insumo>) => {
       transaction.set(compRef, payload);
     });
 
+    await syncStockAddonDocClient(id, { ...data, id, code: generatedCode, isActive: data.isActive !== undefined ? data.isActive : true });
+
     await createAuditLog(
       'Estoque',
       'Criação',
@@ -1070,6 +1188,8 @@ export const updateInsumo = async (id: string, data: Partial<Insumo>) => {
       await setDoc(compRef, sanitize({ ...oldData, ...payload }));
     }
 
+    await syncStockAddonDocClient(id, { ...oldData, ...data, id, ...(preservedCode ? { code: preservedCode } : {}) });
+
     const action = data.quantity !== undefined ? 'Entrada de Estoque' : 'Alteração';
     await createAuditLog(
       'Estoque',
@@ -1126,6 +1246,7 @@ export const deleteInsumo = async (id: string) => {
 
     await deleteDoc(insumoRef);
     await deleteDoc(compRef).catch(() => {});
+    await syncStockAddonDocClient(id, null, { forceDeactivate: true });
 
     if (oldData) {
       await createAuditLog('Estoque', 'Exclusão', id, oldData.name || id, { oldData }, oldData.companyId);
@@ -3447,19 +3568,41 @@ export const subscribeToAddons = (callback: (addons: any[]) => void, _companyId?
 export const saveAddon = async (data: any) => {
   const path = 'addons';
   try {
+    let savedId = data.id;
     if (data.id) {
       const { id, ...rest } = data;
       const safeCompany = preserveOrDefaultCompanyId(rest.companyId);
-      await setDoc(doc(db, path, id), sanitize({ ...rest, companyId: safeCompany }), { merge: true });
-      return id;
+      await setDoc(
+        doc(db, path, id),
+        sanitize({ ...rest, companyId: safeCompany, updatedAt: serverTimestamp() }),
+        { merge: true }
+      );
+      savedId = id;
     } else {
       const docRef = await addDoc(collection(db, path), sanitize({
         ...data,
+        sourceType: data.sourceType || 'service',
+        chargeMode: data.chargeMode === 'per_item' ? 'per_item' : 'per_unit',
         companyId: OFFICIAL_COMPANY_ID,
-        createdAt: serverTimestamp()
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
       }));
-      return docRef.id;
+      savedId = docRef.id;
     }
+
+    // Sync price, description, and active flag back to the originating stock item without touching cost or quantity
+    if (data.sourceType === 'stock' && data.sourceInsumoId) {
+      const stockPatch = sanitize({
+        addonSalePrice: Number(data.price) || 0,
+        availableAsAddon: Boolean(data.active),
+        ...(data.description !== undefined ? { description: data.description } : {}),
+        updatedAt: serverTimestamp(),
+      });
+      await updateDoc(doc(db, 'insumos', data.sourceInsumoId), stockPatch).catch(() => {});
+      await updateDoc(doc(db, 'componentes', data.sourceInsumoId), stockPatch).catch(() => {});
+    }
+
+    return savedId;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }

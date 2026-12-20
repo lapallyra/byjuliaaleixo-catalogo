@@ -77,7 +77,7 @@ export interface Product {
   isVisible: boolean;
   isFeatured: boolean;
   stock?: number;
-  insumos?: { insumoId: string; quantity: number }[];
+  insumos?: { insumoId: string; quantity: number; unit?: string }[];
   variations?: Variation[];
   estimatedCost?: number;
   activeInCatalog?: boolean;
@@ -112,6 +112,7 @@ export interface Product {
   displayOrder?: number;
   relatedProductId?: string;
   recommendedProductIds?: string[];
+  availableAddonIds?: string[];
   seoTitle?: string;
   slug?: string;
   seoDescription?: string;
@@ -132,6 +133,12 @@ export interface Product {
     width: number;
     height: number;
   };
+  manufacturingCost?: number;
+  additionalCosts?: number;
+  laborCost?: number;
+  profitMargin?: number;
+  shippingNotes?: string;
+  internalNotes?: string;
 }
 
 export interface Variation {
@@ -653,7 +660,10 @@ export interface CartItem extends Product {
   productId?: string;
   observations?: string;
   selectedVariation?: string;
-  selectedAddons?: any[];
+  selectedAddons?: SelectedOrderAddon[] | any[];
+  baseUnitPrice?: number;
+  addonsTotal?: number;
+  totalItem?: number;
   personalizationValues?: Record<string, string>;
   customization?: {
     name?: string;
@@ -740,13 +750,37 @@ export interface CheckoutData {
   addonMessage?: string;
 }
 
+export type AddonSourceType = 'stock' | 'service';
+export type AddonChargeMode = 'per_unit' | 'per_item';
+
+export interface SelectedOrderAddon {
+  addonId: string;
+  name: string;
+  description?: string;
+  unitPrice: number;
+  quantity: number;
+  chargeMode: AddonChargeMode;
+  sourceType: AddonSourceType;
+  sourceInsumoId?: string;
+  sourceCode?: string;
+  unit?: InsumoUnit;
+  totalPrice: number;
+}
+
 export interface CheckoutAddon {
   id: string;
   name: string;
+  description?: string;
   price: number;
   image: string;
   active: boolean;
   companyId: CompanyId;
+  sourceType?: AddonSourceType;
+  sourceInsumoId?: string;
+  sourceCode?: string;
+  unit?: InsumoUnit;
+  chargeMode?: AddonChargeMode;
+  stock?: number;
 }
 
 export interface Suggestion {
