@@ -10,6 +10,7 @@ import {
   resolveOrderRemainingAmount,
 } from "../../utils/orderRules.js";
 import { reserveOrderStockTx } from "../services/orderStockService.js";
+import { addProductionBusinessDaysISO } from "../../utils/productionLeadTime.js";
 
 import { OFFICIAL_COMPANY_ID } from "../../config/company.js";
 
@@ -409,6 +410,18 @@ export async function applyApprovedMercadoPagoPayment({
       });
     }
 
+    const isPickupOrder =
+      current.deliveryType === "retirada" || current.deliveryType === "pickup";
+    const hasResolvedLeadDays =
+      !current.productionLeadTimePending &&
+      typeof current.estimatedProductionDays === "number" &&
+      Number.isFinite(current.estimatedProductionDays) &&
+      current.estimatedProductionDays >= 0;
+    const computedCompletionDate =
+      shouldReleaseProduction && hasResolvedLeadDays
+        ? addProductionBusinessDaysISO(dateStr, current.estimatedProductionDays)
+        : "";
+
     const updatePayload: Record<string, any> = {
       paymentStatus: nextPaymentStatus,
       paymentModality:
@@ -439,6 +452,13 @@ export async function applyApprovedMercadoPagoPayment({
             productionStatusUpdatedAt: now.toISOString(),
             productionStatusHistory: existingProdHistory,
             deliveryStatus: current.deliveryStatus || "pendente",
+            productionStartDate: current.productionStartDate || dateStr,
+            ...(computedCompletionDate && !current.estimatedCompletionDate
+              ? { estimatedCompletionDate: computedCompletionDate }
+              : {}),
+            ...(computedCompletionDate && !isPickupOrder && !current.productionLeadTimeCustom
+              ? { deliveryDate: computedCompletionDate }
+              : {}),
           }
         : {}),
       mpPaymentId: phase === "remaining" ? current.mpPaymentId || paymentId : paymentId,

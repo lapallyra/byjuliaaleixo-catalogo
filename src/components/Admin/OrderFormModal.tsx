@@ -36,6 +36,7 @@ import {
   Search,
   Loader2,
   AlertCircle,
+  Clock,
 } from "lucide-react";
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
 import {
@@ -54,6 +55,11 @@ import {
   getTodayBrazilISODate,
   formatPickupDateBR,
 } from "../../utils/pickupScheduling";
+import {
+  calculateOrderProductionLeadTime,
+  formatLeadTimeBusinessLabel,
+  getMinPickupDateFromLeadTime,
+} from "../../utils/productionLeadTime";
 import { useCepAutofill } from "../../hooks/useCepAutofill";
 import { formatCep } from "../../utils/address";
 
@@ -172,7 +178,42 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
     asString(editingOrder?.customizationNotes)
   );
 
+  const [customLeadTimeDays, setCustomLeadTimeDays] = useState<string>(() => {
+    if (
+      editingOrder?.productionLeadTimeCustom &&
+      typeof editingOrder.estimatedProductionDays === "number" &&
+      Number.isFinite(editingOrder.estimatedProductionDays)
+    ) {
+      return String(Math.max(0, Math.floor(editingOrder.estimatedProductionDays)));
+    }
+    return "";
+  });
+
   const todayBrazilIso = getTodayBrazilISODate();
+  const orderLeadTime = React.useMemo(
+    () => calculateOrderProductionLeadTime(items, products),
+    [items, products]
+  );
+  const hasCustomLeadTime =
+    customLeadTimeDays.trim() !== "" &&
+    Number.isFinite(Number(customLeadTimeDays)) &&
+    Number(customLeadTimeDays) >= 0;
+  const effectiveLeadTimeDays = hasCustomLeadTime
+    ? Math.floor(Number(customLeadTimeDays))
+    : editingOrder?.id &&
+        typeof editingOrder.estimatedProductionDays === "number" &&
+        !items.length
+      ? editingOrder.estimatedProductionDays
+      : orderLeadTime.days;
+  const effectiveLeadTimePending = hasCustomLeadTime ? false : orderLeadTime.isPending;
+  const effectiveLeadTimeLabel = hasCustomLeadTime
+    ? formatLeadTimeBusinessLabel(effectiveLeadTimeDays)
+    : orderLeadTime.label;
+  const minPickupDateIso = getMinPickupDateFromLeadTime(
+    todayBrazilIso,
+    hasCustomLeadTime ? effectiveLeadTimeDays : orderLeadTime.minSchedulingDays
+  );
+
   const isPickup = deliveryType === "retirada";
   const pickupEvaluation = evaluatePickupDate(retiradaDate);
   const pickupFee = isPickup ? pickupEvaluation.fee : 0;
@@ -327,6 +368,7 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
       );
       const pickupValidation = validatePickupSelection(retiradaDate, retiradaTime, {
         allowPastDate: allowSameHistoricalDate,
+        minPickupDate: allowSameHistoricalDate ? undefined : minPickupDateIso,
       });
       if (!pickupValidation.valid) {
         nextErrors.pickup =
@@ -457,6 +499,10 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
         deliveryDate: isPickup ? retiradaDate : (formData.get("deliveryDate") as string),
         retiradaDate: isPickup ? retiradaDate : "",
         retiradaTime: isPickup ? retiradaTime : "",
+        estimatedProductionDays: effectiveLeadTimePending ? null : effectiveLeadTimeDays,
+        productionLeadTimeLabel: effectiveLeadTimeLabel,
+        productionLeadTimePending: effectiveLeadTimePending,
+        productionLeadTimeCustom: hasCustomLeadTime,
         pickupFee: isPickup ? pickupFee : 0,
         pickupHolidayName: isPickup ? (pickupEvaluation.holidayName || "") : "",
         deliveryType: deliveryType as any,
@@ -765,12 +811,32 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                 id="order-edit-delivery-date"
                 name="deliveryDate"
                 defaultValue={
-                  editingOrder?.deliveryDate || addBusinessDays(new Date(), 10)
+                  editingOrder?.deliveryDate ||
+                  (effectiveLeadTimePending ? "" : addBusinessDays(new Date(), effectiveLeadTimeDays ?? 3))
                 }
-                required={deliveryType !== "retirada"}
+                required={deliveryType !== "retirada" && !effectiveLeadTimePending}
                 type="date"
                 className="admin-form-input"
               />
+              <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span className={`inline-flex items-center gap-1 font-medium ${effectiveLeadTimePending ? "text-amber-700" : "text-[#0F2C59]"}`}>
+                  <Clock size={12} className="shrink-0" />
+                  {effectiveLeadTimeLabel}
+                  {hasCustomLeadTime && " (ajustado)"}
+                </span>
+                <label className="inline-flex items-center gap-1.5 text-[#64748B]">
+                  <span>Ajustar (dias):</span>
+                  <input
+                    type="number"
+                    min={0}
+                    step={1}
+                    placeholder={orderLeadTime.days !== null ? String(orderLeadTime.days) : "--"}
+                    value={customLeadTimeDays}
+                    onChange={(e) => setCustomLeadTimeDays(e.target.value)}
+                    className="w-16 h-6 px-2 rounded-md border border-slate-200 bg-white text-[11px] font-semibold text-[#1B2537] tabular-nums outline-none focus:border-[#0F2C59]"
+                  />
+                </label>
+              </div>
             </div>
 
             <div>
@@ -871,7 +937,11 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                   <input
                     id="order-edit-retirada-date"
                     type="date"
-                    min={editingOrder?.id && editingOrder?.retiradaDate ? undefined : todayBrazilIso}
+                    min={
+                      editingOrder?.id && editingOrder?.retiradaDate && editingOrder.retiradaDate === retiradaDate
+                        ? undefined
+                        : minPickupDateIso
+                    }
                     value={retiradaDate}
                     aria-invalid={Boolean(fieldErrors.pickup && !retiradaDate)}
                     onChange={(e) => {
@@ -882,6 +952,9 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                       fieldErrors.pickup && !retiradaDate ? "admin-form-input-error" : ""
                     }`}
                   />
+                  <p className="text-[11px] text-[#64748B] mt-1 tabular-nums">
+                    Mínimo após produção: <strong className="text-[#0F2C59]">{formatPickupDateBR(minPickupDateIso)}</strong>
+                  </p>
                 </div>
                 <div>
                   <label htmlFor="order-edit-retirada-time" className="admin-form-label">

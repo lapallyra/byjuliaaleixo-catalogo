@@ -9,7 +9,15 @@ import {
 } from "../../utils/orderRules.js";
 import { getStoreCheckoutConfig } from "../utils/orderPaymentRules.js";
 import { OFFICIAL_COMPANY_ID, isAuthorizedCompanyId } from "../../config/company.js";
-import { validatePickupSelection } from "../../utils/pickupScheduling.js";
+import {
+  getTodayBrazilISODate,
+  validatePickupSelection,
+} from "../../utils/pickupScheduling.js";
+import {
+  addProductionBusinessDaysISO,
+  calculateOrderProductionLeadTime,
+  getMinPickupDateFromLeadTime,
+} from "../../utils/productionLeadTime.js";
 import {
   buildSelectedAddonSnapshot,
   isStructuredSelectedAddon,
@@ -167,6 +175,12 @@ async function validateAndRecalculateOrder(
     let appliedWholesaleTierLabel = "";
     let itemIsWholesaleApplied = false;
     let normalizedPersonalizationList = normalizePersonalizationList(item.personalizationList);
+    let leadTimeSourceData: Record<string, any> = {
+      id: productId,
+      productId,
+      product_name: productName,
+      quantity: qty,
+    };
 
     if (productId) {
       const prodSnap = await dbAdmin.collection("products").doc(productId).get();
@@ -182,6 +196,19 @@ async function validateAndRecalculateOrder(
               .filter(Boolean)
           );
         }
+        leadTimeSourceData = {
+          id: productId,
+          productId,
+          product_name: productName,
+          quantity: qty,
+          type: prodData.type,
+          productionTime: prodData.productionTime,
+          ...(Array.isArray(prodData.productionLeadTimeTiers)
+            ? { productionLeadTimeTiers: prodData.productionLeadTimeTiers }
+            : {}),
+          personalizationSettings: prodData.personalizationSettings,
+          wholesalePersonalizationEnabled: prodData.wholesalePersonalizationEnabled,
+        };
 
         // Enforce authoritative minimum purchase quantity
         const minPurchaseQty = getProductMinPurchaseQty(prodData);
@@ -298,6 +325,13 @@ async function validateAndRecalculateOrder(
       appliedWholesaleTierLabel,
       insumos: officialInsumos,
       totalItem: itemTotal,
+      ...(Array.isArray(leadTimeSourceData.productionLeadTimeTiers)
+        ? { productionLeadTimeTiers: leadTimeSourceData.productionLeadTimeTiers }
+        : {}),
+      ...(leadTimeSourceData.productionTime !== undefined
+        ? { productionTime: leadTimeSourceData.productionTime }
+        : {}),
+      ...(leadTimeSourceData.type !== undefined ? { type: leadTimeSourceData.type } : {}),
     });
   }
 
@@ -311,6 +345,7 @@ async function validateAndRecalculateOrder(
     Number((subtotal - discountVal + shipping + pickupFeeVal).toFixed(2))
   );
   const computedIsWholesale = validatedItems.some((it) => Boolean(it.appliedWholesaleTierLabel));
+  const leadTime = calculateOrderProductionLeadTime(validatedItems);
 
   return {
     items: validatedItems,
@@ -320,6 +355,7 @@ async function validateAndRecalculateOrder(
     pickupFee: pickupFeeVal,
     total: finalTotal,
     isWholesale: computedIsWholesale,
+    leadTime,
   };
 }
 
@@ -460,6 +496,24 @@ export const checkoutController = {
         isPickup ? calculatedPickupFee : 0
       );
 
+      const todayBrazilIso = getTodayBrazilISODate();
+      if (isPickup && source !== "admin") {
+        const minPickupDate = getMinPickupDateFromLeadTime(
+          todayBrazilIso,
+          recalculated.leadTime.minSchedulingDays
+        );
+        const leadTimePickupCheck = validatePickupSelection(retiradaDate, retiradaTime, {
+          minPickupDate,
+        });
+        if (!leadTimePickupCheck.valid) {
+          res.status(400).json({
+            success: false,
+            error: leadTimePickupCheck.error || "A retirada não pode ser agendada antes da conclusão da produção.",
+          });
+          return;
+        }
+      }
+
       const orderCode = await generateUniqueOrderCode(resolvedCompanyId);
       const isCallerAdmin = await isRequestVerifiedAdmin(req);
       const callerSessionId =
@@ -478,12 +532,13 @@ export const checkoutController = {
       const trackingToken = generateTrackingToken();
       const trackingLinkCreatedAt = new Date().toISOString();
 
-      const today = new Date();
-      const defaultDeliveryDate = new Date(today);
-      defaultDeliveryDate.setDate(today.getDate() + 7);
       const deliveryDateStr = isPickup && retiradaDate
         ? retiradaDate
-        : requestedDeliveryDate || defaultDeliveryDate.toISOString().split("T")[0];
+        : source === "admin" && requestedDeliveryDate
+          ? requestedDeliveryDate
+          : !recalculated.leadTime.isPending && recalculated.leadTime.days !== null
+            ? addProductionBusinessDaysISO(todayBrazilIso, recalculated.leadTime.days)
+            : "";
 
       // Official 100% full-payment policy: NO signal/deposit allowed on any new order.
       const orderData: Omit<Order, "id"> & Record<string, any> = {
@@ -520,6 +575,9 @@ export const checkoutController = {
         isEmergency: Boolean(isEmergency),
         isWholesale: Boolean(recalculated.isWholesale || isWholesale),
         deliveryDate: deliveryDateStr,
+        estimatedProductionDays: recalculated.leadTime.days,
+        productionLeadTimeLabel: recalculated.leadTime.label,
+        productionLeadTimePending: recalculated.leadTime.isPending,
         paymentStatus: "pending",
         paymentModality: "full",
         paymentMode: "full",
@@ -644,6 +702,12 @@ export const checkoutController = {
         "status",
         "trackingToken",
         "trackingLinkCreatedAt",
+        "estimatedProductionDays",
+        "productionLeadTimeLabel",
+        "productionLeadTimePending",
+        "productionStartDate",
+        "estimatedCompletionDate",
+        "productionLeadTimeCustom",
       ];
       for (const field of protectedFields) {
         delete sanitizedPatch[field];
@@ -766,6 +830,33 @@ export const checkoutController = {
         sanitizedPatch.shippingCost = recalculated.shippingCost;
         sanitizedPatch.pickupFee = recalculated.pickupFee;
         sanitizedPatch.total = recalculated.total;
+        sanitizedPatch.estimatedProductionDays = recalculated.leadTime.days;
+        sanitizedPatch.productionLeadTimeLabel = recalculated.leadTime.label;
+        sanitizedPatch.productionLeadTimePending = recalculated.leadTime.isPending;
+
+        if (isPickup && existingData.source !== "admin") {
+          const nextDate = sanitizedPatch.retiradaDate ?? existingData.retiradaDate ?? "";
+          const nextTime = sanitizedPatch.retiradaTime ?? existingData.retiradaTime ?? "";
+          const allowSameHistoricalDate = Boolean(
+            nextDate && nextDate === existingData.retiradaDate
+          );
+          if (!allowSameHistoricalDate) {
+            const minPickupDate = getMinPickupDateFromLeadTime(
+              getTodayBrazilISODate(),
+              recalculated.leadTime.minSchedulingDays
+            );
+            const leadTimePickupCheck = validatePickupSelection(nextDate, nextTime, {
+              minPickupDate,
+            });
+            if (!leadTimePickupCheck.valid) {
+              res.status(400).json({
+                success: false,
+                error: leadTimePickupCheck.error || "A retirada não pode ser agendada antes da conclusão da produção.",
+              });
+              return;
+            }
+          }
+        }
 
         if (existingData.paymentStatus !== "paid" && existingData.paymentStatus !== "partial") {
           sanitizedPatch.remainingValue = recalculated.total;

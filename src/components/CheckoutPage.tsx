@@ -113,6 +113,11 @@ import {
   getTodayBrazilISODate,
   formatPickupDateBR,
 } from "../utils/pickupScheduling";
+import {
+  addProductionBusinessDaysISO,
+  calculateOrderProductionLeadTime,
+  getMinPickupDateFromLeadTime,
+} from "../utils/productionLeadTime";
 
 
 interface CheckoutPageProps {
@@ -865,10 +870,20 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
 
   const todayBrazilIso = React.useMemo(() => getTodayBrazilISODate(), []);
 
+  const orderLeadTime = React.useMemo(
+    () => calculateOrderProductionLeadTime(items, allProducts),
+    [items, allProducts]
+  );
+
+  const minPickupDateIso = React.useMemo(
+    () => getMinPickupDateFromLeadTime(todayBrazilIso, orderLeadTime.minSchedulingDays),
+    [todayBrazilIso, orderLeadTime.minSchedulingDays]
+  );
+
   const availablePickupDates = React.useMemo(() => {
     const list: { iso: string; label: string; weekdayLabel: string; hasExtraFee: boolean; holidayName?: string }[] = [];
     const weekdayNames = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
-    const base = new Date(`${todayBrazilIso}T12:00:00`);
+    const base = new Date(`${minPickupDateIso}T12:00:00`);
     for (let i = 0; i <= 14 && list.length < 10; i++) {
       const d = new Date(base);
       d.setDate(base.getDate() + i);
@@ -886,7 +901,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
       });
     }
     return list;
-  }, [todayBrazilIso, pickupDays]);
+  }, [minPickupDateIso, pickupDays]);
 
   const atelierWhatsappSource = siteSettings?.store_contact || config?.whatsapp_number;
 
@@ -1221,6 +1236,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
       const allowSameHistoricalDate = Boolean(order?.id && retiradaDate && retiradaDate === order?.retiradaDate);
       const pickupValidation = validatePickupSelection(retiradaDate, retiradaTime, {
         allowPastDate: allowSameHistoricalDate,
+        minPickupDate: allowSameHistoricalDate || order?.source === "admin" ? undefined : minPickupDateIso,
       });
       if (!pickupValidation.valid) {
         failStep2Validation(pickupValidation.error || "Selecione uma data e um horário entre 18h e 21h para retirada no ateliê.");
@@ -1259,7 +1275,12 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
     const resolvedShippingCost = isPickup ? 0 : (order?.source === "admin" ? freight : localDeliveryFee);
     const resolvedPickupFee = isPickup ? pickupEvaluation.fee : 0;
     const resolvedPickupHolidayName = isPickup ? (pickupEvaluation.holidayName || "") : "";
-    const resolvedDeliveryDate = isPickup ? retiradaDate : (deliveryDate || "");
+    const computedDeliveryDate = !orderLeadTime.isPending && orderLeadTime.days !== null
+      ? addProductionBusinessDaysISO(todayBrazilIso, orderLeadTime.days)
+      : "";
+    const resolvedDeliveryDate = isPickup
+      ? retiradaDate
+      : (order?.source === "admin" && deliveryDate ? deliveryDate : computedDeliveryDate);
 
     const structuredAddressFields = {
       customerCep: isPickup ? "" : formatCep(customerForm.cep),
@@ -1290,6 +1311,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
           deliveryDate: resolvedDeliveryDate,
           retiradaDate: isPickup ? retiradaDate : "",
           retiradaTime: isPickup ? retiradaTime : "",
+          estimatedProductionDays: orderLeadTime.days,
+          productionLeadTimeLabel: orderLeadTime.label,
+          productionLeadTimePending: orderLeadTime.isPending,
           items,
           status: "waiting_payment",
           ...structuredAddressFields,
@@ -1361,6 +1385,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
           deliveryDate: resolvedDeliveryDate,
           retiradaDate: isPickup ? retiradaDate : "",
           retiradaTime: isPickup ? retiradaTime : "",
+          estimatedProductionDays: orderLeadTime.days,
+          productionLeadTimeLabel: orderLeadTime.label,
+          productionLeadTimePending: orderLeadTime.isPending,
           observations: combinedObservations,
           source: "catalog",
           idempotencyKey: idempotencyKeyRef.current,
@@ -1627,7 +1654,13 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
               <span className="text-slate-700 tabular-nums">
                 {isPickupSelected
                   ? (retiradaDate && retiradaTime ? `${formatPickupDateBR(retiradaDate)} às ${retiradaTime}` : "A definir")
-                  : (deliveryDate || "N/A")}
+                  : (deliveryDate ? formatPickupDateBR(deliveryDate) : (orderLeadTime.isPending ? "A confirmar" : "Após pagamento"))}
+              </span>
+            </div>
+            <div className="flex justify-between items-center gap-2 text-[9px] font-black text-slate-400 uppercase tracking-widest">
+              <span>Prazo de Produção</span>
+              <span className={`tabular-nums text-right ${orderLeadTime.isPending ? "text-amber-700" : "text-[#0F2C59]"}`}>
+                {orderLeadTime.label}
               </span>
             </div>
           </div>
@@ -2934,7 +2967,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                           type="date"
                           required
                           value={retiradaDate}
-                          min={todayBrazilIso}
+                          min={order?.id && order?.retiradaDate && order.retiradaDate === retiradaDate ? undefined : minPickupDateIso}
                           onChange={(e) => {
                             setStep2Error(null);
                             setRetiradaDate(e.target.value);
@@ -2945,6 +2978,19 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                           Segunda a sexta: gratuito · Sábado, domingo ou feriado: + R$ 10,00
                         </span>
                       </div>
+                      <p className="text-[11px] text-[#0F2C59]/80 flex items-center gap-1.5">
+                        <Clock size={12} className="text-[#A88334] shrink-0" />
+                        {orderLeadTime.isPending ? (
+                          <span>
+                            <strong>Prazo de produção a confirmar</strong> (contagem inicia após confirmação do pagamento).
+                            {orderLeadTime.minSchedulingDays > 0 && ` Data mínima para retirada: ${formatPickupDateBR(minPickupDateIso)}.`}
+                          </span>
+                        ) : (
+                          <span>
+                            Prazo de produção: <strong>{orderLeadTime.label}</strong> após confirmação do pagamento. Retirada liberada a partir de <strong>{formatPickupDateBR(minPickupDateIso)}</strong>.
+                          </span>
+                        )}
+                      </p>
 
                       <div className="flex flex-wrap gap-2 pt-1">
                         {availablePickupDates.map((d) => {
@@ -3263,6 +3309,14 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                         {customerForm.cep ? ` · CEP ${customerForm.cep}` : ""}
                       </p>
                     )}
+                    <p className={`text-[11px] font-medium pt-0.5 flex items-center gap-1.5 ${orderLeadTime.isPending ? "text-amber-700" : "text-[#0F2C59]"}`}>
+                      <Clock size={12} className="shrink-0 text-[#A88334]" />
+                      <span>
+                        {orderLeadTime.isPending
+                          ? "Prazo de produção a confirmar (início após confirmação do pagamento)"
+                          : `Prazo de produção: ${orderLeadTime.label} (início após confirmação do pagamento)`}
+                      </span>
+                    </p>
                   </div>
                 </div>
               </section>

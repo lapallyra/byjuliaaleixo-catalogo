@@ -30,6 +30,11 @@ import {
   normalizeAddonSourceType,
 } from "../../utils/addons";
 import { formatCurrency } from "../../lib/currencyUtils";
+import {
+  formatLeadTimeTierRangeLabel,
+  normalizeProductionLeadTimeTiers,
+  resolveProductLeadTimeForQty,
+} from "../../utils/productionLeadTime";
 import { safeFormatISO } from "../../lib/dateUtils";
 import { calculateInsumoLineCost, calculateProductCost } from "../../lib/finance";
 import { asArray, asDateMs, asNumber, asString, asStringArray, safeToDate } from "../../utils/safeData";
@@ -294,7 +299,33 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                       </div>
                       <div>
                         <span className="text-[9px] font-black text-[#8E8E93] uppercase tracking-widest block mb-1">Tempo de Produção</span>
-                        <span className="text-2xl font-black text-[#1C1C1E] tracking-tighter">{product.productionTime || 5} dias</span>
+                        {(() => {
+                          const tiers = normalizeProductionLeadTimeTiers(product.productionLeadTimeTiers);
+                          if (tiers.length > 0) {
+                            const firstLabel = resolveProductLeadTimeForQty(product, 1).label;
+                            return (
+                              <>
+                                <span className="text-lg font-black text-[#1C1C1E] tracking-tight block leading-tight">
+                                  {firstLabel}
+                                </span>
+                                <span className="text-[10px] font-semibold text-[#8E8E93] mt-1 block truncate">
+                                  {tiers.length} faixa(s):{" "}
+                                  {tiers
+                                    .slice(0, 2)
+                                    .map((t, idx) =>
+                                      `${formatLeadTimeTierRangeLabel(t, idx > 0 ? tiers[idx - 1].maxQuantity : null)} ${t.days}d`
+                                    )
+                                    .join(" · ")}
+                                </span>
+                              </>
+                            );
+                          }
+                          return (
+                            <span className="text-2xl font-black text-[#1C1C1E] tracking-tighter">
+                              {resolveProductLeadTimeForQty(product, 1).label}
+                            </span>
+                          );
+                        })()}
                       </div>
                     </div>
                   </div>

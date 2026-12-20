@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, ShoppingCart, Trash2, Plus, Minus, Tag, ChevronLeft, ChevronRight, Package } from 'lucide-react';
+import { X, ShoppingCart, Trash2, Plus, Minus, Tag, ChevronLeft, ChevronRight, Package, Clock } from 'lucide-react';
 import { CartItem, CompanyId } from '../types';
 import { formatCurrency } from '../lib/currencyUtils';
 import { ImageWithFallback } from './ImageWithFallback';
@@ -15,6 +15,7 @@ import {
   getAddonChargeModeLabel,
 } from '../utils/addons';
 import { resolveProductUnitPriceForQty } from '../utils/wholesalePricing';
+import { calculateOrderProductionLeadTime } from '../utils/productionLeadTime';
 
 interface CartSidebarProps {
   cart: CartItem[];
@@ -105,6 +106,7 @@ export const CartSidebar: React.FC<CartSidebarProps> = ({
   }, [appliedCoupon, subtotal, cart]);
 
   const total = Math.max(0, subtotal - discountAmount);
+  const cartLeadTime = useMemo(() => calculateOrderProductionLeadTime(cart), [cart]);
 
 
   const applyCoupon = () => {
@@ -461,7 +463,23 @@ export const CartSidebar: React.FC<CartSidebarProps> = ({
                   </div>
                 )}
 
-                <div className="flex justify-between items-end w-full pt-2 text-[#0F2C59]">
+                <div className="w-full flex items-center gap-2 px-3 py-2 rounded-xl bg-[#FCF9F3] border border-[#E8DEC9] text-[11px] text-[#0F2C59]">
+                  <Clock size={13} className="text-[#A88334] shrink-0" />
+                  <div className="min-w-0 leading-tight">
+                    <p className="font-semibold">
+                      {cartLeadTime.isPending
+                        ? cartLeadTime.label
+                        : `Prazo de produção: ${cartLeadTime.label}`}
+                    </p>
+                    <p className="text-[10px] text-[#1B2537]/60">
+                      {cartLeadTime.isPending
+                        ? 'Prazo final confirmado pela equipe antes da produção.'
+                        : 'Contagem iniciada após confirmação do pagamento.'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex justify-between items-end w-full pt-1 text-[#0F2C59]">
                   <span className="text-xs font-poppins font-semibold mb-1">Subtotal estimado</span>
                   <span className="font-poppins font-bold text-2xl tabular-nums">
                     {formatCurrency(total)}

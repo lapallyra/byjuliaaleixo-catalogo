@@ -19,6 +19,7 @@ import {
   Check,
   AlertCircle,
   CreditCard,
+  Clock,
 } from "lucide-react";
 import {
   Product,
@@ -65,6 +66,12 @@ import {
   getTodayBrazilISODate,
   formatPickupDateBR,
 } from "../../utils/pickupScheduling";
+import {
+  addProductionBusinessDaysISO,
+  calculateOrderProductionLeadTime,
+  formatLeadTimeBusinessLabel,
+  getMinPickupDateFromLeadTime,
+} from "../../utils/productionLeadTime";
 import { useCepAutofill } from "../../hooks/useCepAutofill";
 import { formatCep } from "../../utils/address";
 
@@ -147,7 +154,9 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
   const [newOrigin, setNewOrigin] = useState("");
 
   const [productionDate, setProductionDate] = useState("");
-  const [deliveryDate, setDeliveryDate] = useState(() => addBusinessDays(new Date(), 10));
+  const [deliveryDate, setDeliveryDate] = useState(() => addBusinessDays(new Date(), 3));
+  const deliveryDateTouchedRef = useRef(false);
+  const [customLeadTimeDays, setCustomLeadTimeDays] = useState<string>("");
 
   const [description, setDescription] = useState("");
   const [responsible, setResponsible] = useState("");
@@ -624,6 +633,45 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
 
   const todayBrazilIso = useMemo(() => getTodayBrazilISODate(), []);
 
+  const orderLeadTime = useMemo(
+    () => calculateOrderProductionLeadTime(items, products),
+    [items, products]
+  );
+
+  const hasCustomLeadTime =
+    customLeadTimeDays.trim() !== "" &&
+    Number.isFinite(Number(customLeadTimeDays)) &&
+    Number(customLeadTimeDays) >= 0;
+
+  const effectiveLeadTimeDays = hasCustomLeadTime
+    ? Math.floor(Number(customLeadTimeDays))
+    : orderLeadTime.days;
+
+  const effectiveLeadTimePending = hasCustomLeadTime ? false : orderLeadTime.isPending;
+
+  const effectiveLeadTimeLabel = hasCustomLeadTime
+    ? formatLeadTimeBusinessLabel(effectiveLeadTimeDays)
+    : orderLeadTime.label;
+
+  const minPickupDateIso = useMemo(
+    () =>
+      getMinPickupDateFromLeadTime(
+        todayBrazilIso,
+        hasCustomLeadTime ? effectiveLeadTimeDays : orderLeadTime.minSchedulingDays
+      ),
+    [todayBrazilIso, hasCustomLeadTime, effectiveLeadTimeDays, orderLeadTime.minSchedulingDays]
+  );
+
+  useEffect(() => {
+    if (deliveryDateTouchedRef.current) return;
+    if (items.length === 0) return;
+    if (!effectiveLeadTimePending && effectiveLeadTimeDays !== null) {
+      setDeliveryDate(addProductionBusinessDaysISO(todayBrazilIso, effectiveLeadTimeDays));
+    } else if (effectiveLeadTimePending) {
+      setDeliveryDate("");
+    }
+  }, [items.length, effectiveLeadTimePending, effectiveLeadTimeDays, todayBrazilIso]);
+
   const pickupEvaluation = useMemo(
     () => evaluatePickupDate(retiradaDate),
     [retiradaDate]
@@ -730,7 +778,9 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
     }
 
     if (deliveryType === "retirada") {
-      const pickupValidation = validatePickupSelection(retiradaDate, retiradaTime);
+      const pickupValidation = validatePickupSelection(retiradaDate, retiradaTime, {
+        minPickupDate: minPickupDateIso,
+      });
       if (!pickupValidation.valid) {
         const msg =
           pickupValidation.error ||
@@ -884,6 +934,10 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
         deliveryDate: isPickup ? retiradaDate : deliveryDate,
         retiradaDate: isPickup ? retiradaDate : "",
         retiradaTime: isPickup ? retiradaTime : "",
+        estimatedProductionDays: effectiveLeadTimePending ? null : effectiveLeadTimeDays,
+        productionLeadTimeLabel: effectiveLeadTimeLabel,
+        productionLeadTimePending: effectiveLeadTimePending,
+        productionLeadTimeCustom: hasCustomLeadTime,
         pickupFee: resolvedPickupFee,
         pickupHolidayName: resolvedPickupHoliday,
         observations:
@@ -1924,11 +1978,29 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                   type="date"
                   className="admin-wizard-field w-full px-3.5 outline-none"
                   value={deliveryDate}
-                  onChange={(e) => setDeliveryDate(e.target.value)}
+                  onChange={(e) => {
+                    deliveryDateTouchedRef.current = true;
+                    setDeliveryDate(e.target.value);
+                  }}
                 />
-                <p className="text-[11px] text-[#64748B] mt-1">
-                  Padrão: 10 dias úteis.
-                </p>
+                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <span className={`inline-flex items-center gap-1 font-medium ${effectiveLeadTimePending ? "text-amber-700" : "text-[#0F2C59]"}`}>
+                    <Clock size={12} className="shrink-0" />
+                    {effectiveLeadTimeLabel}
+                  </span>
+                  <label className="inline-flex items-center gap-1.5 text-[#64748B]">
+                    <span>Ajuste (dias):</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step={1}
+                      placeholder={orderLeadTime.days !== null ? String(orderLeadTime.days) : "--"}
+                      value={customLeadTimeDays}
+                      onChange={(e) => setCustomLeadTimeDays(e.target.value)}
+                      className="w-16 h-6 px-2 rounded-md border border-slate-200 bg-white text-[11px] font-semibold text-[#1B2537] tabular-nums outline-none focus:border-[#0F2C59]"
+                    />
+                  </label>
+                </div>
               </div>
             </div>
 
@@ -2002,7 +2074,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                       id="wizard-retirada-date"
                       ref={pickupDateInputRef}
                       type="date"
-                      min={todayBrazilIso}
+                      min={minPickupDateIso}
                       value={retiradaDate}
                       onChange={(e) => {
                         setRetiradaDate(e.target.value);
@@ -2013,6 +2085,9 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                         fieldErrors.pickup && !retiradaDate ? "admin-wizard-field-error" : ""
                       }`}
                     />
+                    <p className="text-[11px] text-[#64748B] mt-1 tabular-nums">
+                      Data mínima após produção: <strong className="text-[#0F2C59]">{formatPickupDateBR(minPickupDateIso)}</strong>
+                    </p>
                   </div>
 
                   <div>

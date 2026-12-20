@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, Minus, Plus, Share2, ShoppingCart, Gift, Upload, Trash2, Loader2, Check, Sparkles } from 'lucide-react';
+import { X, Minus, Plus, Share2, ShoppingCart, Gift, Upload, Trash2, Loader2, Check, Sparkles, Clock } from 'lucide-react';
 import { PriceDisplay } from './ui/PriceDisplay';
 import { Product, CompanyId } from '../types';
 import { themes, getTheme } from '../lib/theme';
@@ -29,6 +29,7 @@ import {
   isWholesaleEnabledForProduct,
   resolveProductUnitPriceForQty,
 } from '../utils/wholesalePricing';
+import { resolveProductLeadTimeForQty } from '../utils/productionLeadTime';
 
 interface ProductDetailModalProps {
   product: Product;
@@ -577,6 +578,25 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
               </div>
             </div>
           )}
+
+          {(() => {
+            const modalLeadTime = resolveProductLeadTimeForQty(product, quantity);
+            return (
+              <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#FCF9F3] border border-[#E8DEC9] text-[11px] text-[#1B2537]/80">
+                <Clock size={13} className="text-[#A88334] shrink-0" />
+                <span className="font-semibold text-[#0F2C59]">
+                  {modalLeadTime.isPending
+                    ? modalLeadTime.label
+                    : `Prazo de produção: ${modalLeadTime.label}`}
+                </span>
+                {!modalLeadTime.isPending && (
+                  <span className="text-[#1B2537]/55 hidden sm:inline">
+                    · após pagamento
+                  </span>
+                )}
+              </div>
+            );
+          })()}
 
           {uploadError && (
             <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-600 font-semibold mb-2">

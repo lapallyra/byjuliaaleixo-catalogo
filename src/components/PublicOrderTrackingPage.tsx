@@ -247,6 +247,11 @@ export const PublicOrderTrackingPage: React.FC = () => {
                   <Clock size={13} className="shrink-0" />
                   <span>{tracking.deliveryTypeLabel}</span>
                 </span>
+                {tracking.productionLeadTimeLabel && (
+                  <span className="inline-flex items-center gap-1.5 text-[#0F2C59]/80 font-medium">
+                    <span>Produção: {tracking.productionLeadTimeLabel}</span>
+                  </span>
+                )}
               </div>
             </header>
 

@@ -47,6 +47,7 @@ import {
   isWholesaleOnlyProduct,
   resolveProductUnitPriceForQty,
 } from '../utils/wholesalePricing';
+import { resolveProductLeadTimeForQty } from '../utils/productionLeadTime';
 
 interface ProductDetailPageProps {
   product: Product;
@@ -201,7 +202,10 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const breadcrumb = [product.category, product.subcategory, product.productType]
     .filter(Boolean)
     .join(' › ');
-  const productionDays = product.productionTime || 5;
+  const resolvedLeadTime = useMemo(
+    () => resolveProductLeadTimeForQty(product, quantity),
+    [product, quantity]
+  );
 
   const handleToggleFavorite = () => {
     const nextFav = !isFavorite;
@@ -723,10 +727,14 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               <Clock size={18} className="text-[#A88334] shrink-0" />
               <div className="text-xs leading-snug text-[#1B2537]/80">
                 <p className="font-semibold text-[#0F2C59]">
-                  Prazo de produção: {productionDays} dias úteis
+                  {resolvedLeadTime.isPending
+                    ? resolvedLeadTime.label
+                    : `Prazo de produção: ${resolvedLeadTime.label}`}
                 </p>
                 <p className="text-[11px] text-[#1B2537]/60 mt-0.5">
-                  Produção sob medida após confirmação do pagamento integral.
+                  {resolvedLeadTime.isPending
+                    ? 'Confirmaremos o prazo após a análise da quantidade solicitada.'
+                    : 'Contagem iniciada após confirmação do pagamento.'}
                 </p>
               </div>
             </div>

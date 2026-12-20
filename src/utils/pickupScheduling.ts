@@ -266,7 +266,7 @@ export function isValidPickupTime(time: string): boolean {
 export function validatePickupSelection(
   isoDate?: string | null,
   time?: string | null,
-  options?: { referenceDate?: Date; allowPastDate?: boolean }
+  options?: { referenceDate?: Date; allowPastDate?: boolean; minPickupDate?: string }
 ): PickupValidationResult {
   const cleanDate = String(isoDate || "").trim();
   const cleanTime = String(time || "").trim();
@@ -307,6 +307,22 @@ export function validatePickupSelection(
     return {
       valid: false,
       error: "Não é possível agendar retirada em uma data passada.",
+      date: cleanDate,
+      time: cleanTime,
+      pickupFee: dateEval.fee,
+      hasExtraFee: dateEval.hasExtraFee,
+      isWeekend: dateEval.isWeekend,
+      isHoliday: dateEval.isHoliday,
+      holidayName: dateEval.holidayName,
+      notice: dateEval.notice,
+    };
+  }
+
+  const minPickupDate = String(options?.minPickupDate || "").trim();
+  if (minPickupDate && isValidISOCalendarDate(minPickupDate) && cleanDate < minPickupDate && !options?.allowPastDate) {
+    return {
+      valid: false,
+      error: `A retirada não pode ser agendada antes de ${formatPickupDateBR(minPickupDate)} (previsão de conclusão da produção).`,
       date: cleanDate,
       time: cleanTime,
       pickupFee: dateEval.fee,

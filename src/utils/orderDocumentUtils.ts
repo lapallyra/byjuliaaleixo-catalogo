@@ -7,6 +7,7 @@ import {
 import { resolveOrderPaidAmount, resolveOrderRemainingAmount } from "./orderRules";
 import { buildTrackingPath } from "./orderTracking";
 import { formatPersonalizationSummaryValue } from "./personalizationFiles";
+import { resolveOrderProductionLeadTimeLabel } from "./productionLeadTime";
 
 export interface OrderPaymentStatusInfo {
   label: string;
@@ -18,6 +19,7 @@ export interface OrderDeliveryInfo {
   isPickup: boolean;
   typeLabel: string;
   forecastLabel: string;
+  productionLeadTimeLabel?: string;
   addressLine: string;
 }
 
@@ -117,8 +119,15 @@ export function resolveOrderDeliveryInfo(
   const addressLine = isPickup
     ? ""
     : String(order?.address || order?.customerAddress || "").trim();
+  const productionLeadTimeLabel = resolveOrderProductionLeadTimeLabel(order);
 
-  return { isPickup, typeLabel, forecastLabel, addressLine };
+  return {
+    isPickup,
+    typeLabel,
+    forecastLabel,
+    ...(productionLeadTimeLabel ? { productionLeadTimeLabel } : {}),
+    addressLine,
+  };
 }
 
 export function resolveOrderFinancials(
@@ -269,5 +278,8 @@ export function buildQuoteShareText(
     `Valor total: ${money(financials.total)}`,
     `Pagamento: ${payment.label}`,
     `${delivery.isPickup ? "Retirada" : "Entrega"}: ${delivery.forecastLabel}`,
+    ...(delivery.productionLeadTimeLabel
+      ? [`Prazo de produção: ${delivery.productionLeadTimeLabel}`]
+      : []),
   ].join("\n");
 }

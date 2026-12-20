@@ -494,6 +494,9 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
           {deliveryInfo.isPickup ? "RETIRADA" : "ENTREGA / ENVIO"}
         </p>
         <p>{deliveryInfo.typeLabel}</p>
+        {deliveryInfo.productionLeadTimeLabel && (
+          <p>Produção: {deliveryInfo.productionLeadTimeLabel}</p>
+        )}
         <p className="font-bold">Previsão: {deliveryInfo.forecastLabel}</p>
         {deliveryInfo.addressLine && <p>End.: {deliveryInfo.addressLine}</p>}
       </div>
@@ -771,6 +774,11 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
                     Prazo & Entrega
                   </p>
                   <p className="text-xs font-bold text-[#0F2C59]">{deliveryInfo.typeLabel}</p>
+                  {deliveryInfo.productionLeadTimeLabel && (
+                    <p className="text-[11px] text-[#334155] mt-0.5">
+                      Produção: <strong>{deliveryInfo.productionLeadTimeLabel}</strong>
+                    </p>
+                  )}
                   <p className="text-[11px] text-[#334155] mt-0.5">
                     Previsão: <strong>{deliveryInfo.forecastLabel}</strong>
                   </p>

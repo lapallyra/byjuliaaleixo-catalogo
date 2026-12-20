@@ -370,6 +370,9 @@ export const buildOrderQuotePDF = async (
   ];
   const rightInfoLines = [
     `Modalidade: ${deliveryInfo.typeLabel}`,
+    ...(deliveryInfo.productionLeadTimeLabel
+      ? [`Prazo de produção: ${deliveryInfo.productionLeadTimeLabel}`]
+      : []),
     `${deliveryInfo.isPickup ? "Retirada agendada" : "Prazo / Entrega"}: ${deliveryInfo.forecastLabel}`,
     `Situação do pagamento: ${paymentInfo.label}`,
     ...(order.paymentMethod ? [`Forma de pagamento: ${String(order.paymentMethod).toUpperCase()}`] : []),

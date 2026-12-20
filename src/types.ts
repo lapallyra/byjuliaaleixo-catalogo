@@ -141,7 +141,8 @@ export interface Product {
     isRequired: boolean;
     options?: string[];
   }[];
-  productionTime?: number;
+  productionTime?: number; // legado
+  productionLeadTimeTiers?: ProductionLeadTimeTier[];
   weight?: number;
   dimensions?: {
     length: number;
@@ -154,6 +155,12 @@ export interface Product {
   profitMargin?: number;
   shippingNotes?: string;
   internalNotes?: string;
+}
+
+export interface ProductionLeadTimeTier {
+  id?: string;
+  maxQuantity: number | null; // null = sem limite máximo (faixa final)
+  days: number;
 }
 
 export interface Variation {
@@ -457,6 +464,12 @@ export interface Order {
   pickupFee?: number;
   pickupHolidayName?: string;
   productionDate?: string;
+  estimatedProductionDays?: number | null;
+  productionLeadTimeLabel?: string;
+  productionLeadTimePending?: boolean;
+  productionStartDate?: string;
+  estimatedCompletionDate?: string;
+  productionLeadTimeCustom?: boolean;
   deliveryType?: 'retirada' | 'delivery' | 'shipping';
   shippingCost?: number;
   isEmergency: boolean;

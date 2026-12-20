@@ -22,6 +22,8 @@ import {
   Lock,
   ArrowRight,
   Info,
+  ChevronDown,
+  Check,
 } from "lucide-react";
 import {
   Product,
@@ -32,7 +34,15 @@ import {
   InsumoUnit,
   ProductSaleMode,
   WholesalePriceTier,
+  ProductionLeadTimeTier,
 } from "../../types";
+import {
+  MIN_FABRICATED_LEAD_TIME_DAYS,
+  formatLeadTimeTierRangeLabel,
+  getMinLeadTimeDaysForProduct,
+  normalizeProductionLeadTimeTiers,
+  validateProductionLeadTimeTiers,
+} from "../../utils/productionLeadTime";
 import { formatCurrency } from "../../lib/currencyUtils";
 import { calculateInsumoLineCost, calculateProductCost } from "../../lib/finance";
 import {
@@ -209,7 +219,36 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
     original_price: Math.max(0, asNumber(editingProduct?.original_price, 0)),
     isVisible: editingProduct?.isVisible ?? true,
     tags: asStringArray(editingProduct?.tags).join(", "),
-    productionTime: Math.max(0, asNumber(editingProduct?.productionTime, 5)),
+    productionTime: Math.max(0, asNumber(editingProduct?.productionTime, 0)),
+    productionLeadTimeTiers: (() => {
+      if (Array.isArray(editingProduct?.productionLeadTimeTiers)) {
+        return editingProduct.productionLeadTimeTiers.map((t, idx) => ({
+          id: t.id || `lt-${Date.now()}-${idx}`,
+          maxQuantity:
+            t.maxQuantity === null || t.maxQuantity === undefined
+              ? null
+              : Math.max(1, Math.floor(asNumber(t.maxQuantity, 1))),
+          days: Math.max(0, Math.floor(asNumber(t.days, 0))),
+        })) as ProductionLeadTimeTier[];
+      }
+      const legacy = asNumber(editingProduct?.productionTime, 0);
+      if (editingProduct?.id && legacy > 0) {
+        return [
+          {
+            id: `lt-legacy-${Date.now()}`,
+            maxQuantity: null,
+            days: Math.max(getMinLeadTimeDaysForProduct(editingProduct), Math.floor(legacy)),
+          },
+        ] as ProductionLeadTimeTier[];
+      }
+      return [
+        {
+          id: `lt-init-${Date.now()}`,
+          maxQuantity: 1,
+          days: MIN_FABRICATED_LEAD_TIME_DAYS,
+        },
+      ] as ProductionLeadTimeTier[];
+    })(),
     weight: Math.max(0, asNumber(editingProduct?.weight, 0)),
     dimensions: {
       height: Math.max(0, asNumber(editingProduct?.dimensions?.height, 0)),
@@ -232,6 +271,10 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
 
   const [allAddons, setAllAddons] = useState<CheckoutAddon[]>([]);
   const [addonSearch, setAddonSearch] = useState("");
+  const [pendingAddonId, setPendingAddonId] = useState("");
+  const [isAddonDropdownOpen, setIsAddonDropdownOpen] = useState(false);
+  const addonPickerRef = useRef<HTMLDivElement>(null);
+  const addonSearchInputRef = useRef<HTMLInputElement>(null);
   const [componentSearch, setComponentSearch] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
@@ -242,6 +285,25 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
     });
     return () => unsub();
   }, []);
+
+  useEffect(() => {
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (
+        addonPickerRef.current &&
+        !addonPickerRef.current.contains(event.target as Node)
+      ) {
+        setIsAddonDropdownOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, []);
+
+  useEffect(() => {
+    if (isAddonDropdownOpen) {
+      requestAnimationFrame(() => addonSearchInputRef.current?.focus());
+    }
+  }, [isAddonDropdownOpen]);
 
   // Hydrate taxonomy IDs once taxonomy finishes loading for legacy products
   const hasHydratedIdsRef = useRef(false);
@@ -331,16 +393,30 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
       .sort((a, b) => asString(a.name).localeCompare(asString(b.name), "pt-BR"));
   }, [allAddons, addonSearch, formData.availableAddonIds]);
 
-  const toggleProductAddon = (addonId: string) => {
+  const pendingSelectedAddon = useMemo(
+    () => allAddons.find((a) => a?.id === pendingAddonId) || null,
+    [allAddons, pendingAddonId]
+  );
+
+  const handleAddSelectedAddon = () => {
+    if (!pendingAddonId) return;
     setFormData((prev) => {
-      const exists = prev.availableAddonIds.includes(addonId);
+      if (prev.availableAddonIds.includes(pendingAddonId)) return prev;
       return {
         ...prev,
-        availableAddonIds: exists
-          ? prev.availableAddonIds.filter((id) => id !== addonId)
-          : [...prev.availableAddonIds, addonId],
+        availableAddonIds: [...prev.availableAddonIds, pendingAddonId],
       };
     });
+    setPendingAddonId("");
+    setAddonSearch("");
+    setIsAddonDropdownOpen(false);
+  };
+
+  const handleRemoveProductAddon = (addonId: string) => {
+    setFormData((prev) => ({
+      ...prev,
+      availableAddonIds: prev.availableAddonIds.filter((id) => id !== addonId),
+    }));
   };
 
   // Composition catalog search
@@ -570,6 +646,22 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
       }
     }
 
+    // Validate production lead time tiers
+    const leadTimeCheck = validateProductionLeadTimeTiers(
+      formData.productionLeadTimeTiers,
+      {
+        type: formData.type,
+        personalizationSettings: editingProduct?.personalizationSettings,
+        wholesalePersonalizationEnabled:
+          formData.saleMode === "atacado" || formData.saleMode === "ambos"
+            ? formData.wholesalePersonalizationEnabled
+            : false,
+      }
+    );
+    if (!leadTimeCheck.valid && leadTimeCheck.error) {
+      nextErrors.productionLeadTimeTiers = leadTimeCheck.error;
+    }
+
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors);
       const firstMessage = Object.values(nextErrors)[0];
@@ -666,7 +758,17 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
         original_price: Math.max(0, asNumber(formData.original_price, 0)),
         isVisible: formData.isVisible,
         tags: parsedTags,
-        productionTime: Math.max(0, Math.floor(asNumber(formData.productionTime, 0))),
+        ...(() => {
+          const normalizedLeadTiers = normalizeProductionLeadTimeTiers(
+            formData.productionLeadTimeTiers
+          );
+          const legacyFallbackDays =
+            normalizedLeadTiers.length > 0 ? normalizedLeadTiers[0].days : 0;
+          return {
+            productionLeadTimeTiers: normalizedLeadTiers,
+            productionTime: legacyFallbackDays,
+          };
+        })(),
         weight: Math.max(0, asNumber(formData.weight, 0)),
         dimensions: {
           height: Math.max(0, asNumber(formData.dimensions.height, 0)),
@@ -769,7 +871,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
 
             <div className="md:col-span-3">
               <label htmlFor="product-operational-type" className="admin-form-label">
-                Classificação operacional
+                Forma de produção e venda
               </label>
               <select
                 id="product-operational-type"
@@ -779,10 +881,10 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                 }
                 className="admin-form-select"
               >
-                <option value="fabricado">Fabricado</option>
+                <option value="fabricado">Fabricado / Personalizado no ateliê</option>
                 <option value="revenda">Revenda</option>
-                <option value="kit">Kit</option>
-                <option value="digital">Digital</option>
+                <option value="kit">Kit de produtos</option>
+                <option value="digital">Produto digital</option>
                 <option value="servico">Serviço</option>
               </select>
             </div>
@@ -930,166 +1032,229 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
           icon={<Sparkles size={16} strokeWidth={1.75} />}
           tint="lilac"
         >
-          <div className="space-y-4">
-            <p className="text-[12.5px] text-[#64748B]">
-              Pesquise e vincule insumos, componentes ou serviços cadastrados como adicionais que o cliente poderá selecionar neste produto.
-            </p>
-
-            {formData.availableAddonIds.length > 0 && (
-              <div className="space-y-2">
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
-                  Vinculados a este produto ({formData.availableAddonIds.length})
-                </p>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                  {formData.availableAddonIds.map((addonId) => {
-                    const addon = linkedAddons.find((a) => a.id === addonId);
-                    if (!addon) {
-                      return (
-                        <div
-                          key={addonId}
-                          className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-amber-50 border border-amber-200/80 text-xs text-amber-900"
-                        >
-                          <span className="truncate">
-                            Adicional removido ou indisponível ({addonId})
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => toggleProductAddon(addonId)}
-                            className="p-1 rounded-lg hover:bg-amber-100 text-amber-800 shrink-0 cursor-pointer"
-                            title="Remover vínculo"
-                          >
-                            <X size={14} />
-                          </button>
-                        </div>
-                      );
-                    }
-                    const isStock = normalizeAddonSourceType(addon) === "stock";
-                    return (
-                      <div
-                        key={addon.id}
-                        className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-white border border-slate-200/90 shadow-2xs"
+          <div className="space-y-3">
+            <div className="flex items-center gap-2">
+              <div ref={addonPickerRef} className="relative flex-1 min-w-0">
+                <button
+                  id="product-addon-selector"
+                  type="button"
+                  onClick={() => setIsAddonDropdownOpen((prev) => !prev)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") setIsAddonDropdownOpen(false);
+                  }}
+                  aria-haspopup="listbox"
+                  aria-expanded={isAddonDropdownOpen}
+                  className="admin-form-input flex items-center justify-between gap-2 text-left bg-white/80 backdrop-blur-sm border-slate-200/90 hover:border-[#0F2C59]/35 transition-colors cursor-pointer"
+                >
+                  <span
+                    className={`truncate text-[13px] ${
+                      pendingSelectedAddon
+                        ? "text-[#1B2537] font-medium"
+                        : "text-slate-400"
+                    }`}
+                  >
+                    {pendingSelectedAddon
+                      ? `${pendingSelectedAddon.name} — ${formatCurrency(pendingSelectedAddon.price)} · ${getAddonChargeModeLabel(
+                          normalizeAddonChargeMode(pendingSelectedAddon.chargeMode),
+                          true
+                        )}`
+                      : "Selecione um adicional..."}
+                  </span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {pendingSelectedAddon && (
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        aria-label="Limpar seleção"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setPendingAddonId("");
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setPendingAddonId("");
+                          }
+                        }}
+                        className="p-0.5 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100"
                       >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-[13px] font-semibold text-slate-900 truncate">
-                              {addon.name}
-                            </span>
-                            <span
-                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold ${
-                                isStock
-                                  ? "bg-blue-50 text-[#0F2C59]"
-                                  : "bg-amber-50 text-amber-800"
+                        <X size={13} />
+                      </span>
+                    )}
+                    <ChevronDown
+                      size={15}
+                      className={`text-slate-500 transition-transform ${
+                        isAddonDropdownOpen ? "rotate-180" : ""
+                      }`}
+                    />
+                  </div>
+                </button>
+
+                {isAddonDropdownOpen && (
+                  <div className="absolute z-30 left-0 right-0 mt-1.5 rounded-xl border border-white/80 bg-white/95 backdrop-blur-md shadow-[0_12px_32px_-8px_rgba(15,44,89,0.18)] ring-1 ring-slate-200/80 overflow-hidden">
+                    <div className="p-2 border-b border-slate-100">
+                      <div className="relative">
+                        <Search
+                          size={14}
+                          className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400"
+                        />
+                        <input
+                          ref={addonSearchInputRef}
+                          type="text"
+                          value={addonSearch}
+                          onChange={(e) => setAddonSearch(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Escape") {
+                              setIsAddonDropdownOpen(false);
+                            }
+                          }}
+                          placeholder="Buscar por nome, descrição ou código..."
+                          className="w-full h-9 pl-8 pr-3 rounded-lg bg-slate-50/90 border border-slate-200/80 text-[12.5px] text-[#1B2537] placeholder:text-slate-400 focus:outline-none focus:border-[#0F2C59]/45 focus:bg-white transition-colors"
+                        />
+                      </div>
+                    </div>
+
+                    <div role="listbox" className="max-h-56 overflow-y-auto divide-y divide-slate-100/90">
+                      {allAddons.length === 0 ? (
+                        <p className="text-[12px] text-slate-500 px-3.5 py-3">
+                          Nenhum adicional cadastrado ainda.
+                        </p>
+                      ) : unlinkedMatchingAddons.length === 0 ? (
+                        <p className="text-[12px] text-slate-500 px-3.5 py-3">
+                          {addonSearch.trim()
+                            ? "Nenhum adicional disponível corresponde à busca."
+                            : "Todos os adicionais cadastrados já estão vinculados."}
+                        </p>
+                      ) : (
+                        unlinkedMatchingAddons.map((addon) => {
+                          const isSelected = pendingAddonId === addon.id;
+                          const chargeMode = normalizeAddonChargeMode(addon.chargeMode);
+                          return (
+                            <button
+                              key={addon.id}
+                              type="button"
+                              role="option"
+                              aria-selected={isSelected}
+                              onClick={() => {
+                                setPendingAddonId(addon.id);
+                                setIsAddonDropdownOpen(false);
+                              }}
+                              className={`w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors cursor-pointer ${
+                                isSelected
+                                  ? "bg-[#0F2C59]/[0.07] text-[#0F2C59]"
+                                  : "hover:bg-slate-50 text-[#1B2537]"
                               }`}
                             >
-                              {isStock ? <Package size={10} /> : <Wrench size={10} />}
-                              {isStock ? addon.sourceCode || "Físico" : "Serviço"}
-                            </span>
-                            {addon.active === false && (
-                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-50 text-rose-700">
-                                Inativo
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-                            {formatCurrency(addon.price)} •{" "}
-                            {getAddonChargeModeLabel(addon.chargeMode, true)}
-                          </p>
-                        </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-[12.5px] font-medium truncate">
+                                    {addon.name}
+                                  </span>
+                                  {addon.active === false && (
+                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-50 text-rose-700 shrink-0">
+                                      Inativo
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-[11px] text-slate-500 truncate mt-0.5 tabular-nums">
+                                  {formatCurrency(addon.price)} ·{" "}
+                                  {getAddonChargeModeLabel(chargeMode, true)}
+                                </p>
+                              </div>
+                              {isSelected && (
+                                <Check size={14} className="text-[#0F2C59] shrink-0" />
+                              )}
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={handleAddSelectedAddon}
+                disabled={
+                  !pendingAddonId ||
+                  formData.availableAddonIds.includes(pendingAddonId)
+                }
+                aria-label="Adicionar adicional selecionado"
+                title="Vincular adicional ao produto"
+                className={`h-[42px] w-[42px] shrink-0 inline-flex items-center justify-center rounded-xl border transition-all ${
+                  !pendingAddonId ||
+                  formData.availableAddonIds.includes(pendingAddonId)
+                    ? "bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed"
+                    : "bg-[#0F2C59] border-[#0F2C59] text-white hover:bg-[#0B2246] shadow-xs cursor-pointer"
+                }`}
+              >
+                <Plus size={18} strokeWidth={2.25} />
+              </button>
+            </div>
+
+            {formData.availableAddonIds.length > 0 && (
+              <div className="divide-y divide-slate-200/70 rounded-xl border border-slate-200/80 bg-white/75 backdrop-blur-sm overflow-hidden">
+                {formData.availableAddonIds.map((addonId) => {
+                  const addon = linkedAddons.find((a) => a.id === addonId);
+                  if (!addon) {
+                    return (
+                      <div
+                        key={addonId}
+                        className="flex items-center justify-between gap-3 px-3.5 py-2.5 bg-amber-50/70 text-[12px] text-amber-900"
+                      >
+                        <span className="truncate">
+                          Adicional removido ou indisponível ({addonId})
+                        </span>
                         <button
                           type="button"
-                          onClick={() => toggleProductAddon(addon.id)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-rose-600 hover:bg-rose-50 transition-colors shrink-0 cursor-pointer"
+                          onClick={() => handleRemoveProductAddon(addonId)}
+                          aria-label="Remover vínculo"
+                          title="Remover vínculo"
+                          className="h-7 w-7 inline-flex items-center justify-center rounded-lg border border-amber-200/90 bg-white/80 text-amber-800 hover:bg-amber-100 transition-colors shrink-0 cursor-pointer"
                         >
-                          <Trash2 size={13} /> Remover
+                          <X size={14} />
                         </button>
                       </div>
                     );
-                  })}
-                </div>
+                  }
+                  const chargeMode = normalizeAddonChargeMode(addon.chargeMode);
+                  return (
+                    <div
+                      key={addon.id}
+                      className="flex items-center justify-between gap-3 px-3.5 py-2.5"
+                    >
+                      <div className="min-w-0 flex-1 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                        <span className="text-[13px] font-semibold text-[#1B2537] truncate">
+                          {addon.name}
+                        </span>
+                        <span className="text-[12.5px] font-semibold text-[#0F2C59] tabular-nums">
+                          {formatCurrency(addon.price)}
+                        </span>
+                        <span className="text-[11.5px] text-slate-600">
+                          {getAddonChargeModeLabel(chargeMode, true)}
+                        </span>
+                        {addon.active === false && (
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-50 text-rose-700">
+                            Inativo
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveProductAddon(addon.id)}
+                        aria-label={`Remover adicional ${addon.name}`}
+                        title="Remover vínculo"
+                        className="h-7 w-7 inline-flex items-center justify-center rounded-lg border border-slate-200/90 bg-white/80 text-slate-600 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 transition-colors shrink-0 cursor-pointer"
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             )}
-
-            <div className="space-y-2">
-              <div className="relative">
-                <Search
-                  size={15}
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
-                />
-                <input
-                  type="text"
-                  value={addonSearch}
-                  onChange={(e) => setAddonSearch(e.target.value)}
-                  placeholder="Pesquisar adicional cadastrado por nome, descrição ou código..."
-                  className="admin-form-input pl-10"
-                />
-              </div>
-
-              {allAddons.length === 0 ? (
-                <p className="text-[12.5px] text-slate-500 py-3 px-3.5 rounded-xl bg-slate-50 border border-dashed border-slate-200">
-                  Nenhum adicional cadastrado ainda. Ative &ldquo;Disponível como adicional?&rdquo; no Estoque ou cadastre serviços na aba Adicionais.
-                </p>
-              ) : unlinkedMatchingAddons.length === 0 ? (
-                <p className="text-[12.5px] text-slate-500 py-3 px-3.5 rounded-xl bg-slate-50 border border-dashed border-slate-200">
-                  {addonSearch.trim()
-                    ? "Nenhum adicional disponível corresponde à busca."
-                    : "Todos os adicionais cadastrados já estão vinculados a este produto."}
-                </p>
-              ) : (
-                <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
-                  {unlinkedMatchingAddons.slice(0, 40).map((addon) => {
-                    const isStock = normalizeAddonSourceType(addon) === "stock";
-                    const chargeMode = normalizeAddonChargeMode(addon.chargeMode);
-                    return (
-                      <button
-                        key={addon.id}
-                        type="button"
-                        onClick={() => toggleProductAddon(addon.id)}
-                        className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-left hover:bg-slate-50 transition-colors cursor-pointer"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-[13px] font-medium text-slate-800 truncate">
-                              {addon.name}
-                            </span>
-                            <span
-                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold ${
-                                isStock
-                                  ? "bg-blue-50 text-[#0F2C59]"
-                                  : "bg-amber-50 text-amber-800"
-                              }`}
-                            >
-                              {isStock ? <Package size={10} /> : <Wrench size={10} />}
-                              {isStock ? addon.sourceCode || "Físico" : "Serviço"}
-                            </span>
-                            <span className="text-[10px] text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
-                              {getAddonChargeModeLabel(chargeMode, true)}
-                            </span>
-                            {addon.active === false && (
-                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-50 text-rose-700">
-                                Inativo
-                              </span>
-                            )}
-                          </div>
-                          {addon.description && (
-                            <p className="text-[11px] text-slate-400 truncate mt-0.5">
-                              {addon.description}
-                            </p>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-3 shrink-0">
-                          <span className="text-[12px] font-semibold text-[#0F2C59] tabular-nums">
-                            {formatCurrency(addon.price)}
-                          </span>
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0F2C59] text-white text-[11px] font-semibold">
-                            <Plus size={12} /> Vincular
-                          </span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
           </div>
         </AdminFormSection>
 
@@ -2063,28 +2228,221 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
               />
             </div>
 
-            <div>
-              <label
-                htmlFor="product-production-time"
-                className="admin-form-label flex items-center gap-1.5"
-              >
-                <Clock size={13} className="text-[#64748B]" />
-                Prazo de produção (dias)
-              </label>
-              <input
-                id="product-production-time"
-                type="number"
-                min="0"
-                step="1"
-                value={formData.productionTime}
-                onChange={(e) =>
+            <div className="sm:col-span-2 lg:col-span-5 space-y-2.5">
+              {(() => {
+                const minLeadDays = getMinLeadTimeDaysForProduct({
+                  type: formData.type,
+                  personalizationSettings: editingProduct?.personalizationSettings,
+                  wholesalePersonalizationEnabled:
+                    formData.saleMode === "atacado" || formData.saleMode === "ambos"
+                      ? formData.wholesalePersonalizationEnabled
+                      : false,
+                });
+                const hasUnlimitedRow = formData.productionLeadTimeTiers.some(
+                  (t) => t.maxQuantity === null
+                );
+
+                const addLeadTimeTier = () => {
+                  clearError("productionLeadTimeTiers");
+                  setFormData((prev) => {
+                    const finiteMaxes = prev.productionLeadTimeTiers
+                      .map((t) => (typeof t.maxQuantity === "number" ? t.maxQuantity : 0))
+                      .filter((n) => n > 0);
+                    const highestMax = finiteMaxes.length > 0 ? Math.max(...finiteMaxes) : 0;
+                    const highestDays =
+                      prev.productionLeadTimeTiers.length > 0
+                        ? Math.max(...prev.productionLeadTimeTiers.map((t) => Number(t.days) || 0))
+                        : minLeadDays;
+                    const nextRow: ProductionLeadTimeTier = {
+                      id: `lt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                      maxQuantity: highestMax > 0 ? highestMax + 10 : 1,
+                      days: Math.max(minLeadDays, highestDays),
+                    };
+                    return {
+                      ...prev,
+                      productionLeadTimeTiers: [...prev.productionLeadTimeTiers, nextRow],
+                    };
+                  });
+                };
+
+                const updateLeadTimeTier = (
+                  rowIndex: number,
+                  patch: Partial<ProductionLeadTimeTier>
+                ) => {
+                  clearError("productionLeadTimeTiers");
                   setFormData((prev) => ({
                     ...prev,
-                    productionTime: Math.max(0, Number(e.target.value) || 0),
-                  }))
-                }
-                className="admin-form-input tabular-nums"
-              />
+                    productionLeadTimeTiers: prev.productionLeadTimeTiers.map((row, idx) =>
+                      idx === rowIndex ? { ...row, ...patch } : row
+                    ),
+                  }));
+                };
+
+                const removeLeadTimeTier = (rowIndex: number) => {
+                  clearError("productionLeadTimeTiers");
+                  setFormData((prev) => ({
+                    ...prev,
+                    productionLeadTimeTiers: prev.productionLeadTimeTiers.filter(
+                      (_, idx) => idx !== rowIndex
+                    ),
+                  }));
+                };
+
+                return (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="admin-form-label flex items-center gap-1.5 mb-0">
+                          <Clock size={13} className="text-[#64748B]" />
+                          Prazos de produção por quantidade
+                        </span>
+                        <p className="text-[11px] text-[#64748B] mt-0.5">
+                          {minLeadDays > 0
+                            ? `Prazo mínimo de ${minLeadDays} dias úteis para produtos fabricados ou personalizados.`
+                            : "Defina faixas de quantidade ou marque uma faixa final sem limite."}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={addLeadTimeTier}
+                        className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#0F2C59] text-white text-[12px] font-semibold hover:bg-[#0B2246] transition-colors cursor-pointer shrink-0"
+                        title="Incluir nova faixa de prazo"
+                      >
+                        <Plus size={14} strokeWidth={2.25} />
+                        <span>Nova faixa</span>
+                      </button>
+                    </div>
+
+                    {formData.productionLeadTimeTiers.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-[12px] text-slate-600">
+                        Nenhuma faixa configurada — o produto exibirá{" "}
+                        <strong>&ldquo;Prazo de produção a confirmar&rdquo;</strong>.
+                      </div>
+                    ) : (
+                      <div className="rounded-xl border border-slate-200/90 bg-white/80 backdrop-blur-sm overflow-hidden">
+                        <div className="grid grid-cols-[1fr_1fr_auto] sm:grid-cols-[1.2fr_1fr_auto_auto] gap-2 px-3 py-2 bg-slate-50/90 border-b border-slate-200/70 text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">
+                          <span>Qtd. máxima</span>
+                          <span>Dias de produção</span>
+                          <span className="hidden sm:inline">Sem limite</span>
+                          <span className="w-7" aria-hidden="true" />
+                        </div>
+                        <div className="divide-y divide-slate-100">
+                          {formData.productionLeadTimeTiers.map((row, idx) => {
+                            const isUnlimited = row.maxQuantity === null;
+                            const prevRowMax =
+                              idx > 0 && typeof formData.productionLeadTimeTiers[idx - 1].maxQuantity === "number"
+                                ? formData.productionLeadTimeTiers[idx - 1].maxQuantity
+                                : null;
+                            const otherHasUnlimited = hasUnlimitedRow && !isUnlimited;
+                            return (
+                              <div
+                                key={row.id || idx}
+                                className="grid grid-cols-[1fr_1fr_auto] sm:grid-cols-[1.2fr_1fr_auto_auto] gap-2 items-center px-3 py-2"
+                              >
+                                <div className="flex flex-col gap-0.5 min-w-0">
+                                  {isUnlimited ? (
+                                    <div className="h-9 px-3 rounded-lg border border-dashed border-[#D4AF37]/60 bg-[#FCF9F3] flex items-center text-[12px] font-medium text-[#0F2C59]">
+                                      {formatLeadTimeTierRangeLabel(row, prevRowMax)}
+                                    </div>
+                                  ) : (
+                                    <input
+                                      type="number"
+                                      min="1"
+                                      step="1"
+                                      value={row.maxQuantity ?? ""}
+                                      onChange={(e) => {
+                                        const val = parseInt(e.target.value, 10);
+                                        updateLeadTimeTier(idx, {
+                                          maxQuantity: Number.isFinite(val) ? Math.max(1, val) : 1,
+                                        });
+                                      }}
+                                      aria-label={`Quantidade máxima da faixa ${idx + 1}`}
+                                      placeholder="Ex: 10"
+                                      className="h-9 w-full px-3 rounded-lg border border-slate-200 bg-white text-[13px] tabular-nums text-[#1B2537] focus:outline-none focus:border-[#0F2C59]/50"
+                                    />
+                                  )}
+                                  <label className="sm:hidden inline-flex items-center gap-1.5 text-[10.5px] text-slate-500 mt-0.5 cursor-pointer">
+                                    <input
+                                      type="checkbox"
+                                      checked={isUnlimited}
+                                      disabled={otherHasUnlimited}
+                                      onChange={(e) =>
+                                        updateLeadTimeTier(idx, {
+                                          maxQuantity: e.target.checked ? null : (prevRowMax || 0) + 10,
+                                        })
+                                      }
+                                      className="rounded border-slate-300 text-[#0F2C59]"
+                                    />
+                                    Sem limite máximo
+                                  </label>
+                                </div>
+
+                                <div className="relative">
+                                  <input
+                                    type="number"
+                                    min={minLeadDays}
+                                    step="1"
+                                    value={row.days}
+                                    onChange={(e) => {
+                                      const val = parseInt(e.target.value, 10);
+                                      updateLeadTimeTier(idx, {
+                                        days: Number.isFinite(val) ? Math.max(0, val) : 0,
+                                      });
+                                    }}
+                                    aria-label={`Dias de produção da faixa ${idx + 1}`}
+                                    className="h-9 w-full pl-3 pr-11 rounded-lg border border-slate-200 bg-white text-[13px] tabular-nums text-[#1B2537] focus:outline-none focus:border-[#0F2C59]/50"
+                                  />
+                                  <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-slate-400">
+                                    dias
+                                  </span>
+                                </div>
+
+                                <label
+                                  className={`hidden sm:inline-flex items-center gap-1.5 px-2 h-9 text-[11.5px] rounded-lg select-none ${
+                                    otherHasUnlimited
+                                      ? "text-slate-300 cursor-not-allowed"
+                                      : "text-slate-600 cursor-pointer hover:bg-slate-50"
+                                  }`}
+                                  title="Marcar como faixa final sem limite máximo de quantidade"
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={isUnlimited}
+                                    disabled={otherHasUnlimited}
+                                    onChange={(e) =>
+                                      updateLeadTimeTier(idx, {
+                                        maxQuantity: e.target.checked ? null : (prevRowMax || 0) + 10,
+                                      })
+                                    }
+                                    className="rounded border-slate-300 text-[#0F2C59]"
+                                  />
+                                  Final
+                                </label>
+
+                                <button
+                                  type="button"
+                                  onClick={() => removeLeadTimeTier(idx)}
+                                  aria-label={`Remover faixa ${idx + 1}`}
+                                  title="Remover faixa"
+                                  className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 transition-colors cursor-pointer"
+                                >
+                                  <X size={14} />
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {errors.productionLeadTimeTiers && (
+                      <p className="text-[12px] text-rose-600 font-medium">
+                        {errors.productionLeadTimeTiers}
+                      </p>
+                    )}
+                  </>
+                );
+              })()}
             </div>
 
             <div className="sm:col-span-2 lg:col-span-5">

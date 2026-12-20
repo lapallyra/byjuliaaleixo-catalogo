@@ -1,4 +1,5 @@
-import type { Order } from "../types";
+import type { Order } from "../types.js";
+import { resolveOrderProductionLeadTimeLabel } from "./productionLeadTime.js";
 
 export const ORDER_CODE_REGEX = /^MD\d{7}$/;
 export const TRACKING_TOKEN_REGEX = /^[a-f0-9]{32,64}$/i;
@@ -42,6 +43,7 @@ export interface PublicOrderTrackingView {
   deliveryTypeLabel: string;
   estimatedDate: string; // YYYY-MM-DD or ""
   estimatedDateLabel: string; // "dd/MM/yyyy" or "A confirmar"
+  productionLeadTimeLabel: string;
   retiradaTime: string; // "HH:mm" only for pickup, never address
   itemsSummary: PublicTrackingItemSummary[];
   totalItemsCount: number;
@@ -329,9 +331,10 @@ export function resolvePublicOrderTracking(
   const estimatedDate = normalizeIsoDateString(
     isPickup && rawOrder.retiradaDate
       ? rawOrder.retiradaDate
-      : rawOrder.deliveryDate || rawOrder.estimatedDelivery || ""
+      : rawOrder.deliveryDate || rawOrder.estimatedCompletionDate || rawOrder.estimatedDelivery || ""
   );
   const estimatedDateLabel = estimatedDate ? formatDateOnlyPtBr(estimatedDate) : "A confirmar";
+  const productionLeadTimeLabel = resolveOrderProductionLeadTimeLabel(rawOrder);
   const retiradaTime =
     isPickup && typeof rawOrder.retiradaTime === "string"
       ? rawOrder.retiradaTime.trim().slice(0, 10)
@@ -652,6 +655,7 @@ export function resolvePublicOrderTracking(
     deliveryTypeLabel,
     estimatedDate,
     estimatedDateLabel,
+    productionLeadTimeLabel,
     retiradaTime,
     itemsSummary,
     totalItemsCount,
