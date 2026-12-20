@@ -85,7 +85,6 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
   const [sortOption, setSortOption] = useState("newest");
   const [filterResponsible, setFilterResponsible] = useState("all");
   const [filterPriority, setFilterPriority] = useState("all");
-  const [filterAtelier, setFilterAtelier] = useState<string>("all");
 
   // Modal States
   const [isWizardOpen, setIsWizardOpen] = useState(!!initialCustomerId);
@@ -197,16 +196,17 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
     const result = orders.filter((o) => {
       const term = searchTerm.toLowerCase().trim();
 
-      const codeMatch = (o.code || "").toLowerCase().includes(term);
-      const customerMatch = (o.customerName || "").toLowerCase().includes(term);
-      const contactMatch = (o.contact || "").toLowerCase().includes(term);
-      const cityMatch = (o.customerCity || "").toLowerCase().includes(term);
-      const observationsMatch = (o.observations || "").toLowerCase().includes(term);
-      const purposeMatch = (o.investmentPurpose || "").toLowerCase().includes(term);
+      const codeMatch = String(o.code || "").toLowerCase().includes(term);
+      const customerMatch = String(o.customerName || "").toLowerCase().includes(term);
+      const contactMatch = String(o.contact || "").toLowerCase().includes(term);
+      const cityMatch = String(o.customerCity || "").toLowerCase().includes(term);
+      const observationsMatch = String(o.observations || "").toLowerCase().includes(term);
+      const purposeMatch = String(o.investmentPurpose || "").toLowerCase().includes(term);
 
-      const productsMatch = (o.items || []).some((item) => {
-        const nameMatch = (item.product_name || "").toLowerCase().includes(term);
-        const categoryMatch = (item.category || "").toLowerCase().includes(term);
+      const safeItems = Array.isArray(o.items) ? o.items : [];
+      const productsMatch = safeItems.some((item) => {
+        const nameMatch = String(item?.product_name || "").toLowerCase().includes(term);
+        const categoryMatch = String(item?.category || "").toLowerCase().includes(term);
         return nameMatch || categoryMatch;
       });
 
@@ -229,10 +229,6 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
       if (filterPriority !== "all") {
         const prio = (o.priority || o.productionPriority || "normal").toLowerCase().trim();
         if (prio !== filterPriority.toLowerCase().trim()) return false;
-      }
-
-      if (filterAtelier !== "all" && o.companyId !== filterAtelier) {
-        return false;
       }
 
       const time =
@@ -327,7 +323,6 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
     rowsPerPage,
     filterResponsible,
     filterPriority,
-    filterAtelier,
   ]);
 
   const toggleSelectAll = () => {
@@ -346,14 +341,13 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, selectedFilter, sortOption, filterResponsible, filterPriority, filterAtelier, rowsPerPage]);
+  }, [searchTerm, selectedFilter, sortOption, filterResponsible, filterPriority, rowsPerPage]);
 
   const hasActiveFilters = Boolean(
     searchTerm.trim() ||
       selectedFilter !== "all" ||
       filterResponsible !== "all" ||
-      filterPriority !== "all" ||
-      filterAtelier !== "all"
+      filterPriority !== "all"
   );
 
   const handleClearFilters = () => {
@@ -361,19 +355,19 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
     setSelectedFilter("all");
     setFilterResponsible("all");
     setFilterPriority("all");
-    setFilterAtelier("all");
   };
 
   const getProductInfo = (order: Order) => {
-    if (order.items && order.items.length > 0) {
-      const firstItem = order.items[0];
+    const safeItems = Array.isArray(order?.items) ? order.items : [];
+    if (safeItems.length > 0) {
+      const firstItem = safeItems[0];
       const matchedProduct = products.find(
-        (p) => p.id === firstItem.productId || p.id === firstItem.id
+        (p) => p && (p.id === firstItem?.productId || p.id === firstItem?.id)
       );
       return {
-        image: matchedProduct?.image || firstItem.image,
-        name: matchedProduct?.product_name || firstItem.product_name,
-        count: order.items.reduce((acc, i) => acc + i.quantity, 0),
+        image: matchedProduct?.image || firstItem?.image,
+        name: matchedProduct?.product_name || firstItem?.product_name || "Produto personalizado",
+        count: safeItems.reduce((acc, i) => acc + (Number(i?.quantity) || 1), 0),
       };
     }
     return { image: null, name: "Produto personalizado", count: 1 };

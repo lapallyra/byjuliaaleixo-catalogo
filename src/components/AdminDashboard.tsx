@@ -114,6 +114,7 @@ import { OrderWizardModal } from "./Admin/OrderWizardModal";
 import { CustomerFormPage } from "./Admin/CustomerFormPage";
 import { InsumoFormModal } from "./Admin/InsumoFormModal";
 import { PurchaseOrderForm } from "./Admin/PurchaseOrderForm";
+import { AdminFormFocusProvider } from "./Admin/AdminFormPageShell";
 import { safeFormatISO } from "../lib/dateUtils";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { ImageWithFallback } from "./ImageWithFallback";
@@ -524,48 +525,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
     return subscribeToAuditLogs(setAuditLogs);
   }, [isAdmin, firebaseUser, isTempTestSession, secondaryLoadedTabs.audit]);
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-white flex flex-col items-center justify-center p-8 admin-wrapper">
-        <TabLoader />
-      </div>
-    );
-  }
-
-  if (!isAdmin) {
-    return (
-      <div className="min-h-screen bg-white flex flex-col items-center justify-center p-6 text-center admin-login-wrapper">
-        <div className="admin-glass-surface admin-glass-elevated max-w-md w-full rounded-[16px] p-8 flex flex-col items-center">
-          <div className="admin-icon-orb w-14 h-14 rounded-[14px] flex items-center justify-center mb-5 text-[#1E293B]">
-            <Shield size={26} strokeWidth={1.6} />
-          </div>
-          <h1 className="text-[24px] font-semibold text-[#1E293B] mb-2">
-            Acesso restrito
-          </h1>
-          <p className="text-[14px] text-[#64748B] mb-7 max-w-sm leading-relaxed">
-            Este painel é exclusivo para a administração. Faça login com uma conta Google autorizada.
-          </p>
-          <div className="flex flex-col gap-3 w-full">
-            <button
-              type="button"
-              onClick={() => import("../lib/firebase").then((m) => m.login())}
-              className="admin-btn-primary w-full h-[42px] rounded-[12px] px-5 text-[14px] font-medium flex items-center justify-center gap-2 cursor-pointer transition-all"
-            >
-              Acessar com Google
-            </button>
-            <button
-              type="button"
-              onClick={onGoBack}
-              className="h-[40px] rounded-[12px] text-[14px] font-medium text-[#64748B] hover:text-[#1E293B] transition-colors cursor-pointer"
-            >
-              Voltar ao início
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   const allMenuItems: { id: TabType; label: string; icon: any; group: string; allowedRoles?: string[] }[] = [
     { id: "dashboard", label: "Dashboard", group: "Dashboard", icon: LayoutDashboard },
     
@@ -610,6 +569,93 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
     { id: "activity-logs", label: "Atividades", group: "Sistema", icon: Activity, allowedRoles: ["ADMINISTRADOR"] },
   ];
 
+  const activeTabTitle = React.useMemo(() => {
+    const specialTitles: Record<string, string> = {
+      "novo-pedido": "Novo pedido",
+      "novo-cliente": "Novo cliente",
+      "novo-insumo": "Novo insumo",
+      "nova-compra": "Nova compra",
+      componentes: "Insumos e componentes",
+      shortcuts: "Atalhos",
+    };
+    if (specialTitles[activeTab]) return specialTitles[activeTab];
+    const found = allMenuItems.find((m) => m.id === activeTab);
+    return found?.label || "Painel";
+  }, [activeTab]);
+
+  // ETAPA 90: Global full-page form focus mode (hides sidebar completely & restores prior collapsed state on exit)
+  const [formFocusCount, setFormFocusCount] = useState(0);
+  const enterFormFocus = React.useCallback(() => {
+    setFormFocusCount((c) => c + 1);
+  }, []);
+  const leaveFormFocus = React.useCallback(() => {
+    setFormFocusCount((c) => Math.max(0, c - 1));
+  }, []);
+
+  const isDedicatedFormTab =
+    activeTab === "novo-pedido" ||
+    activeTab === "novo-cliente" ||
+    activeTab === "novo-insumo" ||
+    activeTab === "nova-compra";
+  const isFormFocusMode = formFocusCount > 0 || isDedicatedFormTab;
+
+  useEffect(() => {
+    if (isFormFocusMode && isMobileMenuOpen) {
+      setIsMobileMenuOpen(false);
+    }
+  }, [isFormFocusMode, isMobileMenuOpen]);
+
+  const formFocusContextValue = React.useMemo(
+    () => ({
+      enterFormFocus,
+      leaveFormFocus,
+      isFormFocusMode,
+    }),
+    [enterFormFocus, leaveFormFocus, isFormFocusMode]
+  );
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-white flex flex-col items-center justify-center p-8 admin-wrapper">
+        <TabLoader />
+      </div>
+    );
+  }
+
+  if (!isAdmin) {
+    return (
+      <div className="min-h-screen bg-white flex flex-col items-center justify-center p-6 text-center admin-login-wrapper">
+        <div className="admin-glass-surface admin-glass-elevated max-w-md w-full rounded-[16px] p-8 flex flex-col items-center">
+          <div className="admin-icon-orb w-14 h-14 rounded-[14px] flex items-center justify-center mb-5 text-[#1E293B]">
+            <Shield size={26} strokeWidth={1.6} />
+          </div>
+          <h1 className="text-[24px] font-semibold text-[#1E293B] mb-2">
+            Acesso restrito
+          </h1>
+          <p className="text-[14px] text-[#64748B] mb-7 max-w-sm leading-relaxed">
+            Este painel é exclusivo para a administração. Faça login com uma conta Google autorizada.
+          </p>
+          <div className="flex flex-col gap-3 w-full">
+            <button
+              type="button"
+              onClick={() => import("../lib/firebase").then((m) => m.login())}
+              className="admin-btn-primary w-full h-[42px] rounded-[12px] px-5 text-[14px] font-medium flex items-center justify-center gap-2 cursor-pointer transition-all"
+            >
+              Acessar com Google
+            </button>
+            <button
+              type="button"
+              onClick={onGoBack}
+              className="h-[40px] rounded-[12px] text-[14px] font-medium text-[#64748B] hover:text-[#1E293B] transition-colors cursor-pointer"
+            >
+              Voltar ao início
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   const menuItems = allMenuItems.filter(item => {
     if (isAdmin) return true;
     if (!item.allowedRoles) return true; // dashboard is available to all
@@ -632,20 +678,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
     return acc;
   }, {} as Record<string, typeof menuItems>);
 
-  const activeTabTitle = React.useMemo(() => {
-    const specialTitles: Record<string, string> = {
-      "novo-pedido": "Novo pedido",
-      "novo-cliente": "Novo cliente",
-      "novo-insumo": "Novo insumo",
-      "nova-compra": "Nova compra",
-      componentes: "Insumos e componentes",
-      shortcuts: "Atalhos",
-    };
-    if (specialTitles[activeTab]) return specialTitles[activeTab];
-    const found = allMenuItems.find((m) => m.id === activeTab);
-    return found?.label || "Painel";
-  }, [activeTab]);
-
   const authUserEmail = firebaseUser?.email || (user as any)?.email || "";
   const authUserName =
     firebaseUser?.displayName ||
@@ -654,24 +686,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
   const unreadSuggestionsCount = suggestions.filter((s) => !s.read).length;
 
   return (
+    <AdminFormFocusProvider value={formFocusContextValue}>
     <div className="h-screen bg-white text-[#1E293B] flex font-sans overflow-hidden relative selection:bg-pink-100 selection:text-[#1E293B] admin-wrapper">
       <AdminNotificationPortal />
 
-      <Sidebar
-        isCollapsed={isSidebarCollapsed}
-        toggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
-        activeTab={activeTab}
-        setActiveTab={handleSetTab}
-        menuGroups={menuGroups}
-        groupedMenu={groupedMenu}
-        logout={() => {
-          logout();
-          navigate("/");
-        }}
-      />
+      {!isFormFocusMode && (
+        <Sidebar
+          isCollapsed={isSidebarCollapsed}
+          toggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
+          activeTab={activeTab}
+          setActiveTab={handleSetTab}
+          menuGroups={menuGroups}
+          groupedMenu={groupedMenu}
+          logout={() => {
+            logout();
+            navigate("/");
+          }}
+        />
+      )}
 
       <AnimatePresence>
-        {isMobileMenuOpen && (
+        {!isFormFocusMode && isMobileMenuOpen && (
           <>
             <motion.div
               initial={{ opacity: 0 }}
@@ -817,23 +852,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
       {/* Main Content Area */}
       <main className="flex-1 flex flex-col h-screen min-w-0 overflow-hidden relative z-10 bg-white admin-main-stage">
         {/* Compact Glass Top Bar */}
-        <header className="admin-topbar-glass h-16 px-3 sm:px-5 lg:px-6 flex items-center justify-between gap-3 z-40 flex-shrink-0">
+        <header className="admin-topbar-glass h-14 sm:h-16 px-2 sm:px-3 lg:px-4 flex items-center justify-between gap-3 z-40 flex-shrink-0">
           {/* Left: Mobile drawer button + Active Module Title + Preserved Dashboard Quick Actions */}
           <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={() => setIsMobileMenuOpen(true)}
-              aria-label="Abrir menu lateral"
-              className="admin-btn-compact lg:hidden w-10 h-10 rounded-[12px] flex items-center justify-center text-[#1E293B] shrink-0 cursor-pointer"
-            >
-              <Menu size={19} strokeWidth={1.7} />
-            </button>
+            {!isFormFocusMode && (
+              <button
+                type="button"
+                onClick={() => setIsMobileMenuOpen(true)}
+                aria-label="Abrir menu lateral"
+                className="admin-btn-compact lg:hidden w-10 h-10 rounded-[12px] flex items-center justify-center text-[#1E293B] shrink-0 cursor-pointer"
+              >
+                <Menu size={19} strokeWidth={1.7} />
+              </button>
+            )}
 
             <span className="text-[16px] font-semibold text-[#1E293B] whitespace-nowrap truncate">
               {activeTabTitle}
             </span>
 
-            {activeTab !== "dashboard" && (
+            {activeTab !== "dashboard" && !isFormFocusMode && (
               <div className="hidden xl:flex items-center gap-2 pl-3 ml-1 border-l border-slate-200/80">
                 <button
                   type="button"
@@ -911,7 +948,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
         {/* Content Tabs Container */}
         <div
           ref={scrollContainerRef}
-          className="flex-1 min-h-0 overflow-y-auto w-full max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-6 py-4 lg:py-5 scrollbar-hide scroll-smooth"
+          className={`flex-1 min-h-0 overflow-y-auto w-full mx-auto scroll-smooth ${
+            isFormFocusMode
+              ? "px-2 sm:px-3 py-2 sm:py-3"
+              : "px-2 sm:px-3 lg:px-4 py-4 lg:py-5"
+          }`}
         >
           <AnimatePresence mode="wait">
             <motion.div
@@ -925,7 +966,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
               <React.Suspense fallback={<TabLoader />}>
                 <ErrorBoundary
                   key={activeTab}
-                  fallback={
+                  fallback={({ reset }) => (
                     <div className="h-full flex flex-col items-center justify-center p-10 text-center animate-in fade-in">
                       <div className="w-16 h-16 bg-white border border-[#E5E5EA] rounded-2xl flex items-center justify-center text-[#FF3B30] mb-6 shadow-sm">
                         <X size={24} />
@@ -934,16 +975,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                         Falha ao carregar o módulo
                       </h3>
                       <p className="text-xs text-[#8E8E93] max-w-xs mb-8">
-                        Ocorreu um erro interno. Por favor, recarregue a página para continuar.
+                        Ocorreu um erro interno. Tente novamente ou recarregue a página para continuar.
                       </p>
-                      <button
-                        onClick={() => window.location.reload()}
-                        className="px-6 py-2.5 bg-white border border-[#E5E5EA] hover:border-[#1C1C1E] text-[#1C1C1E] rounded-xl text-xs font-medium shadow-sm transition-all"
-                      >
-                        Recarregar Dashboard
-                      </button>
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={reset}
+                          className="px-5 py-2.5 bg-[#1C1C1E] hover:bg-[#3A3A3C] text-white rounded-xl text-xs font-medium shadow-sm transition-all cursor-pointer"
+                        >
+                          Tentar novamente
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => window.location.reload()}
+                          className="px-5 py-2.5 bg-white border border-[#E5E5EA] hover:border-[#1C1C1E] text-[#1C1C1E] rounded-xl text-xs font-medium shadow-sm transition-all cursor-pointer"
+                        >
+                          Recarregar Dashboard
+                        </button>
+                      </div>
                     </div>
-                  }
+                  )}
                 >
                   {activeTab === "dashboard" && (
                     <DashboardTab
@@ -1196,6 +1247,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                     <InsumoFormModal
                       isPage={true}
                       editing={null}
+                      existingInsumos={insumos}
                       onClose={() => handleSetTab("componentes")}
                       onSave={async (data) => {
                         await addInsumo(data as any);
@@ -1471,7 +1523,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                           >
                             <div className="flex justify-between items-center mb-2 text-[12px] text-[#64748B]">
                               <span className="font-medium text-[#1E293B]">
-                                {s.companyId || "Sistema"}
+                                Madrinha dos Personalizados
                               </span>
                               <span className="tabular-nums">
                                 {s.createdAt?.toDate
@@ -1550,5 +1602,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
         </AnimatePresence>
       </main>
     </div>
+    </AdminFormFocusProvider>
   );
 };

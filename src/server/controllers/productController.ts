@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import { dbAdmin } from "../config/firebaseAdmin.js";
 import { FieldValue } from "firebase-admin/firestore";
 import type { Product } from "../../types.js";
+import { OFFICIAL_COMPANY_ID, preserveOrDefaultCompanyId } from "../../config/company.js";
 
 // Helper to create audit logs on the server side
 const createAuditLog = async (
@@ -76,11 +77,12 @@ export const productController = {
     try {
       const productData = req.body as Product;
       const { id, ...data } = productData;
-      const companyVal = productData.company || (productData as any).companyId;
+      const companyVal = preserveOrDefaultCompanyId(productData.company || (productData as any).companyId || OFFICIAL_COMPANY_ID);
 
       const sanitizedData = sanitize({
         ...data,
-        ...(companyVal ? { company: companyVal, companyId: (productData as any).companyId || companyVal } : {}),
+        company: companyVal,
+        companyId: companyVal,
         createdAt: FieldValue.serverTimestamp(),
         salesCount: data.salesCount ?? 0,
         clicksCount: data.clicksCount ?? 0
@@ -135,12 +137,12 @@ export const productController = {
       const oldData = snap.exists ? snap.data() : {};
 
       const { id: _, ...dataWithoutId } = productData as any;
-      const companyVal = productData.company || (productData as any).companyId || oldData?.company || oldData?.companyId;
+      const companyVal = preserveOrDefaultCompanyId(productData.company || (productData as any).companyId || oldData?.company || oldData?.companyId);
 
       const sanitizedData = sanitize({
         ...dataWithoutId,
-        ...(productData.company ? { company: productData.company } : {}),
-        ...(productData.company || (productData as any).companyId ? { companyId: (productData as any).companyId || productData.company } : {}),
+        company: companyVal,
+        companyId: companyVal,
         updatedAt: FieldValue.serverTimestamp()
       });
 

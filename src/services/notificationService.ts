@@ -1,5 +1,6 @@
 import { AppConfig, CartItem, CheckoutData } from '../types';
 import { buildWhatsappUrl, normalizeWhatsappLinkDigits } from '../lib/whatsapp';
+import { OFFICIAL_COMPANY_NAME } from '../config/company';
 
 export const sendNotifications = async (
   config: AppConfig,
@@ -34,7 +35,7 @@ export const sendNotifications = async (
     .join('\n\n');
 
   const deliveryInfo = checkoutData.deliveryType === 'retirada'
-    ? 'Retirada no Madrinha'
+    ? `Retirada na ${OFFICIAL_COMPANY_NAME}`
     : checkoutData.deliveryType === 'delivery'
     ? `Delivery Local em: ${checkoutData.address}, ${checkoutData.city} - ${checkoutData.state}`
     : `Envio Correios/Transportadora: ${checkoutData.address}, ${checkoutData.city} - ${checkoutData.state}`;
@@ -49,7 +50,8 @@ export const sendNotifications = async (
 
   const phoneNumber = normalizeWhatsappLinkDigits(config.whatsapp_number);
 
-  const message = `Olá, vim pelo Catálogo ${selectedCompany.toUpperCase()} e gostaria de finalizar meu pedido:\n\n` +
+  const brandLabel = OFFICIAL_COMPANY_NAME.toUpperCase();
+  const message = `Olá, vim pelo Catálogo ${brandLabel} e gostaria de finalizar meu pedido:\n\n` +
     `DETALHES DO PEDIDO\n` +
     `---------------------------\n\n` +
     `CLIENTE\n` +

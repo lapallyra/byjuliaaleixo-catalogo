@@ -7,6 +7,7 @@ import { safeFormat, safeFormatISO } from "../../lib/dateUtils";
 import { ImageWithFallback } from "../ImageWithFallback";
 import { exportOrderReceiptPDF } from "../../utils/pdfGenerator";
 import { getThermalPrintConfig } from "../../utils/thermalPrint";
+import { OFFICIAL_COMPANY_ID, OFFICIAL_COMPANY_NAME } from "../../config/company";
 
 interface OrderReceiptModalProps {
   order: Order;
@@ -43,7 +44,7 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
     const load = async () => {
       try {
         const [data, globalData] = await Promise.all([
-          getSiteSettings((order.companyId || "pallyra") as CompanyId).catch(() => null),
+          getSiteSettings(OFFICIAL_COMPANY_ID).catch(() => null),
           getGlobalSettings().catch(() => null),
         ]);
         if (!active) return;
@@ -100,27 +101,21 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
     exportOrderReceiptPDF(order, settings);
   };
 
-  const atelierNames: Record<string, string> = {
-    pallyra: "La Pallyra",
-    guennita: "com amor, Guennita",
-    mimada: "Mimada Sim",
-    tuttymimo: "Tutty Mimo",
-    madrinha: "Madrinha",
-  };
-
-  const studioName =
-    settings.store_name || atelierNames[order.companyId] || "Madrinha";
+  const studioName = settings.store_name || OFFICIAL_COMPANY_NAME;
 
   const getItemUnitPrice = (item: any) =>
     Number(item?.current_price ?? item?.retail_price ?? item?.price ?? 0);
 
+  const safeItems = Array.isArray(order?.items) ? order.items : [];
   const subtotal =
-    order.items?.reduce(
-      (sum, item) => sum + getItemUnitPrice(item) * (Number(item.quantity) || 1),
+    safeItems.reduce(
+      (sum, item) => sum + getItemUnitPrice(item) * (Number(item?.quantity) || 1),
       0,
     ) || 0;
 
-  const shipping = Number(order.shippingCost) || 0;
+  const isPickupOrder = order.deliveryType === "retirada";
+  const shipping = isPickupOrder ? 0 : (Number(order.shippingCost) || 0);
+  const pickupFee = isPickupOrder ? (Number((order as any).pickupFee) || 0) : 0;
   const discount = Number(order.discount) || 0;
   const totalPaid =
     typeof order.paidAmount === "number"
@@ -128,7 +123,7 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
       : typeof order.signalValue === "number"
         ? order.signalValue
         : Array.isArray(order.payments)
-          ? order.payments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
+          ? order.payments.reduce((sum, p) => sum + (Number(p?.amount) || 0), 0)
           : order.hasSignal
             ? (Number(order.total) || 0) * 0.5
             : 0;
@@ -247,7 +242,7 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
       <div className="border-t border-dashed border-black py-1.5">
         <p className="font-bold text-center mb-1.5">--- ITENS DO PEDIDO ---</p>
         <div className="space-y-2">
-          {order.items?.map((item, idx) => {
+          {safeItems.map((item, idx) => {
             const unitPrice = getItemUnitPrice(item);
             const qty = Number(item.quantity) || 1;
             return (
@@ -313,10 +308,17 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
             <span>-{formatCurrency(discount)}</span>
           </div>
         )}
-        <div className="flex justify-between">
-          <span>Frete/Envio:</span>
-          <span>{formatCurrency(shipping)}</span>
-        </div>
+        {isPickupOrder ? (
+          <div className="flex justify-between">
+            <span>Taxa Retirada:</span>
+            <span>{pickupFee > 0 ? formatCurrency(pickupFee) : "Grátis"}</span>
+          </div>
+        ) : (
+          <div className="flex justify-between">
+            <span>Frete/Envio:</span>
+            <span>{formatCurrency(shipping)}</span>
+          </div>
+        )}
         <div className="flex justify-between font-black text-[12px] border-t border-dotted border-black pt-1 mt-1">
           <span>TOTAL:</span>
           <span>{formatCurrency(order.total)}</span>
@@ -476,11 +478,15 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
                   <div className="text-xl font-black text-slate-900 tracking-tighter">{safeFormat(new Date(), "dd/MM/yyyy")}</div>
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Previsão de Entrega</label>
+                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">
+                    {isPickupOrder ? "Retirada Agendada" : "Previsão de Entrega"}
+                  </label>
                   <div className="text-xl font-black text-[#D88D85] tracking-tighter">
-                    {order.deliveryDate
-                      ? safeFormatISO(order.deliveryDate, "dd/MM/yyyy")
-                      : "A Combinar"}
+                    {isPickupOrder && (order.retiradaDate || order.retiradaTime)
+                      ? `${order.retiradaDate ? safeFormatISO(order.retiradaDate, "dd/MM/yyyy") : ""}${order.retiradaTime ? ` às ${order.retiradaTime}` : ""}`
+                      : order.deliveryDate
+                        ? safeFormatISO(order.deliveryDate, "dd/MM/yyyy")
+                        : "A Combinar"}
                   </div>
                 </div>
               </div>
@@ -500,7 +506,7 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
               {/* Items */}
               <div className="flex flex-col gap-4 mb-12">
                 <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest border-b border-gray-300 pb-2">Itens do Pedido</h3>
-                {order.items?.map((item, idx) => (
+                {safeItems.map((item, idx) => (
                   <div
                     key={`receipt-item-${order.id || "ord"}-${item.id || item.product_name}-${idx}`}
                     className="flex flex-col gap-2 p-4 bg-white border border-slate-100 rounded-xl"
@@ -556,8 +562,16 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Frete / Entrega</label>
-                    <div className="text-[15px] font-black text-slate-700 font-mono">{formatCurrency(shipping)}</div>
+                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">
+                      {isPickupOrder ? "Taxa de Retirada" : "Frete / Entrega"}
+                    </label>
+                    <div className="text-[15px] font-black text-slate-700 font-mono">
+                      {isPickupOrder
+                        ? pickupFee > 0
+                          ? formatCurrency(pickupFee)
+                          : "Grátis"
+                        : formatCurrency(shipping)}
+                    </div>
                   </div>
 
                   <div className="space-y-1 pt-6 border-t border-slate-200">

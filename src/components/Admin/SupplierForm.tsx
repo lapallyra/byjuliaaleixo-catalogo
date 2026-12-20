@@ -1,60 +1,98 @@
-import React, { useState } from "react";
-import { X, Save, Truck } from "lucide-react";
+import React, { useState, useRef } from "react";
+import { Save, Truck, Phone, MapPin } from "lucide-react";
 import { CompanyId, Supplier } from "../../types";
 import { db } from "../../lib/firebase";
 import { collection, addDoc, updateDoc, doc, serverTimestamp } from "firebase/firestore";
-
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
-import { AdminFormPageShell } from "./AdminFormPageShell";
+import {
+  AdminFormPageShell,
+  AdminFormSection,
+  AdminFormActions,
+  focusFirstFormError,
+} from "./AdminFormPageShell";
+import { OFFICIAL_COMPANY_ID, preserveOrDefaultCompanyId } from "../../config/company";
+import { asString, asStringArray } from "../../utils/safeData";
 
 interface SupplierFormProps {
   companyId?: CompanyId;
   editingSupplier?: Supplier | null;
   onClose: () => void;
+  /** Kept for backwards compatibility; forms always open full-page per Etapa 90 */
   isPage?: boolean;
 }
 
-export const SupplierForm: React.FC<SupplierFormProps> = ({ 
-  companyId, 
-  editingSupplier, 
+export const SupplierForm: React.FC<SupplierFormProps> = ({
+  editingSupplier,
   onClose,
-  isPage = false,
 }) => {
   const orchestrator = useAdminOrchestrator();
+  const formRef = useRef<HTMLFormElement>(null);
+
   const [formData, setFormData] = useState({
-    name: editingSupplier?.name || "",
-    contactName: editingSupplier?.contactName || "",
-    phone: editingSupplier?.phone || "",
-    email: editingSupplier?.email || "",
-    cnpj: editingSupplier?.cnpj || "",
-    address: editingSupplier?.address || "",
-    tags: editingSupplier?.tags?.join(", ") || "",
+    name: asString(editingSupplier?.name),
+    contactName: asString(editingSupplier?.contactName),
+    phone: asString(editingSupplier?.phone),
+    email: asString(editingSupplier?.email),
+    cnpj: asString(editingSupplier?.cnpj),
+    address: asString(editingSupplier?.address),
+    tags: asStringArray(editingSupplier?.tags).join(", "),
   });
 
+  const [errors, setErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
+
+  const clearError = (field: string) => {
+    setErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.name || !formData.phone) {
+
+    const nextErrors: Record<string, string> = {};
+    if (!formData.name.trim()) {
+      nextErrors.name = "Informe o nome do fornecedor.";
+    }
+    if (!formData.phone.trim()) {
+      nextErrors.phone = "Informe o WhatsApp ou telefone do fornecedor.";
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setErrors(nextErrors);
       orchestrator.dispatchEvent({
-      type: 'FEEDBACK',
-      message: "Nome e Telefone são obrigatórios!",
-      priority: 'HIGH',
-      customerName: '',
-      productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
-      data: { success: false, title: 'Aviso' }
-    });
+        type: "FEEDBACK",
+        message: Object.values(nextErrors)[0],
+        priority: "HIGH",
+        customerName: "",
+        productName: "",
+        companyId: OFFICIAL_COMPANY_ID,
+        data: { success: false, title: "Verifique os campos" },
+      });
+      requestAnimationFrame(() => {
+        focusFirstFormError(formRef.current);
+      });
       return;
     }
 
+    setErrors({});
     setLoading(true);
     try {
       const data: any = {
         ...formData,
-        tags: formData.tags.split(",").map(t => t.trim()).filter(t => t),
-        ...(companyId ? { companyId } : {}),
-        updatedAt: serverTimestamp()
+        name: formData.name.trim(),
+        phone: formData.phone.trim(),
+        tags: formData.tags
+          .split(",")
+          .map((t) => t.trim())
+          .filter((t) => t),
+        companyId: editingSupplier?.id
+          ? preserveOrDefaultCompanyId((editingSupplier as any).companyId)
+          : OFFICIAL_COMPANY_ID,
+        updatedAt: serverTimestamp(),
       };
 
       if (editingSupplier) {
@@ -62,153 +100,187 @@ export const SupplierForm: React.FC<SupplierFormProps> = ({
       } else {
         await addDoc(collection(db, "suppliers"), {
           ...data,
-          createdAt: serverTimestamp()
+          createdAt: serverTimestamp(),
         });
       }
       onClose();
     } catch (error) {
       console.error("Error saving supplier:", error);
       orchestrator.dispatchEvent({
-      type: 'FEEDBACK',
-      message: "Erro ao salvar fornecedor.",
-      priority: 'HIGH',
-      customerName: '',
-      productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
-      data: { success: false, title: 'Erro' }
-    });
+        type: "FEEDBACK",
+        message: "Erro ao salvar fornecedor.",
+        priority: "HIGH",
+        customerName: "",
+        productName: "",
+        companyId: OFFICIAL_COMPANY_ID,
+        data: { success: false, title: "Erro" },
+      });
     } finally {
       setLoading(false);
     }
   };
 
-  const formContent = (
-    <form onSubmit={handleSubmit} className="p-4 sm:p-6 overflow-y-auto space-y-4">
-      <div>
-        <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Nome da Empresa *</label>
-        <input
-          required
-          value={formData.name}
-          onChange={e => setFormData({ ...formData, name: e.target.value })}
-          className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm outline-none focus:border-slate-400"
-          placeholder="Ex: Madeireira Silva"
-        />
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div>
-          <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Contato</label>
-          <input
-            value={formData.contactName}
-            onChange={e => setFormData({ ...formData, contactName: e.target.value })}
-            className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm outline-none focus:border-slate-400"
-            placeholder="Nome do contato"
-          />
-        </div>
-        <div>
-          <label className="block text-xs font-bold text-slate-500 uppercase mb-1">WhatsApp / Telefone *</label>
-          <input
-            required
-            value={formData.phone}
-            onChange={e => setFormData({ ...formData, phone: e.target.value })}
-            className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm outline-none focus:border-slate-400"
-            placeholder="(00) 00000-0000"
-          />
-        </div>
-      </div>
-
-      <div>
-        <label className="block text-xs font-bold text-slate-500 uppercase mb-1">E-mail</label>
-        <input
-          type="email"
-          value={formData.email}
-          onChange={e => setFormData({ ...formData, email: e.target.value })}
-          className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm outline-none focus:border-slate-400"
-          placeholder="contato@fornecedor.com"
-        />
-      </div>
-
-      <div>
-        <label className="block text-xs font-bold text-slate-500 uppercase mb-1">CNPJ</label>
-        <input
-          value={formData.cnpj}
-          onChange={e => setFormData({ ...formData, cnpj: e.target.value })}
-          className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm outline-none focus:border-slate-400"
-          placeholder="00.000.000/0000-00"
-        />
-      </div>
-
-      <div>
-        <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Endereço</label>
-        <textarea
-          value={formData.address}
-          onChange={e => setFormData({ ...formData, address: e.target.value })}
-          className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm outline-none focus:border-slate-400 min-h-[80px]"
-          placeholder="Rua, Número, Bairro, Cidade - UF"
-        />
-      </div>
-
-      <div>
-        <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Tags (separadas por vírgula)</label>
-        <input
-          value={formData.tags}
-          onChange={e => setFormData({ ...formData, tags: e.target.value })}
-          className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm outline-none focus:border-slate-400"
-          placeholder="Papelaria, Insumos, Embalagens"
-        />
-      </div>
-
-      <div className="pt-4 flex flex-wrap gap-3 justify-end">
-        {isPage && (
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-6 py-4 bg-slate-100 text-slate-700 font-bold rounded-2xl hover:bg-slate-200 transition-all"
-          >
-            Cancelar
-          </button>
-        )}
-        <button
-          disabled={loading}
-          type="submit"
-          className={`${isPage ? "px-8" : "w-full"} bg-[#0F2C59] text-white font-bold py-4 rounded-2xl hover:bg-[#091d3d] transition-all flex items-center justify-center gap-2`}
-        >
-          {loading ? "Salvando..." : <><Save size={18} /> Salvar Fornecedor</>}
-        </button>
-      </div>
-    </form>
-  );
-
-  if (isPage) {
-    return (
-      <AdminFormPageShell
-        title={editingSupplier ? "Editar Fornecedor" : "Novo Fornecedor"}
-        subtitle="Dados cadastrais, contato e categorias de fornecimento"
-        breadcrumb={editingSupplier ? "Compras / Editar Fornecedor" : "Compras / Novo Fornecedor"}
-        onBack={onClose}
-        icon={<Truck size={18} />}
-      >
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-          {formContent}
-        </div>
-      </AdminFormPageShell>
-    );
-  }
-
   return (
-    <div className="fixed inset-0 bg-black/50 z-[200] flex items-center justify-center p-4 backdrop-blur-sm">
-      <div className="bg-white rounded-2xl w-full max-w-lg shadow-xl overflow-hidden flex flex-col max-h-[90vh]">
-        <div className="p-6 border-b border-slate-100 flex justify-between items-center">
-          <h2 className="text-lg font-bold text-slate-900">
-            {editingSupplier ? "Editar Fornecedor" : "Novo Fornecedor"}
-          </h2>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-600">
-            <X size={20} />
-          </button>
-        </div>
+    <AdminFormPageShell
+      title={editingSupplier ? "Editar fornecedor" : "Novo fornecedor"}
+      backLabel="Voltar"
+      onBack={onClose}
+      icon={<Truck size={18} strokeWidth={1.75} />}
+    >
+      <form
+        ref={formRef}
+        onSubmit={handleSubmit}
+        noValidate
+        className="w-full flex flex-col"
+      >
+        <AdminFormSection
+          title="Dados cadastrais"
+          icon={<Truck size={16} strokeWidth={1.75} />}
+          tint="rose"
+        >
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+            <div className="md:col-span-2">
+              <label htmlFor="supplier-name" className="admin-form-label">
+                Nome da empresa <span className="text-rose-500">*</span>
+              </label>
+              <input
+                id="supplier-name"
+                required
+                aria-invalid={Boolean(errors.name)}
+                value={formData.name}
+                onChange={(e) => {
+                  clearError("name");
+                  setFormData((prev) => ({ ...prev, name: e.target.value }));
+                }}
+                className={`admin-form-input ${errors.name ? "admin-form-input-error" : ""}`}
+                placeholder="Ex: Papelaria & Distribuidora Silva"
+              />
+              {errors.name && (
+                <p className="text-[12px] text-rose-600 mt-1">{errors.name}</p>
+              )}
+            </div>
 
-        {formContent}
-      </div>
-    </div>
+            <div>
+              <label htmlFor="supplier-cnpj" className="admin-form-label">
+                CNPJ
+              </label>
+              <input
+                id="supplier-cnpj"
+                value={formData.cnpj}
+                onChange={(e) =>
+                  setFormData((prev) => ({ ...prev, cnpj: e.target.value }))
+                }
+                className="admin-form-input"
+                placeholder="00.000.000/0000-00"
+              />
+            </div>
+
+            <div className="md:col-span-3">
+              <label htmlFor="supplier-tags" className="admin-form-label">
+                Categorias / Tags (separadas por vírgula)
+              </label>
+              <input
+                id="supplier-tags"
+                value={formData.tags}
+                onChange={(e) =>
+                  setFormData((prev) => ({ ...prev, tags: e.target.value }))
+                }
+                className="admin-form-input"
+                placeholder="Papelaria, Insumos, Embalagens"
+              />
+            </div>
+          </div>
+        </AdminFormSection>
+
+        <AdminFormSection
+          title="Contato e endereço"
+          icon={<Phone size={16} strokeWidth={1.75} />}
+          tint="lilac"
+        >
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+            <div>
+              <label htmlFor="supplier-contact" className="admin-form-label">
+                Pessoa de contato
+              </label>
+              <input
+                id="supplier-contact"
+                value={formData.contactName}
+                onChange={(e) =>
+                  setFormData((prev) => ({ ...prev, contactName: e.target.value }))
+                }
+                className="admin-form-input"
+                placeholder="Nome do responsável"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="supplier-phone" className="admin-form-label">
+                WhatsApp / Telefone <span className="text-rose-500">*</span>
+              </label>
+              <input
+                id="supplier-phone"
+                required
+                aria-invalid={Boolean(errors.phone)}
+                value={formData.phone}
+                onChange={(e) => {
+                  clearError("phone");
+                  setFormData((prev) => ({ ...prev, phone: e.target.value }));
+                }}
+                className={`admin-form-input ${errors.phone ? "admin-form-input-error" : ""}`}
+                placeholder="(00) 00000-0000"
+              />
+              {errors.phone && (
+                <p className="text-[12px] text-rose-600 mt-1">{errors.phone}</p>
+              )}
+            </div>
+
+            <div>
+              <label htmlFor="supplier-email" className="admin-form-label">
+                E-mail
+              </label>
+              <input
+                id="supplier-email"
+                type="email"
+                value={formData.email}
+                onChange={(e) =>
+                  setFormData((prev) => ({ ...prev, email: e.target.value }))
+                }
+                className="admin-form-input"
+                placeholder="contato@fornecedor.com"
+              />
+            </div>
+
+            <div className="md:col-span-3">
+              <label
+                htmlFor="supplier-address"
+                className="admin-form-label flex items-center gap-1"
+              >
+                <MapPin size={13} className="text-[#64748B]" />
+                Endereço completo
+              </label>
+              <textarea
+                id="supplier-address"
+                rows={2}
+                value={formData.address}
+                onChange={(e) =>
+                  setFormData((prev) => ({ ...prev, address: e.target.value }))
+                }
+                className="admin-form-textarea"
+                placeholder="Rua, número, bairro, cidade - UF"
+              />
+            </div>
+          </div>
+        </AdminFormSection>
+
+        <AdminFormActions
+          onCancel={onClose}
+          cancelLabel="Cancelar"
+          submitLabel={editingSupplier ? "Salvar alterações" : "Salvar fornecedor"}
+          savingLabel="Salvando..."
+          isSaving={loading}
+          submitIcon={<Save size={16} />}
+        />
+      </form>
+    </AdminFormPageShell>
   );
 };

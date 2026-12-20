@@ -23,7 +23,15 @@ import { motion, AnimatePresence } from "motion/react";
 import { Product, Insumo, AuditLog, Order } from "../../types";
 import { formatCurrency } from "../../lib/currencyUtils";
 import { safeFormatISO } from "../../lib/dateUtils";
-import { calculateProductCost } from "../../lib/finance";
+import { calculateInsumoLineCost, calculateProductCost } from "../../lib/finance";
+import { asArray, asDateMs, asNumber, asString, asStringArray, safeToDate } from "../../utils/safeData";
+import {
+  formatUnitCost,
+  getComponentProductionMode,
+  getEffectiveInsumoUnitCost,
+  getUnitShortLabel,
+  isManufacturedComponent,
+} from "../../utils/insumoPricing";
 
 interface ProductDetailsViewProps {
   product: Product;
@@ -48,35 +56,44 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<"geral" | "producao" | "historico" | "vendas">("geral");
 
-  const productLogs = auditLogs.filter(log => log.resourceId === product.id).sort((a, b) => {
-    const tA = a.timestamp?.toDate ? a.timestamp.toDate().getTime() : new Date(a.timestamp).getTime();
-    const tB = b.timestamp?.toDate ? b.timestamp.toDate().getTime() : new Date(b.timestamp).getTime();
-    return tB - tA;
-  });
+  const safeInsumos = asArray<Insumo>(insumos);
+  const safeOrders = asArray<Order>(orders);
+  const safeAuditLogs = asArray<AuditLog>(auditLogs);
+  const productInsumos = asArray<any>(product?.insumos);
+  const productTags = asStringArray(product?.tags);
+  const retailPrice = asNumber(product?.retail_price, 0);
 
-  const productOrders = orders.filter(order => 
-    order.items.some(item => (item.id === product.id) || (item.productId === product.id))
-  ).sort((a, b) => {
-    const tA = a.createdAt?.toDate ? a.createdAt.toDate().getTime() : new Date(a.createdAt).getTime();
-    const tB = b.createdAt?.toDate ? b.createdAt.toDate().getTime() : new Date(b.createdAt).getTime();
-    return tB - tA;
-  });
+  const productLogs = safeAuditLogs
+    .filter((log) => log && log.resourceId === product?.id)
+    .sort((a, b) => asDateMs(b?.timestamp) - asDateMs(a?.timestamp));
 
-  const cost = calculateProductCost(product, insumos);
-  const profit = (product.retail_price || 0) - cost;
-  const margin = product.retail_price > 0 ? (profit / product.retail_price) * 100 : 0;
+  const productOrders = safeOrders
+    .filter((order) =>
+      asArray<any>(order?.items).some(
+        (item) => item && (item.id === product?.id || item.productId === product?.id)
+      )
+    )
+    .sort((a, b) => asDateMs(b?.createdAt) - asDateMs(a?.createdAt));
+
+  const cost = calculateProductCost(product, safeInsumos);
+  const profit = retailPrice - cost;
+  const margin = retailPrice > 0 ? (profit / retailPrice) * 100 : 0;
 
   const totalSold = productOrders.reduce((acc, order) => {
-    const item = order.items.find(i => (i.id === product.id) || (i.productId === product.id));
-    return acc + (item?.quantity || 0);
+    const item = asArray<any>(order?.items).find(
+      (i) => i && (i.id === product?.id || i.productId === product?.id)
+    );
+    return acc + asNumber(item?.quantity, 0);
   }, 0);
 
   const totalRevenue = productOrders.reduce((acc, order) => {
-    const item = order.items.find(i => (i.id === product.id) || (i.productId === product.id));
-    return acc + ((item?.retail_price || 0) * (item?.quantity || 0));
+    const item = asArray<any>(order?.items).find(
+      (i) => i && (i.id === product?.id || i.productId === product?.id)
+    );
+    return acc + asNumber(item?.retail_price ?? item?.unit_price, 0) * asNumber(item?.quantity, 0);
   }, 0);
 
-  const totalProfit = totalRevenue - (cost * totalSold);
+  const totalProfit = totalRevenue - cost * totalSold;
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-end bg-black/40 backdrop-blur-sm animate-in fade-in duration-300">
@@ -143,12 +160,19 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                   <span className="px-3 py-1 bg-white/10 backdrop-blur-md text-white text-[9px] font-black uppercase tracking-widest rounded-full border border-white/10">
                     {product.category || "Sem Categoria"}
                   </span>
+                  {product.productType && (
+                    <span className="px-3 py-1 bg-pink-500/20 backdrop-blur-md text-pink-100 text-[9px] font-black uppercase tracking-widest rounded-full border border-pink-300/25">
+                      {product.productType}
+                    </span>
+                  )}
                   <span className="text-[10px] font-mono font-bold text-white/40">#{product.code}</span>
                 </div>
                 <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black text-white tracking-tighter uppercase leading-tight mb-1 break-words">
                   {product.product_name}
                 </h1>
-                <p className="text-xs sm:text-sm font-bold text-white/50 uppercase tracking-widest">{product.subcategory || "Linha Padrão"}</p>
+                <p className="text-xs sm:text-sm font-bold text-white/50 uppercase tracking-widest">
+                  {[product.category, product.subcategory, product.productType].filter(Boolean).join(" > ") || "Linha Padrão"}
+                </p>
               </div>
             </div>
           </div>
@@ -213,7 +237,7 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                         <div className="w-10 h-10 rounded-2xl bg-[#F5F5F7] flex items-center justify-center text-[#1C1C1E] shadow-inner">
                           <Calculator size={20} />
                         </div>
-                        <span className="text-[9px] font-black text-rose-500 uppercase tracking-widest bg-rose-50 px-2 py-1 rounded-lg">Fator: {(product.retail_price / (cost || 1)).toFixed(1)}x</span>
+                        <span className="text-[9px] font-black text-rose-500 uppercase tracking-widest bg-rose-50 px-2 py-1 rounded-lg">Fator: {(retailPrice / (cost || 1)).toFixed(1)}x</span>
                       </div>
                       <div>
                         <span className="text-[9px] font-black text-[#8E8E93] uppercase tracking-widest block mb-1">Custo Produção</span>
@@ -269,8 +293,8 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                         <div className="flex flex-col gap-2 py-2">
                           <span className="text-[10px] font-black text-[#AEAEB2] uppercase tracking-widest">Tags de Busca</span>
                           <div className="flex flex-wrap gap-2 mt-1">
-                            {product.tags && product.tags.length > 0 ? (
-                              product.tags.map(tag => (
+                            {productTags.length > 0 ? (
+                              productTags.map((tag) => (
                                 <span key={tag} className="px-3 py-1.5 bg-[#F5F5F7] border border-[#E5E5EA] text-[9px] font-black text-[#1C1C1E] uppercase tracking-widest rounded-xl shadow-xs">
                                   {tag}
                                 </span>
@@ -343,25 +367,46 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[#F5F5F7]">
-                            {product.insumos && product.insumos.length > 0 ? (
-                              product.insumos.map((item, idx) => {
-                                const insumo = insumos.find(i => i.id === item.insumoId);
-                                const itemSubtotal = (insumo?.unitCost || 0) * item.quantity;
+                            {productInsumos.length > 0 ? (
+                              productInsumos.map((item, idx) => {
+                                const insumo = safeInsumos.find((i) => i?.id === item?.insumoId);
+                                const itemQty = asNumber(item?.quantity, 0);
+                                const itemSubtotal = calculateInsumoLineCost(item, insumo, safeInsumos);
+                                const unitCostVal = getEffectiveInsumoUnitCost(insumo, safeInsumos);
+                                const unitLabel = getUnitShortLabel(item?.unit || insumo?.unit);
+                                const isMfg = isManufacturedComponent(insumo);
+                                const prodMode = getComponentProductionMode(insumo);
                                 return (
                                   <tr key={idx} className="hover:bg-[#FAFAFA] transition-colors">
                                     <td className="px-8 py-4">
                                       <div className="flex flex-col">
-                                        <span className="text-xs font-black text-[#1C1C1E] uppercase tracking-tighter">{insumo?.name || "Insumo não encontrado"}</span>
-                                        <span className="text-[9px] font-bold text-[#AEAEB2] uppercase tracking-widest">{insumo?.category}</span>
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                          <span className="text-xs font-black text-[#1C1C1E] uppercase tracking-tighter">{insumo?.name || "Insumo não encontrado"}</span>
+                                          {insumo?.code && (
+                                            <span className="font-mono text-[9px] px-1.5 py-0.5 rounded bg-[#F5F5F7] text-[#64748B] border border-[#E5E5EA]">
+                                              {insumo.code}
+                                            </span>
+                                          )}
+                                          {isMfg && (
+                                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200/70">
+                                              {prodMode === "sob_encomenda" ? "Sob encomenda" : "Fabricado"}
+                                            </span>
+                                          )}
+                                        </div>
+                                        <span className="text-[9px] font-bold text-[#AEAEB2] uppercase tracking-widest">
+                                          {[insumo?.category, insumo?.subcategory].filter(Boolean).join(" › ")}
+                                        </span>
                                       </div>
                                     </td>
                                     <td className="px-8 py-4 text-center">
                                       <span className="text-[10px] font-black text-[#1C1C1E] bg-[#F5F5F7] px-3 py-1 rounded-lg border border-[#E5E5EA]">
-                                        {item.quantity} {insumo?.unit}
+                                        {itemQty} {unitLabel}
                                       </span>
                                     </td>
                                     <td className="px-8 py-4 text-right">
-                                      <span className="text-[11px] font-bold text-[#8E8E93] font-mono">{formatCurrency(insumo?.unitCost || 0)}</span>
+                                      <span className="text-[11px] font-bold text-[#8E8E93] font-mono">
+                                        {formatUnitCost(unitCostVal)}/{getUnitShortLabel(insumo?.unit || unitLabel)}
+                                      </span>
                                     </td>
                                     <td className="px-8 py-4 text-right">
                                       <span className="text-[11px] font-black text-[#1C1C1E] font-mono">{formatCurrency(itemSubtotal)}</span>
@@ -411,7 +456,7 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                         <div className="p-6 bg-emerald-50/50 rounded-2xl border border-emerald-100/50 space-y-2">
                            <div className="flex justify-between items-center">
                              <span className="text-[9px] font-black text-emerald-700 uppercase tracking-widest">Markup Atual</span>
-                             <span className="text-xs font-black text-emerald-700">{(product.retail_price / (cost || 1)).toFixed(2)}x</span>
+                             <span className="text-xs font-black text-emerald-700">{(retailPrice / (cost || 1)).toFixed(2)}x</span>
                            </div>
                            <div className="w-full bg-emerald-100 rounded-full h-1.5 mt-2">
                              <div className="bg-emerald-500 h-1.5 rounded-full" style={{ width: `${Math.min(margin, 100)}%` }} />
@@ -485,7 +530,7 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                         <tbody className="divide-y divide-[#F5F5F7]">
                           {productOrders.length > 0 ? (
                             productOrders.slice(0, 10).map((order) => {
-                              const item = order.items.find(i => (i.id === product.id) || (i.productId === product.id));
+                              const item = asArray<any>(order?.items).find((i) => i && (i.id === product?.id || i.productId === product?.id));
                               return (
                                 <tr key={order.id} className="hover:bg-[#FAFAFA] transition-colors group">
                                   <td className="px-8 py-4">
@@ -553,7 +598,8 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                      <div className="space-y-12">
                        {productLogs.length > 0 ? (
                          productLogs.map((log, idx) => {
-                           const logDate = log.timestamp?.toDate ? log.timestamp.toDate() : new Date(log.timestamp);
+                           const logDate = safeToDate(log?.timestamp) || new Date();
+                           const logChanges = asArray<any>(log?.details?.changes);
                            return (
                              <div key={idx} className="relative group">
                                <div className="absolute -left-10 top-0 w-4 h-4 rounded-full bg-white border-4 border-[#1C1C1E] z-10 group-hover:scale-125 transition-transform shadow-md" />
@@ -567,7 +613,7 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                                           log.action === 'Exclusão Lógica' ? 'bg-rose-50 text-rose-600 border border-rose-100' :
                                           'bg-indigo-50 text-indigo-600 border border-indigo-100'
                                         }`}>
-                                          {log.action}
+                                          {log.action || "Registro"}
                                         </span>
                                         <div className="w-1 h-1 rounded-full bg-[#E5E5EA]" />
                                         <span className="text-[10px] font-bold text-[#8E8E93] uppercase tracking-widest">
@@ -578,19 +624,19 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                                         <div className="w-8 h-8 rounded-xl bg-[#F5F5F7] flex items-center justify-center shadow-inner">
                                           <ArrowUpRight size={14} className="text-[#AEAEB2]" />
                                         </div>
-                                        <h4 className="text-base font-black text-[#1C1C1E] uppercase tracking-tighter">{log.resourceName}</h4>
+                                        <h4 className="text-base font-black text-[#1C1C1E] uppercase tracking-tighter">{log.resourceName || product.product_name}</h4>
                                       </div>
                                     </div>
 
                                     <div className="text-right">
                                       <span className="text-[9px] font-black text-[#AEAEB2] uppercase tracking-widest block mb-1">Responsável</span>
-                                      <span className="text-xs font-bold text-[#1C1C1E] uppercase">{log.user.name || log.user.email}</span>
+                                      <span className="text-xs font-bold text-[#1C1C1E] uppercase">{log.user?.name || log.user?.email || "Sistema"}</span>
                                     </div>
                                   </div>
 
-                                  {log.details?.changes && log.details.changes.length > 0 && (
+                                  {logChanges.length > 0 && (
                                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 pt-6 border-t border-[#F5F5F7]">
-                                      {log.details.changes.map((change: any, cidx: number) => (
+                                      {logChanges.map((change: any, cidx: number) => (
                                         <div key={cidx} className="p-4 bg-[#F5F5F7] rounded-2xl border border-[#E5E5EA]/50 shadow-inner">
                                           <span className="text-[8px] font-black text-[#AEAEB2] uppercase tracking-[0.2em] mb-1.5 block">{change.field}</span>
                                           <div className="flex items-center gap-2 text-[10px] font-bold overflow-hidden">
@@ -628,7 +674,7 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
 
         {/* Floating Footer Meta */}
         <div className="absolute bottom-6 left-10 text-[9px] font-black text-[#AEAEB2] uppercase tracking-[0.3em] flex items-center gap-4">
-           <span>ERP System - Protocol {product.id.substring(0, 8)}</span>
+           <span>ERP System - Protocol {asString(product?.id, "--------").substring(0, 8)}</span>
            <div className="w-1 h-1 rounded-full bg-[#E5E5EA]" />
            <span>Last Sync: {new Date().toLocaleTimeString()}</span>
         </div>

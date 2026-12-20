@@ -54,9 +54,8 @@ const STAGES: { id: DeliveryStage; label: string; color: string; icon: any }[] =
   { id: 'delivered', label: 'Entregue', color: 'emerald', icon: CheckCircle2 }
 ];
 
-export const DeliveriesTab: React.FC<DeliveriesTabProps> = ({ companyId, orders }) => {
+export const DeliveriesTab: React.FC<DeliveriesTabProps> = ({ orders }) => {
   const [searchTerm, setSearchTerm] = useState('');
-  const [filterAtelier, setFilterAtelier] = useState<string>(companyId || 'all');
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [showChecklist, setShowChecklist] = useState<string | null>(null);
   const [showRating, setShowRating] = useState<string | null>(null);
@@ -76,8 +75,6 @@ export const DeliveriesTab: React.FC<DeliveriesTabProps> = ({ companyId, orders 
 
   const filteredOrders = useMemo(() => {
     return orders.filter(order => {
-      if (filterAtelier !== 'all' && order.companyId !== filterAtelier) return false;
-      
       const relevantStatuses: Order['status'][] = ['ready', 'waiting_delivery_release', 'packaging', 'delivery', 'delivered', 'finalized'];
       if (!relevantStatuses.includes(order.status)) return false;
 
@@ -94,7 +91,7 @@ export const DeliveriesTab: React.FC<DeliveriesTabProps> = ({ companyId, orders 
       const dateB = b.updatedAt?.toDate?.() || new Date(b.updatedAt || 0);
       return dateB.getTime() - dateA.getTime();
     });
-  }, [orders, companyId, searchTerm]);
+  }, [orders, searchTerm]);
 
   const selectedOrder = useMemo(() => {
     return orders.find(o => o.id === selectedOrderId) || null;
@@ -183,7 +180,7 @@ export const DeliveriesTab: React.FC<DeliveriesTabProps> = ({ companyId, orders 
 
   const alerts = useMemo(() => {
     const now = new Date();
-    return orders.filter(o => filterAtelier === 'all' || o.companyId === filterAtelier).map(o => {
+    return orders.map(o => {
       const alertsList = [];
       const updatedAt = o.updatedAt?.toDate?.() || new Date(o.updatedAt || 0);
       const diffHours = (now.getTime() - updatedAt.getTime()) / (1000 * 60 * 60);
@@ -200,7 +197,7 @@ export const DeliveriesTab: React.FC<DeliveriesTabProps> = ({ companyId, orders 
       
       return { orderId: o.id, code: o.code, customerName: o.customerName, alerts: alertsList };
     }).filter(a => a.alerts.length > 0);
-  }, [orders, filterAtelier]);
+  }, [orders]);
 
   return (
     <div className="flex flex-col h-[calc(100vh-140px)] animate-in fade-in duration-500 overflow-hidden">
@@ -214,18 +211,6 @@ export const DeliveriesTab: React.FC<DeliveriesTabProps> = ({ companyId, orders 
         </div>
         
         <div className="flex items-center gap-4">
-           <select 
-             value={filterAtelier}
-             onChange={(e) => setFilterAtelier(e.target.value)}
-             className="bg-slate-100 border-none rounded-xl py-2 px-3 text-xs font-bold text-slate-700 outline-none cursor-pointer"
-           >
-             <option value="all">Madrinha: Todos (Consolidado)</option>
-             <option value="madrinha">Pallyra</option>
-             
-             
-             
-             <option value="madrinha">Madrinha</option>
-           </select>
            <div className="relative w-64">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
               <input 

@@ -63,8 +63,7 @@ const STATUS_FLOW: Record<string, string> = {
   'delivery': 'delivered'
 };
 
-export const OrderControlCenterTab: React.FC<OrderControlCenterTabProps> = React.memo(({ companyId, onOpenOrder, onViewProductionPlan }) => {
-  const [filterAtelier, setFilterAtelier] = useState<string>(companyId || 'all');
+export const OrderControlCenterTab: React.FC<OrderControlCenterTabProps> = React.memo(({ onOpenOrder, onViewProductionPlan }) => {
   const [orders, setOrders] = useState<(Order & { priorityInfo: PriorityResult })[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [loading, setLoading] = useState(true);
@@ -74,16 +73,10 @@ export const OrderControlCenterTab: React.FC<OrderControlCenterTabProps> = React
       setLoading(false);
       return;
     }
-    const q = (filterAtelier && filterAtelier !== 'all')
-      ? query(
-          collection(db, "orders"), 
-          where("companyId", "==", filterAtelier),
-          where("status", "not-in", ["delivered", "cancelled"])
-        )
-      : query(
-          collection(db, "orders"),
-          where("status", "not-in", ["delivered", "cancelled"])
-        );
+    const q = query(
+      collection(db, "orders"),
+      where("status", "not-in", ["delivered", "cancelled"])
+    );
     
     const unsub = onSnapshot(q, (snap) => {
       const ordersData = snap.docs.map(doc => {
@@ -101,7 +94,7 @@ export const OrderControlCenterTab: React.FC<OrderControlCenterTabProps> = React
     });
 
     return () => unsub();
-  }, [filterAtelier]);
+  }, []);
 
   const handleMoveStatus = async (order: Order) => {
     const nextStatus = STATUS_FLOW[order.status];

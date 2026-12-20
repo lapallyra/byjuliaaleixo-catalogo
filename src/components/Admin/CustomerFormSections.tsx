@@ -1,6 +1,7 @@
 import React from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { CustomerAddress, CustomerContact } from '../../types';
+import { asArray } from '../../utils/safeData';
 
 interface AddressesSectionProps {
   addresses: CustomerAddress[];
@@ -8,8 +9,10 @@ interface AddressesSectionProps {
 }
 
 export const AddressesSection: React.FC<AddressesSectionProps> = ({ addresses, onChange }) => {
+  const safeAddresses = asArray<CustomerAddress>(addresses).filter(Boolean);
+
   const addAddress = () => {
-    onChange([...addresses, {
+    onChange([...safeAddresses, {
       id: Math.random().toString(),
       alias: 'Novo Endereço',
       zipCode: '',
@@ -18,12 +21,12 @@ export const AddressesSection: React.FC<AddressesSectionProps> = ({ addresses, o
       neighborhood: '',
       city: '',
       state: '',
-      isMain: addresses.length === 0
+      isMain: safeAddresses.length === 0
     }]);
   };
 
   const removeAddress = (id: string) => {
-    onChange(addresses.filter(a => a.id !== id));
+    onChange(safeAddresses.filter(a => a.id !== id));
   };
 
   return (
@@ -32,9 +35,9 @@ export const AddressesSection: React.FC<AddressesSectionProps> = ({ addresses, o
         Endereços
         <button type="button" onClick={addAddress} className="text-[#1C1C1E]"><Plus size={14} /></button>
       </h5>
-      {addresses.map((addr, idx) => (
-        <div key={addr.id} className="bg-[#FAF9F6] p-3 rounded-xl border border-[#E5E5EA] text-xs flex justify-between items-center">
-          <span>{addr.alias} - {addr.street}, {addr.number}</span>
+      {safeAddresses.map((addr, idx) => (
+        <div key={addr.id || idx} className="bg-[#FAF9F6] p-3 rounded-xl border border-[#E5E5EA] text-xs flex justify-between items-center">
+          <span>{addr.alias || 'Endereço'} - {addr.street}, {addr.number}</span>
           <button type="button" onClick={() => removeAddress(addr.id)} className="text-rose-500"><Trash2 size={14} /></button>
         </div>
       ))}
@@ -48,18 +51,20 @@ interface ContactsSectionProps {
 }
 
 export const ContactsSection: React.FC<ContactsSectionProps> = ({ contacts, onChange }) => {
+  const safeContacts = asArray<CustomerContact>(contacts).filter(Boolean);
+
   const addContact = () => {
-    onChange([...contacts, {
+    onChange([...safeContacts, {
       id: Math.random().toString(),
       name: '',
       phone: '',
       type: 'Outro',
-      isMain: contacts.length === 0
+      isMain: safeContacts.length === 0
     }]);
   };
 
   const removeContact = (id: string) => {
-    onChange(contacts.filter(c => c.id !== id));
+    onChange(safeContacts.filter(c => c.id !== id));
   };
 
   return (
@@ -68,8 +73,8 @@ export const ContactsSection: React.FC<ContactsSectionProps> = ({ contacts, onCh
         Contatos
         <button type="button" onClick={addContact} className="text-[#1C1C1E]"><Plus size={14} /></button>
       </h5>
-      {contacts.map((c, idx) => (
-        <div key={c.id} className="bg-[#FAF9F6] p-3 rounded-xl border border-[#E5E5EA] text-xs flex justify-between items-center">
+      {safeContacts.map((c, idx) => (
+        <div key={c.id || idx} className="bg-[#FAF9F6] p-3 rounded-xl border border-[#E5E5EA] text-xs flex justify-between items-center">
           <span>{c.name || 'Contato'} - {c.phone}</span>
           <button type="button" onClick={() => removeContact(c.id)} className="text-rose-500"><Trash2 size={14} /></button>
         </div>

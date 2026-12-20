@@ -6,10 +6,15 @@ import { ImageUpload } from "./ImageUpload";
 import { uploadImage, compressImage } from "../../services/firebaseStorageService";
 import { motion, AnimatePresence } from "motion/react";
 import { formatCurrency } from "../../lib/currencyUtils";
-import { matchesAtelierScope } from "../../services/atelierScopePolicy";
+import { OFFICIAL_COMPANY_ID, preserveOrDefaultCompanyId } from "../../config/company";
 
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
-import { AdminFormPageShell } from "./AdminFormPageShell";
+import {
+  AdminFormPageShell,
+  AdminFormSection,
+  AdminFormActions,
+  focusFirstFormError,
+} from "./AdminFormPageShell";
 import { appConfirm, appToast } from "../AppDialogProvider";
 
 interface KitsTabProps {
@@ -18,13 +23,11 @@ interface KitsTabProps {
   companyId?: CompanyId;
 }
 
-export const KitsTab: React.FC<KitsTabProps> = ({ products, insumos, companyId }) => {
+export const KitsTab: React.FC<KitsTabProps> = ({ products, insumos }) => {
   const orchestrator = useAdminOrchestrator();
-  const [filterAtelier, setFilterAtelier] = useState<string>("all");
   const [addons, setAddons] = useState<CheckoutAddon[]>([]);
-  const [selectedAtelierForKit, setSelectedAtelierForKit] = useState<CompanyId>("madrinha");
-  const kits = products.filter(p => (filterAtelier === 'all' || matchesAtelierScope(p, filterAtelier as any, 'kits')) && p.isKit);
-  const normalProducts = products.filter(p => !p.isKit && (filterAtelier === 'all' || matchesAtelierScope(p, filterAtelier as any, 'produtos')));
+  const kits = products.filter(p => p.isKit);
+  const normalProducts = products.filter(p => !p.isKit);
   const companyInsumos = insumos;
 
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -49,27 +52,29 @@ export const KitsTab: React.FC<KitsTabProps> = ({ products, insumos, companyId }
   const [addingItem, setAddingItem] = useState(false);
 
   useEffect(() => {
-    // fetch addons
-    getAddons(selectedAtelierForKit).then(setAddons);
-  }, [selectedAtelierForKit]);
+    getAddons(OFFICIAL_COMPANY_ID).then(setAddons);
+  }, []);
 
   const handleSave = async () => {
-    if (!formData.product_name || formData.product_name.length < 3) return orchestrator.dispatchEvent({
-      type: 'FEEDBACK',
-      message: 'Nome do kit muito curto',
-      priority: 'HIGH',
-      customerName: '',
-      productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
-      data: { success: true, title: 'Sucesso' }
-    });
+    if (!formData.product_name || formData.product_name.trim().length < 3) {
+      focusFirstFormError(document.getElementById("kit-form-root"), "#kit-name-input");
+      return orchestrator.dispatchEvent({
+        type: 'FEEDBACK',
+        message: 'Nome do kit muito curto (mínimo 3 caracteres).',
+        priority: 'HIGH',
+        customerName: '',
+        productName: '',
+        companyId: OFFICIAL_COMPANY_ID,
+        data: { success: false, title: 'Aviso' }
+      });
+    }
     if (!formData.image) return orchestrator.dispatchEvent({
       type: 'FEEDBACK',
       message: 'É obrigatório adicionar uma foto ao kit',
       priority: 'HIGH',
       customerName: '',
       productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
+      companyId: OFFICIAL_COMPANY_ID,
       data: { success: false, title: 'Aviso' }
     });
     if (!formData.kitItems || formData.kitItems.length === 0) return orchestrator.dispatchEvent({
@@ -78,7 +83,7 @@ export const KitsTab: React.FC<KitsTabProps> = ({ products, insumos, companyId }
       priority: 'HIGH',
       customerName: '',
       productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
+      companyId: OFFICIAL_COMPANY_ID,
       data: { success: true, title: 'Sucesso' }
     });
 
@@ -105,7 +110,9 @@ export const KitsTab: React.FC<KitsTabProps> = ({ products, insumos, companyId }
       const discount = (totalRawValue * (formData.kitDiscountPercentage || 0)) / 100;
       const finalPrice = totalRawValue - discount;
 
-      const targetCompany = selectedAtelierForKit || (formData.companyId as CompanyId) || (formData as any)?.company || 'madrinha';
+      const targetCompany = isEditing
+        ? preserveOrDefaultCompanyId(formData.companyId || (formData as any)?.company)
+        : OFFICIAL_COMPANY_ID;
 
       const kitData = {
         ...formData,
@@ -134,7 +141,7 @@ export const KitsTab: React.FC<KitsTabProps> = ({ products, insumos, companyId }
       priority: 'HIGH',
       customerName: '',
       productName: '',
-      companyId: selectedAtelierForKit as any,
+      companyId: OFFICIAL_COMPANY_ID,
       data: { success: false, title: 'Erro' }
     });
     } finally {
@@ -144,12 +151,10 @@ export const KitsTab: React.FC<KitsTabProps> = ({ products, insumos, companyId }
 
   const handleEdit = (kit: Product) => {
     setFormData({ ...kit });
-    setSelectedAtelierForKit((kit.companyId as CompanyId) || (kit.company as CompanyId) || 'madrinha');
     setIsModalOpen(true);
   };
 
   const openNew = () => {
-    setSelectedAtelierForKit('madrinha');
     setFormData({
       product_name: "",
       description: "",
@@ -210,250 +215,350 @@ export const KitsTab: React.FC<KitsTabProps> = ({ products, insumos, companyId }
 
   // Render Lists
   let listRender = [];
-  if (itemTypeToAdd === 'product') listRender = normalProducts.filter(p => p.product_name.toLowerCase().includes(searchTerm.toLowerCase()));
-  if (itemTypeToAdd === 'insumo') listRender = companyInsumos.filter(i => i.name.toLowerCase().includes(searchTerm.toLowerCase()));
-  if (itemTypeToAdd === 'addon') listRender = addons.filter(a => a.name.toLowerCase().includes(searchTerm.toLowerCase()));
+  if (itemTypeToAdd === 'product') listRender = normalProducts.filter(p => String(p?.product_name || "").toLowerCase().includes(searchTerm.toLowerCase()));
+  if (itemTypeToAdd === 'insumo') listRender = companyInsumos.filter(i => String(i?.name || "").toLowerCase().includes(searchTerm.toLowerCase()));
+  if (itemTypeToAdd === 'addon') listRender = addons.filter(a => String(a?.name || "").toLowerCase().includes(searchTerm.toLowerCase()));
 
   if (isModalOpen) {
     return (
       <AdminFormPageShell
-        title={formData.id ? "Editar Kit" : "Criar Novo Kit"}
-        subtitle="Configure os itens e o desconto"
-        breadcrumb={formData.id ? "Kits / Editar Kit" : "Kits / Novo Kit"}
+        title={formData.id ? "Editar kit" : "Novo kit"}
         onBack={() => setIsModalOpen(false)}
-        icon={<Layers size={18} />}
+        icon={<Layers size={18} strokeWidth={1.75} />}
       >
-        <div className="bg-white rounded-2xl border border-[#E5E5EA] shadow-sm overflow-hidden flex flex-col">
-          <div className="p-4 sm:p-6 md:p-8 grid grid-cols-1 lg:grid-cols-2 gap-8">
-            {/* Left Column - Essentials */}
-            <div className="space-y-6">
-              <div className="space-y-4">
-                <div className="space-y-2">
-                  <label className="text-[10px] font-medium uppercase text-slate-400 tracking-widest ml-1">Empresa</label>
-                  <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-[#0F2C59] flex items-center justify-between">
-                    <span>Madrinha dos Personalizados</span>
-                    <span className="text-[8px] bg-[#0F2C59] text-[#D4AF37] px-2 py-0.5 rounded font-black uppercase">Única</span>
-                  </div>
-                </div>
+        <div id="kit-form-root" className="w-full flex flex-col">
+          {/* 1. Identificação do Kit */}
+          <AdminFormSection
+            title="Identificação do kit"
+            icon={<Layers size={16} strokeWidth={1.75} />}
+            tint="rose"
+          >
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+              <div className="lg:col-span-4">
+                <label className="admin-form-label">Foto principal</label>
+                <ImageUpload
+                  path={`kits/${OFFICIAL_COMPANY_ID}`}
+                  currentUrl={formData.image || ""}
+                  onUploadComplete={(url) => setFormData({ ...formData, image: url })}
+                  onRemove={() => setFormData({ ...formData, image: "" })}
+                />
+              </div>
 
-                <div className="space-y-2">
-                  <label className="text-[10px] font-medium uppercase text-slate-400 tracking-widest ml-1">Tipo de Kit</label>
-                  <div className="p-3 bg-slate-100 rounded-xl text-xs font-bold text-slate-800 flex items-center gap-2">
-                    <CheckCircle2 size={16} className="text-emerald-600" />
-                    Kit Pronto (Seleção de Produtos)
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-[10px] font-medium uppercase text-slate-400 tracking-widest ml-1">Foto Principal</label>
-                  <ImageUpload
-                    path={`kits/${selectedAtelierForKit}`}
-                    currentUrl={formData.image || ""}
-                    onUploadComplete={(url) => setFormData({ ...formData, image: url })}
-                    onRemove={() => setFormData({ ...formData, image: "" })}
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-[10px] font-medium uppercase text-slate-400 tracking-widest ml-1">Nome do Kit</label>
+              <div className="lg:col-span-8 space-y-3.5">
+                <div>
+                  <label htmlFor="kit-name-input" className="admin-form-label">
+                    Nome do kit <span className="text-rose-500">*</span>
+                  </label>
                   <input
+                    id="kit-name-input"
                     type="text"
+                    required
                     value={formData.product_name}
-                    onChange={(e) => setFormData({ ...formData, product_name: e.target.value })}
-                    className="w-full bg-[#F5F5F7] border border-[#E5E5EA] rounded-2xl px-6 py-4 text-sm font-bold focus:border-[#1C1C1E] outline-none transition-all"
+                    onChange={(e) =>
+                      setFormData({ ...formData, product_name: e.target.value })
+                    }
+                    className="admin-form-input"
                     placeholder="Ex: Kit Maternidade Luxo"
                   />
                 </div>
-                <div className="space-y-2">
-                  <label className="text-[10px] font-medium uppercase text-slate-400 tracking-widest ml-1">Descrição</label>
+
+                <div>
+                  <label htmlFor="kit-desc-input" className="admin-form-label">
+                    Descrição
+                  </label>
                   <textarea
+                    id="kit-desc-input"
                     rows={3}
                     value={formData.description}
-                    onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                    className="w-full bg-[#F5F5F7] border border-[#E5E5EA] rounded-2xl px-6 py-4 text-sm font-medium focus:border-[#1C1C1E] outline-none transition-all resize-none"
-                    placeholder="Detalhes completos..."
+                    onChange={(e) =>
+                      setFormData({ ...formData, description: e.target.value })
+                    }
+                    className="admin-form-textarea"
+                    placeholder="Detalhes completos do kit..."
                   />
                 </div>
 
-                <div className="flex gap-4 items-center pl-1">
-                  <label
-                    onClick={() => setFormData({ ...formData, isVisible: !formData.isVisible })}
-                    className="flex items-center gap-3 cursor-pointer"
+                <div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFormData({ ...formData, isVisible: !formData.isVisible })
+                    }
+                    className="h-[42px] px-3.5 rounded-[12px] border border-slate-200/85 bg-white inline-flex items-center gap-3 cursor-pointer hover:border-pink-200 transition-colors"
                   >
-                    <div className={`w-10 h-6 rounded-full p-1 transition-colors ${formData.isVisible ? 'bg-[#1C1C1E]' : 'bg-slate-300'}`}>
-                      <div className={`w-4 h-4 rounded-full bg-white transition-transform ${formData.isVisible ? 'translate-x-4' : 'translate-x-0'}`} />
-                    </div>
-                    <span className="text-[10px] font-medium text-slate-600 tracking-normal">Kit Visível e Ativo no Catálogo</span>
-                  </label>
+                    <span
+                      className={`w-10 h-5 rounded-full relative transition-colors ${
+                        formData.isVisible ? "bg-emerald-500" : "bg-slate-300"
+                      }`}
+                    >
+                      <span
+                        className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow-xs transition-all ${
+                          formData.isVisible ? "left-5" : "left-0.5"
+                        }`}
+                      />
+                    </span>
+                    <span className="text-[13px] font-medium text-[#1E293B]">
+                      Kit visível e ativo no catálogo
+                    </span>
+                  </button>
                 </div>
               </div>
             </div>
+          </AdminFormSection>
 
-            {/* Right Column - Items and Price Logic */}
-            <div className="space-y-6">
-              <div className="bg-[#F5F5F7] p-4 sm:p-6 border border-[#E5E5EA] rounded-2xl">
-                <div className="flex justify-between items-center mb-4">
-                  <h4 className="text-xs font-medium text-slate-800 tracking-normal">Itens do Kit</h4>
-                  <button type="button" onClick={() => setAddingItem(!addingItem)} className="text-[10px] font-medium tracking-normal text-[#1C1C1E] hover:text-[#B48E4D] px-3 py-1 bg-white rounded-lg border border-[#E5E5EA] shadow-sm">
-                    + Outros Itens
-                  </button>
-                </div>
+          {/* 2. Composição e Itens do Kit */}
+          <AdminFormSection
+            title={`Itens do kit (${formData.kitItems?.length || 0})`}
+            icon={<PackagePlus size={16} strokeWidth={1.75} />}
+            tint="lilac"
+            rightSlot={
+              <button
+                type="button"
+                onClick={() => setAddingItem(!addingItem)}
+                className="admin-btn-secondary h-[36px] px-3.5 rounded-[10px] text-[13px] font-medium text-[#1E293B] cursor-pointer"
+              >
+                {addingItem ? "Ocultar busca avançada" : "+ Insumos / Adicionais"}
+              </button>
+            }
+          >
+            <div className="space-y-4">
+              <div>
+                <label htmlFor="kit-select-product" className="admin-form-label">
+                  Adicionar produto existente ao kit
+                </label>
+                <select
+                  id="kit-select-product"
+                  className="admin-form-select"
+                  onChange={(e) => {
+                    const selectedId = e.target.value;
+                    if (selectedId) {
+                      addItemToKit("product", selectedId);
+                      e.target.value = "";
+                    }
+                  }}
+                >
+                  <option value="">+ Selecione um produto da lista...</option>
+                  {normalProducts.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.product_name} — {formatCurrency(p.current_price || p.retail_price || 0)}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-                <div className="mb-4 space-y-2 bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-                  <label className="text-[10px] font-bold text-slate-700 uppercase tracking-wider block">
-                    Selecione um Produto Existente para Compor o Kit
-                  </label>
-                  <div className="flex gap-2">
-                    <select
-                      className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 outline-none"
-                      onChange={(e) => {
-                        const selectedId = e.target.value;
-                        if (selectedId) {
-                          addItemToKit('product', selectedId);
-                          e.target.value = "";
-                        }
-                      }}
-                    >
-                      <option value="">Selecione um produto da lista...</option>
-                      {normalProducts.map(p => (
-                        <option key={p.id} value={p.id}>
-                          {p.product_name} - {formatCurrency(p.current_price || p.retail_price || 0)}
-                        </option>
-                      ))}
-                    </select>
+              {addingItem && (
+                <div className="p-4 rounded-[12px] border border-slate-200/85 bg-slate-50/50 space-y-3">
+                  <div className="grid grid-cols-3 gap-2">
+                    {(["product", "insumo", "addon"] as const).map((typeKey) => (
+                      <button
+                        key={typeKey}
+                        type="button"
+                        onClick={() => setItemTypeToAdd(typeKey)}
+                        className={`h-[36px] rounded-[10px] text-[13px] font-medium border cursor-pointer transition-colors ${
+                          itemTypeToAdd === typeKey
+                            ? "admin-wizard-option-active"
+                            : "bg-white border-slate-200/80 text-[#64748B]"
+                        }`}
+                      >
+                        {typeKey === "product"
+                          ? "Produto"
+                          : typeKey === "insumo"
+                          ? "Insumo"
+                          : "Adicional"}
+                      </button>
+                    ))}
                   </div>
-                </div>
-
-                {addingItem && (
-                  <div className="mb-6 bg-white p-4 rounded-xl border border-dashed border-[#1C1C1E]">
-                    <div className="flex bg-slate-100 rounded-lg p-1 mb-4">
-                      <button type="button" onClick={() => setItemTypeToAdd('product')} className={`flex-1 text-[9px] font-medium tracking-normal py-2 rounded-md ${itemTypeToAdd === 'product' ? 'bg-white shadow-sm' : 'text-slate-500'}`}>Produto</button>
-                      <button type="button" onClick={() => setItemTypeToAdd('insumo')} className={`flex-1 text-[9px] font-medium tracking-normal py-2 rounded-md ${itemTypeToAdd === 'insumo' ? 'bg-white shadow-sm' : 'text-slate-500'}`}>Insumo</button>
-                      <button type="button" onClick={() => setItemTypeToAdd('addon')} className={`flex-1 text-[9px] font-medium tracking-normal py-2 rounded-md ${itemTypeToAdd === 'addon' ? 'bg-white shadow-sm' : 'text-slate-500'}`}>Adicional</button>
-                    </div>
-                    <div className="relative mb-3">
-                      <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                      <input type="text" placeholder="Pesquisar..." value={searchTerm} onChange={e => setSearchTerm(e.target.value)} className="w-full bg-slate-50 text-xs py-2 pl-9 pr-3 outline-none rounded-lg border border-slate-200" />
-                    </div>
-                    <div className="max-h-40 overflow-y-auto space-y-1 custom-scrollbar pr-1">
-                      {listRender.slice(0, 20).map((l: any) => (
-                        <div key={l.id} className="flex justify-between items-center bg-slate-50 px-3 py-2 rounded-lg border border-slate-100">
-                          <div className="truncate pr-2">
-                            <p className="text-[10px] font-bold text-slate-800 truncate">{l.product_name || l.name}</p>
-                            <p className="text-[9px] font-medium text-[#1C1C1E]">{formatCurrency(l.current_price || l.unitValue || l.price || 0)}</p>
-                          </div>
-                          <button type="button" onClick={() => addItemToKit(itemTypeToAdd, l.id)} className="w-6 h-6 rounded bg-[#1C1C1E] text-white flex items-center justify-center hover:bg-[#B48E4D] shrink-0">
-                            <Plus size={12} />
-                          </button>
+                  <div className="relative">
+                    <Search
+                      size={15}
+                      className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#94A3B8]"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Pesquisar item..."
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                      className="admin-form-input !pl-10"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                    {listRender.slice(0, 18).map((l: any) => (
+                      <div
+                        key={l.id}
+                        className="flex justify-between items-center bg-white px-3 py-2.5 rounded-[10px] border border-slate-200/80 gap-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-[13px] font-medium text-[#1E293B] truncate">
+                            {l.product_name || l.name}
+                          </p>
+                          <p className="text-[12px] text-[#64748B] tabular-nums">
+                            {formatCurrency(l.current_price || l.unitValue || l.price || 0)}
+                          </p>
                         </div>
-                      ))}
-                    </div>
+                        <button
+                          type="button"
+                          onClick={() => addItemToKit(itemTypeToAdd, l.id)}
+                          className="w-8 h-8 rounded-[8px] admin-btn-secondary flex items-center justify-center text-[#DB2777] shrink-0 cursor-pointer"
+                        >
+                          <Plus size={14} />
+                        </button>
+                      </div>
+                    ))}
                   </div>
-                )}
+                </div>
+              )}
 
-                <div className="space-y-2">
-                  {formData.kitItems?.map((item, idx) => {
-                    let name = "Desconhecido"; let price = 0;
-                    if (item.type === 'product') { const p = normalProducts.find(x => x.id === item.id); name = p?.product_name || 'Produto Excluído'; price = p?.current_price || 0; }
-                    if (item.type === 'insumo') { const p = companyInsumos.find(x => x.id === item.id); name = p?.name || 'Insumo Excluído'; price = p?.unitValue || 0; }
-                    if (item.type === 'addon') { const p = addons.find(x => x.id === item.id); name = p?.name || 'Adicional Excluído'; price = p?.price || 0; }
+              {formData.kitItems && formData.kitItems.length > 0 ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  {formData.kitItems.map((item, idx) => {
+                    let name = "Desconhecido";
+                    let price = 0;
+                    if (item.type === "product") {
+                      const p = normalProducts.find((x) => x.id === item.id);
+                      name = p?.product_name || "Produto excluído";
+                      price = p?.current_price || 0;
+                    }
+                    if (item.type === "insumo") {
+                      const p = companyInsumos.find((x) => x.id === item.id);
+                      name = p?.name || "Insumo excluído";
+                      price = p?.unitValue || 0;
+                    }
+                    if (item.type === "addon") {
+                      const p = addons.find((x) => x.id === item.id);
+                      name = p?.name || "Adicional excluído";
+                      price = p?.price || 0;
+                    }
 
                     return (
-                      <div key={`${item.id}-${idx}`} className="flex items-center gap-3 bg-white p-3 rounded-xl border border-slate-100">
-                        <div className="flex-1 min-w-0">
-                          <p className="text-[10px] font-bold text-slate-800 truncate">{name}</p>
-                          <div className="flex items-center gap-2">
-                            <p className="text-[9px] font-medium uppercase text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded">{item.type}</p>
-                            <p className="text-[9px] font-medium text-[#1C1C1E]">{formatCurrency(price)} x {item.quantity}</p>
-                          </div>
+                      <div
+                        key={`${item.id}-${idx}`}
+                        className="flex items-center justify-between gap-3 bg-white p-3 rounded-[12px] border border-slate-200/80"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-[14px] font-medium text-[#1E293B] truncate">
+                            {name}
+                          </p>
+                          <p className="text-[12px] text-[#64748B] tabular-nums">
+                            {item.type} · {formatCurrency(price)} × {item.quantity}
+                          </p>
                         </div>
-                        <div className="flex items-center gap-2 bg-slate-50 rounded-lg p-1 border border-slate-200">
-                          <button type="button" onClick={() => updateItemQty(item.type, item.id, item.quantity - 1)} className="w-5 h-5 flex items-center justify-center text-slate-500 hover:text-slate-900">-</button>
-                          <span className="text-[10px] font-medium w-3 text-center">{item.quantity}</span>
-                          <button type="button" onClick={() => updateItemQty(item.type, item.id, item.quantity + 1)} className="w-5 h-5 flex items-center justify-center text-slate-500 hover:text-slate-900">+</button>
+                        <div className="flex items-center gap-2 bg-slate-50 rounded-[10px] p-1 border border-slate-200/80 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateItemQty(item.type, item.id, item.quantity - 1)
+                            }
+                            className="w-7 h-7 flex items-center justify-center text-[#64748B] hover:text-[#1E293B] cursor-pointer"
+                          >
+                            -
+                          </button>
+                          <span className="text-[13px] font-semibold w-5 text-center tabular-nums">
+                            {item.quantity}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateItemQty(item.type, item.id, item.quantity + 1)
+                            }
+                            className="w-7 h-7 flex items-center justify-center text-[#64748B] hover:text-[#1E293B] cursor-pointer"
+                          >
+                            +
+                          </button>
                         </div>
                       </div>
                     );
                   })}
-                  {formData.kitItems?.length === 0 && (
-                    <div className="text-center py-6 border border-dashed border-slate-200 rounded-xl bg-white">
-                      <p className="text-[10px] font-medium text-slate-400 tracking-normal">Lista de Itens Vazia</p>
-                    </div>
-                  )}
+                </div>
+              ) : (
+                <div className="text-center py-6 border border-dashed border-slate-200/90 rounded-[12px] bg-slate-50/40 text-[13px] text-[#64748B]">
+                  Nenhum item adicionado ao kit.
+                </div>
+              )}
+            </div>
+          </AdminFormSection>
+
+          {/* 3. Precificação Automática */}
+          <AdminFormSection
+            title="Precificação automática"
+            icon={<CheckCircle2 size={16} strokeWidth={1.75} />}
+            tint="sky"
+          >
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3.5 items-end">
+              <div>
+                <label htmlFor="kit-discount" className="admin-form-label">
+                  Desconto concedido (%)
+                </label>
+                <input
+                  id="kit-discount"
+                  type="number"
+                  min="0"
+                  max="100"
+                  value={formData.kitDiscountPercentage}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      kitDiscountPercentage: Number(e.target.value),
+                    })
+                  }
+                  className="admin-form-input tabular-nums"
+                />
+              </div>
+
+              <div>
+                <span className="admin-form-label">Custo total (itens)</span>
+                <div className="h-[42px] px-3.5 rounded-[12px] border border-slate-200/80 bg-slate-50/70 flex items-center text-[15px] font-semibold text-[#1E293B] tabular-nums">
+                  {formatCurrency(currentRawTotal)}
                 </div>
               </div>
 
-              <div className="bg-slate-900 p-6 rounded-2xl text-white shadow-xl">
-                <h4 className="text-[9px] font-medium text-slate-400 tracking-normal mb-4 flex items-center gap-2">
-                  <CheckCircle2 size={12} className="text-emerald-400" /> Precificação Automática
-                </h4>
-
-                <div className="flex justify-between items-center mb-3">
-                  <span className="text-[10px] uppercase font-bold tracking-widest">Custo Total (Componentes)</span>
-                  <span className="font-mono text-sm">{formatCurrency(currentRawTotal)}</span>
+              <div>
+                <span className="admin-form-label">Lucro / Margem</span>
+                <div className="h-[42px] px-3.5 rounded-[12px] border border-slate-200/80 bg-slate-50/70 flex items-center justify-between text-[14px] font-semibold tabular-nums">
+                  <span
+                    className={
+                      currentFinalTotal - currentRawTotal >= 0
+                        ? "text-emerald-600"
+                        : "text-rose-600"
+                    }
+                  >
+                    {formatCurrency(currentFinalTotal - currentRawTotal)}
+                  </span>
+                  <span className="text-[12px] text-[#64748B]">
+                    {currentFinalTotal > 0
+                      ? (
+                          ((currentFinalTotal - currentRawTotal) / currentFinalTotal) *
+                          100
+                        ).toFixed(1)
+                      : "0.0"}
+                    %
+                  </span>
                 </div>
+              </div>
 
-                <div className="flex items-center justify-between mb-4 pb-4 border-b border-white/10">
-                  <span className="text-[10px] uppercase font-bold tracking-widest text-white/80">Desconto Concedido (%)</span>
-                  <div className="w-24">
-                    <input
-                      type="number"
-                      min="0" max="100"
-                      value={formData.kitDiscountPercentage}
-                      onChange={e => setFormData({ ...formData, kitDiscountPercentage: Number(e.target.value) })}
-                      className="w-full bg-white/10 border border-white/20 rounded-lg text-right px-3 py-2 text-sm outline-none focus:border-white"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-2 mb-4 pt-2 border-b border-white/10 pb-4">
-                  <div className="flex justify-between text-[10px]">
-                    <span className="text-slate-400">Lucro Bruto</span>
-                    <span className={currentFinalTotal - currentRawTotal >= 0 ? "text-emerald-400" : "text-rose-400"}>
-                      {formatCurrency(currentFinalTotal - currentRawTotal)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between text-[10px]">
-                    <span className="text-slate-400">Margem</span>
-                    <span className={currentFinalTotal - currentRawTotal >= 0 ? "text-emerald-400" : "text-rose-400"}>
-                      {currentFinalTotal > 0 ? ((currentFinalTotal - currentRawTotal) / currentFinalTotal * 100).toFixed(1) : "0.0"}%
-                    </span>
-                  </div>
-                </div>
-
-                {currentFinalTotal < currentRawTotal && (
-                  <div className="bg-rose-900/40 text-rose-200 text-[9px] font-bold p-3 rounded-lg border border-rose-500/30 mb-4 text-center">
-                    ⚠️ PREÇO ABAIXO DO CUSTO: O Kit gerará prejuízo.
-                  </div>
-                )}
-
-                <div className="flex justify-between items-center pt-2">
-                  <div className="space-y-1">
-                    <p className="text-[9px] uppercase font-medium tracking-widest text-slate-300">Preço Sugerido / Venda</p>
-                  </div>
-                  <span className="text-3xl font-medium tracking-tighter text-white">{formatCurrency(currentFinalTotal)}</span>
+              <div>
+                <span className="admin-form-label">Preço sugerido / venda</span>
+                <div className="h-[42px] px-3.5 rounded-[12px] border border-pink-200/80 bg-pink-50/50 flex items-center text-[16px] font-semibold text-[#1E293B] tabular-nums">
+                  {formatCurrency(currentFinalTotal)}
                 </div>
               </div>
             </div>
-          </div>
 
-          <div className="p-4 sm:p-6 md:p-8 border-t border-[#E5E5EA] bg-slate-50/50 flex flex-wrap justify-end gap-4 shrink-0">
-            <button
-              type="button"
-              onClick={() => setIsModalOpen(false)}
-              className="px-6 py-4 text-[10px] font-medium tracking-normal text-slate-500 hover:text-slate-900 transition-colors"
-            >
-              Cancelar
-            </button>
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={saving}
-              className="bg-[#0F2C59] text-white px-10 py-4 rounded-2xl text-[10px] font-medium tracking-normal shadow-xl hover:bg-[#091d3d] active:scale-95 transition-all disabled:opacity-50"
-            >
-              {saving ? "Salvando..." : "Salvar Kit"}
-            </button>
-          </div>
+            {currentFinalTotal < currentRawTotal && (
+              <div className="mt-3 px-3.5 py-2.5 rounded-[12px] bg-rose-50 border border-rose-200/80 text-[13px] font-medium text-rose-700">
+                Atenção: preço abaixo da soma dos componentes — o kit gerará prejuízo.
+              </div>
+            )}
+          </AdminFormSection>
+
+          <AdminFormActions
+            onCancel={() => setIsModalOpen(false)}
+            cancelLabel="Cancelar"
+            submitLabel="Salvar kit"
+            savingLabel="Salvando..."
+            isSaving={saving}
+            submitType="button"
+            onSubmitClick={handleSave}
+          />
         </div>
       </AdminFormPageShell>
     );

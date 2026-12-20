@@ -58,10 +58,8 @@ type TimePeriod = 'today' | '7d' | '30d' | 'thisMonth' | 'lastMonth';
 export const OperationalEfficiencyTab: React.FC<OperationalEfficiencyTabProps> = ({
   orders = [],
   products = [],
-  companyId,
   onViewAllOrders
 }) => {
-  const [filterAtelier, setFilterAtelier] = useState<string>(companyId || 'all');
   const [period, setPeriod] = useState<TimePeriod>('30d');
   const [searchTerm, setSearchTerm] = useState("");
 
@@ -93,14 +91,11 @@ export const OperationalEfficiencyTab: React.FC<OperationalEfficiencyTabProps> =
     }
 
     return orders.filter(o => {
-      if (filterAtelier && filterAtelier !== 'all' && o.companyId !== filterAtelier) {
-        return false;
-      }
       const orderDate = o.createdAt?.toDate ? o.createdAt.toDate() : (o.createdAt ? new Date(o.createdAt) : null);
       if (!orderDate) return false;
       return isWithinInterval(orderDate, { start, end }) && o.status !== 'cancelled';
     });
-  }, [orders, period, filterAtelier]);
+  }, [orders, period]);
 
   // Efficiency Calculations
   const stats = useMemo(() => {

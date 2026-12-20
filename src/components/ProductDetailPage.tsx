@@ -235,8 +235,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         <div className="w-full flex-1 min-w-0 flex flex-col py-1">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[10px] font-sans font-bold uppercase tracking-[0.3em] text-neutral-400">
-                {product.category}
+              <span className="text-[10px] font-sans font-bold uppercase tracking-[0.22em] text-[#A88334]">
+                {[product.category, product.subcategory, product.productType].filter(Boolean).join(" › ")}
               </span>
               {(isExclusive || product.isExclusive) && (
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-widest bg-gradient-to-r from-amber-500 to-amber-600 text-white shadow-xs">

@@ -2,6 +2,13 @@ import type { Request, Response } from "express";
 import { dbAdmin } from "../config/firebaseAdmin.js";
 import { FieldValue } from "firebase-admin/firestore";
 import type { Insumo, ComponenteMovement } from "../../types.js";
+import {
+  expandStockRequirementsForItem,
+  formatSkuCode,
+  getInsumoSkuPrefix,
+  parseMaxSkuSequence,
+  wouldCreateCircularComposition,
+} from "../../utils/insumoPricing.js";
 
 // Helper to notify low stock via Telegram (replicates sendTelegramNotification)
 const notifyLowStock = async (insumoName: string, quantity: number) => {
@@ -99,37 +106,81 @@ export const inventoryController = {
     try {
       const insumoData = req.body;
       if (!insumoData || !insumoData.name) {
-        res.status(400).json({ success: false, error: "O nome do insumo é obrigatório." });
+        res.status(400).json({ success: false, error: "O nome do item é obrigatório." });
         return;
       }
 
+      // Guard against circular composition references on creation (unlikely without ID, still safe)
+      const prefix = getInsumoSkuPrefix(insumoData);
+      const counterRef = dbAdmin.collection("sku_counters").doc(prefix);
       const newDocRef = dbAdmin.collection("insumos").doc();
       const id = newDocRef.id;
+      const compRef = dbAdmin.collection("componentes").doc(id);
 
-      const payload = {
-        ...insumoData,
+      let generatedCode = "";
+      let payload: Record<string, any> = {};
+
+      await dbAdmin.runTransaction(async (transaction) => {
+        const counterSnap = await transaction.get(counterRef);
+        let nextSeq = 1;
+
+        if (counterSnap.exists) {
+          const current = Number(counterSnap.data()?.lastSequence) || 0;
+          nextSeq = Math.max(1, Math.floor(current) + 1);
+        } else {
+          // Initialize monotonically above any existing legacy codes with this prefix
+          const existingSnap = await transaction.get(dbAdmin.collection("insumos"));
+          const existingCodes = existingSnap.docs.map((d) => ({ code: d.data()?.code }));
+          const maxExisting = parseMaxSkuSequence(existingCodes, prefix);
+          nextSeq = maxExisting + 1;
+        }
+
+        generatedCode = formatSkuCode(prefix, nextSeq);
+
+        transaction.set(
+          counterRef,
+          {
+            prefix,
+            lastSequence: nextSeq,
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: false }
+        );
+
+        payload = {
+          ...insumoData,
+          id,
+          code: generatedCode,
+          isActive: insumoData.isActive !== undefined ? insumoData.isActive : true,
+          createdAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+        };
+
+        // Set identical document in both collections atomically
+        transaction.set(newDocRef, payload);
+        transaction.set(compRef, payload);
+      });
+
+      await createAuditLog(
+        'Estoque',
+        'Criação',
         id,
-        isActive: insumoData.isActive !== undefined ? insumoData.isActive : true,
-        createdAt: FieldValue.serverTimestamp(),
-        updatedAt: FieldValue.serverTimestamp(),
-      };
+        insumoData.name,
+        { newData: { ...insumoData, code: generatedCode } },
+        insumoData.companyId
+      );
 
-      // Set identical document in both collections (Option A syncing)
-      await dbAdmin.collection("insumos").doc(id).set(payload);
-      await dbAdmin.collection("componentes").doc(id).set(payload);
-
-      await createAuditLog('Estoque', 'Criação', id, insumoData.name, { newData: insumoData }, insumoData.companyId);
-
-      res.status(201).json({ success: true, id, insumo: payload });
+      res.status(201).json({ success: true, id, code: generatedCode, insumo: { ...payload, code: generatedCode } });
     } catch (error: any) {
       console.error("[inventoryController.createInsumo] Error:", error);
-      res.status(500).json({ success: false, error: "Erro ao criar insumo." });
+      res.status(500).json({ success: false, error: "Erro ao criar item de estoque." });
     }
   },
 
   /**
    * POST /api/inventory/insumos/:id/update
    * Updates an insumo in both 'insumos' and 'componentes' collections.
+   * Preserves existing SKUs and blocks circular composition references.
    */
   updateInsumo: async (req: Request, res: Response): Promise<void> => {
     try {
@@ -137,7 +188,7 @@ export const inventoryController = {
       const data = req.body;
 
       if (!id) {
-        res.status(400).json({ success: false, error: "ID do insumo é obrigatório." });
+        res.status(400).json({ success: false, error: "ID do item é obrigatório." });
         return;
       }
 
@@ -146,15 +197,42 @@ export const inventoryController = {
 
       const snap = await insumoRef.get();
       if (!snap.exists) {
-        res.status(404).json({ success: false, error: "Insumo não encontrado." });
+        res.status(404).json({ success: false, error: "Item não encontrado." });
         return;
       }
 
       const oldData = snap.data() || {};
-      const payload = {
+
+      // Validate no direct/indirect circular reference if composition is being updated
+      if (Array.isArray(data.composition) && data.composition.length > 0) {
+        const allSnap = await dbAdmin.collection("insumos").get();
+        const allItems = allSnap.docs.map((d) => ({ id: d.id, ...d.data() })) as any[];
+        for (const entry of data.composition) {
+          if (entry?.insumoId && wouldCreateCircularComposition(id, entry.insumoId, allItems)) {
+            res.status(400).json({
+              success: false,
+              error: "Referência circular detectada: um componente não pode conter a si próprio direta ou indiretamente.",
+            });
+            return;
+          }
+        }
+      }
+
+      // Preserve existing SKU code unconditionally if already assigned
+      const preservedCode =
+        typeof oldData.code === "string" && oldData.code.trim()
+          ? oldData.code.trim()
+          : typeof data.code === "string" && data.code.trim()
+          ? data.code.trim()
+          : "";
+
+      const payload: Record<string, any> = {
         ...data,
         updatedAt: FieldValue.serverTimestamp(),
       };
+      if (preservedCode) {
+        payload.code = preservedCode;
+      }
 
       await insumoRef.update(payload);
       const compSnap = await compRef.get();
@@ -173,16 +251,16 @@ export const inventoryController = {
         (data.name || oldData.name || id),
         {
           oldData: oldData,
-          newData: { ...oldData, ...data },
+          newData: { ...oldData, ...payload },
           details: { observations: data.quantity !== undefined ? `Alteração de estoque: ${oldData.quantity || 0} -> ${data.quantity}` : undefined }
         },
         data.companyId || oldData.companyId
       );
 
-      res.status(200).json({ success: true, id });
+      res.status(200).json({ success: true, id, code: preservedCode || oldData.code });
     } catch (error: any) {
       console.error("[inventoryController.updateInsumo] Error:", error);
-      res.status(500).json({ success: false, error: "Erro ao atualizar insumo." });
+      res.status(500).json({ success: false, error: "Erro ao atualizar item de estoque." });
     }
   },
 
@@ -381,6 +459,14 @@ export const inventoryController = {
           }
         }
 
+        // Preload catalog of insumos/componentes once if any item may expand made-to-order components
+        const allCatalogSnap = await transaction.get(dbAdmin.collection("insumos"));
+        const allCatalogItems = allCatalogSnap.docs.map((d) => ({ id: d.id, ...d.data() })) as any[];
+        for (const catItem of allCatalogItems) {
+          addRef("insumos", catItem.id);
+          addRef("componentes", catItem.id);
+        }
+
         // Fetch all dependencies at once
         const snaps = refsToRead.length > 0 ? await transaction.getAll(...refsToRead) : [];
         const snapMap = new Map<string, any>();
@@ -388,7 +474,7 @@ export const inventoryController = {
           snapMap.set(refsToRead[idx].path, snap);
         });
 
-        // Calculate needed quantities and pre-validate to prevent negative stock (EST-02)
+        // Calculate needed quantities (expanding sob_encomenda components to avoid double-deduction)
         const requiredProducts = new Map<string, number>();
         const requiredInsumos = new Map<string, number>();
         const requiredAddons = new Map<string, number>();
@@ -401,8 +487,16 @@ export const inventoryController = {
           }
           if (item.insumos && item.insumos.length > 0 && !item.isKit) {
             for (const requiredInsumo of item.insumos) {
-              const path = `insumos/${requiredInsumo.insumoId}`;
-              requiredInsumos.set(path, (requiredInsumos.get(path) || 0) + (requiredInsumo.quantity * qtyMultiplier));
+              const expanded = expandStockRequirementsForItem(
+                requiredInsumo.insumoId,
+                requiredInsumo.quantity * qtyMultiplier,
+                requiredInsumo.unit,
+                allCatalogItems
+              );
+              for (const exp of expanded) {
+                const path = `insumos/${exp.insumoId}`;
+                requiredInsumos.set(path, (requiredInsumos.get(path) || 0) + exp.quantity);
+              }
             }
           }
           if (item.isKit && item.kitItems && item.kitItems.length > 0) {
@@ -412,8 +506,16 @@ export const inventoryController = {
                 const path = `products/${ki.id}`;
                 requiredProducts.set(path, (requiredProducts.get(path) || 0) + qtyToDeduct);
               } else if (ki.type === "insumo") {
-                const path = `insumos/${ki.id}`;
-                requiredInsumos.set(path, (requiredInsumos.get(path) || 0) + qtyToDeduct);
+                const expanded = expandStockRequirementsForItem(
+                  ki.id,
+                  qtyToDeduct,
+                  ki.unit,
+                  allCatalogItems
+                );
+                for (const exp of expanded) {
+                  const path = `insumos/${exp.insumoId}`;
+                  requiredInsumos.set(path, (requiredInsumos.get(path) || 0) + exp.quantity);
+                }
               } else if (ki.type === "addon") {
                 const path = `addons/${ki.id}`;
                 requiredAddons.set(path, (requiredAddons.get(path) || 0) + qtyToDeduct);
@@ -473,39 +575,47 @@ export const inventoryController = {
             }
           }
 
-          // 2. Regular Product Insumos
+          // 2. Regular Product Insumos (expanded if sob_encomenda to prevent double-deduction)
           if (item.insumos && item.insumos.length > 0 && !item.isKit) {
             for (const requiredInsumo of item.insumos) {
-              const pathInsumo = `insumos/${requiredInsumo.insumoId}`;
-              const pathComp = `componentes/${requiredInsumo.insumoId}`;
-              const insumoSnap = snapMap.get(pathInsumo);
+              const expanded = expandStockRequirementsForItem(
+                requiredInsumo.insumoId,
+                requiredInsumo.quantity * item.quantity,
+                requiredInsumo.unit,
+                allCatalogItems
+              );
+              for (const exp of expanded) {
+                const pathInsumo = `insumos/${exp.insumoId}`;
+                const pathComp = `componentes/${exp.insumoId}`;
+                const insumoSnap = snapMap.get(pathInsumo);
 
-              if (insumoSnap && insumoSnap.exists) {
-                const currentQty = insumoSnap.data()?.quantity || 0;
-                const reduction = requiredInsumo.quantity * item.quantity;
-                const newQty = Math.max(0, currentQty - reduction);
+                if (insumoSnap && insumoSnap.exists) {
+                  const currentQty = insumoSnap.data()?.quantity || 0;
+                  const reduction = exp.quantity;
+                  const newQty = Math.max(0, currentQty - reduction);
 
-                transaction.update(refMap.get(pathInsumo), { quantity: newQty, updatedAt: FieldValue.serverTimestamp() });
-                if (refMap.has(pathComp)) {
-                  transaction.update(refMap.get(pathComp), { quantity: newQty, updatedAt: FieldValue.serverTimestamp() });
-                }
+                  transaction.update(refMap.get(pathInsumo), { quantity: newQty, updatedAt: FieldValue.serverTimestamp() });
+                  if (refMap.has(pathComp)) {
+                    transaction.update(refMap.get(pathComp), { quantity: newQty, updatedAt: FieldValue.serverTimestamp() });
+                  }
 
-                // Add insumo movement log
-                const moveRef = dbAdmin.collection("insumo_movements").doc();
-                transaction.set(moveRef, {
-                  insumoId: requiredInsumo.insumoId,
-                  insumoName: insumoSnap.data()?.name || 'Material',
-                  orderId: orderId,
-                  orderCode: orderData.code || orderId,
-                  companyId: orderData.companyId || null,
-                  productName: item.product_name || 'Produto',
-                  quantityDeducted: reduction,
-                  timestamp: new Date().toISOString(),
-                  type: 'out'
-                });
+                  // Add insumo movement log
+                  const moveRef = dbAdmin.collection("insumo_movements").doc();
+                  transaction.set(moveRef, {
+                    insumoId: exp.insumoId,
+                    insumoName: insumoSnap.data()?.name || 'Material',
+                    orderId: orderId,
+                    orderCode: orderData.code || orderId,
+                    companyId: orderData.companyId || null,
+                    productName: item.product_name || 'Produto',
+                    quantityDeducted: reduction,
+                    timestamp: new Date().toISOString(),
+                    type: 'out'
+                  });
 
-                if (newQty <= 10) {
-                  lowStockAlerts.push({ name: insumoSnap.data()?.name || 'Material', qty: newQty });
+                  if (newQty <= 10) {
+                    lowStockAlerts.push({ name: insumoSnap.data()?.name || 'Material', qty: newQty });
+                  }
                 }
               }
             }
@@ -662,6 +772,14 @@ export const inventoryController = {
           }
         }
 
+        // Preload catalog so made-to-order components expand symmetrically on reversal
+        const allCatalogSnap = await transaction.get(dbAdmin.collection("insumos"));
+        const allCatalogItems = allCatalogSnap.docs.map((d) => ({ id: d.id, ...d.data() })) as any[];
+        for (const catItem of allCatalogItems) {
+          addRef("insumos", catItem.id);
+          addRef("componentes", catItem.id);
+        }
+
         // Fetch all dependencies at once
         const snaps = refsToRead.length > 0 ? await transaction.getAll(...refsToRead) : [];
         const snapMap = new Map<string, any>();
@@ -687,36 +805,44 @@ export const inventoryController = {
             }
           }
 
-          // 2. Regular Product Insumos
+          // 2. Regular Product Insumos (expanded symmetrically if sob_encomenda)
           if (item.insumos && item.insumos.length > 0 && !item.isKit) {
             for (const requiredInsumo of item.insumos) {
-              const pathInsumo = `insumos/${requiredInsumo.insumoId}`;
-              const pathComp = `componentes/${requiredInsumo.insumoId}`;
-              const insumoSnap = snapMap.get(pathInsumo);
+              const expanded = expandStockRequirementsForItem(
+                requiredInsumo.insumoId,
+                requiredInsumo.quantity * item.quantity,
+                requiredInsumo.unit,
+                allCatalogItems
+              );
+              for (const exp of expanded) {
+                const pathInsumo = `insumos/${exp.insumoId}`;
+                const pathComp = `componentes/${exp.insumoId}`;
+                const insumoSnap = snapMap.get(pathInsumo);
 
-              if (insumoSnap && insumoSnap.exists) {
-                const currentQty = insumoSnap.data()?.quantity || 0;
-                const addition = requiredInsumo.quantity * item.quantity;
-                const newQty = currentQty + addition;
+                if (insumoSnap && insumoSnap.exists) {
+                  const currentQty = insumoSnap.data()?.quantity || 0;
+                  const addition = exp.quantity;
+                  const newQty = currentQty + addition;
 
-                transaction.update(refMap.get(pathInsumo), { quantity: newQty, updatedAt: FieldValue.serverTimestamp() });
-                if (refMap.has(pathComp)) {
-                  transaction.update(refMap.get(pathComp), { quantity: newQty, updatedAt: FieldValue.serverTimestamp() });
+                  transaction.update(refMap.get(pathInsumo), { quantity: newQty, updatedAt: FieldValue.serverTimestamp() });
+                  if (refMap.has(pathComp)) {
+                    transaction.update(refMap.get(pathComp), { quantity: newQty, updatedAt: FieldValue.serverTimestamp() });
+                  }
+
+                  // Log inbound recovery movement
+                  const moveRef = dbAdmin.collection("insumo_movements").doc();
+                  transaction.set(moveRef, {
+                    insumoId: exp.insumoId,
+                    insumoName: insumoSnap.data()?.name || 'Material',
+                    orderId: orderId,
+                    orderCode: orderData.code || orderId,
+                    companyId: orderData.companyId || null,
+                    productName: item.product_name || 'Produto',
+                    quantityDeducted: addition,
+                    timestamp: new Date().toISOString(),
+                    type: 'in'
+                  });
                 }
-
-                // Log inbound recovery movement
-                const moveRef = dbAdmin.collection("insumo_movements").doc();
-                transaction.set(moveRef, {
-                  insumoId: requiredInsumo.insumoId,
-                  insumoName: insumoSnap.data()?.name || 'Material',
-                  orderId: orderId,
-                  orderCode: orderData.code || orderId,
-                  companyId: orderData.companyId || null,
-                  productName: item.product_name || 'Produto',
-                  quantityDeducted: addition,
-                  timestamp: new Date().toISOString(),
-                  type: 'in'
-                });
               }
             }
           }

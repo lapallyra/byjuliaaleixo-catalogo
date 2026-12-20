@@ -16,6 +16,7 @@ import { useAuth } from "../AuthProvider";
 import { appConfirm, appToast } from "../AppDialogProvider";
 import { openExternalUrl } from "../../lib/openExternal";
 import { buildWhatsappUrl } from "../../lib/whatsapp";
+import { asArray, asNumber, asString, formatSafeISODate } from "../../utils/safeData";
 
 interface OrderDetailsViewProps {
   order: Order;
@@ -85,40 +86,56 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
   };
 
   // Parse items
-  const items = order.items || [];
-  const subtotal = items.reduce((sum, item) => sum + ((item.retail_price || item.current_price || 0) * (item.quantity || 1)), 0);
-  const discount = order.discount || 0;
-  const shipping = order.shippingCost || 0;
-  const total = order.total || (subtotal + shipping - discount);
+  const items = asArray<any>(order?.items).filter(Boolean);
+  const safeProducts = asArray<Product>(products);
+  const safeInsumos = asArray<Insumo>(insumos);
+  const subtotal = items.reduce(
+    (sum, item) => sum + asNumber(item.retail_price ?? item.current_price ?? item.price, 0) * asNumber(item.quantity, 1),
+    0
+  );
+  const discount = asNumber(order?.discount, 0);
+  const shipping = asNumber(order?.shippingCost, 0);
+  const pickupFee = asNumber((order as any)?.pickupFee, 0);
+  const total =
+    order?.total !== undefined && order?.total !== null
+      ? asNumber(order.total, 0)
+      : Math.max(0, subtotal + (order?.deliveryType === "retirada" ? pickupFee : shipping) - discount);
 
   const paymentsList = useMemo(() => {
-    if (order.payments && order.payments.length > 0) {
-      return order.payments;
+    const rawPayments = asArray<OrderPayment>(order?.payments).filter(Boolean);
+    if (rawPayments.length > 0) {
+      return rawPayments.map((p) => ({
+        ...p,
+        amount: asNumber(p.amount, 0),
+        method: asString(p.method, "Não informado"),
+      }));
     }
     const list: OrderPayment[] = [];
-    const fallbackOrderDate = safeToISODate(order.createdAt);
-    if (order.hasSignal && typeof order.signalValue === 'number' && order.signalValue > 0) {
+    const fallbackOrderDate = safeToISODate(order?.createdAt);
+    const signalVal = asNumber(order?.signalValue, 0);
+    const payAmt = asNumber(order?.payAmount, 0);
+    if (order?.hasSignal && signalVal > 0) {
       list.push({
         id: 'initial',
         date: fallbackOrderDate,
-        amount: order.signalValue,
-        method: order.paymentMethod || 'Não informado',
+        amount: signalVal,
+        method: asString(order?.paymentMethod, 'Não informado'),
         notes: 'Sinal Pago (Legado)'
       });
-    } else if (order.paymentStatus === "paid" || order.status === "fully_paid") {
+    } else if (order?.paymentStatus === "paid" || order?.status === "fully_paid") {
       list.push({
         id: 'initial',
         date: fallbackOrderDate,
         amount: total,
-        method: order.paymentMethod || 'Não informado',
+        method: asString(order?.paymentMethod, 'Não informado'),
         notes: 'Pagamento Integral (Legado)'
       });
-    } else if (order.payAmount && order.payAmount > 0) {
+    } else if (payAmt > 0) {
       list.push({
         id: 'initial',
         date: fallbackOrderDate,
-        amount: order.payAmount,
-        method: order.paymentMethod || 'Não informado',
+        amount: payAmt,
+        method: asString(order?.paymentMethod, 'Não informado'),
         notes: 'Pagamento (Legado)'
       });
     }
@@ -126,12 +143,14 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
   }, [order, total]);
 
   const paid = useMemo(() => {
-    if (order.payments && order.payments.length > 0) {
-      return order.payments.reduce((sum, p) => sum + p.amount, 0);
+    const rawPayments = asArray<OrderPayment>(order?.payments).filter(Boolean);
+    if (rawPayments.length > 0) {
+      return rawPayments.reduce((sum, p) => sum + asNumber(p.amount, 0), 0);
     }
-    return order.hasSignal 
-      ? (typeof order.signalValue === 'number' ? order.signalValue : (subtotal * 0.5)) 
-      : (order.paymentStatus === "paid" || order.status === "fully_paid" ? total : 0);
+    const signalVal = asNumber(order?.signalValue, 0);
+    return order?.hasSignal
+      ? (signalVal > 0 ? signalVal : subtotal * 0.5)
+      : (order?.paymentStatus === "paid" || order?.status === "fully_paid" ? total : 0);
   }, [order, subtotal, total]);
 
   const remaining = Math.max(0, total - paid);
@@ -144,17 +163,21 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
   const [selectedInstallments, setSelectedInstallments] = useState<number[]>([]);
 
   const barterPaid = useMemo(() => {
-    return paymentsList.filter(p => p.method === 'barter').reduce((sum, p) => sum + (p.amount || 0), 0);
+    return paymentsList
+      .filter((p) => p.method === 'barter' || asString(p.method).toLowerCase() === 'permuta')
+      .reduce((sum, p) => sum + asNumber(p.amount, 0), 0);
   }, [paymentsList]);
 
   const cashPaid = useMemo(() => {
-    return paymentsList.filter(p => p.method !== 'barter').reduce((sum, p) => sum + (p.amount || 0), 0);
+    return paymentsList
+      .filter((p) => p.method !== 'barter' && asString(p.method).toLowerCase() !== 'permuta')
+      .reduce((sum, p) => sum + asNumber(p.amount, 0), 0);
   }, [paymentsList]);
 
   useEffect(() => {
     if (isPaymentModalOpen) {
       setPaymentMethod("pix");
-      setPaymentValue(remaining.toFixed(2).replace(".", ","));
+      setPaymentValue(asNumber(remaining, 0).toFixed(2).replace(".", ","));
       setBarterDescription("");
       setSelectedInstallments([]);
       setPaymentDate(new Date().toISOString().split('T')[0]);
@@ -172,30 +195,25 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
     }
     setSelectedInstallments(newSelected);
     
-    const installmentValue = order.remainingInstallmentValue || 0;
+    const installmentValue = asNumber(order?.remainingInstallmentValue, 0);
     const totalSelectedValue = newSelected.length * installmentValue;
     setPaymentValue(totalSelectedValue.toFixed(2).replace(".", ","));
   };
 
   const costTotal = useMemo(() => {
     return items.reduce((sum, item) => {
-      const product = products.find(p => p.id === item.productId || p.id === item.id);
+      const product = safeProducts.find(p => p && (p.id === item.productId || p.id === item.id));
       if (!product) return sum;
-      const prodCost = calculateProductCost(product, insumos);
-      return sum + (prodCost * (item.quantity || 1));
+      const prodCost = calculateProductCost(product, safeInsumos);
+      return sum + prodCost * asNumber(item.quantity, 1);
     }, 0);
-  }, [items, products, insumos]);
+  }, [items, safeProducts, safeInsumos]);
 
   const profit = total - costTotal;
   const margin = total > 0 ? (profit / total) * 100 : 0;
 
-  const formatTimelineDate = (dateStr: string) => {
-    if (!dateStr) return "";
-    const parts = dateStr.split('-');
-    if (parts.length === 3) {
-      return `${parts[2]}/${parts[1]}/${parts[0]}`;
-    }
-    return dateStr;
+  const formatTimelineDate = (dateStr: unknown) => {
+    return formatSafeISODate(dateStr, "");
   };
 
   const timelineEvents = useMemo(() => {
@@ -574,9 +592,9 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                     </div>
                     <div>
                       <span className="text-gray-400 font-medium block">Tipo de Entrega</span>
-                      <span className="font-bold text-gray-700 capitalize">
+                      <span className="font-bold text-gray-700">
                         {order.deliveryType === 'retirada'
-                          ? `Retirada Agendada${order.retiradaDate && order.retiradaTime ? ` (${safeFormatISO(order.retiradaDate, "dd/MM/yyyy")} às ${order.retiradaTime})` : ''}`
+                          ? `Retirada no ateliê${order.retiradaDate && order.retiradaTime ? ` (${safeFormatISO(order.retiradaDate, "dd/MM/yyyy")} às ${order.retiradaTime})` : ''}${pickupFee > 0 ? ` · + ${formatCurrency(pickupFee)}` : ''}`
                           : order.deliveryType === 'delivery'
                             ? 'Entrega Local'
                             : 'Correios/Envio'}
@@ -621,7 +639,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                                 priority: 'HIGH',
                                 customerName: '',
                                 productName: '',
-                                companyId: (order.companyId || 'pallyra') as any,
+                                companyId: (order.companyId || 'madrinha') as any,
                                 data: { success: true, title: 'Link Copiado' }
                               });
                             }}
@@ -684,18 +702,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                   <div>
                     <span className="text-gray-400 font-medium block mb-0.5">Data do Evento</span>
                     <p className="font-bold text-gray-700">
-                      {order.customizationEventDate 
-                        ? (() => {
-                            try {
-                              const [year, month, day] = order.customizationEventDate.split('-');
-                              if (year && month && day) return `${day}/${month}/${year}`;
-                              return order.customizationEventDate;
-                            } catch (e) {
-                              return order.customizationEventDate;
-                            }
-                          })()
-                        : "--"
-                      }
+                      {formatSafeISODate(order.customizationEventDate, "--")}
                     </p>
                   </div>
                   <div className="sm:col-span-2 md:col-span-3">
@@ -781,7 +788,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                             priority: 'HIGH',
                             customerName: '',
                             productName: '',
-                            companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
+                            companyId: (order.companyId || 'madrinha') as any,
                             data: { success: true, title: 'Sucesso' }
                           });
                         }}
@@ -919,10 +926,19 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                           <span className="font-bold">-{formatCurrency(discount)}</span>
                         </div>
                       )}
-                      {shipping > 0 && (
+                      {order.deliveryType !== 'retirada' && shipping > 0 && (
                         <div className="flex justify-between items-center pb-1 border-b border-white">
                           <span className="text-gray-500">Frete</span>
                           <span className="font-bold text-gray-700">{formatCurrency(shipping)}</span>
+                        </div>
+                      )}
+                      {order.deliveryType === 'retirada' && pickupFee > 0 && (
+                        <div className="flex justify-between items-center pb-1 border-b border-white text-amber-700">
+                          <span>
+                            Taxa de Retirada
+                            {(order as any).pickupHolidayName ? ` (${(order as any).pickupHolidayName})` : ' (Fim de semana/feriado)'}
+                          </span>
+                          <span className="font-bold">+{formatCurrency(pickupFee)}</span>
                         </div>
                       )}
                       <div className="flex justify-between items-center text-sm pt-1.5">
@@ -1015,20 +1031,12 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-pink-50/30 text-gray-700">
-                      {paymentsList.map((pay) => {
-                        const isBarter = pay.method === 'barter' || pay.method?.toLowerCase() === 'permuta';
+                      {paymentsList.map((pay, idx) => {
+                        const isBarter = pay.method === 'barter' || asString(pay.method).toLowerCase() === 'permuta';
                         return (
-                          <tr key={pay.id} className="hover:bg-white/30 transition-colors">
+                          <tr key={pay.id || idx} className="hover:bg-white/30 transition-colors">
                             <td className="py-2.5 font-medium">
-                              {pay.date ? (() => {
-                                try {
-                                  const [year, month, day] = pay.date.split('-');
-                                  if (year && month && day) return `${day}/${month}/${year}`;
-                                  return pay.date;
-                                } catch (e) {
-                                  return pay.date;
-                                }
-                              })() : "--"}
+                              {formatSafeISODate(pay.date, "--")}
                             </td>
                             <td className="py-2.5">
                               {isBarter ? (

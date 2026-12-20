@@ -7,6 +7,8 @@ import {
   isOrderEligibleForSurpriseCards,
 } from "../../utils/orderRules.js";
 import { getStoreCheckoutConfig } from "../utils/orderPaymentRules.js";
+import { OFFICIAL_COMPANY_ID, isAuthorizedCompanyId } from "../../config/company.js";
+import { validatePickupSelection } from "../../utils/pickupScheduling.js";
 
 /**
  * Validates the order payload received from the client checkout.
@@ -18,9 +20,8 @@ function validateOrderPayload(body: any): string | null {
 
   const { companyId, customerName, customerCpfCnpj, contact, items } = body;
 
-  const validCompanies: CompanyId[] = ["madrinha"];
-  if (!companyId || !validCompanies.includes(companyId)) {
-    return "ID da empresa inválido ou ausente.";
+  if (companyId && !isAuthorizedCompanyId(companyId)) {
+    return "ID da empresa inválido.";
   }
 
   if (!customerName || typeof customerName !== "string" || customerName.trim() === "") {
@@ -54,7 +55,7 @@ function validateOrderPayload(body: any): string | null {
 /**
  * Generates a unique order code based on company prefix.
  */
-function generateOrderCode(companyId: CompanyId): string {
+function generateOrderCode(companyId: CompanyId = OFFICIAL_COMPANY_ID): string {
   const prefixMap: Record<CompanyId, string> = {
     pallyra: "LP",
     guennita: "CG",
@@ -62,7 +63,7 @@ function generateOrderCode(companyId: CompanyId): string {
     tuttymimo: "TM",
     madrinha: "MD",
   };
-  const prefix = prefixMap[companyId] || "LP";
+  const prefix = prefixMap[companyId] || "MD";
   const random = Math.floor(10000 + Math.random() * 90000).toString();
   return `${prefix}${random}`;
 }
@@ -100,7 +101,8 @@ async function validateAndRecalculateOrder(
   items: any[],
   isWholesale: boolean,
   shippingCost: number,
-  discount: number = 0
+  discount: number = 0,
+  pickupFee: number = 0
 ) {
   let subtotal = 0;
   const validatedItems = [];
@@ -167,14 +169,19 @@ async function validateAndRecalculateOrder(
   }
 
   const shipping = Math.max(0, Number(shippingCost) || 0);
+  const pickupFeeVal = Math.max(0, Number(pickupFee) || 0);
   const discountVal = Math.max(0, Number(discount) || 0);
-  const finalTotal = Math.max(0, Number((subtotal - discountVal + shipping).toFixed(2)));
+  const finalTotal = Math.max(
+    0,
+    Number((subtotal - discountVal + shipping + pickupFeeVal).toFixed(2))
+  );
 
   return {
     items: validatedItems,
     subtotal,
     discount: discountVal,
     shippingCost: shipping,
+    pickupFee: pickupFeeVal,
     total: finalTotal,
   };
 }
@@ -222,26 +229,29 @@ export const checkoutController = {
         fullPaymentConditionAccepted = false,
       } = req.body;
 
-      const storeConfig = await getStoreCheckoutConfig(companyId);
+      const resolvedCompanyId: CompanyId = OFFICIAL_COMPANY_ID;
       const isPickup = deliveryType === "retirada" || deliveryType === "pickup";
 
+      let calculatedPickupFee = 0;
+      let calculatedPickupHolidayName = "";
+
       if (isPickup) {
-        if (source !== "admin" && (!retiradaDate || !retiradaTime)) {
+        const pickupValidation = validatePickupSelection(retiradaDate, retiradaTime);
+        if (!pickupValidation.valid) {
           res.status(400).json({
             success: false,
-            error: "Selecione a data e o horário disponíveis para retirada agendada.",
+            error: pickupValidation.error || "Selecione uma data válida e um horário entre 18:00 e 21:00 para retirada no ateliê.",
           });
           return;
         }
+        calculatedPickupFee = pickupValidation.pickupFee;
+        calculatedPickupHolidayName = pickupValidation.holidayName || "";
+      }
+
+      const storeConfig = await getStoreCheckoutConfig(resolvedCompanyId);
+
+      if (isPickup) {
         if (retiradaDate && retiradaTime) {
-          const pickedDay = new Date(`${retiradaDate}T12:00:00`).getDay();
-          if (!storeConfig.pickupDays.includes(pickedDay) || !storeConfig.pickupHours.includes(retiradaTime)) {
-            res.status(400).json({
-              success: false,
-              error: "A data ou horário selecionado não está disponível para retirada no madrinha.",
-            });
-            return;
-          }
           const taken = await isPickupSlotTaken(retiradaDate, retiradaTime);
           if (taken) {
             res.status(409).json({
@@ -271,10 +281,11 @@ export const checkoutController = {
         items,
         Boolean(isWholesale),
         effectiveShipping,
-        Number(discount)
+        Number(discount),
+        isPickup ? calculatedPickupFee : 0
       );
 
-      const orderCode = generateOrderCode(companyId);
+      const orderCode = generateOrderCode(resolvedCompanyId);
 
       const today = new Date();
       const defaultDeliveryDate = new Date(today);
@@ -290,7 +301,7 @@ export const checkoutController = {
 
       const orderData: Omit<Order, "id"> & Record<string, any> = {
         code: orderCode,
-        companyId,
+        companyId: resolvedCompanyId,
         customerName: customerName.trim(),
         customerCpfCnpj: customerCpfCnpj.trim(),
         contact: contact.trim(),
@@ -303,8 +314,10 @@ export const checkoutController = {
         status: "waiting_payment",
         deliveryType: isPickup ? "retirada" : "delivery",
         shippingCost: recalculated.shippingCost,
-        address: isPickup ? `Retirada agendada - ${retiradaDate} às ${retiradaTime}` : address,
-        customerAddress: isPickup ? `Retirada agendada - ${retiradaDate} às ${retiradaTime}` : address,
+        pickupFee: recalculated.pickupFee,
+        pickupHolidayName: isPickup ? calculatedPickupHolidayName : "",
+        address: isPickup ? `Retirada no ateliê - ${retiradaDate} às ${retiradaTime}` : address,
+        customerAddress: isPickup ? `Retirada no ateliê - ${retiradaDate} às ${retiradaTime}` : address,
         customerCep: isPickup ? "" : customerCep,
         customerNumber: isPickup ? "" : customerNumber,
         customerNeighborhood: isPickup ? "" : customerNeighborhood,
@@ -342,7 +355,7 @@ export const checkoutController = {
       });
 
       console.log(
-        `[checkoutController.createOrder] Created validated order successfully. ID: ${orderCode}, ProductsTotal: R$ ${recalculated.subtotal}, Shipping: R$ ${recalculated.shippingCost}, Total: R$ ${recalculated.total}`
+        `[checkoutController.createOrder] Created validated order successfully. ID: ${orderCode}, ProductsTotal: R$ ${recalculated.subtotal}, Shipping: R$ ${recalculated.shippingCost}, PickupFee: R$ ${recalculated.pickupFee}, Total: R$ ${recalculated.total}`
       );
 
       res.status(201).json({
@@ -351,6 +364,8 @@ export const checkoutController = {
         code: orderCode,
         productsTotal: recalculated.subtotal,
         shippingCost: recalculated.shippingCost,
+        pickupFee: recalculated.pickupFee,
+        pickupHolidayName: isPickup ? calculatedPickupHolidayName : "",
         total: recalculated.total,
         order: { id: orderCode, ...orderData },
         message: "Pedido criado e validado com sucesso.",
@@ -429,34 +444,29 @@ export const checkoutController = {
         if (isPickup) {
           const nextDate = sanitizedPatch.retiradaDate ?? existingData.retiradaDate ?? "";
           const nextTime = sanitizedPatch.retiradaTime ?? existingData.retiradaTime ?? "";
-          if (existingData.source !== "admin" && (!nextDate || !nextTime)) {
+          const pickupValidation = validatePickupSelection(nextDate, nextTime);
+          if (!pickupValidation.valid) {
             res.status(400).json({
               success: false,
-              error: "Selecione a data e o horário disponíveis para retirada agendada.",
+              error: pickupValidation.error || "Selecione uma data válida e um horário entre 18:00 e 21:00 para retirada no ateliê.",
             });
             return;
           }
-          if (nextDate && nextTime) {
-            const pickedDay = new Date(`${nextDate}T12:00:00`).getDay();
-            if (!storeConfig.pickupDays.includes(pickedDay) || !storeConfig.pickupHours.includes(nextTime)) {
-              res.status(400).json({
-                success: false,
-                error: "A data ou horário selecionado não está disponível para retirada no madrinha.",
-              });
-              return;
-            }
-            const taken = await isPickupSlotTaken(nextDate, nextTime, orderId);
-            if (taken) {
-              res.status(409).json({
-                success: false,
-                error: "Este horário de retirada já está reservado. Escolha outro horário disponível.",
-              });
-              return;
-            }
-            sanitizedPatch.deliveryDate = nextDate;
+          const taken = await isPickupSlotTaken(nextDate, nextTime, orderId);
+          if (taken) {
+            res.status(409).json({
+              success: false,
+              error: "Este horário de retirada já está reservado. Escolha outro horário disponível.",
+            });
+            return;
           }
+          sanitizedPatch.deliveryDate = nextDate;
           sanitizedPatch.deliveryType = "retirada";
           sanitizedPatch.shippingCost = 0;
+          sanitizedPatch.pickupFee = pickupValidation.pickupFee;
+          sanitizedPatch.pickupHolidayName = pickupValidation.holidayName || "";
+          sanitizedPatch.address = `Retirada no ateliê - ${nextDate} às ${nextTime}`;
+          sanitizedPatch.customerAddress = `Retirada no ateliê - ${nextDate} às ${nextTime}`;
         } else {
           const nextCity = sanitizedPatch.customerCity ?? existingData.customerCity ?? "";
           if (existingData.source !== "admin" && !isCityAllowedForDelivery(nextCity, storeConfig.storeCity)) {
@@ -472,13 +482,16 @@ export const checkoutController = {
           }
           sanitizedPatch.retiradaDate = "";
           sanitizedPatch.retiradaTime = "";
+          sanitizedPatch.pickupFee = 0;
+          sanitizedPatch.pickupHolidayName = "";
         }
       }
 
-      // Recalculate totals server-side if items, discount, shipping, or deliveryType changed
+      // Recalculate totals server-side if items, discount, shipping, pickupFee, or deliveryType changed
       if (
         sanitizedPatch.items !== undefined ||
         sanitizedPatch.shippingCost !== undefined ||
+        sanitizedPatch.pickupFee !== undefined ||
         sanitizedPatch.discount !== undefined ||
         sanitizedPatch.deliveryType !== undefined
       ) {
@@ -487,6 +500,10 @@ export const checkoutController = {
           sanitizedPatch.shippingCost !== undefined
             ? Number(sanitizedPatch.shippingCost)
             : Number(existingData.shippingCost || 0);
+        const pickupFeeToCalc =
+          sanitizedPatch.pickupFee !== undefined
+            ? Number(sanitizedPatch.pickupFee)
+            : Number(existingData.pickupFee || 0);
         const discToCalc =
           sanitizedPatch.discount !== undefined
             ? Number(sanitizedPatch.discount)
@@ -496,13 +513,15 @@ export const checkoutController = {
           itemsToCalc,
           Boolean(existingData.isWholesale),
           shipToCalc,
-          discToCalc
+          discToCalc,
+          pickupFeeToCalc
         );
         sanitizedPatch.items = recalculated.items;
         sanitizedPatch.productsTotal = recalculated.subtotal;
         sanitizedPatch.subtotal = recalculated.subtotal;
         sanitizedPatch.discount = recalculated.discount;
         sanitizedPatch.shippingCost = recalculated.shippingCost;
+        sanitizedPatch.pickupFee = recalculated.pickupFee;
         sanitizedPatch.total = recalculated.total;
 
         if (existingData.paymentStatus !== "paid" && existingData.paymentStatus !== "partial") {

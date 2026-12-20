@@ -51,8 +51,7 @@ import { PurchaseOrderForm } from "./PurchaseOrderForm";
 import { addInsumo, updateInsumo, deleteInsumo } from "../../services/firebaseService";
 import { InsumoFormModal } from "./InsumoFormModal";
 import { ComponentsTab } from "./ComponentsTab";
-import { matchesAtelierScope } from "../../services/atelierScopePolicy";
-import { AtelierBadge } from "./AtelierBadge";
+import { OFFICIAL_COMPANY_ID, isOfficialOperationRecord } from "../../config/company";
 
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
 import { appConfirm, appToast } from "../AppDialogProvider";
@@ -115,23 +114,23 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
       console.error("Error loading componentes:", err);
     });
 
-    const qProducts = companyId && companyId !== ('all' as any)
-      ? query(collection(db, "products"), where("company", "==", companyId))
-      : query(collection(db, "products"));
+    const qProducts = query(collection(db, "products"));
     const unsubProducts = onSnapshot(qProducts, (snap) => {
-      setProducts(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Product)));
+      setProducts(
+        snap.docs
+          .map(doc => ({ id: doc.id, ...doc.data() } as Product))
+          .filter(p => isOfficialOperationRecord(p))
+      );
     }, (err) => {
       console.error("Error loading products:", err);
     });
 
     const qPurchases = query(collection(db, "purchase_orders"));
     const unsubPurchases = onSnapshot(qPurchases, (snap) => {
-      const allPurchases = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as PurchaseOrder));
-      if (companyId && companyId !== ('all' as any)) {
-        setPurchaseOrders(allPurchases.filter(p => matchesAtelierScope(p, companyId, 'compras')));
-      } else {
-        setPurchaseOrders(allPurchases);
-      }
+      const allPurchases = snap.docs
+        .map(doc => ({ id: doc.id, ...doc.data() } as PurchaseOrder))
+        .filter(p => isOfficialOperationRecord(p));
+      setPurchaseOrders(allPurchases);
     }, (err) => {
       console.error("Error loading purchase_orders:", err);
     });
@@ -150,7 +149,7 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
       unsubPurchases();
       unsubSuppliers();
     };
-  }, [companyId]);
+  }, []);
 
   // Calculate suggested items
   const suggestedItems = useMemo(() => {
@@ -393,7 +392,7 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
       priority: 'HIGH',
       customerName: '',
       productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
+      companyId: OFFICIAL_COMPANY_ID,
       data: { success: false, title: 'Erro' }
     });
               }
@@ -412,7 +411,7 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
       priority: 'HIGH',
       customerName: '',
       productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
+      companyId: OFFICIAL_COMPANY_ID,
       data: { success: false, title: 'Erro' }
     });
               }
@@ -481,7 +480,7 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-50">
-                    {suggestedItems.filter(i => i.name.toLowerCase().includes(searchTerm.toLowerCase())).map((item) => (
+                    {suggestedItems.filter(i => String(i?.name || "").toLowerCase().includes(searchTerm.toLowerCase())).map((item) => (
                       <tr key={item.id} className="hover:bg-slate-50/50 transition-colors">
                         <td className="px-6 py-4">
                           <div className="flex items-center gap-3">
@@ -506,7 +505,7 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
                         <td className="px-6 py-4">
                           <div className={`flex items-center gap-1.5 px-2 py-1 rounded-full border text-[10px] font-bold w-fit mx-auto ${getPriorityColor(item.status)}`}>
                             {getPriorityIcon(item.status)}
-                            {item.status.toUpperCase()}
+                            {String(item?.status || "normal").toUpperCase()}
                           </div>
                         </td>
                         <td className="px-6 py-4 text-right">
@@ -571,7 +570,6 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-100">
                     <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase">Pedido</th>
-                    <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase">Destino</th>
                     <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase">Fornecedor</th>
                     <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase">Data</th>
                     <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase">Valor</th>
@@ -588,18 +586,15 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
                           <span className="text-sm font-bold text-slate-900">{order.code}</span>
                         </div>
                       </td>
-                      <td className="px-6 py-4">
-                        {order.companyId ? (
-                          <AtelierBadge companyId={order.companyId} size="xs" />
-                        ) : (
-                          <span className="text-[9px] font-semibold text-slate-500 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-md whitespace-nowrap">
-                            Geral Empresa
-                          </span>
-                        )}
-                      </td>
                       <td className="px-6 py-4 text-sm text-slate-700">{order.supplierName}</td>
                       <td className="px-6 py-4 text-sm text-slate-500">
-                        {order.createdAt?.toDate ? order.createdAt.toDate().toLocaleDateString() : 'N/A'}
+                        {order.createdAt?.toDate
+                          ? order.createdAt.toDate().toLocaleDateString("pt-BR")
+                          : (order.createdAt as any)?.seconds
+                          ? new Date((order.createdAt as any).seconds * 1000).toLocaleDateString("pt-BR")
+                          : order.createdAt
+                          ? new Date(order.createdAt).toLocaleDateString("pt-BR")
+                          : "N/A"}
                       </td>
                       <td className="px-6 py-4 text-sm font-bold text-slate-900">{formatCurrency(order.totalValue)}</td>
                       <td className="px-6 py-4">
@@ -609,7 +604,7 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
                           order.status === 'cancelado' ? 'bg-rose-100 text-rose-700 border-rose-200' :
                           'bg-orange-100 text-orange-700 border-orange-200'
                         }`}>
-                          {order.status.toUpperCase()}
+                          {String(order?.status || "pendente").toUpperCase()}
                         </div>
                       </td>
                       <td className="px-6 py-4 text-right">

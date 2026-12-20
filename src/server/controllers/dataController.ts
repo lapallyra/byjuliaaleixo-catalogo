@@ -8,6 +8,7 @@ import {
   DEFAULT_STORE_STATE,
   LOCAL_DELIVERY_FEE,
 } from "../../utils/orderRules.js";
+import { OFFICIAL_COMPANY_ID, isOfficialOperationRecord } from "../../config/company.js";
 
 const isQuotaError = (error: any): boolean => {
   const msg = String(error?.message || "");
@@ -58,6 +59,7 @@ export const dataController = {
         storeState: storeConfig.storeState,
         pickupDays: storeConfig.pickupDays,
         pickupHours: storeConfig.pickupHours,
+        pickupExtraFee: storeConfig.pickupExtraFee,
         deliveryFee: storeConfig.deliveryFee,
         storeAddress: storeConfig.storeAddress,
       };
@@ -74,6 +76,7 @@ export const dataController = {
           storeState: DEFAULT_STORE_STATE,
           pickupDays: DEFAULT_PICKUP_DAYS,
           pickupHours: DEFAULT_PICKUP_HOURS,
+          pickupExtraFee: 10,
           deliveryFee: LOCAL_DELIVERY_FEE,
           storeAddress: `${DEFAULT_STORE_CITY} - ${DEFAULT_STORE_STATE}`,
         });
@@ -84,9 +87,8 @@ export const dataController = {
     }
   },
 
-  getPrizes: async (req: Request, res: Response): Promise<void> => {
-    const companyId = typeof req.query.companyId === "string" ? req.query.companyId.trim() : "";
-    const cacheKey = companyId || "__all__";
+  getPrizes: async (_req: Request, res: Response): Promise<void> => {
+    const cacheKey = "__unified__";
     const cached = prizesCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) {
       res.json(cached.payload);
@@ -94,16 +96,19 @@ export const dataController = {
     }
     try {
       const collectionRef = dbAdmin.collection("prizes");
-      const snap = companyId
-        ? await collectionRef.where("companyId", "==", companyId).limit(100).get()
-        : await collectionRef.limit(100).get();
+      const snap = await collectionRef.limit(100).get();
 
       const prizes: Array<Record<string, any> & { id: string }> = snap.docs
         .map((doc) => ({
           id: doc.id,
           ...(doc.data() as Record<string, any>),
         }))
-        .filter((prize: Record<string, any>) => prize.active !== false && String(prize.name || "").trim().length > 0);
+        .filter(
+          (prize: Record<string, any>) =>
+            isOfficialOperationRecord(prize) &&
+            prize.active !== false &&
+            String(prize.name || "").trim().length > 0
+        );
 
       const payload = { success: true, prizes };
       prizesCache.set(cacheKey, { expiresAt: Date.now() + CACHE_TTL_MS, payload });
@@ -139,10 +144,10 @@ export const dataController = {
   },
 
   syncCustomer: async (req: Request, res: Response): Promise<void> => {
-    const { data, companyId } = req.body;
+    const { data } = req.body;
     try {
       const customersRef = dbAdmin.collection("customers");
-      const snap = await customersRef.where("contact", "==", data.contact).where("companyId", "==", companyId).get();
+      const snap = await customersRef.where("contact", "==", data.contact).limit(1).get();
 
       if (!snap.empty) {
         const doc = snap.docs[0];
@@ -151,13 +156,12 @@ export const dataController = {
         if (data.name && !existingData.name) updateData.name = data.name;
         if (data.cpfCnpj && !existingData.cpfCnpj) updateData.cpfCnpj = data.cpfCnpj;
         if (data.email && !existingData.email) updateData.email = data.email;
-        // ... (other fields)
         if (Object.keys(updateData).length > 0) {
           await doc.ref.update(updateData);
         }
         res.json({ success: true, customer: doc.data() });
       } else {
-        const newCustomerData = { ...data, createdAt: new Date() };
+        const newCustomerData = { ...data, companyId: OFFICIAL_COMPANY_ID, createdAt: new Date() };
         const docRef = await customersRef.add(newCustomerData);
         res.json({ success: true, customer: { id: docRef.id, ...newCustomerData } });
       }

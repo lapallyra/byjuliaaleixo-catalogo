@@ -22,6 +22,8 @@ import { collection, query, where, getDocs, doc } from 'firebase/firestore';
 import { addCustomer, updateCustomer, recalculateCustomerIndicators } from '../../services/firebaseService';
 import { createAuditLog } from '../../services/auditService';
 import { CompanyId, AuditActionType } from '../../types';
+import { OFFICIAL_COMPANY_ID, isOfficialOperationRecord } from '../../config/company';
+import { calculateCustomerStatus } from '../../utils/customerStatus';
 
 interface CSVHandlerProps {
   moduleName: string;
@@ -161,12 +163,11 @@ export const CSVHandler: React.FC<CSVHandlerProps> = ({ moduleName, data, fields
   // Run in-memory pre-validation on all parsed lines
   const runPreValidation = async (rows: any[]) => {
     try {
-      let existingCustomers: any[] = [];
-      if (companyId) {
-        const q = query(collection(db, 'customers'), where('companyId', '==', companyId));
-        const snap = await getDocs(q);
-        existingCustomers = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-      }
+      const q = query(collection(db, 'customers'));
+      const snap = await getDocs(q);
+      const existingCustomers = snap.docs
+        .map(doc => ({ id: doc.id, ...doc.data() }))
+        .filter(c => isOfficialOperationRecord(c));
 
       const errors: { line: number; name: string; message: string }[] = [];
       const duplicates: { row: any; existing: any }[] = [];
@@ -256,7 +257,8 @@ export const CSVHandler: React.FC<CSVHandlerProps> = ({ moduleName, data, fields
 
   // Run the batch import sequentially
   const startImport = async () => {
-    if (!validationReport || !companyId) return;
+    if (!validationReport) return;
+    const targetCompanyId: CompanyId = OFFICIAL_COMPANY_ID;
 
     setIsImporting(true);
     setProcessedCount(0);
@@ -292,21 +294,52 @@ export const CSVHandler: React.FC<CSVHandlerProps> = ({ moduleName, data, fields
               city: row.city || dupInfo.existing.city || '',
               state: row.state || dupInfo.existing.state || '',
               zipCode: row.zipCode || dupInfo.existing.zipCode || '',
-              status: row.status || dupInfo.existing.status || 'Ativo',
+              status: calculateCustomerStatus({ ...dupInfo.existing, ...row }, []).status,
               notes: row.notes || dupInfo.existing.notes || '',
-              companyId
+              companyId: dupInfo.existing.companyId || targetCompanyId
             };
 
             await updateCustomer(existingId, updatedData);
 
             // Recalculate indicators from database orders
             const custRef = doc(db, 'customers', existingId);
-            await recalculateCustomerIndicators(custRef, companyId);
+            await recalculateCustomerIndicators(custRef, targetCompanyId);
 
             successUpdated++;
           } else {
             // policy 'create'
-            const newCustId = await addCustomer({
+            const autoStatus = calculateCustomerStatus(row, []).status;
+            const newCustId = await addCustomer(
+              {
+                name: row.name,
+                contact: row.contact,
+                email: row.email || '',
+                cpfCnpj: row.cpfCnpj || '',
+                birthDate: row.birthDate || '',
+                address: row.address || '',
+                city: row.city || '',
+                state: row.state || '',
+                zipCode: row.zipCode || '',
+                status: autoStatus,
+                notes: row.notes || '',
+                totalSpent: parseFloat(row.totalSpent) || 0,
+                ordersCount: parseInt(row.ordersCount) || 0,
+                companyId: targetCompanyId
+              },
+              { bypassCpfCheck: true }
+            );
+
+            if (newCustId) {
+              const custRef = doc(db, 'customers', newCustId);
+              await recalculateCustomerIndicators(custRef, targetCompanyId);
+            }
+            successCreated++;
+          }
+        } else {
+          // New Customer
+          const autoStatus = calculateCustomerStatus(row, []).status;
+          const newCustId = await addCustomer(
+            {
               name: row.name,
               contact: row.contact,
               email: row.email || '',
@@ -316,41 +349,18 @@ export const CSVHandler: React.FC<CSVHandlerProps> = ({ moduleName, data, fields
               city: row.city || '',
               state: row.state || '',
               zipCode: row.zipCode || '',
-              status: row.status || 'Ativo',
+              status: autoStatus,
               notes: row.notes || '',
               totalSpent: parseFloat(row.totalSpent) || 0,
               ordersCount: parseInt(row.ordersCount) || 0,
-              companyId
-            });
-
-            if (newCustId) {
-              const custRef = doc(db, 'customers', newCustId);
-              await recalculateCustomerIndicators(custRef, companyId);
-            }
-            successCreated++;
-          }
-        } else {
-          // New Customer
-          const newCustId = await addCustomer({
-            name: row.name,
-            contact: row.contact,
-            email: row.email || '',
-            cpfCnpj: row.cpfCnpj || '',
-            birthDate: row.birthDate || '',
-            address: row.address || '',
-            city: row.city || '',
-            state: row.state || '',
-            zipCode: row.zipCode || '',
-            status: row.status || 'Ativo',
-            notes: row.notes || '',
-            totalSpent: parseFloat(row.totalSpent) || 0,
-            ordersCount: parseInt(row.ordersCount) || 0,
-            companyId
-          });
+              companyId: targetCompanyId
+            },
+            { bypassCpfCheck: true }
+          );
 
           if (newCustId) {
             const custRef = doc(db, 'customers', newCustId);
-            await recalculateCustomerIndicators(custRef, companyId);
+            await recalculateCustomerIndicators(custRef, targetCompanyId);
           }
           successCreated++;
         }
@@ -376,7 +386,7 @@ export const CSVHandler: React.FC<CSVHandlerProps> = ({ moduleName, data, fields
             errors: errorCount,
           }
         },
-        companyId
+        targetCompanyId
       );
     } catch (auditErr) {
       console.error('Error logging import audit:', auditErr);

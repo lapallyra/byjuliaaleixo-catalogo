@@ -31,11 +31,10 @@ import { subscribeToAuditLogs } from '../../services/auditService';
 import { safeFormat } from '../../lib/dateUtils';
 import { formatCurrency } from '../../lib/currencyUtils';
 
-export const AuditTimelineTab: React.FC<{ companyId?: CompanyId, auditLogs: AuditLog[] }> = React.memo(({ companyId, auditLogs }) => {
+export const AuditTimelineTab: React.FC<{ companyId?: CompanyId, auditLogs: AuditLog[] }> = React.memo(({ auditLogs }) => {
   const [logs, setLogs] = useState<AuditLog[]>(auditLogs);
   const [loading, setLoading] = useState(false);
   const [selectedLog, setSelectedLog] = useState<AuditLog | null>(null);
-  const [filterAtelier, setFilterAtelier] = useState<string>(companyId || 'all');
   
   // Filter states
   const [searchTerm, setSearchTerm] = useState('');
@@ -52,13 +51,12 @@ export const AuditTimelineTab: React.FC<{ companyId?: CompanyId, auditLogs: Audi
     }, {
       module: moduleFilter,
       action: actionFilter,
-      companyId: filterAtelier !== 'all' ? (filterAtelier as CompanyId) : undefined,
       dateStart,
       dateEnd
     });
 
     return () => unsubscribe();
-  }, [moduleFilter, actionFilter, dateStart, dateEnd, filterAtelier]);
+  }, [moduleFilter, actionFilter, dateStart, dateEnd]);
 
   const filteredLogs = useMemo(() => {
     if (!searchTerm) return logs;
@@ -223,11 +221,6 @@ export const AuditTimelineTab: React.FC<{ companyId?: CompanyId, auditLogs: Audi
                                 {getModuleIcon(log.module)}
                                 {log.module}
                               </div>
-                              {log.companyId && (
-                                <div className="px-3 py-1.5 bg-indigo-50 text-indigo-600 rounded-xl text-[9px] font-black uppercase tracking-wide border border-indigo-100/30">
-                                  {log.companyId}
-                                </div>
-                              )}
                             </div>
 
                             <div className="flex items-center gap-3">

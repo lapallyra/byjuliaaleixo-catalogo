@@ -1,8 +1,16 @@
+import { isAuthorizedCompanyId } from "../config/company.js";
+import {
+  PICKUP_ALL_WEEKDAYS,
+  PICKUP_TIME_SLOTS,
+  PICKUP_EXTRA_FEE,
+} from "./pickupScheduling.js";
+
 export const DEFAULT_STORE_CITY = "Querência do Norte";
 export const DEFAULT_STORE_STATE = "PR";
 export const LOCAL_DELIVERY_FEE = 2.5;
-export const DEFAULT_PICKUP_DAYS = [0, 1, 2, 4, 5]; // Dom, Seg, Ter, Qui, Sex
-export const DEFAULT_PICKUP_HOURS = ["14:00", "15:00", "16:00", "17:00", "18:00", "19:00", "20:00"];
+export const DEFAULT_PICKUP_DAYS = PICKUP_ALL_WEEKDAYS; // Todos os dias (seg-sex grátis; sáb/dom/feriado R$ 10,00)
+export const DEFAULT_PICKUP_HOURS = PICKUP_TIME_SLOTS; // 18:00 às 21:00
+export const DEFAULT_PICKUP_EXTRA_FEE = PICKUP_EXTRA_FEE;
 export const SURPRISE_CARD_MIN_TOTAL = 500;
 
 export function normalizeCityName(value?: string | null): string {
@@ -138,17 +146,16 @@ export interface PrizeOption {
 }
 
 /**
- * Returns all active Surprise Card prizes (1 card per active prize), optionally filtered by companyId.
+ * Returns all active Surprise Card prizes (1 card per active prize) for the unified Madrinha operation.
  */
 export function getActiveSurpriseCardPrizes(
   allPrizes: PrizeOption[],
-  companyId?: string
+  _companyId?: string
 ): PrizeOption[] {
   const activePool = (allPrizes || []).filter((p) => {
     if (!p || typeof p.name !== "string" || !p.name.trim()) return false;
     if (p.active === false) return false;
-    if (companyId && p.companyId && p.companyId !== companyId) return false;
-    if (companyId && !p.companyId) return false;
+    if (!isAuthorizedCompanyId(p.companyId)) return false;
     return true;
   });
 

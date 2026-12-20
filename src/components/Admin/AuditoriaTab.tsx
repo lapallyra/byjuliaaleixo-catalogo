@@ -66,24 +66,17 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
   const [activeSubmenu, setActiveSubmenu] = useState<'dashboard' | 'materials' | 'suppliers' | 'formulas' | 'simulator' | 'viability' | 'reports'>('dashboard');
   
   // Filter states
-  const [selectedAtelier, setSelectedAtelier] = useState<string>(initialCompanyId || 'all');
   const [selectedPeriod, setSelectedPeriod] = useState<'7d' | '30d' | '90d' | 'custom'>('30d');
   const [customStartDate, setCustomStartDate] = useState<string>('');
   const [customEndDate, setCustomEndDate] = useState<string>('');
-
-  useEffect(() => {
-    if (initialCompanyId) {
-      setSelectedAtelier(initialCompanyId);
-    }
-  }, [initialCompanyId]);
 
   // Firebase states
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [isSuppliersLoading, setIsSuppliersLoading] = useState(false);
 
   const filteredSuppliers = useMemo(() => {
-    return filterByAtelierScope(suppliers, initialCompanyId, 'fornecedores');
-  }, [suppliers, initialCompanyId]);
+    return filterByAtelierScope(suppliers, undefined, 'fornecedores');
+  }, [suppliers]);
   
   // UI Selection states
   const [selectedProductIdForFormula, setSelectedProductIdForFormula] = useState<string>('');
@@ -143,14 +136,9 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
     fetchSuppliers();
   }, []);
 
-  // Filter orders based on selected atelier & period
+  // Filter orders based on selected period
   const filteredOrders = useMemo(() => {
     return orders.filter(o => {
-      // Atelier filter
-      if (selectedAtelier !== 'all' && !matchesAtelierScope(o, selectedAtelier as CompanyId, 'pedidos')) {
-        return false;
-      }
-      
       // Cancelled checkout order check (ignore cancelled for general dashboard conversion)
       if (o.status === 'cancelled') return false;
 
@@ -176,7 +164,7 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
       }
       return true;
     });
-  }, [orders, selectedAtelier, selectedPeriod, customStartDate, customEndDate]);
+  }, [orders, selectedPeriod, customStartDate, customEndDate]);
 
   // Derived dashboard analytics values
   const dashboardStats = useMemo(() => {
@@ -216,7 +204,7 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
     });
 
     // Net profit
-    const fixedCostsEstimate = selectedAtelier === 'all' ? 450 : 150; // simple fallback
+    const fixedCostsEstimate = 450; // consolidated operational fixed cost fallback
     const taxesEstimate = revenue * 0.06; // approximation
     const operationalCostsEstimate = costOfGoodsSold * 0.15; // approximation for labor
     
@@ -306,7 +294,7 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
       topProfitable: topProfitableVal > 0 ? `${topProfitableName} (${formatCurrency(topProfitableVal)})` : topProfitableName,
       topMaterial: topConsumedQty > 0 ? `${topConsumedInsumoName} (${topConsumedQty.toFixed(1)} ${topConsumedUnit})` : topConsumedInsumoName
     };
-  }, [filteredOrders, rawInsumos, products, selectedAtelier, selectedPeriod]);
+  }, [filteredOrders, rawInsumos, products, selectedPeriod]);
 
   // Product Viability Ranking calculation
   const viabilityRanking = useMemo(() => {
@@ -538,7 +526,7 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
         contact: editingSupplier.contact || '',
         defaultDiscount: Number(editingSupplier.defaultDiscount) || 0,
         notes: editingSupplier.notes || '',
-        companyId: (editingSupplier as any).companyId || initialCompanyId,
+        companyId: (editingSupplier as any).companyId || 'madrinha',
         createdAt: new Date().toISOString()
       };
 
@@ -579,7 +567,7 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
       priority: 'HIGH',
       customerName: '',
       productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
+      companyId: 'madrinha',
       data: { success: false, title: 'Aviso' }
     });
       return;
@@ -608,7 +596,7 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
     doc.setFont("Helvetica", "normal");
     doc.setFontSize(10);
     doc.setTextColor("#7f8c8d");
-    doc.text(`ATELIÊS PARCEIROS • RELATÓRIO DO PRODUTO`, 15, y + 6);
+    doc.text(`MADRINHA DOS PERSONALIZADOS • RELATÓRIO DO PRODUTO`, 15, y + 6);
 
     // Right Metadata
     doc.setFont("Helvetica", "bold");
@@ -632,7 +620,7 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
     doc.text(`Produto: ${prd.product_name.toUpperCase()}`, 18, y + 7);
     doc.setFont("Helvetica", "normal");
     doc.setFontSize(10);
-    doc.text(`Madrinha: ${brandNames[prd.company] || prd.company}  |  Categoria: ${prd.category}`, 18, y + 14);
+    doc.text(`Empresa: Madrinha dos Personalizados  |  Categoria: ${prd.category}`, 18, y + 14);
     doc.text(`Status de Catálogo: ${prd.activeInCatalog ? 'Ativo' : 'Oculto'}  |  Venda Sugerida: ${formatCurrency(prd.retail_price)}`, 18, y + 20);
 
     y += 32;

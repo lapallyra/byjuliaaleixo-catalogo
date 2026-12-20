@@ -1,8 +1,13 @@
 import React, { useState } from 'react';
-import { Star, MessageSquare, Plus, X, Trash2, Send, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Star, MessageSquare, Plus, Trash2, CheckCircle2, AlertCircle } from 'lucide-react';
 import { addFeedback, deleteFeedback, updateFeedbackStatus } from '../../services/firebaseService';
-import { motion, AnimatePresence } from 'framer-motion';
 import { appConfirm, appToast } from '../AppDialogProvider';
+import {
+  AdminFormPageShell,
+  AdminFormSection,
+  AdminFormActions,
+  focusFirstFormError,
+} from './AdminFormPageShell';
 
 interface FeedbacksTabProps {
   feedbacks: any[];
@@ -59,17 +64,29 @@ export const FeedbacksTab: React.FC<FeedbacksTabProps> = ({ feedbacks = [] }) =>
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!newFeedback.name || !newFeedback.text) return;
+    const formEl = e.currentTarget;
+    if (!newFeedback.name.trim()) {
+      appToast("Informe o nome do cliente.", "warning");
+      focusFirstFormError(formEl, '[data-field="feedback-name"]');
+      return;
+    }
+    if (!newFeedback.text.trim()) {
+      appToast("Informe o depoimento do cliente.", "warning");
+      focusFirstFormError(formEl, '[data-field="feedback-text"]');
+      return;
+    }
     
     setIsSubmitting(true);
     try {
-      await addFeedback(newFeedback.name, newFeedback.text, newFeedback.stars);
+      await addFeedback(newFeedback.name.trim(), newFeedback.text.trim(), newFeedback.stars);
       setNewFeedback({ name: '', text: '', stars: 5 });
       setIsModalOpen(false);
+      appToast("Depoimento salvo com sucesso!", "success");
     } catch (error) {
       console.error("Error adding feedback:", error);
+      appToast("Erro ao salvar depoimento.", "error");
     } finally {
       setIsSubmitting(false);
     }
@@ -92,8 +109,77 @@ export const FeedbacksTab: React.FC<FeedbacksTabProps> = ({ feedbacks = [] }) =>
     }
   };
 
+  if (isModalOpen) {
+    return (
+      <AdminFormPageShell
+        title="Novo depoimento"
+        onBack={() => setIsModalOpen(false)}
+        icon={<Star size={18} strokeWidth={1.75} />}
+      >
+        <form onSubmit={handleSubmit} noValidate className="w-full flex flex-col">
+          <AdminFormSection title="Dados do depoimento" tint="rose">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="admin-form-label">Nome do cliente *</label>
+                <input
+                  data-field="feedback-name"
+                  type="text"
+                  required
+                  value={newFeedback.name}
+                  onChange={(e) => setNewFeedback({ ...newFeedback, name: e.target.value })}
+                  className="admin-form-input"
+                  placeholder="Ex: Maria Oliveira"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="admin-form-label">Avaliação (estrelas)</label>
+                <div className="flex items-center gap-2 h-[42px]">
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <button
+                      key={star}
+                      type="button"
+                      onClick={() => setNewFeedback({ ...newFeedback, stars: star })}
+                      className={`h-[42px] w-[42px] rounded-[12px] border flex items-center justify-center transition-colors ${
+                        newFeedback.stars >= star
+                          ? "bg-amber-50/90 border-amber-200 text-amber-500"
+                          : "bg-white border-slate-200 text-slate-300 hover:border-slate-300"
+                      }`}
+                    >
+                      <Star size={18} fill={newFeedback.stars >= star ? "currentColor" : "none"} />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="admin-form-label">Depoimento *</label>
+              <textarea
+                data-field="feedback-text"
+                required
+                rows={5}
+                value={newFeedback.text}
+                onChange={(e) => setNewFeedback({ ...newFeedback, text: e.target.value })}
+                className="admin-form-textarea"
+                placeholder="Cole aqui o depoimento enviado pelo cliente..."
+              />
+            </div>
+          </AdminFormSection>
+
+          <AdminFormActions
+            onCancel={() => setIsModalOpen(false)}
+            submitLabel="Salvar depoimento"
+            savingLabel="Salvando..."
+            isSaving={isSubmitting}
+          />
+        </form>
+      </AdminFormPageShell>
+    );
+  }
+
   return (
-    <div className="space-y-8 max-w-7xl mx-auto pb-12">
+    <div className="space-y-8 w-full pb-12">
       {/* Title Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
@@ -215,94 +301,6 @@ export const FeedbacksTab: React.FC<FeedbacksTabProps> = ({ feedbacks = [] }) =>
         </div>
       )}
 
-      {/* Modal for adding feedback */}
-      <AnimatePresence>
-        {isModalOpen && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="bg-white rounded-[32px] shadow-2xl w-full max-w-md overflow-hidden border border-amber-100"
-            >
-              <div className="p-8 border-b border-slate-50 flex items-center justify-between bg-amber-50/30">
-                <div>
-                  <h2 className="text-xl font-black text-slate-900">Novo Depoimento</h2>
-                  <p className="text-[10px] font-black text-amber-600 uppercase tracking-widest mt-1">Cadastrar feedback do WhatsApp</p>
-                </div>
-                <button
-                  onClick={() => setIsModalOpen(false)}
-                  className="w-10 h-10 rounded-2xl bg-white border border-amber-100 flex items-center justify-center text-slate-400 hover:text-slate-900 transition-colors shadow-sm"
-                >
-                  <X size={20} />
-                </button>
-              </div>
-
-              <form onSubmit={handleSubmit} className="p-8 space-y-6">
-                <div>
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-2">Nome do Cliente</label>
-                  <input
-                    type="text"
-                    required
-                    value={newFeedback.name}
-                    onChange={(e) => setNewFeedback({ ...newFeedback, name: e.target.value })}
-                    className="w-full h-14 bg-slate-50 border border-slate-100 rounded-2xl px-5 text-sm font-bold focus:outline-none focus:border-amber-300 focus:bg-white transition-all shadow-inner"
-                    placeholder="Ex: Maria Oliveira"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-2">Avaliação (Estrelas)</label>
-                  <div className="flex gap-2">
-                    {[1, 2, 3, 4, 5].map((star) => (
-                      <button
-                        key={star}
-                        type="button"
-                        onClick={() => setNewFeedback({ ...newFeedback, stars: star })}
-                        className={`p-3 rounded-xl border transition-all ${
-                          newFeedback.stars >= star 
-                            ? "bg-amber-50 border-amber-200 text-amber-500 shadow-sm scale-105" 
-                            : "bg-slate-50 border-slate-100 text-slate-300"
-                        }`}
-                      >
-                        <Star size={20} fill={newFeedback.stars >= star ? "currentColor" : "none"} />
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-2">Depoimento</label>
-                  <textarea
-                    required
-                    value={newFeedback.text}
-                    onChange={(e) => setNewFeedback({ ...newFeedback, text: e.target.value })}
-                    className="w-full h-32 bg-slate-50 border border-slate-100 rounded-2xl p-5 text-sm font-bold focus:outline-none focus:border-amber-300 focus:bg-white transition-all shadow-inner resize-none"
-                    placeholder="Cole aqui o depoimento enviado pelo cliente..."
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className={`w-full h-14 bg-amber-500 text-white rounded-2xl font-black text-xs uppercase tracking-widest shadow-lg shadow-amber-500/30 flex items-center justify-center gap-3 transition-all hover:bg-amber-600 active:scale-95 ${
-                    isSubmitting ? "opacity-50 cursor-not-allowed" : ""
-                  }`}
-                >
-                  {isSubmitting ? (
-                    <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  ) : (
-                    <>
-                      <Send size={16} />
-                      Salvar Depoimento
-                    </>
-                  )}
-                </button>
-              </form>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
     </div>
   );
 };

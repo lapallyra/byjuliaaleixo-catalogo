@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { playSuccessSound } from "../utils/audio";
 import { buildWhatsappUrl } from "../lib/whatsapp";
+import { formatPickupDateBR } from "../utils/pickupScheduling";
 
 export const PublicOrderPaymentPage: React.FC = () => {
   const { slug } = useParams<{ slug: string }>();
@@ -244,8 +245,8 @@ export const PublicOrderPaymentPage: React.FC = () => {
               <p className="text-[10px] font-bold uppercase text-[#A88334]">Entrega / Retirada</p>
               <p className="font-bold text-[#1B2537] mt-0.5">
                 {order.deliveryType === "retirada"
-                  ? `Retirada (${order.retiradaDate || "Agendada"} ${order.retiradaTime ? `às ${order.retiradaTime}` : ""})`
-                  : "Entrega Local (R$ 2,50)"}
+                  ? `Retirada no ateliê${order.retiradaDate ? ` (${formatPickupDateBR(order.retiradaDate)}${order.retiradaTime ? ` às ${order.retiradaTime}` : ""})` : ""}${Number(order.pickupFee || 0) > 0 ? ` · + R$ ${Number(order.pickupFee).toFixed(2).replace(".", ",")}` : " · Grátis"}`
+                  : `Entrega Local (R$ ${Number(order.shippingCost ?? 2.5).toFixed(2).replace(".", ",")})`}
               </p>
             </div>
             <div>

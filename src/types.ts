@@ -9,6 +9,48 @@ export interface CrmSettings {
   allowEditCheckout: boolean;
 }
 
+export interface ProductCategory {
+  id: string;
+  name: string;
+  normalizedName: string;
+  active: boolean;
+  order?: number;
+  companyId?: CompanyId;
+  createdAt?: any;
+  updatedAt?: any;
+}
+
+export interface ProductSubcategory {
+  id: string;
+  categoryId: string;
+  name: string;
+  normalizedName: string;
+  active: boolean;
+  order?: number;
+  companyId?: CompanyId;
+  createdAt?: any;
+  updatedAt?: any;
+}
+
+export interface ProductType {
+  id: string;
+  categoryId: string;
+  subcategoryId: string;
+  name: string;
+  normalizedName: string;
+  active: boolean;
+  order?: number;
+  companyId?: CompanyId;
+  createdAt?: any;
+  updatedAt?: any;
+}
+
+export interface ProductTaxonomy {
+  categories: ProductCategory[];
+  subcategories: ProductSubcategory[];
+  types: ProductType[];
+}
+
 export interface Product {
   id: string;
   code: string;
@@ -28,6 +70,10 @@ export interface Product {
   images?: string[];
   category: string;
   subcategory: string;
+  productType?: string;
+  categoryId?: string;
+  subcategoryId?: string;
+  productTypeId?: string;
   isVisible: boolean;
   isFeatured: boolean;
   stock?: number;
@@ -103,21 +149,103 @@ export interface Variation {
   }[];
 }
 
+export type PurchasePackageType =
+  | 'pacote'
+  | 'caixa'
+  | 'rolo'
+  | 'unidade'
+  | 'metro'
+  | 'frasco'
+  | 'folha'
+  | 'litro'
+  | 'kg'
+  | 'outro';
+
+export type InsumoUnit =
+  | 'unid'
+  | 'folha'
+  | 'mt'
+  | 'm'
+  | 'cm'
+  | 'mm'
+  | 'rolo'
+  | 'pct'
+  | 'cx'
+  | 'kg'
+  | 'g'
+  | 'l'
+  | 'lt'
+  | 'ml'
+  | 'frasco'
+  | 'outro';
+
+export interface InsumoCategory {
+  id: string;
+  name: string;
+  normalizedName?: string;
+  active: boolean;
+  order?: number;
+  companyId?: CompanyId;
+  createdAt?: any;
+  updatedAt?: any;
+}
+
+export interface InsumoSubcategory {
+  id: string;
+  categoryId: string;
+  name: string;
+  normalizedName?: string;
+  active: boolean;
+  order?: number;
+  companyId?: CompanyId;
+  createdAt?: any;
+  updatedAt?: any;
+}
+
+export interface InsumoTaxonomy {
+  categories: InsumoCategory[];
+  subcategories: InsumoSubcategory[];
+}
+
+export type ComponentProductionMode = 'estoque' | 'sob_encomenda';
+
+export interface ComponentCompositionItem {
+  insumoId: string;
+  quantity: number;
+  unit: InsumoUnit;
+}
+
 export interface Componente {
   id: string;
   code?: string;
   name: string;
   companyId?: CompanyId;
   category: string;
+  categoryId?: string;
+  subcategory?: string;
+  subcategoryId?: string;
+  isManufactured?: boolean;
+  recipeYield?: number;
+  composition?: ComponentCompositionItem[];
+  productionMode?: ComponentProductionMode;
+  computedRecipeTotalCost?: number;
+  purchasePackageType?: PurchasePackageType;
+  packagesPurchased?: number;
+  quantityPerPackage?: number;
+  packageContentUnit?: InsumoUnit;
+  totalPurchaseValue?: number;
+  totalConsumedUnitsAcquired?: number;
   supplier?: string;
   brand?: string;
-  unit: 'unid' | 'folha' | 'mt' | 'cm' | 'mm' | 'rolo' | 'pct' | 'cx' | 'kg' | 'g' | 'lt' | 'ml' | 'outro';
+  unit: InsumoUnit;
   quantity: number;
   minQuantity: number;
   criticalLimit: number;
   unitCost: number;
   costPrice: number;
   unitValue: number;
+  availableAsAddon?: boolean;
+  addonSalePrice?: number;
   location?: string;
   description?: string;
   isActive: boolean;
@@ -184,7 +312,11 @@ export interface Order {
   customerCpfCnpj: string;
   contact: string;
   customerEmail?: string;
+  customerCep?: string;
+  customerNumber?: string;
+  customerNeighborhood?: string;
   customerCity?: string;
+  customerState?: string;
   address?: string;
   customerAddress?: string;
   responsible?: string;
@@ -208,6 +340,8 @@ export interface Order {
   deliveryDate: string;
   retiradaDate?: string;
   retiradaTime?: string;
+  pickupFee?: number;
+  pickupHolidayName?: string;
   productionDate?: string;
   deliveryType?: 'retirada' | 'delivery' | 'shipping';
   shippingCost?: number;
@@ -380,7 +514,7 @@ export interface Customer {
   pendingBalance?: number;
   createdAt: any;
   companyId?: CompanyId;
-  status?: 'Ativo' | 'Inativo' | 'Cadastro Incompleto';
+  status?: 'Ativo' | 'Inativo' | 'Cadastro incompleto' | 'Cadastro Incompleto';
   notes?: string; // Legacy field
   avatarUrl?: string;
   lastPurchaseDate?: string;

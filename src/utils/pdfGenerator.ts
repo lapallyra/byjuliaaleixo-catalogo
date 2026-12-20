@@ -125,14 +125,7 @@ export const exportOrderReceiptPDF = (order: Order, settings: Partial<SiteSettin
   });
 
   const primaryColor = settings.theme_primary_color || "#cca062";
-  const atelierNames: Record<string, string> = {
-    pallyra: "La Pallyra",
-    guennita: "com amor, Guennita",
-    mimada: "Mimada Sim",
-    tuttymimo: "Tutty Mimo",
-    madrinha: "Madrinha",
-  };
-  const studioName = settings.store_name || atelierNames[order.companyId] || "Madrinha";
+  const studioName = settings.store_name || "Madrinha dos Personalizados";
 
   let y = 20;
   
@@ -183,12 +176,14 @@ export const exportOrderReceiptPDF = (order: Order, settings: Partial<SiteSettin
   doc.setFontSize(9);
   doc.setTextColor("#334155");
   doc.text(`Nome: ${order.customerName}`, 15, y);
-  doc.text(`Tipo Entrega: ${order.deliveryType === "retirada" ? "Retirada no Madrinha" : order.deliveryType === "delivery" ? "Delivery Local" : "Correios/Transportadora"}`, 110, y);
+  doc.text(`Tipo Entrega: ${order.deliveryType === "retirada" ? "Retirada no ateliê" : order.deliveryType === "delivery" ? "Delivery Local" : "Correios/Transportadora"}`, 110, y);
   y += 5;
 
   doc.text(`Contato: ${order.contact || "Não informado"}`, 15, y);
-  const deliveryDateFormatted = order.deliveryDate ? safeFormatISO(order.deliveryDate, "dd/MM/yyyy") : "A combinar";
-  doc.text(`Previsão Delivery: ${deliveryDateFormatted}`, 110, y);
+  const deliveryDateFormatted = order.deliveryType === "retirada" && (order.retiradaDate || order.retiradaTime)
+    ? `${order.retiradaDate ? safeFormatISO(order.retiradaDate, "dd/MM/yyyy") : ""}${order.retiradaTime ? ` às ${order.retiradaTime}` : ""}`.trim()
+    : (order.deliveryDate ? safeFormatISO(order.deliveryDate, "dd/MM/yyyy") : "A combinar");
+  doc.text(`${order.deliveryType === "retirada" ? "Retirada Agendada" : "Previsão Delivery"}: ${deliveryDateFormatted}`, 110, y);
   y += 5;
 
   doc.text(`Documento: ${order.customerCpfCnpj || "Não informado"}`, 15, y);
@@ -231,7 +226,8 @@ export const exportOrderReceiptPDF = (order: Order, settings: Partial<SiteSettin
   doc.setFont("Helvetica", "normal");
   doc.setTextColor("#1e293b");
 
-  order.items?.forEach((item) => {
+  const safePdfItems = Array.isArray(order.items) ? order.items : [];
+  safePdfItems.forEach((item) => {
     if (y > 270) {
       doc.addPage();
       y = 20;
@@ -248,9 +244,9 @@ export const exportOrderReceiptPDF = (order: Order, settings: Partial<SiteSettin
       doc.setFont("Helvetica", "normal");
     }
 
-    const price = item.retail_price || 0;
-    const qty = item.quantity || 1;
-    doc.text(item.product_name, 17, y, { maxWidth: 90 });
+    const price = Number(item.current_price ?? item.retail_price ?? 0);
+    const qty = Number(item.quantity) || 1;
+    doc.text(item.product_name || "Item", 17, y, { maxWidth: 90 });
     doc.text(qty.toString(), 119, y, { align: "center" });
     doc.text(formatCurrency(price), 155, y, { align: "right" });
     doc.text(formatCurrency(price * qty), 192, y, { align: "right" });
@@ -267,17 +263,25 @@ export const exportOrderReceiptPDF = (order: Order, settings: Partial<SiteSettin
     y = 20;
   }
 
-  const subtotalVal = order.items?.reduce((sum, item) => sum + (item.retail_price * (item.quantity || 1)), 0) || 0;
-  const shippingVal = order.shippingCost || 0;
+  const subtotalVal = safePdfItems.reduce((sum, item) => sum + (Number(item.current_price ?? item.retail_price ?? 0) * (Number(item.quantity) || 1)), 0) || 0;
+  const isPickupPdf = order.deliveryType === "retirada";
+  const shippingVal = isPickupPdf ? 0 : (Number(order.shippingCost) || 0);
+  const pickupFeeVal = isPickupPdf ? (Number((order as any).pickupFee) || 0) : 0;
 
   doc.setFont("Helvetica", "normal");
   doc.text("Subtotal:", 145, y, { align: "right" });
   doc.text(formatCurrency(subtotalVal), 192, y, { align: "right" });
   y += 6;
 
-  doc.text("Adicional de Frete:", 145, y, { align: "right" });
-  doc.text(formatCurrency(shippingVal), 192, y, { align: "right" });
-  y += 6;
+  if (isPickupPdf) {
+    doc.text("Taxa de Retirada:", 145, y, { align: "right" });
+    doc.text(pickupFeeVal > 0 ? formatCurrency(pickupFeeVal) : "Grátis", 192, y, { align: "right" });
+    y += 6;
+  } else {
+    doc.text("Adicional de Frete:", 145, y, { align: "right" });
+    doc.text(formatCurrency(shippingVal), 192, y, { align: "right" });
+    y += 6;
+  }
 
   if (order.hasSignal) {
     const signalPaid = typeof order.signalValue === 'number' ? order.signalValue : (order.total * 0.5);
@@ -371,8 +375,7 @@ export const exportOrdersReportPDF = (orders: Order[], companyId: string) => {
   doc.setFont("Helvetica", "normal");
   doc.setFontSize(9);
   doc.setTextColor("#475569");
-  const compLabel = companyId === 'all' ? 'Todos os Madrinhas' : companyId.toUpperCase();
-  doc.text(`Madrinha: ${compLabel} | Filtro Ativo: ${orders.length} pedidos listados`, 15, y);
+  doc.text(`Empresa: Madrinha dos Personalizados | Filtro Ativo: ${orders.length} pedidos listados`, 15, y);
   doc.text(`Data Relatório: ${safeFormat(new Date(), "dd/MM/yyyy HH:mm")}`, 195, y, { align: "right" });
   y += 10;
 
@@ -388,9 +391,8 @@ export const exportOrdersReportPDF = (orders: Order[], companyId: string) => {
   doc.setTextColor("#334155");
   doc.text("CÓDIGO", 17, y);
   doc.text("CLIENTE", 40, y);
-  doc.text("MIMO ATELIÊ", 95, y);
-  doc.text("STATUS", 125, y);
-  doc.text("LOGÍSTICA", 155, y);
+  doc.text("STATUS", 110, y);
+  doc.text("LOGÍSTICA", 150, y);
   doc.text("TOTAL", 192, y, { align: "right" });
   y += 5;
   doc.line(15, y, 195, y);
@@ -410,9 +412,8 @@ export const exportOrdersReportPDF = (orders: Order[], companyId: string) => {
       doc.setFont("Helvetica", "bold");
       doc.text("CÓDIGO", 17, y);
       doc.text("CLIENTE", 40, y);
-      doc.text("MIMO ATELIÊ", 95, y);
-      doc.text("STATUS", 125, y);
-      doc.text("LOGÍSTICA", 155, y);
+      doc.text("STATUS", 110, y);
+      doc.text("LOGÍSTICA", 150, y);
       doc.text("TOTAL", 192, y, { align: "right" });
       y += 5;
       doc.line(15, y, 195, y);
@@ -422,7 +423,6 @@ export const exportOrdersReportPDF = (orders: Order[], companyId: string) => {
 
     const code = o.code || o.id.slice(0, 6);
     const client = o.customerName || "Anônimo";
-    const shop = o.companyId || "Madrinha";
     const statusVal = o.status;
     const dateStr = o.deliveryDate ? safeFormatISO(o.deliveryDate, "dd/MM/yy") : "--/--/--";
     const val = o.total || 0;
@@ -432,10 +432,9 @@ export const exportOrdersReportPDF = (orders: Order[], companyId: string) => {
     }
 
     doc.text(code, 17, y);
-    doc.text(client, 40, y, { maxWidth: 50 });
-    doc.text(shop.toUpperCase(), 95, y);
-    doc.text(statusVal.toUpperCase(), 125, y, { maxWidth: 28 });
-    doc.text(dateStr, 155, y);
+    doc.text(client, 40, y, { maxWidth: 65 });
+    doc.text(statusVal.toUpperCase(), 110, y, { maxWidth: 36 });
+    doc.text(dateStr, 150, y);
     doc.text(formatCurrency(val), 192, y, { align: "right" });
     
     y += 8;
@@ -501,7 +500,7 @@ export const exportFinanceReportPDF = (data: {
   doc.setFontSize(10);
   doc.setTextColor("#64748b");
   const monthLabel = data.filterMonth.toLocaleDateString("pt-BR", { month: "long", year: "numeric" }).toUpperCase();
-  doc.text(`Madrinha: ${data.companyId.toUpperCase()} | Competência Fiscal: ${monthLabel}`, 15, y);
+  doc.text(`Madrinha dos Personalizados | Competência Fiscal: ${monthLabel}`, 15, y);
   doc.text(`Gerado em: ${safeFormat(new Date(), "dd/MM/yyyy HH:mm")}`, 195, y, { align: "right" });
   y += 10;
 
@@ -870,8 +869,7 @@ export const exportActiveOrdersVerificationPDF = (orders: Order[], companyId: st
     doc.setFont("Helvetica", "normal");
     doc.setFontSize(7.5);
     doc.setTextColor("#8e8e93");
-    const atelieLabel = companyId === 'all' ? 'TODOS OS ATELIÊS' : (companyId === 'mimada' ? 'MIMADA SIM' : (companyId === 'tuttymimo' ? 'TUTTY MIMO' : companyId.toUpperCase()));
-    doc.text(`ATELIÊ: ${atelieLabel} | DATA: ${safeFormat(new Date(), "dd/MM/yyyy HH:mm")}`, 10, 15);
+    doc.text(`EMPRESA: MADRINHA DOS PERSONALIZADOS | DATA: ${safeFormat(new Date(), "dd/MM/yyyy HH:mm")}`, 10, 15);
     doc.text(`PÁGINA ${p + 1} DE ${totalPages}`, pageWidth - 10, 13, { align: "right" });
 
     // Subtle 35% opacity/very light grey line separator
@@ -894,12 +892,11 @@ export const exportActiveOrdersVerificationPDF = (orders: Order[], companyId: st
       doc.setFillColor("#ffffff");
       doc.roundedRect(cx, cy, cardWidth, cardHeight, 3.5, 3.5, "FD");
 
-      // 1. Header of the label (Madrinha title and exact status color tag)
-      const labelAtelie = order.companyId === 'mimada' ? 'Mimada Sim' : (order.companyId === 'tuttymimo' ? 'Tutty Mimo' : order.companyId.toUpperCase());
+      // 1. Header of the label (Official company title and exact status color tag)
       doc.setFont("Helvetica", "bold");
       doc.setFontSize(7.5);
       doc.setTextColor("#8e8e93");
-      doc.text(labelAtelie.toUpperCase(), cx + 4.5, cy + 5.5);
+      doc.text("MADRINHA DOS PERSONALIZADOS", cx + 4.5, cy + 5.5);
 
       // Status Tag
       const statusColor = getStatusHexColor(order.status);

@@ -78,7 +78,7 @@ export const CampaignsTab: React.FC<CampaignsTabProps> = React.memo(({ products 
       startDate: "",
       endDate: "",
       priority: 0,
-      companyId: "all",
+      companyId: "madrinha",
       items: [],
       targetPages: ["home"],
       highlightProductId: "",
@@ -114,7 +114,7 @@ export const CampaignsTab: React.FC<CampaignsTabProps> = React.memo(({ products 
       priority: 'HIGH',
       customerName: '',
       productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
+      companyId: 'madrinha',
       data: { success: false, title: 'Erro' }
     });
     }
@@ -134,7 +134,7 @@ export const CampaignsTab: React.FC<CampaignsTabProps> = React.memo(({ products 
       priority: 'HIGH',
       customerName: '',
       productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
+      companyId: 'madrinha',
       data: { success: false, title: 'Erro' }
     });
     }
@@ -192,7 +192,7 @@ export const CampaignsTab: React.FC<CampaignsTabProps> = React.memo(({ products 
       priority: 'HIGH',
       customerName: '',
       productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
+      companyId: 'madrinha',
       data: { success: false, title: 'Erro' }
     });
     }
@@ -207,7 +207,7 @@ export const CampaignsTab: React.FC<CampaignsTabProps> = React.memo(({ products 
       priority: 'HIGH',
       customerName: '',
       productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
+      companyId: 'madrinha',
       data: { success: false, title: 'Aviso' }
     });
       return;
@@ -226,7 +226,7 @@ export const CampaignsTab: React.FC<CampaignsTabProps> = React.memo(({ products 
       priority: 'HIGH',
       customerName: '',
       productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
+      companyId: 'madrinha',
       data: { success: false, title: 'Erro' }
     });
     } finally {

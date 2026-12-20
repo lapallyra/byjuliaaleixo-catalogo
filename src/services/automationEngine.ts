@@ -2,6 +2,7 @@ import { eventBus } from './eventBus';
 import { createAuditLog } from './auditService';
 import { updateOrderStatus } from './firebaseService';
 import { Order, Product, Customer } from '../types';
+import { OFFICIAL_COMPANY_ID } from '../config/company';
 
 /**
  * ERP-070: Motor de Automação Inteligente (Automation Rule Engine)
@@ -79,7 +80,7 @@ class AutomationEngine {
         { 
           details: `Automação: Alerta de estoque crítico detectado. Apenas ${currentStock} unidades restantes (Regra ERP-070).` 
         },
-        product.company || 'pallyra'
+        product.company || OFFICIAL_COMPANY_ID
       );
     });
 

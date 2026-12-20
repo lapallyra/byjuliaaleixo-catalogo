@@ -9,6 +9,7 @@ import { checkIsAdminDomain } from './lib/utils';
 import { LoadingScreen } from './components/LoadingScreen';
 import { AppDialogProvider } from './components/AppDialogProvider';
 import { AdminApp } from './components/Admin/AdminApp';
+import { CustomerCompletionPage } from './components/Site/CustomerCompletionPage';
 
 function MainApp() {
   const isAdminDomain = checkIsAdminDomain();
@@ -16,6 +17,7 @@ function MainApp() {
   return (
     <Suspense fallback={<LoadingScreen />}>
       <Routes>
+        <Route path="/completar-cadastro/:token" element={<CustomerCompletionPage />} />
         {isAdminDomain ? (
           <>
             <Route path="/admin/login" element={<Navigate to="/login" replace />} />

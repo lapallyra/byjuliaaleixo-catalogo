@@ -28,11 +28,23 @@ import { normalizeCustomerAddresses, syncAddressesToLegacy } from '../lib/addres
 import { normalizePhone, isOrderFromCustomer } from '../utils/customerUtils';
 import { matchesAtelierScope } from './atelierScopePolicy';
 import {
+  HISTORICAL_COMPANY_IDS,
+  OFFICIAL_COMPANY_ID,
+  isOfficialOperationRecord,
+  preserveOrDefaultCompanyId,
+} from '../config/company';
+import {
   buildRemainingPaymentUrl,
   generateRemainingPaymentSlug,
   resolveOrderPaidAmount,
   resolveOrderRemainingAmount,
 } from '../utils/orderRules';
+import { evaluatePickupDate } from '../utils/pickupScheduling';
+import {
+  formatSkuCode,
+  getInsumoSkuPrefix,
+  parseMaxSkuSequence,
+} from '../utils/insumoPricing';
 
 // --- Smart Cache & Subscription Multiplexing Layer ---
 const getTimestampMillis = (ts: any): number => {
@@ -71,15 +83,9 @@ class FirestoreMultiplexer<T> {
     return this.cache || [];
   }
 
-  subscribe(callback: (data: T[]) => void, companyIdFilter?: string, companyIdField: string = 'companyId'): () => void {
+  subscribe(callback: (data: T[]) => void, _companyIdFilter?: string, _companyIdField: string = 'companyId'): () => void {
     const filteredCallback = (data: T[]) => {
-      if (companyIdFilter) {
-        callback(data.filter((item: any) => {
-          return matchesAtelierScope(item, companyIdFilter as any);
-        }));
-      } else {
-        callback(data);
-      }
+      callback(data.filter((item: any) => isOfficialOperationRecord(item)));
     };
 
     this.subscribers.add(filteredCallback);
@@ -425,35 +431,29 @@ function sanitize(data: any): any {
   }
 }
 
-export const getProducts = async (companyId?: CompanyId): Promise<Product[]> => {
+export const getProducts = async (_companyId?: CompanyId): Promise<Product[]> => {
   if (productsMultiplexer.hasCache()) {
-    const cached = productsMultiplexer.getCache();
-    if (companyId) {
-      return cached.filter(p => p.company === companyId);
-    }
-    return cached;
+    return productsMultiplexer.getCache().filter((p) => isOfficialOperationRecord(p));
   }
   const path = 'products';
   try {
-    const q = companyId 
-      ? query(collection(db, path), where('company', '==', companyId))
-      : collection(db, path);
-    
-    const snapshot = await getDocs(q);
-    return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Product));
+    const snapshot = await getDocs(collection(db, path));
+    return snapshot.docs
+      .map(doc => ({ id: doc.id, ...doc.data() } as Product))
+      .filter((p) => isOfficialOperationRecord(p));
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
     return [];
   }
 };
 
-const VALID_PRODUCT_COMPANIES: CompanyId[] = ['pallyra', 'guennita', 'mimada', 'tuttymimo', 'madrinha'];
+const VALID_PRODUCT_COMPANIES: CompanyId[] = [...HISTORICAL_COMPANY_IDS];
 
 const normalizeProductCompany = (rawCompany?: string): CompanyId => {
   if (rawCompany && VALID_PRODUCT_COMPANIES.includes(rawCompany as CompanyId)) {
     return rawCompany as CompanyId;
   }
-  return 'pallyra';
+  return OFFICIAL_COMPANY_ID;
 };
 
 const parseJsonSafe = async (res: Response): Promise<any> => {
@@ -495,6 +495,11 @@ const buildLegacyProductCompliancePatch = (existingData: Record<string, any> | u
 };
 
 export const addProduct = async (productData: Product) => {
+  const normalizedPayload: Product = {
+    ...productData,
+    company: normalizeProductCompany(productData.company || (productData as any).companyId || OFFICIAL_COMPANY_ID),
+    companyId: normalizeProductCompany((productData as any).companyId || productData.company || OFFICIAL_COMPANY_ID),
+  };
   let apiError: Error | null = null;
   let apiStatus: number | undefined;
 
@@ -502,7 +507,7 @@ export const addProduct = async (productData: Product) => {
     const res = await fetch('/api/products', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(productData)
+      body: JSON.stringify(normalizedPayload)
     });
     apiStatus = res.status;
     const result = await parseJsonSafe(res);
@@ -947,21 +952,61 @@ export const addInsumo = async (data: Partial<Insumo>) => {
 
   try {
     if (!data?.name) {
-      throw new Error("O nome do insumo é obrigatório.");
+      throw new Error("O nome do item é obrigatório.");
     }
+    const prefix = getInsumoSkuPrefix(data);
+    const counterRef = doc(db, 'sku_counters', prefix);
     const newDocRef = doc(collection(db, 'insumos'));
     const id = newDocRef.id;
-    const payload = sanitize({
-      ...data,
-      id,
-      isActive: data.isActive !== undefined ? data.isActive : true,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp()
+    const compRef = doc(db, 'componentes', id);
+
+    // Pre-read existing insumos once only if the counter doc might need seeding
+    const existingCounterSnap = await getDoc(counterRef).catch(() => null);
+    let maxExistingSeed = 0;
+    if (!existingCounterSnap || !existingCounterSnap.exists()) {
+      const existingSnap = await getDocs(query(collection(db, 'insumos'), limit(500)));
+      maxExistingSeed = parseMaxSkuSequence(
+        existingSnap.docs.map((d) => ({ code: d.data()?.code })),
+        prefix
+      );
+    }
+
+    let generatedCode = '';
+    await runTransaction(db, async (transaction) => {
+      const counterSnap = await transaction.get(counterRef);
+      const nextSeq = counterSnap.exists()
+        ? Math.max(1, Math.floor(Number(counterSnap.data()?.lastSequence) || 0) + 1)
+        : maxExistingSeed + 1;
+
+      generatedCode = formatSkuCode(prefix, nextSeq);
+
+      transaction.set(counterRef, {
+        prefix,
+        lastSequence: nextSeq,
+        updatedAt: serverTimestamp(),
+      });
+
+      const payload = sanitize({
+        ...data,
+        id,
+        code: generatedCode,
+        isActive: data.isActive !== undefined ? data.isActive : true,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      transaction.set(newDocRef, payload);
+      transaction.set(compRef, payload);
     });
 
-    await setDoc(doc(db, 'insumos', id), payload);
-    await setDoc(doc(db, 'componentes', id), payload);
-    await createAuditLog('Estoque', 'Criação', id, data.name, { newData: data }, data.companyId);
+    await createAuditLog(
+      'Estoque',
+      'Criação',
+      id,
+      data.name,
+      { newData: { ...data, code: generatedCode } },
+      data.companyId
+    );
     return id;
   } catch (fallbackError) {
     console.error("Error in addInsumo (client Firestore fallback):", fallbackError);
@@ -1004,8 +1049,16 @@ export const updateInsumo = async (id: string, data: Partial<Insumo>) => {
       throw new Error("Insumo não encontrado.");
     }
     const oldData = snap.data() || {};
+    const preservedCode =
+      typeof oldData.code === 'string' && oldData.code.trim()
+        ? oldData.code.trim()
+        : typeof data.code === 'string' && data.code.trim()
+        ? data.code.trim()
+        : undefined;
+
     const payload = sanitize({
       ...data,
+      ...(preservedCode ? { code: preservedCode } : {}),
       updatedAt: serverTimestamp()
     });
 
@@ -1920,8 +1973,11 @@ export const saveSale = async (data: any) => {
     const today = new Date();
     const deliveryDate = calculateDeliveryDate(today, 7);
     
+    const resolvedCompanyId: CompanyId = data.id
+      ? preserveOrDefaultCompanyId(data.companyId)
+      : OFFICIAL_COMPANY_ID;
     const isKitOrder = data.items && data.items.some((item: any) => item.isKit);
-    const code = data.code || (isKitOrder ? await generateUniqueKitCode() : generateOrderCode(data.companyId));
+    const code = data.code || (isKitOrder ? await generateUniqueKitCode() : generateOrderCode(resolvedCompanyId));
     
     const normalizedStatus = normalizeStatus(data.status || 'novo pedido');
 
@@ -1937,6 +1993,7 @@ export const saveSale = async (data: any) => {
 
     const saleData = sanitize({
       ...data,
+      companyId: resolvedCompanyId,
       operationType: data.operationType || 'sale',
       timeline: [createdEvent],
       createdAt: serverTimestamp(),
@@ -2055,7 +2112,7 @@ async function generateUniqueKitCode(): Promise<string> {
     }
 }
 
-function generateOrderCode(companyId: CompanyId): string {
+function generateOrderCode(companyId: CompanyId = OFFICIAL_COMPANY_ID): string {
   const prefixMap: Record<string, string> = {
     'pallyra': 'LP',
     'guennita': 'CG',
@@ -2063,12 +2120,12 @@ function generateOrderCode(companyId: CompanyId): string {
     'tuttymimo': 'TM',
     'madrinha': 'MD'
   };
-  const prefix = prefixMap[companyId] || 'LP';
+  const prefix = prefixMap[companyId] || 'MD';
   const random = Math.floor(10000 + Math.random() * 90000).toString();
   return `${prefix}${random}`;
 }
 
-export const findMatchingCustomer = async (orderData: Partial<Order>, companyId: string) => {
+export const findMatchingCustomer = async (orderData: Partial<Order>, _companyId?: string) => {
   const path = 'customers';
   
   // 1. Direct match by ID
@@ -2078,7 +2135,7 @@ export const findMatchingCustomer = async (orderData: Partial<Order>, companyId:
     if (snap.exists()) return snap;
   }
 
-  // 2. Targeted search using identifiers
+  // 2. Targeted search using identifiers across the unified customer base
   const orderEmail = orderData.customerEmail?.toLowerCase().trim();
   const orderCpf = normalizePhone(orderData.customerCpfCnpj);
   const orderPhone = normalizePhone(orderData.contact);
@@ -2091,23 +2148,7 @@ export const findMatchingCustomer = async (orderData: Partial<Order>, companyId:
   if (conditions.length > 0) {
     try {
       const identifierFilter = conditions.length === 1 ? conditions[0] : or(...conditions);
-
-      // First try to match within the company
-      const q = query(
-        collection(db, path),
-        and(
-          where('companyId', '==', companyId),
-          identifierFilter
-        )
-      );
-      const snap = await getDocs(q);
-      if (!snap.empty) return snap.docs[0];
-
-      // Fallback: check other ateliers to reuse existing profile without duplicating
-      const qGlobal = query(
-        collection(db, path),
-        identifierFilter
-      );
+      const qGlobal = query(collection(db, path), identifierFilter);
       const snapGlobal = await getDocs(qGlobal);
       if (!snapGlobal.empty) return snapGlobal.docs[0];
     } catch (err) {
@@ -2115,17 +2156,8 @@ export const findMatchingCustomer = async (orderData: Partial<Order>, companyId:
     }
   }
 
-  // 3. Last resort: Name match (avoid broad queries if possible)
+  // 3. Last resort: Name match
   if (orderData.customerName) {
-    const qName = query(
-      collection(db, path),
-      where('companyId', '==', companyId),
-      where('name', '==', orderData.customerName)
-    );
-    const snap = await getDocs(qName);
-    if (!snap.empty) return snap.docs[0];
-
-    // Fallback global name match
     const qNameGlobal = query(
       collection(db, path),
       where('name', '==', orderData.customerName)
@@ -2137,7 +2169,7 @@ export const findMatchingCustomer = async (orderData: Partial<Order>, companyId:
   return null;
 };
 
-export const recalculateCustomerIndicators = async (customerRef: any, companyId: string) => {
+export const recalculateCustomerIndicators = async (customerRef: any, _companyId?: string) => {
   try {
     const custSnap = await getDoc(customerRef);
     if (!custSnap.exists()) return;
@@ -2148,7 +2180,7 @@ export const recalculateCustomerIndicators = async (customerRef: any, companyId:
     const custCpf = normalizePhone(customer.cpfCnpj);
     const custEmail = customer.email?.toLowerCase().trim();
 
-    // 1. Optimized Query: Targeted search instead of loading all orders
+    // 1. Optimized Query: Consolidated across all historical orders of this customer
     const conditions = [
       where('customerId', '==', customerId)
     ];
@@ -2157,14 +2189,9 @@ export const recalculateCustomerIndicators = async (customerRef: any, companyId:
     if (custPhone) conditions.push(where('contact', '==', custPhone));
     if (custCpf) conditions.push(where('customerCpfCnpj', '==', custCpf));
 
-    const identifierFilter = conditions.length === 1 ? conditions[0] : or(...conditions);
-    const qOrders = query(
-      collection(db, 'orders'),
-      and(
-        where('companyId', '==', companyId),
-        identifierFilter
-      )
-    );
+    const qOrders = conditions.length === 1
+      ? query(collection(db, 'orders'), conditions[0])
+      : query(collection(db, 'orders'), or(...conditions));
 
     const ordersSnap = await getDocs(qOrders);
 
@@ -2289,10 +2316,15 @@ export const createPublicCheckoutOrder = async (payload: {
   isEmergency?: boolean;
   isWholesale?: boolean;
   deliveryDate?: string;
+  retiradaDate?: string;
+  retiradaTime?: string;
+  pickupFee?: number;
+  pickupHolidayName?: string;
   observations?: string;
   source?: string;
 }) => {
-  const orderCode = generateOrderCode(payload.companyId || 'pallyra');
+  const resolvedCompanyId: CompanyId = OFFICIAL_COMPANY_ID;
+  const orderCode = generateOrderCode(resolvedCompanyId);
 
   let subtotal = 0;
   const validatedItems = await Promise.all(
@@ -2364,16 +2396,24 @@ export const createPublicCheckoutOrder = async (payload: {
   );
 
   const discountVal = Math.max(0, Number(payload.discount) || 0);
-  const shippingVal = (payload.deliveryType === 'pickup' || payload.deliveryType === 'retirada')
+  const isPickup = payload.deliveryType === 'pickup' || payload.deliveryType === 'retirada';
+  const shippingVal = isPickup
     ? 0
     : Math.max(0, Number(payload.shippingCost) || 0);
-  const finalTotal = Math.max(0, subtotal - discountVal + shippingVal);
-  const estimatedDate = payload.deliveryDate || calculateDeliveryDate(new Date(), 7);
+  const pickupEval = isPickup ? evaluatePickupDate(payload.retiradaDate || '') : null;
+  const pickupFeeVal = isPickup
+    ? (pickupEval?.isValidDate ? pickupEval.fee : Math.max(0, Number(payload.pickupFee) || 0))
+    : 0;
+  const pickupHolidayNameVal = isPickup
+    ? (pickupEval?.holidayName || payload.pickupHolidayName || '')
+    : '';
+  const finalTotal = Math.max(0, subtotal - discountVal + shippingVal + pickupFeeVal);
+  const estimatedDate = (isPickup && payload.retiradaDate) ? payload.retiradaDate : (payload.deliveryDate || calculateDeliveryDate(new Date(), 7));
 
   const orderDoc = sanitize({
     id: orderCode,
     code: orderCode,
-    companyId: payload.companyId || 'pallyra',
+    companyId: resolvedCompanyId,
     customerName: payload.customerName,
     customerCpfCnpj: payload.customerCpfCnpj,
     contact: payload.contact,
@@ -2384,8 +2424,10 @@ export const createPublicCheckoutOrder = async (payload: {
     discount: discountVal,
     total: finalTotal,
     status: 'waiting_payment',
-    deliveryType: payload.deliveryType === 'pickup' ? 'retirada' : (payload.deliveryType || 'delivery'),
+    deliveryType: isPickup ? 'retirada' : (payload.deliveryType || 'delivery'),
     shippingCost: shippingVal,
+    pickupFee: pickupFeeVal,
+    pickupHolidayName: pickupHolidayNameVal,
     address: payload.address || '',
     customerAddress: payload.address || '',
     customerCep: payload.customerCep || '',
@@ -2394,8 +2436,8 @@ export const createPublicCheckoutOrder = async (payload: {
     customerCity: payload.customerCity || '',
     customerState: payload.customerState || '',
     customerComplement: payload.customerComplement || '',
-    retiradaDate: (payload as any).retiradaDate || '',
-    retiradaTime: (payload as any).retiradaTime || '',
+    retiradaDate: isPickup ? (payload.retiradaDate || '') : '',
+    retiradaTime: isPickup ? (payload.retiradaTime || '') : '',
     isEmergency: Boolean(payload.isEmergency),
     isWholesale: Boolean(payload.isWholesale),
     deliveryDate: estimatedDate,
@@ -2501,16 +2543,15 @@ export const syncCustomerFromCheckout = async (companyId: CompanyId, data: Parti
   }
 };
 export const addCustomer = async (data: Omit<Customer, 'id' | 'code' | 'createdAt'>, options?: { bypassCpfCheck?: boolean }) => {
-  const settings = await getCrmSettings(data.companyId || 'pallyra');
+  const effectiveCompanyId: CompanyId = OFFICIAL_COMPANY_ID;
+  const settings = await getCrmSettings(effectiveCompanyId);
   
   if (!options?.bypassCpfCheck && settings.requireCpf && (!data.cpfCnpj || data.cpfCnpj.length < 11)) {
      throw new Error("CPF/CNPJ é obrigatório.");
   }
   
   if (settings.usePhoneId && data.contact) {
-     const q = data.companyId
-       ? query(collection(db, 'customers'), where('companyId', '==', data.companyId), where('contact', '==', data.contact), limit(1))
-       : query(collection(db, 'customers'), where('contact', '==', data.contact), limit(1));
+     const q = query(collection(db, 'customers'), where('contact', '==', data.contact), limit(1));
      const snap = await getDocs(q);
      if (!snap.empty) {
         // If checking phone ID, return existing customer ID instead of breaking
@@ -2526,6 +2567,7 @@ export const addCustomer = async (data: Omit<Customer, 'id' | 'code' | 'createdA
     
     const docRef = await addDoc(collection(db, path), sanitize({
       ...data,
+      companyId: effectiveCompanyId,
       ...legacy,
       addresses,
       code: customerCode,
@@ -2534,7 +2576,7 @@ export const addCustomer = async (data: Omit<Customer, 'id' | 'code' | 'createdA
       ordersCount: data.ordersCount || 0
     }));
 
-    await createAuditLog('Clientes', 'Criação', docRef.id, data.name, { newData: data }, data.companyId);
+    await createAuditLog('Clientes', 'Criação', docRef.id, data.name, { newData: data }, effectiveCompanyId);
 
     try {
       sendTelegramNotification('new_client', `👤 NOVO CLIENTE\n\nNome:\n${data.name || 'Cliente sem nome'}\n\nContato:\n${data.contact || 'S/C'}`);
@@ -2572,12 +2614,12 @@ export const saveCustomer = async (data: Partial<Customer>, options?: { bypassCp
     email: data.email ? data.email.toLowerCase().trim() : '',
     contact: data.contact || data.phone || '',
     phone: data.phone || data.contact || '',
-    companyId: data.companyId || 'pallyra',
     cpfCnpj: data.cpfCnpj || '',
     totalSpent: data.totalSpent || 0,
     ordersCount: data.ordersCount || 0,
     birthDate: data.birthDate || '',
-    ...data
+    ...data,
+    companyId: OFFICIAL_COMPANY_ID,
   } as any, options);
 };
 
@@ -2643,27 +2685,27 @@ export const deleteCustomer = async (id: string) => {
   }
 };
 
-export const subscribeToFinance = (callback: (entries: FinanceEntry[]) => void, companyId?: CompanyId) => {
+export const subscribeToFinance = (callback: (entries: FinanceEntry[]) => void, _companyId?: CompanyId) => {
   const q = collection(db, 'finance');
     
   return onSnapshot(q, (snapshot) => {
-    const raw = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as FinanceEntry));
-    if (companyId && (companyId as string) !== 'all') {
-      callback(raw.filter(item => matchesAtelierScope(item, companyId, 'financeiro')));
-    } else {
-      callback(raw);
-    }
+    const raw = snapshot.docs
+      .map(doc => ({ id: doc.id, ...doc.data() } as FinanceEntry))
+      .filter(item => isOfficialOperationRecord(item));
+    callback(raw);
   }, (error) => handleFirestoreError(error, OperationType.LIST, 'finance', false));
 };
 
 export const createFinanceEntry = async (data: Omit<FinanceEntry, 'id'>) => {
   const path = 'finance';
+  const resolvedCompanyId = OFFICIAL_COMPANY_ID;
   try {
     const docRef = await addDoc(collection(db, 'finance'), sanitize({
       ...data,
+      companyId: resolvedCompanyId,
       createdAt: serverTimestamp()
     }));
-    await createAuditLog('Financeiro', 'Criação', docRef.id, `Lançamento ${docRef.id} - ${data.description}`, { newData: data }, data.companyId);
+    await createAuditLog('Financeiro', 'Criação', docRef.id, `Lançamento ${docRef.id} - ${data.description}`, { newData: { ...data, companyId: resolvedCompanyId } }, resolvedCompanyId);
     return docRef.id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -2853,19 +2895,17 @@ export const saveGlobalSettings = async (data: any) => {
   }
 };
 
-export const getCrmSettings = async (companyId?: CompanyId): Promise<CrmSettings> => {
+export const getCrmSettings = async (companyId: CompanyId = OFFICIAL_COMPANY_ID): Promise<CrmSettings> => {
+  const targetId: CompanyId = preserveOrDefaultCompanyId(companyId);
   const fallback: CrmSettings = {
-    companyId: (companyId || 'pallyra') as CompanyId,
+    companyId: targetId,
     usePhoneId: true,
     requireCpf: false,
     alertIncomplete: true,
     allowEditCheckout: false
   };
-  if (!companyId || typeof companyId !== 'string') {
-    return fallback;
-  }
 
-  const cacheKey = `crm_${companyId}`;
+  const cacheKey = `crm_${targetId}`;
   const cached = settingsCacheMap.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
     return cached.data;
@@ -2875,14 +2915,25 @@ export const getCrmSettings = async (companyId?: CompanyId): Promise<CrmSettings
 
   const req = (async () => {
     try {
-      const docSnap = await getDoc(doc(db, 'crmSettings', companyId));
-      const result = docSnap.exists()
-        ? ({ id: docSnap.id, ...docSnap.data() } as CrmSettings)
-        : fallback;
-      settingsCacheMap.set(cacheKey, { data: result, expiresAt: Date.now() + SETTINGS_TTL_MS });
-      return result;
+      const docSnap = await getDoc(doc(db, 'crmSettings', targetId));
+      if (docSnap.exists()) {
+        const result = { id: docSnap.id, ...docSnap.data() } as CrmSettings;
+        settingsCacheMap.set(cacheKey, { data: result, expiresAt: Date.now() + SETTINGS_TTL_MS });
+        return result;
+      }
+      // Compatibility fallback for legacy pallyra CRM settings if madrinha doc is not yet written
+      if (targetId === OFFICIAL_COMPANY_ID) {
+        const legacySnap = await getDoc(doc(db, 'crmSettings', 'pallyra'));
+        if (legacySnap.exists()) {
+          const result = { id: OFFICIAL_COMPANY_ID, ...legacySnap.data(), companyId: OFFICIAL_COMPANY_ID } as CrmSettings;
+          settingsCacheMap.set(cacheKey, { data: result, expiresAt: Date.now() + SETTINGS_TTL_MS });
+          return result;
+        }
+      }
+      settingsCacheMap.set(cacheKey, { data: fallback, expiresAt: Date.now() + SETTINGS_TTL_MS });
+      return fallback;
     } catch (error) {
-      handleFirestoreError(error, OperationType.GET, `crmSettings/${companyId}`, false);
+      handleFirestoreError(error, OperationType.GET, `crmSettings/${targetId}`, false);
       return fallback;
     } finally {
       settingsInflightMap.delete(cacheKey);
@@ -3137,7 +3188,7 @@ export const getGiftList = async (code: string) => {
   }
 };
 
-export const getCustomerByCpf = async (cpf: string, companyId: string): Promise<Customer | null> => {
+export const getCustomerByCpf = async (cpf: string, _companyId?: string): Promise<Customer | null> => {
   try {
     const res = await fetch(`/api/data/customer-by-cpf?cpf=${cpf}`);
     const data = await res.json();
@@ -3151,18 +3202,18 @@ export const getCustomerByCpf = async (cpf: string, companyId: string): Promise<
   // Fallback to local logic if API fails or not found (for admins)
   if (customersMultiplexer.hasCache()) {
     const cached = customersMultiplexer.getCache();
-    const found = cached.find(c => c.cpfCnpj === cpf && c.companyId === companyId);
+    const found = cached.find(c => c.cpfCnpj === cpf && isOfficialOperationRecord(c));
     if (found) return found;
   }
   try {
     const q = query(
       collection(db, 'customers'),
-      where('companyId', '==', companyId),
       where('cpfCnpj', '==', cpf)
     );
     const snap = await getDocs(q);
     if (!snap.empty) {
-      return snap.docs[0].data() as Customer;
+      const match = snap.docs.find(d => isOfficialOperationRecord(d.data()));
+      if (match) return match.data() as Customer;
     }
   } catch (error) {
     console.error('Error fetching customer by CPF:', error);
@@ -3205,14 +3256,14 @@ export const getGiftListWithStatus = async (code: string): Promise<{ data: any |
   }
 };
 
-export const subscribeToGiftLists = (callback: (lists: any[]) => void, companyId?: string) => {
+export const subscribeToGiftLists = (callback: (lists: any[]) => void, _companyId?: string) => {
   const path = 'giftLists';
-  const q = companyId 
-    ? query(collection(db, path), where('companyId', '==', companyId), limit(200))
-    : query(collection(db, path), limit(200));
+  const q = query(collection(db, path), limit(200));
 
   return onSnapshot(q, (snapshot) => {
-    const lists = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+    const lists = snapshot.docs
+      .map(doc => ({ id: doc.id, ...doc.data() }))
+      .filter(item => isOfficialOperationRecord(item));
     // Sort in memory if needed
     const sorted = [...lists].sort((a: any, b: any) => {
       const timeA = a.createdAt?.toMillis ? a.createdAt.toMillis() : 0;
@@ -3231,11 +3282,11 @@ export const subscribeToProducts = (callback: (products: Product[]) => void, com
   return productsMultiplexer.subscribe(callback, companyId, 'company');
 };
 
-export const addSuggestion = async (companyId: CompanyId, message: string) => {
+export const addSuggestion = async (_companyId: CompanyId | undefined, message: string) => {
   const path = 'suggestions';
   try {
     await addDoc(collection(db, path), sanitize({
-      companyId,
+      companyId: OFFICIAL_COMPANY_ID,
       message,
       createdAt: serverTimestamp(),
       read: false
@@ -3245,14 +3296,16 @@ export const addSuggestion = async (companyId: CompanyId, message: string) => {
   }
 };
 
-export const subscribeToSuggestions = (callback: (suggestions: any[]) => void, companyId?: CompanyId) => {
+export const subscribeToSuggestions = (callback: (suggestions: any[]) => void, _companyId?: CompanyId) => {
   const path = 'suggestions';
-  const q = companyId 
-    ? query(collection(db, path), where('companyId', '==', companyId), limit(200))
-    : query(collection(db, path), limit(200));
+  const q = query(collection(db, path), limit(200));
 
   return onSnapshot(q, (snapshot) => {
-    callback(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+    callback(
+      snapshot.docs
+        .map(doc => ({ id: doc.id, ...doc.data() }))
+        .filter(item => isOfficialOperationRecord(item))
+    );
   }, (error) => {
     handleFirestoreError(error, OperationType.GET, path, false);
   });
@@ -3379,13 +3432,15 @@ export const subscribeToApprovedFeedbacks = (callback: (feedbacks: any[]) => voi
   };
 };
 
-export const subscribeToAddons = (callback: (addons: any[]) => void, companyId?: CompanyId) => {
+export const subscribeToAddons = (callback: (addons: any[]) => void, _companyId?: CompanyId) => {
   const path = 'addons';
-  const q = companyId && companyId !== ('all' as any)
-    ? query(collection(db, path), where('companyId', '==', companyId), limit(200))
-    : query(collection(db, path), limit(200));
+  const q = query(collection(db, path), limit(200));
   return onSnapshot(q, (snapshot) => {
-    callback(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+    callback(
+      snapshot.docs
+        .map(doc => ({ id: doc.id, ...doc.data() }))
+        .filter(item => isOfficialOperationRecord(item))
+    );
   }, (error) => handleFirestoreError(error, OperationType.LIST, path, false));
 };
 
@@ -3394,11 +3449,13 @@ export const saveAddon = async (data: any) => {
   try {
     if (data.id) {
       const { id, ...rest } = data;
-      await setDoc(doc(db, path, id), sanitize(rest), { merge: true });
+      const safeCompany = preserveOrDefaultCompanyId(rest.companyId);
+      await setDoc(doc(db, path, id), sanitize({ ...rest, companyId: safeCompany }), { merge: true });
       return id;
     } else {
       const docRef = await addDoc(collection(db, path), sanitize({
         ...data,
+        companyId: OFFICIAL_COMPANY_ID,
         createdAt: serverTimestamp()
       }));
       return docRef.id;
@@ -3408,13 +3465,14 @@ export const saveAddon = async (data: any) => {
   }
 };
 
-export const getAddons = async (companyId?: CompanyId): Promise<any[]> => {
+export const getAddons = async (_companyId?: CompanyId): Promise<any[]> => {
   const path = 'addons';
   try {
-    const coll = collection(db, path);
-    const q = companyId ? query(coll, where('companyId', '==', companyId), limit(200)) : query(coll, limit(200));
+    const q = query(collection(db, path), limit(200));
     const snapshot = await getDocs(q);
-    return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+    return snapshot.docs
+      .map(doc => ({ id: doc.id, ...doc.data() }))
+      .filter(item => isOfficialOperationRecord(item));
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path, false);
     return [];
@@ -3430,13 +3488,15 @@ export const deleteAddon = async (id: string) => {
   }
 };
 
-export const subscribeToPrizes = (callback: (prizes: any[]) => void, companyId?: CompanyId) => {
+export const subscribeToPrizes = (callback: (prizes: any[]) => void, _companyId?: CompanyId) => {
   const path = 'prizes';
-  const q = companyId && companyId !== ('all' as any)
-    ? query(collection(db, path), where('companyId', '==', companyId), limit(100))
-    : query(collection(db, path), limit(100));
+  const q = query(collection(db, path), limit(100));
   return onSnapshot(q, (snapshot) => {
-    callback(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+    callback(
+      snapshot.docs
+        .map(doc => ({ id: doc.id, ...doc.data() }))
+        .filter(item => isOfficialOperationRecord(item))
+    );
   }, (error) => handleFirestoreError(error, OperationType.LIST, path, false));
 };
 
@@ -3445,11 +3505,13 @@ export const savePrize = async (data: any) => {
   try {
     if (data.id) {
       const { id, ...rest } = data;
-      await setDoc(doc(db, path, id), sanitize(rest), { merge: true });
+      const safeCompany = preserveOrDefaultCompanyId(rest.companyId);
+      await setDoc(doc(db, path, id), sanitize({ ...rest, companyId: safeCompany }), { merge: true });
       return id;
     } else {
       const docRef = await addDoc(collection(db, path), sanitize({
         ...data,
+        companyId: OFFICIAL_COMPANY_ID,
         createdAt: serverTimestamp()
       }));
       return docRef.id;
@@ -3468,12 +3530,12 @@ export const deletePrize = async (id: string) => {
   }
 };
 
-export const saveMonthlyProfitHistory = async (companyId: CompanyId, data: { month: string; netProfit: number }) => {
+export const saveMonthlyProfitHistory = async (_companyId: CompanyId, data: { month: string; netProfit: number }) => {
   const path = 'monthly_profit_history';
   try {
     await addDoc(collection(db, path), sanitize({
       ...data,
-      companyId,
+      companyId: OFFICIAL_COMPANY_ID,
       createdAt: serverTimestamp()
     }));
   } catch (error) {
@@ -3481,19 +3543,23 @@ export const saveMonthlyProfitHistory = async (companyId: CompanyId, data: { mon
   }
 };
 
-export const subscribeToMonthlyProfitHistory = (callback: (entries: any[]) => void, companyId: CompanyId) => {
+export const subscribeToMonthlyProfitHistory = (callback: (entries: any[]) => void, _companyId?: CompanyId) => {
   const path = 'monthly_profit_history';
-  const q = query(collection(db, path), where('companyId', '==', companyId), orderBy('createdAt', 'desc'));
+  const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(200));
     
   return onSnapshot(q, (snapshot) => {
-    callback(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+    callback(
+      snapshot.docs
+        .map(doc => ({ id: doc.id, ...doc.data() }))
+        .filter(item => isOfficialOperationRecord(item))
+    );
   }, (error) => handleFirestoreError(error, OperationType.LIST, path, false));
 };
 
 export const logCheckoutEvent = async (
   stepName: string, 
   data: { 
-    companyId: string; 
+    companyId?: string; 
     clientName?: string; 
     total?: number; 
     itemsCount?: number; 
@@ -3504,6 +3570,7 @@ export const logCheckoutEvent = async (
   try {
     await addDoc(collection(db, path), sanitize({
       ...data,
+      companyId: OFFICIAL_COMPANY_ID,
       stepName,
       createdAt: serverTimestamp()
     }));
@@ -3512,14 +3579,14 @@ export const logCheckoutEvent = async (
   }
 };
 
-export const subscribeToCheckoutEvents = (callback: (events: any[]) => void, companyId?: string) => {
+export const subscribeToCheckoutEvents = (callback: (events: any[]) => void, _companyId?: string) => {
   const path = 'checkout_funnel_logs';
-  const q = companyId 
-    ? query(collection(db, path), where('companyId', '==', companyId), limit(300))
-    : query(collection(db, path), limit(300));
+  const q = query(collection(db, path), limit(300));
     
   return onSnapshot(q, (snapshot) => {
-    const list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+    const list = snapshot.docs
+      .map(doc => ({ id: doc.id, ...doc.data() }))
+      .filter(item => isOfficialOperationRecord(item));
     list.sort((a: any, b: any) => {
       const timeA = a.createdAt?.toMillis ? a.createdAt.toMillis() : (a.createdAt?.seconds ? a.createdAt.seconds * 1000 : 0);
       const timeB = b.createdAt?.toMillis ? b.createdAt.toMillis() : (b.createdAt?.seconds ? b.createdAt.seconds * 1000 : 0);
@@ -3784,13 +3851,9 @@ let cachedCampaigns: Campaign[] | null = null;
 const campaignSubscribers = new Set<(campaigns: Campaign[]) => void>();
 let unsubCampaigns: (() => void) | null = null;
 
-export const subscribeToCampaigns = (callback: (campaigns: Campaign[]) => void, companyId?: CompanyId) => {
+export const subscribeToCampaigns = (callback: (campaigns: Campaign[]) => void, _companyId?: CompanyId) => {
   const filteredCallback = (list: Campaign[]) => {
-    if (companyId && (companyId as string) !== 'all') {
-      callback(list.filter(c => c.companyId === companyId || c.companyId === ('all' as any)));
-    } else {
-      callback(list);
-    }
+    callback(list.filter(c => isOfficialOperationRecord(c)));
   };
 
   campaignSubscribers.add(filteredCallback);
@@ -3828,17 +3891,19 @@ export const saveCampaign = async (data: Partial<Campaign>) => {
       const camRef = doc(db, path, id);
       const snap = await getDoc(camRef);
       const oldData = snap.exists() ? snap.data() : {};
+      const safeCompany = preserveOrDefaultCompanyId(rest.companyId || oldData?.companyId);
       
-      await setDoc(camRef, sanitize({ ...rest, updatedAt: serverTimestamp() }), { merge: true });
-      await createAuditLog('Configurações', 'Alteração', id, data.title || 'Campanha', { oldData: oldData, newData: data }, data.companyId as CompanyId);
+      await setDoc(camRef, sanitize({ ...rest, companyId: safeCompany, updatedAt: serverTimestamp() }), { merge: true });
+      await createAuditLog('Configurações', 'Alteração', id, data.title || 'Campanha', { oldData: oldData, newData: { ...rest, companyId: safeCompany } }, safeCompany);
       return id;
     } else {
       const docRef = await addDoc(collection(db, path), sanitize({
         ...data,
+        companyId: OFFICIAL_COMPANY_ID,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp()
       }));
-      await createAuditLog('Configurações', 'Criação', docRef.id, data.title || 'Campanha', { newData: data }, data.companyId as CompanyId);
+      await createAuditLog('Configurações', 'Criação', docRef.id, data.title || 'Campanha', { newData: { ...data, companyId: OFFICIAL_COMPANY_ID } }, OFFICIAL_COMPANY_ID);
       return docRef.id;
     }
   } catch (error) {
@@ -3859,14 +3924,16 @@ export const deleteCampaign = async (id: string) => {
 // COUPONS (CUPONS)
 // ----------------------------------------------------
 
-export const subscribeToCoupons = (callback: (coupons: Coupon[]) => void, companyId?: CompanyId) => {
+export const subscribeToCoupons = (callback: (coupons: Coupon[]) => void, _companyId?: CompanyId) => {
   const path = 'coupons';
-  const q = companyId && (companyId as string) !== 'all'
-    ? query(collection(db, path), where('companyId', '==', companyId), limit(100))
-    : query(collection(db, path), limit(100));
+  const q = query(collection(db, path), limit(100));
   
   return onSnapshot(q, (snapshot) => {
-    callback(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Coupon)));
+    callback(
+      snapshot.docs
+        .map(doc => ({ id: doc.id, ...doc.data() } as Coupon))
+        .filter(item => isOfficialOperationRecord(item))
+    );
   }, (error) => handleFirestoreError(error, OperationType.LIST, path, false));
 };
 
@@ -3878,16 +3945,18 @@ export const saveCoupon = async (data: Partial<Coupon>) => {
       const coupRef = doc(db, path, id);
       const snap = await getDoc(coupRef);
       const oldData = snap.exists() ? snap.data() : {};
+      const safeCompany = preserveOrDefaultCompanyId(rest.companyId || oldData?.companyId);
       
-      await setDoc(coupRef, sanitize(rest), { merge: true });
-      await createAuditLog('Configurações', 'Alteração', id, data.code || 'Cupom', { oldData: oldData, newData: data }, data.companyId);
+      await setDoc(coupRef, sanitize({ ...rest, companyId: safeCompany }), { merge: true });
+      await createAuditLog('Configurações', 'Alteração', id, data.code || 'Cupom', { oldData: oldData, newData: { ...rest, companyId: safeCompany } }, safeCompany);
       return id;
     } else {
       const docRef = await addDoc(collection(db, path), sanitize({
         ...data,
+        companyId: OFFICIAL_COMPANY_ID,
         createdAt: serverTimestamp()
       }));
-      await createAuditLog('Configurações', 'Criação', docRef.id, data.code || 'Cupom', { newData: data }, data.companyId);
+      await createAuditLog('Configurações', 'Criação', docRef.id, data.code || 'Cupom', { newData: { ...data, companyId: OFFICIAL_COMPANY_ID } }, OFFICIAL_COMPANY_ID);
       return docRef.id;
     }
   } catch (error) {
@@ -3904,14 +3973,14 @@ export const deleteCoupon = async (id: string) => {
   }
 };
 
-export const getCoupons = async (companyId?: CompanyId): Promise<Coupon[]> => {
+export const getCoupons = async (_companyId?: CompanyId): Promise<Coupon[]> => {
   const path = 'coupons';
   try {
-    const q = companyId && (companyId as string) !== 'all'
-      ? query(collection(db, path), where('companyId', '==', companyId), limit(100))
-      : query(collection(db, path), limit(100));
+    const q = query(collection(db, path), limit(100));
     const snap = await getDocs(q);
-    return snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Coupon));
+    return snap.docs
+      .map(doc => ({ id: doc.id, ...doc.data() } as Coupon))
+      .filter(item => isOfficialOperationRecord(item));
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path, false);
     return [];
@@ -3920,8 +3989,10 @@ export const getCoupons = async (companyId?: CompanyId): Promise<Coupon[]> => {
 
 export const createProductionBatch = async (batch: Omit<ProductionBatch, 'id'>) => {
   try {
+    const resolvedCompanyId = OFFICIAL_COMPANY_ID;
     const docRef = await addDoc(collection(db, 'productionBatches'), {
       ...batch,
+      companyId: resolvedCompanyId,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
     });
@@ -3932,7 +4003,7 @@ export const createProductionBatch = async (batch: Omit<ProductionBatch, 'id'>) 
       await updateDoc(orderRef, { batchId: docRef.id });
     }
     
-    await createAuditLog('Produção', 'Criação', docRef.id, `Lote #${docRef.id.substring(0,6)}`, { newData: batch }, batch.companyId);
+    await createAuditLog('Produção', 'Criação', docRef.id, `Lote #${docRef.id.substring(0,6)}`, { newData: { ...batch, companyId: resolvedCompanyId } }, resolvedCompanyId);
     
     return docRef.id;
   } catch (error) {
@@ -3961,28 +4032,26 @@ export const updateProductionBatch = async (batchId: string, data: Partial<Produ
   }
 };
 
-export const subscribeToProductionBatches = (companyId: CompanyId, callback: (batches: ProductionBatch[]) => void) => {
-  const q = companyId === 'all' as any 
-    ? query(collection(db, 'productionBatches'), limit(150))
-    : query(collection(db, 'productionBatches'), where('companyId', '==', companyId), limit(150));
+export const subscribeToProductionBatches = (_companyId: CompanyId | 'all', callback: (batches: ProductionBatch[]) => void) => {
+  const q = query(collection(db, 'productionBatches'), limit(150));
     
   return onSnapshot(q, (snapshot) => {
-    const batches = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as ProductionBatch));
+    const batches = snapshot.docs
+      .map(doc => ({ id: doc.id, ...doc.data() } as ProductionBatch))
+      .filter(item => isOfficialOperationRecord(item));
     callback(batches);
   }, (error) => handleFirestoreError(error, OperationType.LIST, 'productionBatches', false));
 };
 
-export const subscribeToAuditLogs = (callback: (logs: AuditLog[]) => void, companyId?: CompanyId) => {
+export const subscribeToAuditLogs = (callback: (logs: AuditLog[]) => void, _companyId?: CompanyId) => {
   const path = 'audit_logs';
   const q = query(collection(db, path), orderBy('timestamp', 'desc'), limit(300));
   
   return onSnapshot(q, (snapshot) => {
-    const raw = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as AuditLog));
-    if (companyId && (companyId as string) !== 'all') {
-      callback(raw.filter(item => matchesAtelierScope(item, companyId, 'auditoria')));
-    } else {
-      callback(raw);
-    }
+    const raw = snapshot.docs
+      .map(doc => ({ id: doc.id, ...doc.data() } as AuditLog))
+      .filter(item => isOfficialOperationRecord(item));
+    callback(raw);
   }, (error) => handleFirestoreError(error, OperationType.LIST, path, false));
 };
 

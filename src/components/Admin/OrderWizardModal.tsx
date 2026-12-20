@@ -33,9 +33,21 @@ import { addCustomer } from "../../services/firebaseService";
 import { safeFormatISO, safeToISOString, addBusinessDays } from "../../lib/dateUtils";
 import { formatCurrency } from "../../lib/currencyUtils";
 import { formatPhone } from "../../utils/masks";
-import { AtelierBadge } from "./AtelierBadge";
+import { OFFICIAL_COMPANY_ID } from "../../config/company";
+import { calculateCustomerStatus } from "../../utils/customerStatus";
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
 import { useAuth } from "../AuthProvider";
+import { useRegisterAdminFormFocus, focusFirstFormError } from "./AdminFormPageShell";
+import {
+  PICKUP_EXTRA_FEE_NOTICE,
+  PICKUP_TIME_SLOTS,
+  evaluatePickupDate,
+  validatePickupSelection,
+  getTodayBrazilISODate,
+  formatPickupDateBR,
+} from "../../utils/pickupScheduling";
+import { useCepAutofill } from "../../hooks/useCepAutofill";
+import { formatCep } from "../../utils/address";
 
 interface OrderWizardModalProps {
   products: Product[];
@@ -90,7 +102,10 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
 }) => {
   const orchestrator = useAdminOrchestrator();
   const { isTempTestSession, adminToken } = useAuth();
-  const [selectedAtelier] = useState<CompanyId>(companyId || "pallyra");
+  const activeCompanyId: CompanyId = OFFICIAL_COMPANY_ID;
+
+  // ETAPA 90: Always hide Admin sidebar while Novo Pedido is mounted
+  useRegisterAdminFormFocus(true);
 
   // --- Form State (100% preserved) ---
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(
@@ -130,12 +145,25 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
   const [deliveryType, setDeliveryType] = useState<"retirada" | "delivery" | "shipping">(
     "retirada"
   );
+  const [retiradaDate, setRetiradaDate] = useState("");
+  const [retiradaTime, setRetiradaTime] = useState("");
   const [deliveryAddress, setDeliveryAddress] = useState("");
+  const [deliveryCep, setDeliveryCep] = useState("");
+  const [deliveryStreet, setDeliveryStreet] = useState("");
+  const [deliveryNumber, setDeliveryNumber] = useState("");
+  const [deliveryNeighborhood, setDeliveryNeighborhood] = useState("");
+  const [deliveryCity, setDeliveryCity] = useState("");
+  const [deliveryState, setDeliveryState] = useState("");
+  const deliveryNumberInputRef = useRef<HTMLInputElement>(null);
+  const pickupDateInputRef = useRef<HTMLInputElement>(null);
+  const pickupTimeSelectRef = useRef<HTMLSelectElement>(null);
+
   const [formError, setFormError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<{
     customer?: string;
     address?: string;
     investmentPurpose?: string;
+    pickup?: string;
   }>({});
   const [createdCustomersFallback, setCreatedCustomersFallback] = useState<Customer[]>([]);
 
@@ -206,16 +234,12 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
   }, [allCustomers, customerSearch]);
 
   const catalogQuickProducts = useMemo(() => {
-    return products
-      .filter((p) => !selectedAtelier || (p.companyId || p.company) === selectedAtelier)
-      .slice(0, 6);
-  }, [products, selectedAtelier]);
+    return products.slice(0, 6);
+  }, [products]);
 
   const filteredProducts = useMemo(() => {
     if (!productSearch.trim()) {
-      return products
-        .filter((p) => !selectedAtelier || (p.companyId || p.company) === selectedAtelier)
-        .slice(0, 12);
+      return products.slice(0, 12);
     }
     const q = productSearch.toLowerCase().trim();
     return products
@@ -225,20 +249,105 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
           (p.code && p.code.toLowerCase().includes(q))
       )
       .slice(0, 15);
-  }, [products, productSearch, selectedAtelier]);
+  }, [products, productSearch]);
 
   const selectedCustomer = useMemo(() => {
     return allCustomers.find((c) => c.id === selectedCustomerId) || null;
   }, [allCustomers, selectedCustomerId]);
+
+  const composeStructuredAddress = (parts: {
+    street?: string;
+    number?: string;
+    neighborhood?: string;
+    city?: string;
+    state?: string;
+    cep?: string;
+  }) => {
+    const base = [parts.street, parts.number, parts.neighborhood, parts.city]
+      .map((s) => String(s || "").trim())
+      .filter(Boolean)
+      .join(", ");
+    const uf = String(parts.state || "").trim().toUpperCase();
+    const cepFmt = parts.cep ? formatCep(parts.cep) : "";
+    let full = base;
+    if (uf) full = full ? `${full}/${uf}` : uf;
+    if (cepFmt && cepFmt.replace(/\D/g, "").length === 8) {
+      full = full ? `${full} | CEP ${cepFmt}` : `CEP ${cepFmt}`;
+    }
+    return full;
+  };
+
+  const syncStructuredToDeliveryAddress = (next: {
+    street: string;
+    number: string;
+    neighborhood: string;
+    city: string;
+    state: string;
+    cep: string;
+  }) => {
+    const composed = composeStructuredAddress(next);
+    if (composed) {
+      setDeliveryAddress(composed);
+      setFieldErrors((prev) => ({ ...prev, address: undefined }));
+      setFormError(null);
+    }
+  };
+
+  const {
+    cepLoading,
+    cepFeedback,
+    lookupCep,
+    handleCepInputChange,
+    resetCepState,
+  } = useCepAutofill({
+    numberInputRef: deliveryNumberInputRef,
+    onCepChange: (formatted) => setDeliveryCep(formatted),
+    onAddressFound: (result, formattedCep) => {
+      const nextStreet = result.address || deliveryStreet;
+      const nextNeighborhood = result.neighborhood || deliveryNeighborhood;
+      const nextCity = result.city || deliveryCity;
+      const nextState = (result.state || deliveryState).toUpperCase().slice(0, 2);
+      setDeliveryCep(formattedCep);
+      setDeliveryStreet(nextStreet);
+      setDeliveryNeighborhood(nextNeighborhood);
+      setDeliveryCity(nextCity);
+      setDeliveryState(nextState);
+      syncStructuredToDeliveryAddress({
+        street: nextStreet,
+        number: deliveryNumber,
+        neighborhood: nextNeighborhood,
+        city: nextCity,
+        state: nextState,
+        cep: formattedCep,
+      });
+    },
+  });
+
+  const applyCustomerAddressToForm = (c?: Customer | null) => {
+    if (!c) return;
+    const addr = formatCustomerAddress(c);
+    if (addr) {
+      setDeliveryAddress(addr);
+    }
+    if (c.zipCode) {
+      const fmt = formatCep(c.zipCode);
+      setDeliveryCep(fmt);
+      resetCepState(fmt);
+    }
+    if (c.address) setDeliveryStreet(c.address);
+    if (c.number) setDeliveryNumber(c.number);
+    if (c.neighborhood) setDeliveryNeighborhood(c.neighborhood);
+    if (c.city) setDeliveryCity(c.city);
+    if (c.state) setDeliveryState(c.state.toUpperCase().slice(0, 2));
+  };
 
   useEffect(() => {
     if (selectedCustomer) {
       if (!customerSearch) {
         setCustomerSearch(selectedCustomer.name || "");
       }
-      const addr = formatCustomerAddress(selectedCustomer);
-      if (addr && !deliveryAddress.trim()) {
-        setDeliveryAddress(addr);
+      if (!deliveryAddress.trim()) {
+        applyCustomerAddressToForm(selectedCustomer);
       }
     }
   }, [selectedCustomer]);
@@ -315,6 +424,14 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
     if (!newCustomer.name.trim()) return;
     setIsRegisteringCustomer(true);
     try {
+      const initialStatus = calculateCustomerStatus(
+        {
+          name: newCustomer.name.trim(),
+          contact: newCustomer.contact.trim(),
+          companyId: activeCompanyId,
+        },
+        []
+      ).status;
       let customerId: string | undefined;
       let createdObj: Customer | null = null;
       if (import.meta.env.DEV && isTempTestSession && adminToken) {
@@ -327,8 +444,8 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
           },
           body: JSON.stringify({
             ...newCustomer,
-            companyId: selectedAtelier,
-            status: "Ativo",
+            companyId: activeCompanyId,
+            status: initialStatus,
             totalSpent: 0,
             ordersCount: 0,
           }),
@@ -344,26 +461,29 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
             id: customerId!,
             name: newCustomer.name,
             contact: newCustomer.contact,
-            companyId: selectedAtelier,
-            status: "Ativo",
+            companyId: activeCompanyId,
+            status: initialStatus,
             totalSpent: 0,
             ordersCount: 0,
           } as Customer);
       } else {
-        customerId = await addCustomer({
-          ...newCustomer,
-          companyId: selectedAtelier,
-          status: "Ativo",
-          totalSpent: 0,
-          ordersCount: 0,
-        });
+        customerId = await addCustomer(
+          {
+            ...newCustomer,
+            companyId: activeCompanyId,
+            status: initialStatus,
+            totalSpent: 0,
+            ordersCount: 0,
+          },
+          { bypassCpfCheck: true }
+        );
         if (customerId) {
           createdObj = {
             id: customerId,
             name: newCustomer.name,
             contact: newCustomer.contact,
-            companyId: selectedAtelier,
-            status: "Ativo",
+            companyId: activeCompanyId,
+            status: initialStatus,
             totalSpent: 0,
             ordersCount: 0,
           } as Customer;
@@ -388,8 +508,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
         priority: "HIGH",
         customerName: "",
         productName: "",
-        companyId: ((typeof window !== "undefined" && (window as any).companyId) ||
-          "company_1") as any,
+        companyId: activeCompanyId,
         data: { success: false, title: "Erro" },
       });
     } finally {
@@ -410,9 +529,22 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
     );
   }, [items]);
 
+  const todayBrazilIso = useMemo(() => getTodayBrazilISODate(), []);
+
+  const pickupEvaluation = useMemo(
+    () => evaluatePickupDate(retiradaDate),
+    [retiradaDate]
+  );
+
+  const pickupFee = useMemo(() => {
+    return deliveryType === "retirada" ? pickupEvaluation.fee : 0;
+  }, [deliveryType, pickupEvaluation.fee]);
+
+  const effectiveShippingCost = deliveryType === "retirada" ? 0 : shippingCost;
+
   const finalOrderTotal = useMemo(() => {
-    return Math.max(0, subtotalItems - discount + shippingCost);
-  }, [subtotalItems, discount, shippingCost]);
+    return Math.max(0, subtotalItems - discount + effectiveShippingCost + pickupFee);
+  }, [subtotalItems, discount, effectiveShippingCost, pickupFee]);
 
   const totalPaidSum = useMemo(() => {
     return payments.reduce((sum, p) => sum + (p.amount || 0), 0);
@@ -488,8 +620,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
         priority: "HIGH",
         customerName: "",
         productName: "",
-        companyId: ((typeof window !== "undefined" && (window as any).companyId) ||
-          "company_1") as any,
+        companyId: activeCompanyId,
         data: { success: false, title: "Aviso" },
       });
       return;
@@ -499,11 +630,39 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
       const msg = "Informe a finalidade do investimento.";
       setFieldErrors({ investmentPurpose: msg });
       setFormError(msg);
+      requestAnimationFrame(() => {
+        focusFirstFormError(document.getElementById("new-order-form"), "#wizard-investment-purpose");
+      });
       return;
     }
 
-    if (deliveryType !== "retirada") {
-      const addr = deliveryAddress.trim();
+    if (deliveryType === "retirada") {
+      const pickupValidation = validatePickupSelection(retiradaDate, retiradaTime);
+      if (!pickupValidation.valid) {
+        const msg =
+          pickupValidation.error ||
+          "Selecione a data e o horário (entre 18h e 21h) para retirada no ateliê.";
+        setFieldErrors({ pickup: msg });
+        setFormError(msg);
+        if (!retiradaDate) {
+          pickupDateInputRef.current?.focus();
+          pickupDateInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+        } else {
+          pickupTimeSelectRef.current?.focus();
+          pickupTimeSelectRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+        return;
+      }
+    } else {
+      const composedFromParts = composeStructuredAddress({
+        street: deliveryStreet,
+        number: deliveryNumber,
+        neighborhood: deliveryNeighborhood,
+        city: deliveryCity,
+        state: deliveryState,
+        cep: deliveryCep,
+      });
+      const addr = (deliveryAddress.trim() || composedFromParts).trim();
       if (!addr) {
         const msg = "O endereço é obrigatório para pedidos com entrega ou envio.";
         setFieldErrors({ address: msg });
@@ -518,7 +677,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
         .filter(Boolean);
       if (segments.length < 3 || addr.length < 15) {
         const msg =
-          "Endereço incompleto. Informe Rua, Número, Bairro e Cidade separados por vírgula.";
+          "Endereço incompleto. Informe Rua, Número, Bairro e Cidade (ou busque pelo CEP).";
         setFieldErrors({ address: msg });
         setFormError(msg);
         addressInputRef.current?.focus();
@@ -535,7 +694,11 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
           item.quantity * Number(item.current_price ?? item.retail_price ?? item.price ?? 0),
         0
       );
-      const total = Math.max(0, subtotal - discount + shippingCost);
+      const isPickup = deliveryType === "retirada";
+      const resolvedShipping = isPickup ? 0 : shippingCost;
+      const resolvedPickupFee = isPickup ? pickupEvaluation.fee : 0;
+      const resolvedPickupHoliday = isPickup ? pickupEvaluation.holidayName || "" : "";
+      const total = Math.max(0, subtotal - discount + resolvedShipping + resolvedPickupFee);
 
       const finalPayments = [...payments];
       const pendingAmount =
@@ -548,6 +711,9 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
             "A descrição do que foi recebido é obrigatória para o pagamento em Permuta."
           );
           setIsSaving(false);
+          requestAnimationFrame(() => {
+            focusFirstFormError(document.getElementById("new-order-form"), "#wizard-barter-desc, [data-barter-desc]");
+          });
           return;
         }
         finalPayments.push({
@@ -585,8 +751,17 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
           ? "partial"
           : "pending";
 
+      const composedFromParts = composeStructuredAddress({
+        street: deliveryStreet,
+        number: deliveryNumber,
+        neighborhood: deliveryNeighborhood,
+        city: deliveryCity,
+        state: deliveryState,
+        cep: deliveryCep,
+      });
+
       const orderData: Partial<Order> = {
-        companyId: selectedAtelier,
+        companyId: activeCompanyId,
         operationType,
         investmentPurpose: isInvestment
           ? investmentPurpose.trim() || "Divulgação / Parceria"
@@ -595,17 +770,25 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
         customerCpfCnpj: selectedCustomer?.cpfCnpj || "",
         contact: selectedCustomer?.contact || "",
         deliveryType,
-        address:
-          deliveryType !== "retirada"
-            ? deliveryAddress.trim()
-            : formatCustomerAddress(selectedCustomer) || "",
+        address: isPickup
+          ? `Retirada no ateliê - ${formatPickupDateBR(retiradaDate)} às ${retiradaTime}`
+          : (deliveryAddress.trim() || composedFromParts).trim(),
+        customerCep: isPickup ? "" : formatCep(deliveryCep),
+        customerNumber: isPickup ? "" : deliveryNumber.trim(),
+        customerNeighborhood: isPickup ? "" : deliveryNeighborhood.trim(),
+        customerCity: isPickup ? "" : deliveryCity.trim(),
+        customerState: isPickup ? "" : deliveryState.trim().toUpperCase(),
         status,
         marketplace: origin,
-        deliveryDate: deliveryDate,
+        deliveryDate: isPickup ? retiradaDate : deliveryDate,
+        retiradaDate: isPickup ? retiradaDate : "",
+        retiradaTime: isPickup ? retiradaTime : "",
+        pickupFee: resolvedPickupFee,
+        pickupHolidayName: resolvedPickupHoliday,
         observations:
           description + (productionDate ? `\n[Previsão Produção]: ${productionDate}` : ""),
         items: items,
-        shippingCost: shippingCost,
+        shippingCost: resolvedShipping,
         discount: discount,
         payments: finalPayments,
         hasSignal: calculatedTotalPaid > 0,
@@ -635,8 +818,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
         priority: "HIGH",
         customerName: "",
         productName: "",
-        companyId: ((typeof window !== "undefined" && (window as any).companyId) ||
-          "company_1") as any,
+        companyId: activeCompanyId,
         data: { success: false, title: "Erro" },
       });
     } finally {
@@ -671,14 +853,10 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
             <span className="hidden sm:inline">Voltar</span>
           </button>
 
-          <div className="min-w-0 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+          <div className="min-w-0 flex items-center gap-2.5">
             <h1 className="text-[20px] font-semibold not-italic text-[#1E293B] tracking-[-0.02em] leading-tight whitespace-nowrap">
               Novo pedido
             </h1>
-            <AtelierBadge companyId={selectedAtelier} size="xs" />
-            <span className="text-[12px] text-[#64748B] whitespace-nowrap hidden md:inline">
-              Código gerado automaticamente ao salvar
-            </span>
           </div>
         </div>
 
@@ -792,8 +970,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                         onClick={() => {
                           setSelectedCustomerId(c.id!);
                           setCustomerSearch(c.name);
-                          const addr = formatCustomerAddress(c);
-                          if (addr) setDeliveryAddress(addr);
+                          applyCustomerAddressToForm(c);
                           setFormError(null);
                           setFieldErrors((prev) => ({ ...prev, customer: undefined }));
                           setIsDropdownOpen(false);
@@ -1584,7 +1761,8 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                       type="button"
                       onClick={() => {
                         setDeliveryType(mode.id as "retirada" | "delivery" | "shipping");
-                        setFieldErrors((prev) => ({ ...prev, address: undefined }));
+                        setFieldErrors((prev) => ({ ...prev, address: undefined, pickup: undefined }));
+                        setFormError(null);
                       }}
                       className={`admin-wizard-option px-3.5 py-2.5 flex items-center gap-2 cursor-pointer ${
                         active ? "admin-wizard-option-active" : ""
@@ -1598,47 +1776,344 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
               </div>
             </div>
 
-            {/* Conditional Delivery Address */}
-            {deliveryType !== "retirada" && (
-              <div className="pt-1">
-                <label
-                  htmlFor="wizard-delivery-address"
-                  className="text-[13px] font-medium text-[#334155] block mb-1.5"
-                >
-                  Endereço completo <span className="text-pink-600">*</span>
-                </label>
-                <div className="relative">
-                  <MapPin
-                    size={16}
-                    strokeWidth={1.65}
-                    className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#94A3B8] pointer-events-none"
-                  />
-                  <input
-                    id="wizard-delivery-address"
-                    ref={addressInputRef}
-                    type="text"
-                    placeholder="Rua, Número, Bairro, Cidade"
-                    value={deliveryAddress}
-                    onChange={(e) => {
-                      setDeliveryAddress(e.target.value);
-                      setFormError(null);
-                      setFieldErrors((prev) => ({ ...prev, address: undefined }));
-                    }}
-                    className={`admin-wizard-field w-full pl-10 pr-4 outline-none ${
-                      fieldErrors.address ? "admin-wizard-field-error" : ""
-                    }`}
-                  />
+            {/* Conditional Pickup Scheduling (Retirada no ateliê) */}
+            {deliveryType === "retirada" && (
+              <div className="pt-1 rounded-[12px] border border-slate-200/85 bg-slate-50/65 p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[13px] font-semibold text-[#1E293B]">
+                    Agendamento de retirada no ateliê
+                  </span>
+                  <span className="text-[12px] text-[#64748B]">
+                    Horário: 18h às 21h · Seg a Sex grátis · Sáb, Dom e feriados + R$ 10,00
+                  </span>
                 </div>
-                {fieldErrors.address ? (
-                  <p className="mt-1.5 text-[12px] font-medium text-rose-600 flex items-center gap-1.5">
-                    <AlertCircle size={14} strokeWidth={1.75} className="shrink-0" />
-                    <span>{fieldErrors.address}</span>
-                  </p>
-                ) : (
-                  <p className="text-[11px] text-[#64748B] mt-1">
-                    Separe Rua, Número, Bairro e Cidade por vírgula.
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label
+                      htmlFor="wizard-retirada-date"
+                      className="text-[13px] font-medium text-[#334155] block mb-1.5"
+                    >
+                      Data da retirada <span className="text-pink-600">*</span>
+                    </label>
+                    <input
+                      id="wizard-retirada-date"
+                      ref={pickupDateInputRef}
+                      type="date"
+                      min={todayBrazilIso}
+                      value={retiradaDate}
+                      onChange={(e) => {
+                        setRetiradaDate(e.target.value);
+                        setFieldErrors((prev) => ({ ...prev, pickup: undefined }));
+                        setFormError(null);
+                      }}
+                      className={`admin-wizard-field w-full px-3.5 outline-none tabular-nums ${
+                        fieldErrors.pickup && !retiradaDate ? "admin-wizard-field-error" : ""
+                      }`}
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="wizard-retirada-time"
+                      className="text-[13px] font-medium text-[#334155] block mb-1.5"
+                    >
+                      Horário (18h às 21h) <span className="text-pink-600">*</span>
+                    </label>
+                    <div className="relative">
+                      <select
+                        id="wizard-retirada-time"
+                        ref={pickupTimeSelectRef}
+                        value={retiradaTime}
+                        onChange={(e) => {
+                          setRetiradaTime(e.target.value);
+                          setFieldErrors((prev) => ({ ...prev, pickup: undefined }));
+                          setFormError(null);
+                        }}
+                        className={`admin-wizard-field w-full appearance-none pl-3.5 pr-9 outline-none cursor-pointer tabular-nums ${
+                          fieldErrors.pickup && !retiradaTime ? "admin-wizard-field-error" : ""
+                        }`}
+                      >
+                        <option value="">Selecione o horário...</option>
+                        {PICKUP_TIME_SLOTS.map((slot) => (
+                          <option key={slot} value={slot}>
+                            {slot}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown
+                        size={16}
+                        strokeWidth={1.65}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-[#64748B] pointer-events-none"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {retiradaDate && pickupEvaluation.isValidDate && pickupEvaluation.hasExtraFee && (
+                  <div
+                    role="status"
+                    className="rounded-[10px] bg-amber-50 border border-amber-300/90 px-3.5 py-2.5 text-[12px] font-medium text-amber-950 flex items-start gap-2"
+                  >
+                    <AlertCircle size={15} className="text-amber-700 shrink-0 mt-0.5" />
+                    <div>
+                      <p>{PICKUP_EXTRA_FEE_NOTICE}</p>
+                      {pickupEvaluation.holidayName && (
+                        <p className="text-[11px] text-amber-800 mt-0.5">
+                          Feriado identificado: {pickupEvaluation.holidayName}.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {retiradaDate && pickupEvaluation.isValidDate && !pickupEvaluation.hasExtraFee && (
+                  <p className="text-[12px] font-medium text-emerald-700">
+                    Retirada gratuita em dia útil ({formatPickupDateBR(retiradaDate)}).
                   </p>
                 )}
+
+                {fieldErrors.pickup && (
+                  <p className="text-[12px] font-medium text-rose-600 flex items-center gap-1.5">
+                    <AlertCircle size={14} strokeWidth={1.75} className="shrink-0" />
+                    <span>{fieldErrors.pickup}</span>
+                  </p>
+                )}
+              </div>
+            )}
+
+            {/* Conditional Delivery Address with CEP autofill + Number auto-focus */}
+            {deliveryType !== "retirada" && (
+              <div className="pt-1 rounded-[12px] border border-slate-200/85 bg-slate-50/55 p-3.5 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                  <div className="sm:col-span-4">
+                    <label
+                      htmlFor="wizard-delivery-cep"
+                      className="text-[13px] font-medium text-[#334155] block mb-1.5"
+                    >
+                      CEP
+                    </label>
+                    <div className="flex gap-1.5">
+                      <input
+                        id="wizard-delivery-cep"
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={9}
+                        placeholder="00000-000"
+                        value={deliveryCep}
+                        onChange={(e) => handleCepInputChange(e.target.value)}
+                        onBlur={() => {
+                          const clean = deliveryCep.replace(/\D/g, "");
+                          if (clean.length === 8) void lookupCep(clean);
+                        }}
+                        className="admin-wizard-field w-full px-3 outline-none tabular-nums"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void lookupCep(deliveryCep, true)}
+                        disabled={cepLoading}
+                        title="Buscar endereço pelo CEP"
+                        className="admin-wizard-btn-secondary px-2.5 shrink-0 inline-flex items-center justify-center cursor-pointer"
+                      >
+                        {cepLoading ? <Loader2 size={15} className="animate-spin" /> : <Search size={15} />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="sm:col-span-6">
+                    <label
+                      htmlFor="wizard-delivery-street"
+                      className="text-[13px] font-medium text-[#334155] block mb-1.5"
+                    >
+                      Logradouro (Rua / Av.)
+                    </label>
+                    <input
+                      id="wizard-delivery-street"
+                      type="text"
+                      placeholder="Rua, Avenida..."
+                      value={deliveryStreet}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setDeliveryStreet(val);
+                        syncStructuredToDeliveryAddress({
+                          street: val,
+                          number: deliveryNumber,
+                          neighborhood: deliveryNeighborhood,
+                          city: deliveryCity,
+                          state: deliveryState,
+                          cep: deliveryCep,
+                        });
+                      }}
+                      className="admin-wizard-field w-full px-3 outline-none"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label
+                      htmlFor="wizard-delivery-number"
+                      className="text-[13px] font-medium text-[#334155] block mb-1.5"
+                    >
+                      Número
+                    </label>
+                    <input
+                      id="wizard-delivery-number"
+                      ref={deliveryNumberInputRef}
+                      type="text"
+                      placeholder="Nº"
+                      value={deliveryNumber}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setDeliveryNumber(val);
+                        syncStructuredToDeliveryAddress({
+                          street: deliveryStreet,
+                          number: val,
+                          neighborhood: deliveryNeighborhood,
+                          city: deliveryCity,
+                          state: deliveryState,
+                          cep: deliveryCep,
+                        });
+                      }}
+                      className="admin-wizard-field w-full px-3 outline-none"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-5">
+                    <label
+                      htmlFor="wizard-delivery-neighborhood"
+                      className="text-[13px] font-medium text-[#334155] block mb-1.5"
+                    >
+                      Bairro
+                    </label>
+                    <input
+                      id="wizard-delivery-neighborhood"
+                      type="text"
+                      placeholder="Bairro"
+                      value={deliveryNeighborhood}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setDeliveryNeighborhood(val);
+                        syncStructuredToDeliveryAddress({
+                          street: deliveryStreet,
+                          number: deliveryNumber,
+                          neighborhood: val,
+                          city: deliveryCity,
+                          state: deliveryState,
+                          cep: deliveryCep,
+                        });
+                      }}
+                      className="admin-wizard-field w-full px-3 outline-none"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-5">
+                    <label
+                      htmlFor="wizard-delivery-city"
+                      className="text-[13px] font-medium text-[#334155] block mb-1.5"
+                    >
+                      Cidade
+                    </label>
+                    <input
+                      id="wizard-delivery-city"
+                      type="text"
+                      placeholder="Cidade"
+                      value={deliveryCity}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setDeliveryCity(val);
+                        syncStructuredToDeliveryAddress({
+                          street: deliveryStreet,
+                          number: deliveryNumber,
+                          neighborhood: deliveryNeighborhood,
+                          city: val,
+                          state: deliveryState,
+                          cep: deliveryCep,
+                        });
+                      }}
+                      className="admin-wizard-field w-full px-3 outline-none"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label
+                      htmlFor="wizard-delivery-state"
+                      className="text-[13px] font-medium text-[#334155] block mb-1.5"
+                    >
+                      UF
+                    </label>
+                    <input
+                      id="wizard-delivery-state"
+                      type="text"
+                      maxLength={2}
+                      placeholder="PR"
+                      value={deliveryState}
+                      onChange={(e) => {
+                        const val = e.target.value.toUpperCase().slice(0, 2);
+                        setDeliveryState(val);
+                        syncStructuredToDeliveryAddress({
+                          street: deliveryStreet,
+                          number: deliveryNumber,
+                          neighborhood: deliveryNeighborhood,
+                          city: deliveryCity,
+                          state: val,
+                          cep: deliveryCep,
+                        });
+                      }}
+                      className="admin-wizard-field w-full px-3 uppercase outline-none"
+                    />
+                  </div>
+                </div>
+
+                {cepLoading && (
+                  <p className="text-[12px] text-[#475569] flex items-center gap-1.5">
+                    <Loader2 size={13} className="animate-spin text-pink-600" /> Buscando endereço pelo CEP...
+                  </p>
+                )}
+                {cepFeedback && !cepLoading && (
+                  <p className={`text-[12px] font-medium ${cepFeedback.type === "success" ? "text-emerald-700" : "text-rose-600"}`}>
+                    {cepFeedback.text}
+                  </p>
+                )}
+
+                <div>
+                  <label
+                    htmlFor="wizard-delivery-address"
+                    className="text-[13px] font-medium text-[#334155] block mb-1.5"
+                  >
+                    Endereço completo <span className="text-pink-600">*</span>
+                  </label>
+                  <div className="relative">
+                    <MapPin
+                      size={16}
+                      strokeWidth={1.65}
+                      className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#94A3B8] pointer-events-none"
+                    />
+                    <input
+                      id="wizard-delivery-address"
+                      ref={addressInputRef}
+                      type="text"
+                      placeholder="Rua, Número, Bairro, Cidade"
+                      value={deliveryAddress}
+                      onChange={(e) => {
+                        setDeliveryAddress(e.target.value);
+                        setFormError(null);
+                        setFieldErrors((prev) => ({ ...prev, address: undefined }));
+                      }}
+                      className={`admin-wizard-field w-full pl-10 pr-4 outline-none ${
+                        fieldErrors.address ? "admin-wizard-field-error" : ""
+                      }`}
+                    />
+                  </div>
+                  {fieldErrors.address ? (
+                    <p className="mt-1.5 text-[12px] font-medium text-rose-600 flex items-center gap-1.5">
+                      <AlertCircle size={14} strokeWidth={1.75} className="shrink-0" />
+                      <span>{fieldErrors.address}</span>
+                    </p>
+                  ) : (
+                    <p className="text-[11px] text-[#64748B] mt-1">
+                      Preenchido automaticamente pelo CEP ou editável livremente.
+                    </p>
+                  )}
+                </div>
               </div>
             )}
 
@@ -1702,31 +2177,49 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                 />
               </div>
 
-              <div>
-                <label
-                  htmlFor="wizard-shipping"
-                  className="text-[13px] font-medium text-[#334155] block mb-1.5"
-                >
-                  Frete (R$)
-                </label>
-                <div className="relative">
-                  <Truck
-                    size={16}
-                    strokeWidth={1.65}
-                    className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#94A3B8] pointer-events-none"
-                  />
-                  <input
-                    id="wizard-shipping"
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    placeholder="0,00"
-                    className="admin-wizard-field w-full pl-10 pr-3.5 tabular-nums outline-none"
-                    value={shippingCost || ""}
-                    onChange={(e) => setShippingCost(parseFloat(e.target.value) || 0)}
-                  />
+              {deliveryType !== "retirada" ? (
+                <div>
+                  <label
+                    htmlFor="wizard-shipping"
+                    className="text-[13px] font-medium text-[#334155] block mb-1.5"
+                  >
+                    Frete (R$)
+                  </label>
+                  <div className="relative">
+                    <Truck
+                      size={16}
+                      strokeWidth={1.65}
+                      className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#94A3B8] pointer-events-none"
+                    />
+                    <input
+                      id="wizard-shipping"
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      placeholder="0,00"
+                      className="admin-wizard-field w-full pl-10 pr-3.5 tabular-nums outline-none"
+                      value={shippingCost || ""}
+                      onChange={(e) => setShippingCost(parseFloat(e.target.value) || 0)}
+                    />
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div>
+                  <span className="text-[13px] font-medium text-[#334155] block mb-1.5">
+                    Taxa de retirada (automática)
+                  </span>
+                  <div
+                    className={`admin-wizard-field w-full px-3.5 flex items-center justify-between text-[13px] font-medium ${
+                      pickupFee > 0 ? "text-amber-800 bg-amber-50/70" : "text-emerald-700 bg-emerald-50/60"
+                    }`}
+                  >
+                    <span>{pickupFee > 0 ? "Fim de semana / feriado" : "Segunda a sexta"}</span>
+                    <span className="tabular-nums font-semibold">
+                      {pickupFee > 0 ? formatCurrency(pickupFee) : "Grátis"}
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Multiple Payments Entry */}
@@ -1924,7 +2417,16 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                 {deliveryModeLabel}
               </span>
             </div>
-            {deliveryDate && (
+            {deliveryType === "retirada" && (retiradaDate || retiradaTime) && (
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[#64748B]">Retirada</span>
+                <span className="font-medium text-[#1E293B] tabular-nums text-right">
+                  {retiradaDate ? formatPickupDateBR(retiradaDate) : "Data pendente"}
+                  {retiradaTime ? ` às ${retiradaTime}` : ""}
+                </span>
+              </div>
+            )}
+            {deliveryType !== "retirada" && deliveryDate && (
               <div className="flex items-center justify-between gap-3">
                 <span className="text-[#64748B]">Previsão</span>
                 <span className="font-medium text-[#1E293B] tabular-nums">
@@ -1954,12 +2456,25 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
               </span>
             </div>
 
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[#64748B]">Frete</span>
-              <span className="font-medium text-[#1E293B]">
-                {formatCurrency(shippingCost)}
-              </span>
-            </div>
+            {deliveryType === "retirada" ? (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[#64748B]">Taxa de retirada</span>
+                <span
+                  className={`font-medium ${
+                    pickupFee > 0 ? "text-amber-700" : "text-emerald-700"
+                  }`}
+                >
+                  {pickupFee > 0 ? `+ ${formatCurrency(pickupFee)}` : "Grátis"}
+                </span>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[#64748B]">Frete</span>
+                <span className="font-medium text-[#1E293B]">
+                  {formatCurrency(effectiveShippingCost)}
+                </span>
+              </div>
+            )}
 
             <div className="pt-3 border-t border-slate-200/80 flex items-baseline justify-between gap-2">
               <span className="text-[14px] font-semibold text-[#1E293B]">
@@ -2125,17 +2640,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
     </div>
   );
 
-  if (isPage) {
-    return (
-      <div className="w-full pb-10 animate-in fade-in duration-200">{wizardContent}</div>
-    );
-  }
-
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-5 bg-slate-900/35 backdrop-blur-sm">
-      <div className="bg-white w-full max-w-6xl max-h-[94vh] rounded-[18px] border border-slate-200/90 shadow-2xl overflow-y-auto p-4 sm:p-5">
-        {wizardContent}
-      </div>
-    </div>
+    <div className="w-full pb-10 animate-in fade-in duration-200">{wizardContent}</div>
   );
 };

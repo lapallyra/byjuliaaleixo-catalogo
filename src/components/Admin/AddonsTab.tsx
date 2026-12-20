@@ -5,13 +5,8 @@ import {
   Search,
   Trash2,
   Edit2,
-  CheckCircle,
-  XCircle,
-  Save,
-  X,
-  Image as ImageIcon,
 } from "lucide-react";
-import { motion, AnimatePresence } from "motion/react";
+import { motion } from "motion/react";
 import { CompanyId, CheckoutAddon } from "../../types";
 import {
   subscribeToAddons,
@@ -20,6 +15,12 @@ import {
 } from "../../services/firebaseService";
 import { ImageUpload } from "./ImageUpload";
 import { formatCurrency } from "../../lib/currencyUtils";
+import {
+  AdminFormPageShell,
+  AdminFormSection,
+  AdminFormActions,
+  focusFirstFormError,
+} from "./AdminFormPageShell";
 
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
 import { appConfirm, appToast } from "../AppDialogProvider";
@@ -28,9 +29,8 @@ interface AddonsTabProps {
   companyId?: CompanyId;
 }
 
-export const AddonsTab: React.FC<AddonsTabProps> = React.memo(({ companyId: propCompanyId }) => {
+export const AddonsTab: React.FC<AddonsTabProps> = React.memo(() => {
   const orchestrator = useAdminOrchestrator();
-  const [selectedAtelier, setSelectedAtelier] = useState<CompanyId>(propCompanyId || "madrinha");
   const [addons, setAddons] = useState<CheckoutAddon[]>([]);
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -43,22 +43,34 @@ export const AddonsTab: React.FC<AddonsTabProps> = React.memo(({ companyId: prop
     const unsub = subscribeToAddons((data) => {
       setAddons(data as CheckoutAddon[]);
       setLoading(false);
-    }, selectedAtelier);
+    });
     return () => unsub();
-  }, [selectedAtelier]);
+  }, []);
 
-  const handleSave = async (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!editingAddon?.name || !editingAddon?.price) return;
+    const formEl = e.currentTarget;
+    if (!editingAddon?.name?.trim()) {
+      appToast("Informe o nome do adicional.", "warning");
+      focusFirstFormError(formEl, '[data-field="addon-name"]');
+      return;
+    }
+    if (!editingAddon?.price || Number.isNaN(editingAddon.price) || editingAddon.price <= 0) {
+      appToast("Informe um valor maior que zero.", "warning");
+      focusFirstFormError(formEl, '[data-field="addon-price"]');
+      return;
+    }
     setSaving(true);
     try {
       await saveAddon({
         ...editingAddon,
-        companyId: selectedAtelier,
+        name: editingAddon.name.trim(),
+        companyId: editingAddon.id ? (editingAddon.companyId || "madrinha") : "madrinha",
         active: editingAddon.active ?? true,
       });
       setIsModalOpen(false);
       setEditingAddon(null);
+      appToast("Adicional salvo com sucesso!", "success");
     } catch (err) {
       console.error(err);
       orchestrator.dispatchEvent({
@@ -67,7 +79,7 @@ export const AddonsTab: React.FC<AddonsTabProps> = React.memo(({ companyId: prop
       priority: 'HIGH',
       customerName: '',
       productName: '',
-      companyId: selectedAtelier as any,
+      companyId: "madrinha",
       data: { success: false, title: 'Erro' }
     });
     } finally {
@@ -93,7 +105,7 @@ export const AddonsTab: React.FC<AddonsTabProps> = React.memo(({ companyId: prop
       priority: 'HIGH',
       customerName: '',
       productName: '',
-      companyId: selectedAtelier as any,
+      companyId: "madrinha",
       data: { success: false, title: 'Erro' }
     });
     }
@@ -114,9 +126,112 @@ export const AddonsTab: React.FC<AddonsTabProps> = React.memo(({ companyId: prop
     ];
 
     for (const item of defaults) {
-      await saveAddon({ ...item, companyId: selectedAtelier, active: true });
+      await saveAddon({ ...item, companyId: "madrinha", active: true });
     }
   };
+
+  const closeForm = () => {
+    setIsModalOpen(false);
+    setEditingAddon(null);
+  };
+
+  if (isModalOpen) {
+    return (
+      <AdminFormPageShell
+        title={editingAddon?.id ? "Editar adicional" : "Novo adicional"}
+        onBack={closeForm}
+        icon={<Sparkles size={18} strokeWidth={1.75} />}
+      >
+        <form onSubmit={handleSave} noValidate className="w-full flex flex-col">
+          <AdminFormSection title="Identificação e imagem" tint="lilac">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+              <div className="space-y-1">
+                <label className="admin-form-label">Nome do adicional *</label>
+                <input
+                  data-field="addon-name"
+                  required
+                  type="text"
+                  placeholder="Ex: Laço de cetim grande"
+                  className="admin-form-input"
+                  value={editingAddon?.name || ""}
+                  onChange={(e) =>
+                    setEditingAddon((prev) => ({
+                      ...prev,
+                      name: e.target.value,
+                    }))
+                  }
+                />
+              </div>
+
+              <div>
+                <ImageUpload
+                  label="Foto ou ícone"
+                  path="addons/madrinha"
+                  currentUrl={editingAddon?.image}
+                  onUploadComplete={(url) =>
+                    setEditingAddon((prev) => ({ ...prev, image: url }))
+                  }
+                  onRemove={() =>
+                    setEditingAddon((prev) => ({ ...prev, image: "" }))
+                  }
+                />
+              </div>
+            </div>
+          </AdminFormSection>
+
+          <AdminFormSection title="Precificação e disponibilidade" tint="rose">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="admin-form-label">Valor (R$) *</label>
+                <input
+                  data-field="addon-price"
+                  required
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  className="admin-form-input"
+                  value={editingAddon?.price ?? ""}
+                  onChange={(e) =>
+                    setEditingAddon((prev) => ({
+                      ...prev,
+                      price: e.target.value === "" ? 0 : parseFloat(e.target.value),
+                    }))
+                  }
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="admin-form-label">Status na loja</label>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditingAddon((prev) => ({
+                      ...prev,
+                      active: !prev?.active,
+                    }))
+                  }
+                  className={`w-full h-[42px] px-4 rounded-[12px] text-[13px] font-medium border transition-colors ${
+                    editingAddon?.active
+                      ? "bg-emerald-50/80 border-emerald-200/80 text-emerald-700"
+                      : "bg-slate-50 border-slate-200 text-rose-600"
+                  }`}
+                >
+                  {editingAddon?.active ? "Ativo na loja" : "Pausado"}
+                </button>
+              </div>
+            </div>
+          </AdminFormSection>
+
+          <AdminFormActions
+            onCancel={closeForm}
+            submitLabel="Salvar adicional"
+            savingLabel="Salvando..."
+            isSaving={saving}
+          />
+        </form>
+      </AdminFormPageShell>
+    );
+  }
 
   return (
     <div className="space-y-8 animate-in fade-in duration-500 pb-6">
@@ -255,115 +370,6 @@ export const AddonsTab: React.FC<AddonsTabProps> = React.memo(({ companyId: prop
         </div>
       )}
 
-      <AnimatePresence>
-        {isModalOpen && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setIsModalOpen(false)}
-              className="absolute inset-0 bg-black/60 backdrop-blur-md"
-            />
-            <motion.div
-              initial={{ scale: 0.9, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.9, opacity: 0 }}
-              className="relative w-full max-w-lg bg-white rounded-[3rem] shadow-2xl p-10 overflow-hidden"
-            >
-              <div className="flex items-center justify-between mb-8">
-                <h3 className="text-xl font-black text-slate-900 uppercase tracking-tighter italic">
-                  {editingAddon?.id ? "Editar Adicional" : "Novo Adicional"}
-                </h3>
-                <button
-                  onClick={() => setIsModalOpen(false)}
-                  className="p-2 hover:bg-slate-50 rounded-xl text-[#A09898]"
-                >
-                  <X size={24} />
-                </button>
-              </div>
-
-              <form onSubmit={handleSave} className="space-y-6">
-                <ImageUpload
-                  label="Foto ou Ícone"
-                  path={`addons/${editingAddon?.companyId || selectedAtelier}`}
-                  currentUrl={editingAddon?.image}
-                  onUploadComplete={(url) =>
-                    setEditingAddon((prev) => ({ ...prev, image: url }))
-                  }
-                  onRemove={() =>
-                    setEditingAddon((prev) => ({ ...prev, image: "" }))
-                  }
-                />
-
-                <div className="space-y-1">
-                  <label className="text-[10px] font-black text-[#A09898] uppercase tracking-widest ml-2">
-                    Nome do Adicional
-                  </label>
-                  <input
-                    required
-                    type="text"
-                    className="w-full bg-slate-50 border border-[#F0E6D2] rounded-2xl px-6 py-4 text-xs font-bold outline-none focus:border-lilac transition-all"
-                    value={editingAddon?.name || ""}
-                    onChange={(e) =>
-                      setEditingAddon((prev) => ({
-                        ...prev,
-                        name: e.target.value,
-                      }))
-                    }
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-6">
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-black text-[#A09898] uppercase tracking-widest ml-2">
-                      Valor (R$)
-                    </label>
-                    <input
-                      required
-                      type="number"
-                      step="0.01"
-                      className="w-full bg-slate-50 border border-[#F0E6D2] rounded-2xl px-6 py-4 text-xs font-bold outline-none focus:border-lilac transition-all"
-                      value={editingAddon?.price || 0}
-                      onChange={(e) =>
-                        setEditingAddon((prev) => ({
-                          ...prev,
-                          price: parseFloat(e.target.value),
-                        }))
-                      }
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-black text-[#A09898] uppercase tracking-widest ml-2">
-                      Status
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setEditingAddon((prev) => ({
-                          ...prev,
-                          active: !prev?.active,
-                        }))
-                      }
-                      className={`w-full py-4 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all ${editingAddon?.active ? "bg-emerald-100 text-emerald-600" : "bg-slate-100 text-rose-600"}`}
-                    >
-                      {editingAddon?.active ? "Ativo" : "Inativo"}
-                    </button>
-                  </div>
-                </div>
-
-                <button
-                  disabled={saving}
-                  type="submit"
-                  className="w-full py-6 bg-black text-white rounded-3xl font-black text-xs uppercase tracking-[0.2em] shadow-xl hover:scale-105 transition-all mt-4"
-                >
-                  {saving ? "Gravando..." : "Salvar Adicional"}
-                </button>
-              </form>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
     </div>
   );
 });

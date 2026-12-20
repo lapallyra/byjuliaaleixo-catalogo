@@ -79,9 +79,9 @@ interface BrandSettings {
   slogan: string;
 }
 
-export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId, onNavigateTab }) => {
+export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateTab }) => {
   const orchestrator = useAdminOrchestrator();
-  const selectedAtelier: CompanyId = companyId || "pallyra";
+  const selectedAtelier: CompanyId = "madrinha";
   const [activeSubTab, setActiveSubTab] = useState<
     | "brand"
     | "about"
@@ -170,17 +170,17 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId, 
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
-      const [primaryData, madrinhaData, globalData] = await Promise.all([
-        getSiteSettings(selectedAtelier),
-        selectedAtelier !== "madrinha" ? getSiteSettings("madrinha") : Promise.resolve(null),
+      const [madrinhaData, legacyPallyraData, globalData] = await Promise.all([
+        getSiteSettings("madrinha"),
+        getSiteSettings("pallyra"),
         getGlobalSettings(),
       ]);
       if (cancelled) return;
 
       setSettings({
-        ...(madrinhaData || {}),
-        ...(primaryData || {}),
+        ...(legacyPallyraData || {}),
         ...(globalData || {}),
+        ...(madrinhaData || {}),
       });
       setLoading(false);
     };
@@ -189,7 +189,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId, 
     return () => {
       cancelled = true;
     };
-  }, [selectedAtelier]);
+  }, []);
 
   useEffect(() => {
     if (activeSubTab !== "notifications") return;
@@ -238,20 +238,14 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId, 
           await saveAppConfig(configUpdate);
         }
         await saveGlobalSettings(settings);
-        await saveSiteSettings(selectedAtelier, settings);
-        if (selectedAtelier !== "madrinha") {
-          await saveSiteSettings("madrinha", settings);
-        }
+        await saveSiteSettings("madrinha", settings);
       } else if (activeSubTab === "pricing") {
         // Save pricing and shipping globally
         await saveGlobalSettings(settings);
       } else if (['pix', 'receipt', 'notifications'].includes(activeSubTab)) {
         await saveGlobalSettings(settings);
       } else {
-        await saveSiteSettings(selectedAtelier, settings);
-        if (selectedAtelier !== "madrinha") {
-          await saveSiteSettings("madrinha", settings);
-        }
+        await saveSiteSettings("madrinha", settings);
 
         // Sync relevant global config fields
         const configUpdate: any = {};
@@ -275,7 +269,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId, 
       priority: 'HIGH',
       customerName: '',
       productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
+      companyId: 'madrinha',
       data: { success: true, title: 'Sucesso' }
     });
     } catch (err) {
@@ -286,7 +280,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ companyId, 
       priority: 'HIGH',
       customerName: '',
       productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
+      companyId: 'madrinha',
       data: { success: false, title: 'Erro' }
     });
     } finally {

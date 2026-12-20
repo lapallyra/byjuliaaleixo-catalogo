@@ -58,6 +58,7 @@ import { PrizeRouletteModal } from "./PrizeRouletteModal";
 import { getPublicAtelierImage } from "../utils/atelierImage";
 import { validateCPF, validateCNPJ } from "../utils/validation";
 import { fetchAddressByCep, formatCep } from "../utils/address";
+import { OFFICIAL_COMPANY_ID, preserveOrDefaultCompanyId } from "../config/company";
 import {
   DEFAULT_STORE_CITY,
   DEFAULT_STORE_STATE,
@@ -73,6 +74,14 @@ import {
   getActiveSurpriseCardPrizes,
   PrizeOption,
 } from "../utils/orderRules";
+import {
+  PICKUP_EXTRA_FEE_NOTICE,
+  PICKUP_TIME_SLOTS,
+  evaluatePickupDate,
+  validatePickupSelection,
+  getTodayBrazilISODate,
+  formatPickupDateBR,
+} from "../utils/pickupScheduling";
 
 
 interface CheckoutPageProps {
@@ -150,6 +159,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
   const [cepLoading, setCepLoading] = useState(false);
   const [cepFeedback, setCepFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const lastFetchedCepRef = React.useRef<string>("");
+  const numberInputRef = React.useRef<HTMLInputElement | null>(null);
   const activeOrderIdRef = React.useRef<string>("");
   const step2ErrorRef = React.useRef<HTMLDivElement | null>(null);
   
@@ -294,7 +304,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
         if (isNewCheckout) {
           activeOrderIdRef.current = "";
           let loadedItems: CartItem[] = [];
-          let loadedCompanyId: CompanyId = "pallyra";
+          let loadedCompanyId: CompanyId = OFFICIAL_COMPANY_ID;
           let loadedDiscount = 0;
           let loadedCouponCode = "";
           
@@ -304,17 +314,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
               const parsed = JSON.parse(rawCart);
               if (Array.isArray(parsed) && parsed.length > 0) {
                 loadedItems = parsed;
-                if (parsed[0]?.companyId || parsed[0]?.company) {
-                  loadedCompanyId = parsed[0].companyId || parsed[0].company;
-                }
               } else if (parsed && typeof parsed === 'object') {
                 if (Array.isArray(parsed.items) && parsed.items.length > 0) {
                   loadedItems = parsed.items;
-                }
-                if (parsed.companyId || parsed.company) {
-                  loadedCompanyId = parsed.companyId || parsed.company;
-                } else if (loadedItems[0]?.companyId || loadedItems[0]?.company) {
-                  loadedCompanyId = loadedItems[0].companyId || loadedItems[0].company;
                 }
                 if (parsed.coupon || parsed.couponCode || parsed.cupom) {
                   loadedCouponCode = parsed.coupon || parsed.couponCode || parsed.cupom || "";
@@ -450,7 +452,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                         customerName: fetched.customerName || 'Cliente',
                         productName: fetched.items?.[0]?.product_name || 'um produto especial',
                         timeAgo: 'agora mesmo',
-                        companyId: fetched.companyId || 'pallyra',
+                        companyId: preserveOrDefaultCompanyId(fetched.companyId),
                       })
                     );
                   } catch {
@@ -499,13 +501,14 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
 
         if (currentOrder) {
           setOrder(currentOrder);
-          const companyKey = currentOrder.companyId || "pallyra";
-          const [settings, gSettings, slotData, prizesRes] = await Promise.all([
-            getSiteSettings(companyKey),
+          const companyKey = preserveOrDefaultCompanyId(currentOrder.companyId);
+          const [primarySettings, gSettings, slotData, prizesRes] = await Promise.all([
+            getSiteSettings(OFFICIAL_COMPANY_ID),
             getGlobalSettings(),
             fetch(`/api/data/pickup-slots?companyId=${encodeURIComponent(companyKey)}`).then(r => r.json()).catch(() => null),
             fetch(`/api/data/prizes?companyId=${encodeURIComponent(companyKey)}`).then(r => r.json()).catch(() => null),
           ]);
+          const settings = primarySettings || (companyKey !== OFFICIAL_COMPANY_ID ? await getSiteSettings(companyKey) : await getSiteSettings("pallyra"));
           const loadedPrizes =
             prizesRes?.success && Array.isArray(prizesRes.prizes)
               ? getActiveSurpriseCardPrizes(prizesRes.prizes, companyKey)
@@ -762,6 +765,17 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
             : "CEP localizado! Complete o nome da rua/avenida e o número.",
         });
         setStep2Error(null);
+        requestAnimationFrame(() => {
+          const input = numberInputRef.current;
+          if (input) {
+            input.focus();
+            try {
+              input.select();
+            } catch {
+              // ignore
+            }
+          }
+        });
       } else {
         setCepFeedback({
           type: "error",
@@ -779,32 +793,46 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
     }
   };
 
+  const isPickupSelected = customerForm.entrega === "pickup";
+  const pickupEvaluation = React.useMemo(
+    () => evaluatePickupDate(retiradaDate),
+    [retiradaDate]
+  );
+  const pickupFee = isPickupSelected ? pickupEvaluation.fee : 0;
+  const availablePickupHours = React.useMemo(() => {
+    const valid = pickupHours.filter((h) => PICKUP_TIME_SLOTS.includes(h));
+    return valid.length > 0 ? valid : PICKUP_TIME_SLOTS;
+  }, [pickupHours]);
+
   const subtotal = items.reduce((acc, item) => acc + ((item.current_price || item.retail_price || 0) * (item.quantity || 1)), 0);
-  const effectiveFreight = customerForm.entrega === "pickup" ? 0 : (order?.source === "admin" ? freight : localDeliveryFee);
-  const total = Math.max(0, subtotal - discount + effectiveFreight);
+  const effectiveFreight = isPickupSelected ? 0 : (order?.source === "admin" ? freight : localDeliveryFee);
+  const total = Math.max(0, subtotal - discount + effectiveFreight + pickupFee);
   const signalBreakdown = calculateSignalBreakdown(subtotal, total);
 
+  const todayBrazilIso = React.useMemo(() => getTodayBrazilISODate(), []);
+
   const availablePickupDates = React.useMemo(() => {
-    const list: { iso: string; label: string; weekdayLabel: string }[] = [];
+    const list: { iso: string; label: string; weekdayLabel: string; hasExtraFee: boolean; holidayName?: string }[] = [];
     const weekdayNames = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
-    const base = new Date();
-    base.setHours(12, 0, 0, 0);
-    for (let i = 1; i <= 28 && list.length < 10; i++) {
+    const base = new Date(`${todayBrazilIso}T12:00:00`);
+    for (let i = 0; i <= 14 && list.length < 10; i++) {
       const d = new Date(base);
       d.setDate(base.getDate() + i);
-      if (pickupDays.includes(d.getDay())) {
-        const iso = d.toISOString().split("T")[0];
-        const dd = String(d.getDate()).padStart(2, "0");
-        const mm = String(d.getMonth() + 1).padStart(2, "0");
-        list.push({
-          iso,
-          label: `${dd}/${mm}`,
-          weekdayLabel: weekdayNames[d.getDay()],
-        });
-      }
+      const yyyy = d.getFullYear();
+      const mm = String(d.getMonth() + 1).padStart(2, "0");
+      const dd = String(d.getDate()).padStart(2, "0");
+      const iso = `${yyyy}-${mm}-${dd}`;
+      const evalInfo = evaluatePickupDate(iso);
+      list.push({
+        iso,
+        label: `${dd}/${mm}`,
+        weekdayLabel: weekdayNames[d.getDay()],
+        hasExtraFee: evalInfo.hasExtraFee,
+        holidayName: evalInfo.holidayName,
+      });
     }
     return list;
-  }, [pickupDays]);
+  }, [todayBrazilIso, pickupDays]);
 
   const atelierWhatsappSource = siteSettings?.store_contact || config?.whatsapp_number;
 
@@ -821,12 +849,12 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
       lines.push(`*CPF/CNPJ:* ${customerForm.cpfCnpj}`);
     }
 
-    const entregaLabel = customerForm.entrega === "pickup"
-      ? `Retirada agendada no Madrinha${retiradaDate && retiradaTime ? ` (${retiradaDate.split("-").reverse().join("/")} às ${retiradaTime})` : ""}`
+    const entregaLabel = isPickupSelected
+      ? `Retirada no ateliê${retiradaDate && retiradaTime ? ` (${formatPickupDateBR(retiradaDate)} às ${retiradaTime})` : ""}`
       : `Entrega Local (${configuredCity}/${configuredState})`;
     lines.push(`*Modalidade:* ${entregaLabel}`);
 
-    if (customerForm.entrega !== "pickup" && (customerForm.endereco || order?.address)) {
+    if (!isPickupSelected && (customerForm.endereco || order?.address)) {
       const fullAddr = customerForm.endereco
         ? `${customerForm.endereco}, ${customerForm.numero || "s/n"}${customerForm.complemento ? ` (${customerForm.complemento})` : ""}${customerForm.bairro ? ` - ${customerForm.bairro}` : ""} - ${customerForm.cidade || ""}${customerForm.estado ? `/${customerForm.estado}` : ""}${customerForm.cep ? ` | CEP ${customerForm.cep}` : ""}`
         : order?.address;
@@ -860,7 +888,17 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
     lines.push("");
     lines.push(`*Subtotal Produtos:* R$ ${subtotal.toFixed(2).replace(".", ",")}`);
     if (discount > 0) lines.push(`*Desconto:* - R$ ${discount.toFixed(2).replace(".", ",")}`);
-    lines.push(`*Entrega/Retirada:* ${effectiveFreight > 0 ? `R$ ${effectiveFreight.toFixed(2).replace(".", ",")}` : "Retirada Grátis"}`);
+    if (isPickupSelected) {
+      lines.push(
+        `*Taxa de Retirada:* ${
+          pickupFee > 0
+            ? `R$ ${pickupFee.toFixed(2).replace(".", ",")} (fim de semana/feriado${pickupEvaluation.holidayName ? ` · ${pickupEvaluation.holidayName}` : ""})`
+            : "Retirada Grátis (Segunda a Sexta)"
+        }`
+      );
+    } else {
+      lines.push(`*Entrega Local:* R$ ${effectiveFreight.toFixed(2).replace(".", ",")}`);
+    }
     lines.push(`*Total:* R$ ${total.toFixed(2).replace(".", ",")}`);
 
     const statusLabel =
@@ -923,7 +961,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
         const newId = await addCustomer({
           name: newCustomerData.name,
           contact: newCustomerData.contact,
-          companyId: order?.companyId || "pallyra",
+          companyId: OFFICIAL_COMPANY_ID,
           cpfCnpj: "",
           birthDate: "",
           address: "",
@@ -976,7 +1014,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
 
         if (!createdViaServer) {
           const created = await createPublicCheckoutOrder({
-            companyId: (order?.companyId || "pallyra") as CompanyId,
+            companyId: OFFICIAL_COMPANY_ID,
             customerName: orderData.customerName || "Cliente",
             customerCpfCnpj: orderData.customerCpfCnpj || "",
             contact: orderData.contact || "",
@@ -1056,17 +1094,12 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
     const isPickup = customerForm.entrega === "pickup";
 
     if (isPickup) {
-      if (!retiradaDate) {
-        failStep2Validation("Selecione a data para retirada agendada no madrinha.");
-        return;
-      }
-      const pickedDay = new Date(`${retiradaDate}T12:00:00`).getDay();
-      if (!pickupDays.includes(pickedDay)) {
-        failStep2Validation("A data escolhida não possui atendimento de retirada. Escolha um dos dias disponíveis.");
-        return;
-      }
-      if (!retiradaTime || !pickupHours.includes(retiradaTime)) {
-        failStep2Validation("Selecione um horário disponível para a retirada agendada.");
+      const allowSameHistoricalDate = Boolean(order?.id && retiradaDate && retiradaDate === order?.retiradaDate);
+      const pickupValidation = validatePickupSelection(retiradaDate, retiradaTime, {
+        allowPastDate: allowSameHistoricalDate,
+      });
+      if (!pickupValidation.valid) {
+        failStep2Validation(pickupValidation.error || "Selecione uma data e um horário entre 18h e 21h para retirada no ateliê.");
         return;
       }
       const slotKey = `${retiradaDate}_${retiradaTime}`;
@@ -1078,7 +1111,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
     } else {
       const cepDigits = customerForm.cep.replace(/\D/g, "");
       if (cepDigits.length !== 8) {
-        failStep2Validation("Informe um CEP válido com 8 dígitos ou selecione Retirada — Agendado.");
+        failStep2Validation("Informe um CEP válido com 8 dígitos ou selecione Retirada no ateliê.");
         return;
       }
       if (!customerForm.endereco.trim() || !customerForm.numero.trim() || !customerForm.cidade.trim() || !customerForm.estado.trim()) {
@@ -1086,18 +1119,22 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
         return;
       }
       if (order?.source !== "admin" && !isCityAllowedForDelivery(customerForm.cidade, configuredCity)) {
-        failStep2Validation(`Entrega disponível somente em ${configuredCity}/${configuredState}. Para outras cidades, selecione Retirada — Agendado.`);
+        failStep2Validation(`Entrega disponível somente em ${configuredCity}/${configuredState}. Para outras cidades, selecione Retirada no ateliê.`);
         return;
       }
     }
 
     const formattedAddress = isPickup
-      ? `Retirada agendada - ${retiradaDate} às ${retiradaTime}`
+      ? `Retirada no ateliê - ${formatPickupDateBR(retiradaDate)} às ${retiradaTime}`
       : `${customerForm.endereco.trim()}, ${customerForm.numero.trim()}${customerForm.complemento ? ` (${customerForm.complemento.trim()})` : ""}${customerForm.bairro ? ` - ${customerForm.bairro.trim()}` : ""} - ${customerForm.cidade.trim()}/${customerForm.estado.trim().toUpperCase()} | CEP ${formatCep(customerForm.cep)}`;
 
-    const effectiveCompanyId: CompanyId = order?.companyId || items[0]?.companyId || items[0]?.company || "pallyra";
+    const effectiveCompanyId: CompanyId = order?.id
+      ? preserveOrDefaultCompanyId(order.companyId)
+      : OFFICIAL_COMPANY_ID;
     const combinedObservations = `${observations || ""}${customerForm.observacoes ? `\nOBS CLIENTE: ${customerForm.observacoes}` : ""}`.trim();
     const resolvedShippingCost = isPickup ? 0 : (order?.source === "admin" ? freight : localDeliveryFee);
+    const resolvedPickupFee = isPickup ? pickupEvaluation.fee : 0;
+    const resolvedPickupHolidayName = isPickup ? (pickupEvaluation.holidayName || "") : "";
     const resolvedDeliveryDate = isPickup ? retiradaDate : (deliveryDate || "");
 
     const structuredAddressFields = {
@@ -1119,6 +1156,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
           customerEmail: customerForm.email.trim(),
           deliveryType: isPickup ? "retirada" : "delivery",
           shippingCost: resolvedShippingCost,
+          pickupFee: resolvedPickupFee,
+          pickupHolidayName: resolvedPickupHolidayName,
           discount: discount || 0,
           productsTotal: subtotal,
           total,
@@ -1173,6 +1212,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
           })),
           deliveryType: (isPickup ? "retirada" : "delivery") as "retirada" | "delivery",
           shippingCost: resolvedShippingCost,
+          pickupFee: resolvedPickupFee,
+          pickupHolidayName: resolvedPickupHolidayName,
           discount: discount || 0,
           address: formattedAddress,
           ...structuredAddressFields,
@@ -1240,6 +1281,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
           ...structuredAddressFields,
           deliveryType: isPickup ? "retirada" : "delivery",
           shippingCost: resolvedShippingCost,
+          pickupFee: resolvedPickupFee,
+          pickupHolidayName: resolvedPickupHolidayName,
           discount: discount || 0,
           productsTotal: subtotal,
           total: createdTotal,
@@ -1433,8 +1476,12 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
               <span className="text-lilac uppercase">{order?.status}</span>
             </div>
             <div className="flex justify-between text-[9px] font-black text-slate-400 uppercase tracking-widest">
-              <span>Entrega Prevista</span>
-              <span className="text-slate-700">{deliveryDate || "N/A"}</span>
+              <span>{isPickupSelected ? "Retirada Agendada" : "Entrega Prevista"}</span>
+              <span className="text-slate-700 tabular-nums">
+                {isPickupSelected
+                  ? (retiradaDate && retiradaTime ? `${formatPickupDateBR(retiradaDate)} às ${retiradaTime}` : "A definir")
+                  : (deliveryDate || "N/A")}
+              </span>
             </div>
           </div>
         )}
@@ -1460,6 +1507,16 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                 <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Frete</label>
                 <div className="text-[14px] font-black text-slate-900">
                   + R$ {effectiveFreight.toFixed(2).replace('.', ',')}
+                </div>
+              </div>
+            )}
+            {isPickupSelected && (
+              <div className="space-y-1">
+                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">
+                  {pickupFee > 0 ? "Taxa de Retirada" : "Retirada"}
+                </label>
+                <div className={`text-[14px] font-black ${pickupFee > 0 ? "text-amber-700" : "text-emerald-700"}`}>
+                  {pickupFee > 0 ? `+ R$ ${pickupFee.toFixed(2).replace('.', ',')}` : "Grátis"}
                 </div>
               </div>
             )}
@@ -2449,6 +2506,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                           Número {customerForm.entrega !== "pickup" && <span className="text-rose-500">*</span>}
                         </label>
                         <input 
+                          ref={numberInputRef}
                           type="text"
                           placeholder="Ex: 123"
                           className="w-full bg-[#FAF8F5] border border-[#D4AF37]/25 rounded-2xl px-4 py-3.5 text-sm font-semibold text-[#1B2537] outline-none focus:border-[#0F2C59] transition-colors"
@@ -2543,30 +2601,47 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                     }`}
                   >
                     <p className="text-xs font-bold text-[#0F2C59] flex items-center gap-2">
-                      <Package size={15} className="text-[#A88334]" /> Retirada — Agendado
+                      <Package size={15} className="text-[#A88334]" /> Retirada no ateliê
                     </p>
                     <p className="text-[11px] text-[#1B2537]/70 mt-1">
-                      Sem custo de frete · Selecione data e horário
+                      Seg a Sex grátis · Sáb, Dom e feriados R$ 10,00 · 18h às 21h
                     </p>
                   </button>
                 </div>
 
                 {customerForm.entrega === "pickup" && (
                   <div className="mt-5 p-4 sm:p-5 rounded-2xl bg-[#FAF8F5] border border-[#D4AF37]/30 space-y-4">
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-xs font-bold text-[#0F2C59] flex items-center gap-2">
-                        <Calendar size={15} className="text-[#A88334]" /> Agendamento da Retirada no Madrinha
+                        <Calendar size={15} className="text-[#A88334]" /> Agendamento de Retirada no Ateliê
                       </p>
                       <span className="text-[10px] font-bold text-[#A88334] uppercase tracking-wider">
-                        {configuredCity}/{configuredState}
+                        {configuredCity}/{configuredState} · 18h às 21h
                       </span>
                     </div>
 
-                    <div className="space-y-2">
+                    <div className="space-y-2.5">
                       <label className="text-[10px] font-bold text-[#0F2C59]/80 uppercase tracking-wider block">
-                        Selecione a Data Disponível <span className="text-rose-500">*</span>
+                        Selecione a Data no Calendário <span className="text-rose-500">*</span>
                       </label>
-                      <div className="flex flex-wrap gap-2">
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                        <input
+                          type="date"
+                          required
+                          value={retiradaDate}
+                          min={todayBrazilIso}
+                          onChange={(e) => {
+                            setStep2Error(null);
+                            setRetiradaDate(e.target.value);
+                          }}
+                          className="bg-white border border-[#D4AF37]/40 rounded-xl px-4 py-2.5 text-sm font-semibold text-[#1B2537] outline-none focus:border-[#0F2C59] tabular-nums"
+                        />
+                        <span className="text-[11px] text-[#1B2537]/70">
+                          Segunda a sexta: gratuito · Sábado, domingo ou feriado: + R$ 10,00
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap gap-2 pt-1">
                         {availablePickupDates.map((d) => {
                           const isSelected = retiradaDate === d.iso;
                           return (
@@ -2577,37 +2652,57 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                                 setStep2Error(null);
                                 setRetiradaDate(d.iso);
                               }}
-                              className={`px-3 py-2 rounded-xl border text-xs font-bold transition-all cursor-pointer tabular-nums ${
+                              title={d.holidayName ? `Feriado: ${d.holidayName} (+ R$ 10,00)` : d.hasExtraFee ? "Fim de semana (+ R$ 10,00)" : "Retirada gratuita"}
+                              className={`px-3 py-2 rounded-xl border text-xs font-bold transition-all cursor-pointer tabular-nums flex items-center gap-1.5 ${
                                 isSelected
                                   ? "bg-[#0F2C59] text-white border-[#0F2C59]"
-                                  : "bg-white text-[#1B2537] border-[#D4AF37]/30 hover:border-[#0F2C59]/50"
+                                  : d.hasExtraFee
+                                    ? "bg-amber-50/70 text-[#1B2537] border-amber-300/80 hover:border-[#0F2C59]/50"
+                                    : "bg-white text-[#1B2537] border-[#D4AF37]/30 hover:border-[#0F2C59]/50"
                               }`}
                             >
-                              {d.weekdayLabel} · {d.label}
+                              <span>{d.weekdayLabel} · {d.label}</span>
+                              {d.hasExtraFee && (
+                                <span className={`text-[10px] font-bold ${isSelected ? "text-amber-200" : "text-amber-700"}`}>
+                                  +R$10
+                                </span>
+                              )}
                             </button>
                           );
                         })}
                       </div>
-                      <div className="pt-1">
-                        <input
-                          type="date"
-                          value={retiradaDate}
-                          min={new Date().toISOString().split("T")[0]}
-                          onChange={(e) => {
-                            setStep2Error(null);
-                            setRetiradaDate(e.target.value);
-                          }}
-                          className="bg-white border border-[#D4AF37]/30 rounded-xl px-4 py-2 text-xs font-semibold text-[#1B2537] outline-none focus:border-[#0F2C59]"
-                        />
-                      </div>
                     </div>
+
+                    {retiradaDate && pickupEvaluation.isValidDate && pickupEvaluation.hasExtraFee && (
+                      <div
+                        role="status"
+                        className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs font-semibold flex items-start gap-2.5"
+                      >
+                        <AlertCircle size={16} className="text-amber-700 shrink-0 mt-0.5" />
+                        <div className="space-y-0.5">
+                          <p>{PICKUP_EXTRA_FEE_NOTICE}</p>
+                          {pickupEvaluation.holidayName && (
+                            <p className="text-[11px] font-medium text-amber-800">
+                              Feriado considerado ({configuredCity}/{configuredState}): {pickupEvaluation.holidayName}.
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {retiradaDate && pickupEvaluation.isValidDate && !pickupEvaluation.hasExtraFee && (
+                      <div className="p-3 rounded-xl bg-emerald-50/80 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-2">
+                        <CheckCircle2 size={15} className="text-emerald-600 shrink-0" />
+                        <span>Retirada gratuita em dia útil ({formatPickupDateBR(retiradaDate)}).</span>
+                      </div>
+                    )}
 
                     <div className="space-y-2">
                       <label className="text-[10px] font-bold text-[#0F2C59]/80 uppercase tracking-wider block">
-                        Selecione o Horário Disponível <span className="text-rose-500">*</span>
+                        Selecione o Horário (18h às 21h) <span className="text-rose-500">*</span>
                       </label>
                       <div className="flex flex-wrap gap-2">
-                        {pickupHours.map((hour) => {
+                        {availablePickupHours.map((hour) => {
                           const slotKey = retiradaDate ? `${retiradaDate}_${hour}` : "";
                           const isOwnSlot = order?.retiradaDate === retiradaDate && order?.retiradaTime === hour;
                           const isTaken = Boolean(retiradaDate && occupiedPickupSlots.includes(slotKey) && !isOwnSlot);
@@ -2849,8 +2944,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                   <div className="space-y-1.5">
                     <p className="text-[10px] font-bold text-[#A88334] uppercase tracking-wider">Entrega / Retirada</p>
                     <p className="font-bold text-[#1B2537]">
-                      {customerForm.entrega === "pickup"
-                        ? `Retirada Agendada${retiradaDate && retiradaTime ? ` (${retiradaDate.split("-").reverse().join("/")} às ${retiradaTime})` : ""}`
+                      {isPickupSelected
+                        ? `Retirada no ateliê${retiradaDate && retiradaTime ? ` (${formatPickupDateBR(retiradaDate)} às ${retiradaTime})` : ""}${pickupFee > 0 ? ` · + R$ ${pickupFee.toFixed(2).replace(".", ",")}` : " · Grátis"}`
                         : `Entrega Local — R$ ${effectiveFreight.toFixed(2).replace(".", ",")}`}
                     </p>
                     {customerForm.entrega !== "pickup" && (
@@ -2986,8 +3081,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                   <div>
                     <p className="text-[10px] font-bold uppercase text-[#A88334]">Entrega / Retirada</p>
                     <p className="font-bold text-[#1B2537] mt-0.5 tabular-nums">
-                      {customerForm.entrega === "pickup"
-                        ? `Retirada ${retiradaDate ? `${retiradaDate.split("-").reverse().join("/")} às ${retiradaTime}` : "Agendada"}`
+                      {isPickupSelected
+                        ? `Retirada ${retiradaDate ? `${formatPickupDateBR(retiradaDate)} às ${retiradaTime}` : "Agendada"}${pickupFee > 0 ? ` (+ R$ ${pickupFee.toFixed(2).replace(".", ",")})` : ""}`
                         : `Entrega R$ ${effectiveFreight.toFixed(2).replace(".", ",")}`}
                     </p>
                   </div>
@@ -3092,7 +3187,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
         onClose={() => setIsSurpriseModalOpen(false)}
         onResult={handleSurpriseCardResult}
         prizes={prizesPool}
-        companyId={order?.companyId || "pallyra"}
+        companyId={preserveOrDefaultCompanyId(order?.companyId)}
         cardBackImage={siteSettings?.surprise_card_back_image}
         theme={{
           primaryColor: "#0F2C59",

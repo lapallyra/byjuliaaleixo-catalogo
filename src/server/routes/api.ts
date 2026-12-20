@@ -7,6 +7,7 @@ import { inventoryController } from "../controllers/inventoryController.js";
 import { productController } from "../controllers/productController.js";
 import { productionController } from "../controllers/productionController.js";
 import { trackableLinkController } from "../controllers/trackableLinkController.js";
+import { customerCompletionController } from "../controllers/customerCompletionController.js";
 import {
   createAdminSessionHandler,
   getAdminSessionHandler,
@@ -42,6 +43,21 @@ apiRouter.get("/admin/links", requireAdminAuth, trackableLinkController.listLink
 apiRouter.post("/admin/links", requireAdminAuth, trackableLinkController.createLink);
 apiRouter.patch("/admin/links/:code", requireAdminAuth, trackableLinkController.updateLink);
 apiRouter.get("/admin/links/:code/events", requireAdminAuth, trackableLinkController.getLinkEvents);
+
+// Customer Registration Completion Link (Admin generation + Public token redemption)
+apiRouter.post(
+  "/admin/customers/:customerId/completion-link",
+  requireAdminAuth,
+  customerCompletionController.createCompletionLink
+);
+apiRouter.get(
+  "/public/customer-completion/:token",
+  customerCompletionController.getPublicCompletionData
+);
+apiRouter.post(
+  "/public/customer-completion/:token",
+  customerCompletionController.submitPublicCompletionData
+);
 
 // Checkout Routes
 apiRouter.post("/checkout/create-order", checkoutController.createOrder);

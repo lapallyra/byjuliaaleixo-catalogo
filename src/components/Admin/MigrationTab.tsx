@@ -76,7 +76,7 @@ export const MigrationTab: React.FC = () => {
         "migration",
         "Saneamento de Dados",
         { details: summary },
-        "pallyra" as any
+        "madrinha" as any
       );
 
     } catch (err: any) {

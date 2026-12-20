@@ -9,24 +9,18 @@ import {
   resolveOrderRemainingAmount,
 } from "../../utils/orderRules.js";
 
+import { OFFICIAL_COMPANY_ID } from "../../config/company.js";
+
 async function resolveMpAccessToken(companyId?: string): Promise<string> {
   let accessToken = process.env.MP_ACCESS_TOKEN || process.env.MERCADOPAGO_ACCESS_TOKEN;
-  if (!accessToken && companyId) {
-    const settingsSnap = await dbAdmin.collection("settings").doc(companyId).get();
+  const candidateDocs = Array.from(
+    new Set([OFFICIAL_COMPANY_ID, companyId, "global", "pallyra"].filter(Boolean) as string[])
+  );
+  for (const docId of candidateDocs) {
+    if (accessToken) break;
+    const settingsSnap = await dbAdmin.collection("settings").doc(docId).get();
     if (settingsSnap.exists) {
       accessToken = settingsSnap.data()?.mercadopago_token;
-    }
-  }
-  if (!accessToken) {
-    const globalSnap = await dbAdmin.collection("settings").doc("global").get();
-    if (globalSnap.exists) {
-      accessToken = globalSnap.data()?.mercadopago_token;
-    }
-  }
-  if (!accessToken) {
-    const pallyraSnap = await dbAdmin.collection("settings").doc("pallyra").get();
-    if (pallyraSnap.exists) {
-      accessToken = pallyraSnap.data()?.mercadopago_token;
     }
   }
   if (!accessToken) {
@@ -371,7 +365,7 @@ export async function applyApprovedMercadoPagoPayment({
       date: dateStr,
       status: "paid",
       paymentMethod: "mercadopago",
-      companyId: current.companyId || "pallyra",
+      companyId: current.companyId || OFFICIAL_COMPANY_ID,
       orderId: orderDocId,
       mpPaymentId: paymentId,
       createdAt: now,
@@ -387,7 +381,7 @@ export async function applyApprovedMercadoPagoPayment({
       action: `${sourceLabel} Mercado Pago (Aprovado)`,
       documentId: orderDocId,
       description: auditDescription,
-      companyId: outcomeOrder.companyId || "pallyra",
+      companyId: outcomeOrder.companyId || OFFICIAL_COMPANY_ID,
       createdAt: new Date(),
     });
   }
@@ -571,7 +565,7 @@ export const paymentController = {
         };
       }
 
-      const accessToken = await resolveMpAccessToken(orderData.companyId || "pallyra");
+      const accessToken = await resolveMpAccessToken(orderData.companyId || OFFICIAL_COMPANY_ID);
       const client = new MercadoPagoConfig({ accessToken });
       const mpPreference = new Preference(client);
 
@@ -593,7 +587,7 @@ export const paymentController = {
           metadata: {
             orderId: orderDocId,
             orderCode,
-            companyId: orderData.companyId || "pallyra",
+            companyId: orderData.companyId || OFFICIAL_COMPANY_ID,
             payment_phase: effectivePhase,
             payment_modality: effectivePhase === "remaining" ? "signal" : effectivePhase,
             charge_amount: chargeAmount,
@@ -696,7 +690,7 @@ export const paymentController = {
 
       if (mpPaymentId && String(mpPaymentId) !== "null" && String(mpPaymentId) !== "undefined") {
         try {
-          const accessToken = await resolveMpAccessToken(orderData.companyId || "pallyra");
+          const accessToken = await resolveMpAccessToken(orderData.companyId || OFFICIAL_COMPANY_ID);
           const client = new MercadoPagoConfig({ accessToken });
           const mpPayment = new Payment(client);
           const paymentDetails = await mpPayment.get({ id: String(mpPaymentId) });
@@ -774,7 +768,7 @@ export const paymentController = {
         return;
       }
 
-      const accessToken = await resolveMpAccessToken("pallyra");
+      const accessToken = await resolveMpAccessToken(OFFICIAL_COMPANY_ID);
       const client = new MercadoPagoConfig({ accessToken });
       const mpPayment = new Payment(client);
 
@@ -856,7 +850,7 @@ export const paymentController = {
         action: "Webhook (Atualização de Status)",
         documentId: orderDocId,
         description: `Notificação recebida do Mercado Pago com status '${paymentStatus}'. ID: ${paymentId}.`,
-        companyId: orderData.companyId || "pallyra",
+        companyId: orderData.companyId || OFFICIAL_COMPANY_ID,
         createdAt: new Date(),
       });
 

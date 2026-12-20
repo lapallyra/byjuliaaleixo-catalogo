@@ -26,19 +26,30 @@ import {
   Layers,
   CheckCircle2,
   XCircle,
-  Clock
+  Clock,
+  FolderTree
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { NewProductForm } from "./NewProductForm";
 import { ProductDetailsView } from "./ProductDetailsView";
-import { Product, CompanyId, Insumo, Order, AuditLog } from "../../types";
+import { ProductClassificationManager } from "./ProductClassificationManager";
+import { Product, CompanyId, Insumo, Order, AuditLog, ProductTaxonomy } from "../../types";
 import { formatCurrency } from "../../lib/currencyUtils";
 import { calculateProductCost } from "../../lib/finance";
 import { ImageWithFallback } from "../ImageWithFallback";
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
-import { matchesAtelierScope } from "../../services/atelierScopePolicy";
-import { AtelierBadge } from "./AtelierBadge";
+import { OFFICIAL_COMPANY_ID } from "../../config/company";
 import { appToast } from "../AppDialogProvider";
+import {
+  EMPTY_PRODUCT_TAXONOMY,
+  getSortedCategories,
+  getSubcategoriesForCategory,
+  getTypesForSubcategory,
+  matchesProductHierarchyFilter,
+  matchesProductTaxonomySearch,
+  resolveProductClassification,
+} from "../../utils/productTaxonomy";
+import { subscribeToProductTaxonomy } from "../../services/productTaxonomyService";
 
 interface ProductsTabProps {
   products: Product[];
@@ -62,11 +73,30 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
   const [searchTerm, setSearchTerm] = useState("");
   const [filterType, setFilterType] = useState<string>("all"); // all, fabricado, revenda, kit
   const [filterStatus, setFilterStatus] = useState<string>("all"); // all, active, inactive
-  const [filterAtelier, setFilterAtelier] = useState<string>("all");
+  const [filterCategoryId, setFilterCategoryId] = useState<string>("");
+  const [filterSubcategoryId, setFilterSubcategoryId] = useState<string>("");
+  const [filterProductTypeId, setFilterProductTypeId] = useState<string>("");
   const [sortBy, setSortBy] = useState<string>("name"); // name, date, price, margin, best_sellers, last_update
   const [viewMode, setViewMode] = useState<"grid" | "list">("list");
   const [currentPage, setCurrentPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(20);
+  const [taxonomy, setTaxonomy] = useState<ProductTaxonomy>(EMPTY_PRODUCT_TAXONOMY);
+  const [isClassificationManagerOpen, setIsClassificationManagerOpen] = useState(false);
+
+  useEffect(() => {
+    const unsub = subscribeToProductTaxonomy(setTaxonomy);
+    return () => unsub();
+  }, []);
+
+  const categoryFilterOptions = useMemo(() => getSortedCategories(taxonomy), [taxonomy]);
+  const subcategoryFilterOptions = useMemo(
+    () => getSubcategoriesForCategory(taxonomy, filterCategoryId || null),
+    [taxonomy, filterCategoryId]
+  );
+  const productTypeFilterOptions = useMemo(
+    () => getTypesForSubcategory(taxonomy, filterSubcategoryId || null),
+    [taxonomy, filterSubcategoryId]
+  );
   
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const activeProduct = useMemo(() => products.find(p => p.id === selectedProduct?.id) || selectedProduct, [products, selectedProduct]);
@@ -76,21 +106,20 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
 
   const { filteredProducts, paginatedProducts, totalPages } = useMemo(() => {
     let result = products.filter(p => {
-      // Optional local atelier filter
-      if (filterAtelier !== "all" && !matchesAtelierScope(p, filterAtelier as CompanyId, 'produtos')) {
-        return false;
-      }
-
-      const s = searchTerm.toLowerCase();
-      const matchesSearch = !s || 
-        (p.product_name || "").toLowerCase().includes(s) ||
-        (p.code || "").toLowerCase().includes(s) ||
-        (p.category || "").toLowerCase().includes(s);
-      
+      const matchesSearch = matchesProductTaxonomySearch(p, searchTerm, taxonomy);
       const matchesType = filterType === "all" || p.type === filterType;
       const matchesStatus = filterStatus === "all" || (filterStatus === "active" ? p.isVisible !== false : p.isVisible === false);
+      const matchesHierarchy = matchesProductHierarchyFilter(
+        p,
+        {
+          categoryKey: filterCategoryId || null,
+          subcategoryId: filterSubcategoryId || null,
+          productTypeId: filterProductTypeId || null,
+        },
+        taxonomy
+      );
       
-      return matchesSearch && matchesType && matchesStatus;
+      return matchesSearch && matchesType && matchesStatus && matchesHierarchy;
     });
 
     result.sort((a, b) => {
@@ -123,11 +152,24 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
     const paginatedProducts = result.slice((currentPage - 1) * rowsPerPage, currentPage * rowsPerPage);
 
     return { filteredProducts: result, paginatedProducts, totalPages };
-  }, [products, searchTerm, filterType, filterStatus, filterAtelier, sortBy, insumos, currentPage, rowsPerPage]);
+  }, [
+    products,
+    searchTerm,
+    filterType,
+    filterStatus,
+    filterCategoryId,
+    filterSubcategoryId,
+    filterProductTypeId,
+    sortBy,
+    insumos,
+    taxonomy,
+    currentPage,
+    rowsPerPage,
+  ]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, filterType, filterStatus, filterAtelier, sortBy]);
+  }, [searchTerm, filterType, filterStatus, filterCategoryId, filterSubcategoryId, filterProductTypeId, sortBy]);
 
   const handleOpenDetails = (product: Product) => {
     setSelectedProduct(product);
@@ -137,8 +179,8 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
     const { id, ...data } = product;
     await onSaveProduct({
       ...data,
-      company: companyId,
-      companyId: companyId,
+      company: OFFICIAL_COMPANY_ID,
+      companyId: OFFICIAL_COMPANY_ID,
       product_name: `${product.product_name} (Cópia)`,
       code: `${product.code}-COPY`,
       createdAt: new Date(),
@@ -151,6 +193,7 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
         isPage={true}
         companyId={companyId}
         components={insumos}
+        taxonomy={taxonomy}
         onSave={onSaveProduct}
         onClose={() => {
           setIsFormOpen(false);
@@ -158,6 +201,21 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
         }}
         existingProducts={products}
         editingProduct={editingProduct || undefined}
+      />
+    );
+  }
+
+  if (isClassificationManagerOpen) {
+    return (
+      <ProductClassificationManager
+        taxonomy={taxonomy}
+        products={products}
+        onBack={() => setIsClassificationManagerOpen(false)}
+        onEditProduct={(prod) => {
+          setIsClassificationManagerOpen(false);
+          setEditingProduct(prod);
+          setIsFormOpen(true);
+        }}
       />
     );
   }
@@ -195,6 +253,14 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
               className="admin-product-search w-full h-[40px] pl-10 pr-3.5 rounded-[12px] text-[14px] text-[#1E293B] placeholder:text-[#94A3B8] outline-none"
             />
           </div>
+          <button
+            type="button"
+            onClick={() => setIsClassificationManagerOpen(true)}
+            className="admin-btn-secondary h-[40px] px-3.5 rounded-[12px] text-[13px] font-medium whitespace-nowrap inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer"
+          >
+            <FolderTree size={15} strokeWidth={1.85} />
+            <span>Classificações</span>
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -250,7 +316,7 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
           })}
         </div>
 
-        {/* Linha 2: Visualização, Empresa e Ordenação */}
+        {/* Linha 2: Visualização e Ordenação */}
         <div className="flex flex-wrap items-center gap-[8px]">
           <div
             className="admin-view-switch inline-flex items-center gap-1 shrink-0"
@@ -283,23 +349,6 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
             </button>
           </div>
 
-          <div className="relative inline-flex items-center min-w-[235px] max-w-full">
-            <select
-              value={filterAtelier}
-              onChange={(e) => setFilterAtelier(e.target.value)}
-              aria-label="Selecionar empresa"
-              className="admin-filter-select w-full appearance-none pl-[12px] pr-[34px] outline-none cursor-pointer"
-            >
-              <option value="all">Madrinha: Todos (Consolidado)</option>
-              <option value="madrinha">Madrinha</option>
-            </select>
-            <ChevronDown
-              size={16}
-              strokeWidth={1.75}
-              className="pointer-events-none absolute right-[10px] text-[#64748B]"
-            />
-          </div>
-
           <div className="relative inline-flex items-center min-w-[200px] max-w-full">
             <ArrowUpDown
               size={16}
@@ -327,6 +376,102 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
           </div>
         </div>
       </div>
+
+      {/* HIERARCHICAL CLASSIFICATION FILTER BAR (CATEGORIA > SUBCATEGORIA > TIPO) */}
+      {categoryFilterOptions.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 w-full">
+          <div className="relative inline-flex items-center min-w-[180px]">
+            <select
+              value={filterCategoryId}
+              onChange={(e) => {
+                setFilterCategoryId(e.target.value);
+                setFilterSubcategoryId("");
+                setFilterProductTypeId("");
+              }}
+              aria-label="Filtrar por categoria"
+              className="admin-filter-select w-full appearance-none pl-3 pr-8 outline-none cursor-pointer"
+            >
+              <option value="">Todas as categorias</option>
+              {categoryFilterOptions.map((cat) => (
+                <option key={cat.id} value={cat.id}>
+                  {cat.name}
+                  {cat.active === false ? " (Inativa)" : ""}
+                </option>
+              ))}
+            </select>
+            <ChevronDown
+              size={15}
+              strokeWidth={1.75}
+              className="pointer-events-none absolute right-[10px] text-[#64748B]"
+            />
+          </div>
+
+          {filterCategoryId && subcategoryFilterOptions.length > 0 && (
+            <div className="relative inline-flex items-center min-w-[180px]">
+              <select
+                value={filterSubcategoryId}
+                onChange={(e) => {
+                  setFilterSubcategoryId(e.target.value);
+                  setFilterProductTypeId("");
+                }}
+                aria-label="Filtrar por subcategoria"
+                className="admin-filter-select w-full appearance-none pl-3 pr-8 outline-none cursor-pointer"
+              >
+                <option value="">Todas as subcategorias</option>
+                {subcategoryFilterOptions.map((sub) => (
+                  <option key={sub.id} value={sub.id}>
+                    {sub.name}
+                    {sub.active === false ? " (Inativa)" : ""}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown
+                size={15}
+                strokeWidth={1.75}
+                className="pointer-events-none absolute right-[10px] text-[#64748B]"
+              />
+            </div>
+          )}
+
+          {filterSubcategoryId && productTypeFilterOptions.length > 0 && (
+            <div className="relative inline-flex items-center min-w-[160px]">
+              <select
+                value={filterProductTypeId}
+                onChange={(e) => setFilterProductTypeId(e.target.value)}
+                aria-label="Filtrar por tipo"
+                className="admin-filter-select w-full appearance-none pl-3 pr-8 outline-none cursor-pointer"
+              >
+                <option value="">Todos os tipos</option>
+                {productTypeFilterOptions.map((typ) => (
+                  <option key={typ.id} value={typ.id}>
+                    {typ.name}
+                    {typ.active === false ? " (Inativo)" : ""}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown
+                size={15}
+                strokeWidth={1.75}
+                className="pointer-events-none absolute right-[10px] text-[#64748B]"
+              />
+            </div>
+          )}
+
+          {(filterCategoryId || filterSubcategoryId || filterProductTypeId) && (
+            <button
+              type="button"
+              onClick={() => {
+                setFilterCategoryId("");
+                setFilterSubcategoryId("");
+                setFilterProductTypeId("");
+              }}
+              className="text-[12px] font-medium text-[#DB2777] hover:text-[#BE185D] px-2 py-1 cursor-pointer"
+            >
+              Limpar classificação
+            </button>
+          )}
+        </div>
+      )}
 
       {/* PRODUCTS DISPLAY */}
       {filteredProducts.length > 0 ? (
@@ -357,10 +502,6 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
                        </span>
                     </div>
 
-                    <div className="absolute top-6 right-6 z-10">
-                       <AtelierBadge companyId={product.companyId || (product as any).company} size="xs" />
-                    </div>
-
                     {/* Image Section */}
                     <div className="aspect-[4/3] relative overflow-hidden bg-[#F5F5F7]">
                        <ImageWithFallback 
@@ -375,8 +516,10 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
                     <div className="p-8 flex flex-col flex-1 space-y-6">
                        <div>
                          <div className="flex items-center justify-between gap-2 mb-1">
-                           <span className="text-[9px] font-black text-[#8E8E93] uppercase tracking-widest">{product.category}</span>
-                           <span className="text-[9px] font-mono font-bold text-[#AEAEB2] uppercase">#{product.code}</span>
+                           <span className="text-[9px] font-black text-[#8E8E93] uppercase tracking-widest truncate">
+                             {resolveProductClassification(product, taxonomy).formattedPath || product.category || "Sem classificação"}
+                           </span>
+                           <span className="text-[9px] font-mono font-bold text-[#AEAEB2] uppercase shrink-0">#{product.code}</span>
                          </div>
                          <h3 className="text-sm font-black text-[#1C1C1E] uppercase leading-tight group-hover:text-indigo-600 transition-colors line-clamp-1">{product.product_name}</h3>
                        </div>
@@ -477,7 +620,6 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
                             <div>
                               <div className="flex items-center gap-1.5 mb-0.5">
                                 <p className="text-[10px] font-mono text-[#AEAEB2] uppercase tracking-widest">#{product.code}</p>
-                                <AtelierBadge companyId={product.companyId || (product as any).company} size="xs" />
                               </div>
                               <p className="text-xs font-black text-[#1C1C1E] uppercase">{product.product_name}</p>
                             </div>
@@ -486,7 +628,9 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
                         <td className="px-8 py-6">
                           <div className="space-y-1">
                             <p className="text-[10px] font-black text-[#1C1C1E] uppercase tracking-widest">{product.type || 'Fabricado'}</p>
-                            <p className="text-[10px] font-bold text-[#8E8E93] uppercase tracking-widest">{product.category}</p>
+                            <p className="text-[10px] font-bold text-[#8E8E93] tracking-wide">
+                              {resolveProductClassification(product, taxonomy).formattedPath || product.category || "Sem classificação"}
+                            </p>
                           </div>
                         </td>
                         <td className="px-8 py-6">
@@ -575,8 +719,15 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
           <h3 className="text-xl font-black text-[#1C1C1E] uppercase tracking-tighter italic">Nenhum produto encontrado</h3>
           <p className="text-[#8E8E93] text-sm mt-3 font-medium max-w-sm mx-auto">Tente ajustar seus filtros ou busca para localizar o item desejado.</p>
           <button 
-            onClick={() => { setSearchTerm(""); setFilterType("all"); setFilterStatus("all"); }}
-            className="mt-8 text-[10px] font-black uppercase tracking-widest text-indigo-600 hover:text-indigo-700 underline underline-offset-4"
+            onClick={() => {
+              setSearchTerm("");
+              setFilterType("all");
+              setFilterStatus("all");
+              setFilterCategoryId("");
+              setFilterSubcategoryId("");
+              setFilterProductTypeId("");
+            }}
+            className="mt-8 text-[10px] font-black uppercase tracking-widest text-indigo-600 hover:text-indigo-700 underline underline-offset-4 cursor-pointer"
           >
             Limpar todos os filtros
           </button>

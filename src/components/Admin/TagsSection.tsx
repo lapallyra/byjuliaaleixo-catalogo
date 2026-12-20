@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Plus, Trash2, Tag } from 'lucide-react';
 import { CustomerTag } from '../../types';
+import { asArray } from '../../utils/safeData';
 
 interface TagsSectionProps {
   tags: CustomerTag[];
@@ -9,10 +10,11 @@ interface TagsSectionProps {
 
 export const TagsSection: React.FC<TagsSectionProps> = ({ tags, onChange }) => {
   const [newTagName, setNewTagName] = useState('');
+  const safeTags = asArray<CustomerTag>(tags).filter((t) => t && typeof t === 'object');
 
   const addTag = () => {
     if (newTagName.trim()) {
-      onChange([...tags, {
+      onChange([...safeTags, {
         id: Math.random().toString(),
         name: newTagName.trim(),
         color: '#cca062',
@@ -23,7 +25,7 @@ export const TagsSection: React.FC<TagsSectionProps> = ({ tags, onChange }) => {
   };
 
   const removeTag = (id: string) => {
-    onChange(tags.filter(t => t.id !== id));
+    onChange(safeTags.filter(t => t.id !== id));
   };
 
   return (
@@ -42,8 +44,8 @@ export const TagsSection: React.FC<TagsSectionProps> = ({ tags, onChange }) => {
         <button type="button" onClick={addTag} className="bg-[#1C1C1E] text-white p-2 rounded-xl"><Plus size={14} /></button>
       </div>
       <div className="flex flex-wrap gap-2">
-        {tags.map((tag) => (
-          <div key={tag.id} className="bg-indigo-50 text-indigo-700 px-2 py-1 rounded-full text-[10px] font-bold flex items-center gap-1">
+        {safeTags.map((tag, idx) => (
+          <div key={tag.id || idx} className="bg-indigo-50 text-indigo-700 px-2 py-1 rounded-full text-[10px] font-bold flex items-center gap-1">
             <Tag size={10} />
             {tag.name}
             <button type="button" onClick={() => removeTag(tag.id)}><Trash2 size={10} /></button>

@@ -6,7 +6,7 @@ import { Product } from '../types';
 import { ImageWithFallback } from './ImageWithFallback';
 import { ProductCard } from './ui/ProductCard';
 import { themes, getTheme } from '../lib/theme';
-import { subscribeToAllSettings } from '../services/firebaseService';
+import { OFFICIAL_COMPANY_ID, OFFICIAL_COMPANY_NAME } from '../config/company';
 
 const AtelierCarousel = ({ 
   title, 
@@ -162,7 +162,7 @@ const AtelierCarousel = ({
               <div key={prod.id} className="w-[calc((100%-10px)/2)] md:w-[calc((100%-28px)/3)] lg:w-[calc((100%-64px)/5)] shrink-0">
                 <ProductCard 
                   product={prod}
-                  theme={getTheme(prod.company)}
+                  theme={getTheme(OFFICIAL_COMPANY_ID)}
                   onAddToCart={() => onNavigate()}
                   onClick={() => onNavigate()}
                 />
@@ -181,13 +181,28 @@ interface ColecoesViewProps {
 
 export const ColecoesView: React.FC<ColecoesViewProps> = ({ allProducts = [] }) => {
   const navigate = useNavigate();
-  const [customSettings, setCustomSettings] = useState<any>({});
 
-  useEffect(() => {
-    return subscribeToAllSettings((results) => {
-      setCustomSettings(results || {});
+  const visibleProducts = React.useMemo(
+    () => allProducts.filter((p) => p.isVisible !== false),
+    [allProducts]
+  );
+
+  const groupedCollections = React.useMemo(() => {
+    const byCategory = new Map<string, Product[]>();
+    visibleProducts.forEach((product) => {
+      const category = (product.category || 'Personalizados Exclusivos').trim();
+      const existing = byCategory.get(category) || [];
+      existing.push(product);
+      byCategory.set(category, existing);
     });
-  }, []);
+    const entries = Array.from(byCategory.entries())
+      .sort((a, b) => b[1].length - a[1].length)
+      .slice(0, 6);
+    if (entries.length === 0) {
+      return [{ title: OFFICIAL_COMPANY_NAME, products: [] as Product[] }];
+    }
+    return entries.map(([title, products]) => ({ title, products }));
+  }, [visibleProducts]);
 
   const HeartDivider = ({ text }: { text?: string }) => (
     <div className="flex flex-col items-center justify-center my-8 w-full">
@@ -210,41 +225,24 @@ export const ColecoesView: React.FC<ColecoesViewProps> = ({ allProducts = [] }) 
         {/* HEADER */}
         <div className="text-center mb-10 sm:mb-16">
           <h1 className="whitespace-nowrap overflow-visible font-mea-culpa text-[clamp(1.65rem,5.5vw,3.75rem)] text-[#0F2C59] mb-3 leading-[1.42] py-1.5 px-1.5">
-            Coleções por Madrinha
+            Nossas Coleções
           </h1>
           <p className="text-xs sm:text-sm font-semibold uppercase tracking-widest text-[#D4AF37]">
-            Nossos mimos e trabalhos exclusivos organizados por marca
+            Mimos e peças exclusivas da {OFFICIAL_COMPANY_NAME}
           </p>
         </div>
 
         {/* CAROUSELS */}
         <div className="space-y-6">
-          <AtelierCarousel 
-            title="La Pallyra" 
-            accent="#cca062" 
-            products={allProducts.filter(p => p.company === 'pallyra')} 
-            onNavigate={() => navigate('/lapallyra')} 
-          />
-
-          <AtelierCarousel 
-            title="com amor, Guennita" 
-            accent="#5b2122" 
-            products={allProducts.filter(p => p.company === 'guennita')} 
-            onNavigate={() => navigate('/comamorguennita')} 
-          />
-
-          <AtelierCarousel 
-            title="Mimada Sim" 
-            accent="#c96b71" 
-            products={allProducts.filter(p => p.company === 'mimada')} 
-            onNavigate={() => navigate('/mimadasim')} 
-          />
-          <AtelierCarousel 
-            title="Tutty Mimo" 
-            accent="#d4bda1" 
-            products={allProducts.filter(p => p.company === 'tuttymimo')} 
-            onNavigate={() => navigate('/tuttymimo')} 
-          />
+          {groupedCollections.map((collection, idx) => (
+            <AtelierCarousel
+              key={collection.title}
+              title={collection.title}
+              accent={idx % 2 === 0 ? "#0F2C59" : "#A88334"}
+              products={collection.products}
+              onNavigate={() => navigate('/loja')}
+            />
+          ))}
         </div>
 
         {/* CUTE SEPARATOR */}

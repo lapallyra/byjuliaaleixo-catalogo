@@ -30,13 +30,29 @@ import {
   CheckCircle,
   AlertCircle,
   Power,
-  RotateCcw
+  RotateCcw,
+  Sparkles
 } from "lucide-react";
 import { Componente, Product, ComponenteMovement, CompanyId } from "../../types";
-import { matchesAtelierScope } from "../../services/atelierScopePolicy";
 import { formatCurrency } from "../../lib/currencyUtils";
 import { InsumoFormModal } from "./InsumoFormModal";
-import { AdminFormPageShell } from "./AdminFormPageShell";
+import { asArray, asNumber, asString, safeToDate } from "../../utils/safeData";
+import {
+  calculateComponentRecipeCost,
+  formatMeasureQuantity,
+  formatUnitCost,
+  getComponentProductionMode,
+  getEffectiveInsumoUnitCost,
+  getPurchasePackageLabel,
+  getUnitShortLabel,
+  isManufacturedComponent,
+} from "../../utils/insumoPricing";
+import {
+  AdminFormPageShell,
+  AdminFormSection,
+  AdminFormActions,
+  focusFirstFormError,
+} from "./AdminFormPageShell";
 import { db } from "../../lib/firebase";
 import { 
   collection, 
@@ -65,13 +81,12 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
 }) => {
   const orchestrator = useAdminOrchestrator();
   const [searchTerm, setSearchTerm] = useState("");
-  const [filterAtelier, setFilterAtelier] = useState<string>(companyId || "all");
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingComponente, setEditingComponente] = useState<Partial<Componente> | null>(null);
   
   // Quick Filters
-  // "all" | "insumo" | "componente" | "critico" | "baixo_minimo" | "sem_movimentacao"
-  const [filterType, setFilterType] = useState<"all" | "insumo" | "componente" | "critico" | "baixo_minimo" | "sem_movimentacao">("all");
+  // "all" | "insumo" | "componente" | "fabricados" | "adicionais" | "critico" | "baixo_minimo" | "sem_movimentacao"
+  const [filterType, setFilterType] = useState<"all" | "insumo" | "componente" | "fabricados" | "adicionais" | "critico" | "baixo_minimo" | "sem_movimentacao">("all");
 
   // Selected item for Summary view (Resumo do Item)
   const [selectedItem, setSelectedItem] = useState<Componente | null>(null);
@@ -139,23 +154,27 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
     return unsub;
   }, [selectedItem]);
 
+  const safeComponentes = asArray<Componente>(componentes).filter(Boolean);
+  const safeProducts = asArray<Product>(products).filter(Boolean);
+
   // KPIs
-  const totalInsumosCount = componentes.length;
-  const activeInsumos = componentes.filter(c => c.isActive !== false);
-  const lowStockCount = activeInsumos.filter((c) => c.quantity <= c.minQuantity && c.quantity > 0).length;
-  const criticalStockCount = activeInsumos.filter((c) => c.quantity === 0).length;
-  const totalStockValue = activeInsumos.reduce((acc, c) => acc + (c.quantity * (c.unitCost || 0)), 0);
+  const totalInsumosCount = safeComponentes.length;
+  const activeInsumos = safeComponentes.filter((c) => c.isActive !== false);
+  const lowStockCount = activeInsumos.filter((c) => asNumber(c.quantity, 0) <= asNumber(c.minQuantity, 0) && asNumber(c.quantity, 0) > 0).length;
+  const criticalStockCount = activeInsumos.filter((c) => asNumber(c.quantity, 0) === 0).length;
+  const totalStockValue = activeInsumos.reduce((acc, c) => acc + asNumber(c.quantity, 0) * getEffectiveInsumoUnitCost(c, safeComponentes), 0);
 
   // Filter components
   const filtered = useMemo(() => {
-    return componentes.filter((c) => {
-      if (filterAtelier !== 'all' && !matchesAtelierScope(c, filterAtelier as any, 'insumos')) return false;
-
+    const q = searchTerm.toLowerCase();
+    return safeComponentes.filter((c) => {
       // Search
       const matchesSearch =
-        c.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        c.code?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (c.category || "").toLowerCase().includes(searchTerm.toLowerCase());
+        asString(c.name).toLowerCase().includes(q) ||
+        asString(c.code).toLowerCase().includes(q) ||
+        asString(c.category).toLowerCase().includes(q) ||
+        asString(c.subcategory).toLowerCase().includes(q) ||
+        asString(c.description).toLowerCase().includes(q);
 
       if (!matchesSearch) return false;
 
@@ -163,24 +182,30 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
       const isItemActive = c.isActive !== false;
       const isComponent = c.classification === "componente";
       const isInsumo = c.classification === "insumo" || !c.classification; // default to insumo
+      const qty = asNumber(c.quantity, 0);
+      const minQty = asNumber(c.minQuantity, 0);
 
+      const isManufactured = isManufacturedComponent(c);
       switch (filterType) {
         case "insumo":
-          return isInsumo && isItemActive;
+          return isInsumo && !isManufactured && isItemActive;
         case "componente":
-          return isComponent && isItemActive;
+          return (isComponent || isManufactured) && isItemActive;
+        case "fabricados":
+          return isManufactured && isItemActive;
+        case "adicionais":
+          return Boolean(c.availableAsAddon) && isItemActive;
         case "critico":
-          return c.quantity === 0 && isItemActive;
+          return qty === 0 && isItemActive;
         case "baixo_minimo":
-          return c.quantity <= c.minQuantity && c.quantity > 0 && isItemActive;
+          return qty <= minQty && qty > 0 && isItemActive;
         case "sem_movimentacao":
-          // Mock or actual condition, we can filter items without movements or let's say item.updatedAt is very old
-          return isItemActive; // handled gracefully as list filter
+          return isItemActive;
         default:
           return true; // show all (including inactive)
       }
     });
-  }, [componentes, searchTerm, filterType, filterAtelier]);
+  }, [safeComponentes, searchTerm, filterType]);
 
   // Handle Quick Entry or Exit
   const handleQuickActionSubmit = async (e: React.FormEvent) => {
@@ -351,12 +376,12 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
   // Filtered list of products using the selected item
   const productsUsingSelectedItem = useMemo(() => {
     if (!selectedItem) return [];
-    return products.filter(
+    return safeProducts.filter(
       (p) =>
-        p.insumos?.some((i) => i.insumoId === selectedItem.id) ||
-        p.kitItems?.some((k) => k.id === selectedItem.id)
+        asArray<any>(p?.insumos).some((i) => i && i.insumoId === selectedItem.id) ||
+        asArray<any>(p?.kitItems).some((k) => k && k.id === selectedItem.id)
     );
-  }, [selectedItem, products]);
+  }, [selectedItem, safeProducts]);
 
   // Average consumption calculated from recent exit/consumption movements
   const averageConsumption = useMemo(() => {
@@ -378,6 +403,7 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
         isPage={true}
         companyId={companyId}
         editing={editingComponente}
+        existingInsumos={safeComponentes}
         onClose={() => { setIsModalOpen(false); setEditingComponente(null); }}
         onSave={async (data) => {
           await onSaveComponente(data);
@@ -392,103 +418,109 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
     const isEntrada = quickAction.type === "entrada";
     return (
       <AdminFormPageShell
-        title={`Nova ${isEntrada ? "Entrada" : "Saída"} de Estoque`}
-        subtitle={`${quickAction.item.name} • Movimentação de estoque`}
-        breadcrumb={`Estoque / ${isEntrada ? "Nova Entrada" : "Nova Saída"}`}
+        title={`Nova ${isEntrada ? "entrada" : "saída"} de estoque`}
         onBack={() => setQuickAction({ type: null, item: null })}
+        icon={<Layers size={18} strokeWidth={1.75} />}
       >
         <form
-          onSubmit={handleQuickActionSubmit}
-          className="bg-white rounded-2xl border border-[#D4AF37]/25 p-4 sm:p-6 shadow-sm space-y-5"
+          onSubmit={(e) => {
+            if (!quickQty || Number(quickQty) <= 0 || !quickReason.trim()) {
+              e.preventDefault();
+              focusFirstFormError(e.currentTarget);
+              return;
+            }
+            handleQuickActionSubmit(e);
+          }}
+          className="w-full flex flex-col"
         >
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="flex flex-col gap-1.5">
-              <label className="text-[10px] font-bold uppercase tracking-wider text-[#0F2C59]">Quantidade</label>
-              <div className="relative">
+          <AdminFormSection
+            title={`Movimentação — ${quickAction.item.name}`}
+            icon={<Layers size={16} strokeWidth={1.75} />}
+            tint={isEntrada ? "sky" : "rose"}
+          >
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5">
+              <div>
+                <label htmlFor="comp-move-qty" className="admin-form-label">
+                  Quantidade ({quickAction.item.unit}) <span className="text-rose-500">*</span>
+                </label>
                 <input
+                  id="comp-move-qty"
                   type="number"
                   step="any"
                   min="0.01"
                   required
-                  className="w-full p-3 bg-[#FAF8F5] border border-[#D4AF37]/25 rounded-xl text-xs font-bold text-[#1B2537] outline-none focus:border-[#0F2C59] focus:bg-white"
+                  className="admin-form-input tabular-nums"
                   placeholder="0"
                   value={quickQty}
                   onChange={(e) => setQuickQty(e.target.value)}
                 />
-                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-[#0F2C59]/60 font-bold uppercase">
-                  {quickAction.item.unit}
-                </span>
               </div>
-            </div>
 
-            {isEntrada ? (
-              <div className="flex flex-col gap-1.5">
-                <label className="text-[10px] font-bold uppercase tracking-wider text-[#0F2C59]">Custo Unitário (Opcional)</label>
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-[#0F2C59]/60">R$</span>
+              {isEntrada ? (
+                <div>
+                  <label htmlFor="comp-move-cost" className="admin-form-label">
+                    Custo unitário (R$)
+                  </label>
                   <input
+                    id="comp-move-cost"
                     type="number"
                     step="0.0001"
                     min="0"
-                    className="w-full pl-8 pr-3 p-3 bg-[#FAF8F5] border border-[#D4AF37]/25 rounded-xl text-xs font-bold text-[#1B2537] outline-none focus:border-[#0F2C59] focus:bg-white"
+                    className="admin-form-input tabular-nums"
                     placeholder="0,00"
                     value={quickCost}
                     onChange={(e) => setQuickCost(e.target.value)}
                   />
                 </div>
-              </div>
-            ) : (
-              <div className="flex flex-col gap-1.5">
-                <label className="text-[10px] font-bold uppercase tracking-wider text-[#0F2C59]">Estoque Atual</label>
-                <div className="w-full p-3 bg-[#F3ECDF] border border-[#D4AF37]/25 rounded-xl text-xs font-bold text-[#1B2537] font-mono">
-                  {quickAction.item.quantity} {quickAction.item.unit}
+              ) : (
+                <div>
+                  <span className="admin-form-label">Estoque atual</span>
+                  <div className="h-[42px] px-3.5 rounded-[12px] border border-slate-200/80 bg-slate-50/70 flex items-center text-[15px] font-semibold text-[#1E293B] tabular-nums">
+                    {quickAction.item.quantity} {quickAction.item.unit}
+                  </div>
                 </div>
+              )}
+
+              <div>
+                <label htmlFor="comp-move-reason" className="admin-form-label">
+                  Motivo / descrição <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  id="comp-move-reason"
+                  type="text"
+                  required
+                  placeholder={
+                    isEntrada
+                      ? "Ex: Compra com fornecedor, ajuste"
+                      : "Ex: Consumo de produção, perda"
+                  }
+                  className="admin-form-input"
+                  value={quickReason}
+                  onChange={(e) => setQuickReason(e.target.value)}
+                />
               </div>
-            )}
 
-            <div className="flex flex-col gap-1.5">
-              <label className="text-[10px] font-bold uppercase tracking-wider text-[#0F2C59]">Motivo / Descrição</label>
-              <input
-                type="text"
-                required
-                placeholder={isEntrada ? "Ex: Compra com fornecedor, Ajuste de balanço" : "Ex: Consumo de produção, Perda"}
-                className="w-full p-3 bg-[#FAF8F5] border border-[#D4AF37]/25 rounded-xl text-xs font-semibold text-[#1B2537] outline-none focus:border-[#0F2C59] focus:bg-white"
-                value={quickReason}
-                onChange={(e) => setQuickReason(e.target.value)}
-              />
+              <div>
+                <label htmlFor="comp-move-origin" className="admin-form-label">
+                  {isEntrada ? "Origem / fornecedor" : "Origem / destino"}
+                </label>
+                <input
+                  id="comp-move-origin"
+                  type="text"
+                  placeholder="Ex: Madrinha Central, setor de costura"
+                  className="admin-form-input"
+                  value={quickOrigin}
+                  onChange={(e) => setQuickOrigin(e.target.value)}
+                />
+              </div>
             </div>
+          </AdminFormSection>
 
-            <div className="flex flex-col gap-1.5">
-              <label className="text-[10px] font-bold uppercase tracking-wider text-[#0F2C59]">
-                {isEntrada ? "Origem / Fornecedor" : "Origem / Destino"} (Opcional)
-              </label>
-              <input
-                type="text"
-                placeholder="Ex: Madrinha Central, Setor de Costura"
-                className="w-full p-3 bg-[#FAF8F5] border border-[#D4AF37]/25 rounded-xl text-xs font-semibold text-[#1B2537] outline-none focus:border-[#0F2C59] focus:bg-white"
-                value={quickOrigin}
-                onChange={(e) => setQuickOrigin(e.target.value)}
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-col-reverse sm:flex-row justify-end gap-3 pt-4 border-t border-[#D4AF37]/20">
-            <button
-              type="button"
-              onClick={() => setQuickAction({ type: null, item: null })}
-              className="px-6 py-3 bg-[#F3ECDF] hover:bg-[#e9decb] text-[#1B2537] rounded-xl text-xs font-bold uppercase tracking-wider transition-all"
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              className={`px-8 py-3 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 shadow-sm ${
-                isEntrada ? "bg-emerald-600 hover:bg-emerald-500" : "bg-rose-600 hover:bg-rose-500"
-              }`}
-            >
-              Confirmar <Save size={14} />
-            </button>
-          </div>
+          <AdminFormActions
+            onCancel={() => setQuickAction({ type: null, item: null })}
+            cancelLabel="Cancelar"
+            submitLabel={`Confirmar ${isEntrada ? "entrada" : "saída"}`}
+          />
         </form>
       </AdminFormPageShell>
     );
@@ -552,7 +584,7 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
       {/* SEARCH, ADD & QUICK FILTERS */}
       <div className="bg-white/75 backdrop-blur-md p-6 rounded-[22px] border border-white/80 shadow-sm flex flex-col gap-5">
         
-        {/* Top bar with search input, atelier filter and Novo Item button */}
+        {/* Top bar with search input and Novo Item button */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 flex-1">
             <div className="relative flex-1 max-w-lg">
@@ -565,18 +597,6 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                 onChange={(e) => setSearchTerm(e.target.value)}
               />
             </div>
-            <select
-              value={filterAtelier}
-              onChange={(e) => setFilterAtelier(e.target.value)}
-              className="px-4 py-3.5 bg-white border border-pink-100/40 rounded-2xl text-xs font-bold text-[#1C1C1E] outline-none cursor-pointer shadow-xs"
-            >
-              <option value="all">Madrinha: Todos (Consolidado)</option>
-              <option value="madrinha">Pallyra</option>
-              
-              
-              
-              <option value="madrinha">Madrinha</option>
-            </select>
           </div>
           
           <button
@@ -599,8 +619,10 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
           <div className="flex flex-wrap gap-2">
             {[
               { id: "all", label: "Todos os Itens", count: totalInsumosCount },
-              { id: "insumo", label: "Insumos (Consumíveis)", count: activeInsumos.filter(c => c.classification === "insumo" || !c.classification).length },
-              { id: "componente", label: "Componentes (Físicos)", count: activeInsumos.filter(c => c.classification === "componente").length },
+              { id: "insumo", label: "Insumos (Consumíveis)", count: activeInsumos.filter(c => (c.classification === "insumo" || !c.classification) && !isManufacturedComponent(c)).length },
+              { id: "componente", label: "Componentes", count: activeInsumos.filter(c => c.classification === "componente" || isManufacturedComponent(c)).length },
+              { id: "fabricados", label: "Fabricados (Receita)", count: activeInsumos.filter(c => isManufacturedComponent(c)).length, badge: "bg-indigo-100 text-indigo-700 font-bold" },
+              { id: "adicionais", label: "Adicionais", count: activeInsumos.filter(c => Boolean(c.availableAsAddon)).length, badge: "bg-purple-100 text-purple-700 font-bold" },
               { id: "baixo_minimo", label: "Abaixo do Mínimo", count: lowStockCount, badge: "bg-amber-100 text-amber-700 font-bold" },
               { id: "critico", label: "Estoque Crítico (Zerado)", count: criticalStockCount, badge: "bg-rose-100 text-rose-700 font-bold" }
             ].map((f) => (
@@ -657,7 +679,7 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                 <th className="p-5 text-[10px] font-black uppercase tracking-widest text-slate-400">Item / SKU</th>
                 <th className="p-5 text-[10px] font-black uppercase tracking-widest text-slate-400">Tipo</th>
                 <th className="p-5 text-[10px] font-black uppercase tracking-widest text-slate-400">Categoria</th>
-                <th className="p-5 text-[10px] font-black uppercase tracking-widest text-slate-400">Unidade</th>
+                <th className="p-5 text-[10px] font-black uppercase tracking-widest text-slate-400">Custo / Consumo</th>
                 <th className="p-5 text-[10px] font-black uppercase tracking-widest text-slate-400 text-center">Qtd Atual</th>
                 <th className="p-5 text-[10px] font-black uppercase tracking-widest text-slate-400 text-center">Qtd Mínima</th>
                 <th className="p-5 text-[10px] font-black uppercase tracking-widest text-slate-400 text-center">Status</th>
@@ -677,6 +699,12 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                 filtered.map((item) => {
                   const statusInfo = getStatus(item);
                   const isItemActive = item.isActive !== false;
+                  const unitShort = getUnitShortLabel(item.unit);
+                  const isManufactured = isManufacturedComponent(item);
+                  const prodMode = getComponentProductionMode(item);
+                  const unitCostVal = getEffectiveInsumoUnitCost(item, safeComponentes);
+                  const categoryPath = [item.category, item.subcategory].filter(Boolean).join(" › ");
+                  const compCount = asArray(item.composition).length;
                   
                   return (
                     <tr 
@@ -687,7 +715,24 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                       {/* Name / SKU */}
                       <td className="p-5">
                         <div>
-                          <span className="font-extrabold text-xs text-slate-800 hover:text-pink-500 transition-colors">{item.name}</span>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-extrabold text-xs text-slate-800 hover:text-pink-500 transition-colors">{item.name}</span>
+                            {isManufactured && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200/70 text-[9px] font-bold">
+                                {prodMode === "sob_encomenda" ? "Sob encomenda" : "Estoque"}
+                                {compCount > 0 ? ` • ${compCount} ${compCount === 1 ? "item" : "itens"}` : ""}
+                              </span>
+                            )}
+                            {item.availableAsAddon && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-purple-50 text-purple-700 border border-purple-200/70 text-[9px] font-bold">
+                                <Sparkles size={9} />
+                                Adicional {formatCurrency(item.addonSalePrice || 0)}
+                              </span>
+                            )}
+                          </div>
+                          {item.description && (
+                            <span className="block text-[11px] text-slate-500 line-clamp-1 mt-0.5">{item.description}</span>
+                          )}
                           {item.code && (
                             <span className="block font-mono text-[9px] font-black text-slate-400 uppercase tracking-widest mt-0.5">{item.code}</span>
                           )}
@@ -696,33 +741,42 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
 
                       {/* Tipo badge */}
                       <td className="p-5">
-                        <span className={`px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider ${
-                          item.classification === "componente" 
-                            ? "bg-indigo-50 text-indigo-700 border border-indigo-100" 
+                        <span className={`px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider whitespace-nowrap ${
+                          isManufactured
+                            ? "bg-indigo-50 text-indigo-700 border border-indigo-200/80"
+                            : item.classification === "componente" 
+                            ? "bg-blue-50 text-blue-700 border border-blue-100" 
                             : "bg-teal-50 text-teal-700 border border-teal-100"
                         }`}>
-                          {item.classification === "componente" ? "Componente" : "Insumo"}
+                          {isManufactured ? "Fabricado" : item.classification === "componente" ? "Componente" : "Insumo"}
                         </span>
                       </td>
 
-                      {/* Category */}
+                      {/* Category > Subcategory */}
                       <td className="p-5">
-                        <span className="text-xs text-slate-600 font-semibold">{item.category || "---"}</span>
+                        <span className="text-xs text-slate-600 font-semibold">{categoryPath || "---"}</span>
                       </td>
 
-                      {/* Unit */}
+                      {/* Unit Cost / Consumption Unit */}
                       <td className="p-5">
-                        <span className="text-xs text-slate-500 font-bold uppercase">{item.unit}</span>
+                        <span className="font-mono text-xs font-bold text-slate-800">
+                          {formatUnitCost(unitCostVal)}
+                          <span className="text-slate-400 font-semibold">/{unitShort}</span>
+                        </span>
                       </td>
 
                       {/* Quantity */}
                       <td className="p-5 text-center">
-                        <span className="font-mono text-xs font-black text-slate-800">{item.quantity}</span>
+                        <span className="font-mono text-xs font-black text-slate-800">
+                          {formatMeasureQuantity(item.quantity)} <span className="text-[10px] text-slate-400 font-semibold">{unitShort}</span>
+                        </span>
                       </td>
 
                       {/* Min Quantity */}
                       <td className="p-5 text-center">
-                        <span className="font-mono text-xs text-slate-400 font-bold">{item.minQuantity}</span>
+                        <span className="font-mono text-xs text-slate-400 font-bold">
+                          {formatMeasureQuantity(item.minQuantity)}
+                        </span>
                       </td>
 
                       {/* Status */}
@@ -859,13 +913,30 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                     <div>
                       <span className="text-[9px] font-black uppercase tracking-wider text-slate-400 block mb-2">DADOS GERAIS</span>
                       <div className="space-y-2 text-xs font-semibold">
-                        <div className="flex justify-between py-1 border-b border-slate-50">
+                        <div className="flex justify-between py-1 border-b border-slate-50 gap-2">
                           <span className="text-slate-400">Categoria:</span>
-                          <span className="text-slate-700">{selectedItem.category || "---"}</span>
+                          <span className="text-slate-700 text-right">
+                            {[selectedItem.category, selectedItem.subcategory].filter(Boolean).join(" › ") || "---"}
+                          </span>
+                        </div>
+                        {selectedItem.description && (
+                          <div className="flex justify-between py-1 border-b border-slate-50 gap-2">
+                            <span className="text-slate-400">Descrição:</span>
+                            <span className="text-slate-700 text-right line-clamp-2 max-w-[170px]">{selectedItem.description}</span>
+                          </div>
+                        )}
+                        <div className="flex justify-between py-1 border-b border-slate-50 gap-2">
+                          <span className="text-slate-400">Embalagem:</span>
+                          <span className="text-slate-700 text-right">
+                            {getPurchasePackageLabel(selectedItem.purchasePackageType)}
+                            {selectedItem.quantityPerPackage
+                              ? ` (${formatMeasureQuantity(selectedItem.quantityPerPackage)} ${getUnitShortLabel(selectedItem.packageContentUnit || selectedItem.unit)})`
+                              : ""}
+                          </span>
                         </div>
                         <div className="flex justify-between py-1 border-b border-slate-50">
-                          <span className="text-slate-400">Unidade:</span>
-                          <span className="text-slate-700 uppercase">{selectedItem.unit}</span>
+                          <span className="text-slate-400">Consumo:</span>
+                          <span className="text-slate-700">{getUnitShortLabel(selectedItem.unit)}</span>
                         </div>
                         <div className="flex justify-between py-1 border-b border-slate-50">
                           <span className="text-slate-400">Localização:</span>
@@ -885,8 +956,8 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                       <span className="text-[9px] font-black uppercase tracking-wider text-slate-400 block mb-2">ESTOQUE ATUAL</span>
                       <div className="text-center py-2">
                         <span className="text-3xl font-black text-slate-800 tracking-tight">
-                          {selectedItem.quantity}
-                          <span className="text-sm font-bold text-slate-400 ml-1 uppercase">{selectedItem.unit}</span>
+                          {formatMeasureQuantity(selectedItem.quantity)}
+                          <span className="text-sm font-bold text-slate-400 ml-1">{getUnitShortLabel(selectedItem.unit)}</span>
                         </span>
                         
                         {/* Progress Bar Current vs Min */}
@@ -903,7 +974,7 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                           />
                         </div>
                         <div className="flex justify-between text-[10px] font-bold text-slate-400 mt-1.5">
-                          <span>Estoque Mínimo: {selectedItem.minQuantity}</span>
+                          <span>Estoque Mínimo: {formatMeasureQuantity(selectedItem.minQuantity)}</span>
                           <span>
                             {selectedItem.quantity === 0 
                               ? "Esgotado" 
@@ -919,25 +990,109 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                   {/* CARD 5: CONSUMO MÉDIO & CUSTOS */}
                   <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col justify-between">
                     <div>
-                      <span className="text-[9px] font-black uppercase tracking-wider text-slate-400 block mb-2 font-mono">FINANCEIRO & CONSUMO</span>
+                      <span className="text-[9px] font-black uppercase tracking-wider text-slate-400 block mb-2 font-mono">FINANCEIRO & ADICIONAL</span>
                       <div className="space-y-3">
                         <div className="flex justify-between items-center">
-                          <span className="text-xs text-slate-400 font-semibold">Custo Unitário:</span>
-                          <span className="text-sm font-black text-pink-500 font-mono">{formatCurrency(selectedItem.unitCost || 0)}</span>
+                          <span className="text-xs text-slate-400 font-semibold">Custo / Consumo:</span>
+                          <span className="text-sm font-black text-pink-500 font-mono">
+                            {formatUnitCost(getEffectiveInsumoUnitCost(selectedItem, safeComponentes))}/{getUnitShortLabel(selectedItem.unit)}
+                          </span>
                         </div>
+                        {isManufacturedComponent(selectedItem) && (
+                          <div className="flex justify-between items-center">
+                            <span className="text-xs text-slate-400 font-semibold">Produção:</span>
+                            <span className="text-[11px] font-bold text-indigo-700">
+                              {getComponentProductionMode(selectedItem) === "sob_encomenda"
+                                ? "Sob encomenda"
+                                : "Estoque antecipado"}
+                            </span>
+                          </div>
+                        )}
                         <div className="flex justify-between items-center">
-                          <span className="text-xs text-slate-400 font-semibold">Custo Médio:</span>
-                          <span className="text-xs text-slate-600 font-bold font-mono">{formatCurrency(selectedItem.unitCost || 0)}</span>
+                          <span className="text-xs text-slate-400 font-semibold">Venda Adicional:</span>
+                          <span className={`text-xs font-bold font-mono ${selectedItem.availableAsAddon ? "text-purple-700" : "text-slate-400"}`}>
+                            {selectedItem.availableAsAddon
+                              ? formatCurrency(selectedItem.addonSalePrice || 0)
+                              : "Não ativo"}
+                          </span>
                         </div>
                         <div className="flex justify-between items-center pt-2 border-t border-slate-50">
                           <span className="text-xs text-slate-400 font-semibold">Consumo Médio:</span>
-                          <span className="text-xs text-rose-600 font-black">{averageConsumption} {selectedItem.unit} / ação</span>
+                          <span className="text-xs text-rose-600 font-black">{averageConsumption} {getUnitShortLabel(selectedItem.unit)} / ação</span>
                         </div>
                       </div>
                     </div>
                   </div>
 
                 </div>
+
+                {/* Composição multinível (quando componente fabricado) */}
+                {isManufacturedComponent(selectedItem) && (() => {
+                  const recipe = calculateComponentRecipeCost(
+                    selectedItem.composition,
+                    asNumber(selectedItem.recipeYield, 1),
+                    safeComponentes,
+                    { rootComponentId: selectedItem.id }
+                  );
+                  return (
+                    <div className="bg-white p-6 rounded-3xl border border-indigo-100 shadow-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                        <div>
+                          <span className="text-[10px] font-black uppercase tracking-wider text-indigo-700 block">
+                            COMPOSIÇÃO DO COMPONENTE FABRICADO
+                          </span>
+                          <span className="text-[11px] text-slate-500 font-semibold">
+                            Rendimento: {formatMeasureQuantity(recipe.recipeYield || asNumber(selectedItem.recipeYield, 1))}{" "}
+                            {getUnitShortLabel(selectedItem.unit)} por receita • Total:{" "}
+                            <strong className="text-slate-800">{formatCurrency(recipe.totalCompositionCost)}</strong>
+                          </span>
+                        </div>
+                        <span className="px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200/70 text-[11px] font-mono font-black">
+                          {formatUnitCost(recipe.isValid ? recipe.unitCost : getEffectiveInsumoUnitCost(selectedItem, safeComponentes))}/
+                          {getUnitShortLabel(selectedItem.unit)}
+                        </span>
+                      </div>
+
+                      {recipe.lines.length > 0 ? (
+                        <div className="divide-y divide-slate-100 border border-slate-100 rounded-2xl overflow-hidden">
+                          {recipe.lines.map((line, idx) => (
+                            <div
+                              key={`${line.insumoId}-${idx}`}
+                              className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs bg-slate-50/40"
+                            >
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-bold text-slate-800 truncate">{line.name}</span>
+                                  {line.code && (
+                                    <span className="font-mono text-[9.5px] px-1.5 py-0.5 rounded bg-slate-200/70 text-slate-600">
+                                      {line.code}
+                                    </span>
+                                  )}
+                                  {line.isManufactured && (
+                                    <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700">
+                                      Subcomponente
+                                    </span>
+                                  )}
+                                </div>
+                                <span className="text-[10.5px] text-slate-500">
+                                  {formatMeasureQuantity(line.quantity)} {getUnitShortLabel(line.unit)} ×{" "}
+                                  {formatUnitCost(line.unitCost)}/{getUnitShortLabel(line.targetUnit)}
+                                </span>
+                              </div>
+                              <span className="font-mono font-black text-slate-800 shrink-0">
+                                {formatCurrency(line.subtotal)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-slate-400">
+                          Nenhum item cadastrado nesta composição.
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
                   
@@ -969,9 +1124,10 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                                 <span className="font-extrabold text-slate-800 block capitalize">{move.reason}</span>
                                 <span className="text-[10px] text-slate-400 font-bold flex items-center gap-1.5 mt-0.5">
                                   <Clock size={10} />
-                                  {move.date?.seconds 
-                                    ? new Date(move.date.seconds * 1000).toLocaleString("pt-BR") 
-                                    : "Agora"}
+                                  {(() => {
+                                    const d = safeToDate(move?.date);
+                                    return d ? d.toLocaleString("pt-BR") : "Agora";
+                                  })()}
                                 </span>
                               </div>
                             </div>
@@ -979,7 +1135,7 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                             <span className={`font-mono font-black ${
                               move.type === "entrada" ? "text-emerald-600" : "text-rose-600"
                             }`}>
-                              {move.type === "entrada" ? "+" : "-"}{move.quantity}
+                              {move.type === "entrada" ? "+" : "-"}{asNumber(move.quantity, 0)}
                             </span>
                           </div>
                         ))
@@ -999,7 +1155,7 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                         </div>
                       ) : (
                         productsUsingSelectedItem.map((p) => {
-                          const quantityNeeded = p.insumos?.find(i => i.insumoId === selectedItem.id)?.quantity || 1;
+                          const quantityNeeded = asArray<any>(p?.insumos).find((i) => i && i.insumoId === selectedItem.id)?.quantity || 1;
                           
                           return (
                             <div key={p.id} className="p-3 bg-slate-50 border border-slate-150 rounded-xl flex items-center justify-between">

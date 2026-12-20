@@ -19,7 +19,6 @@ import {
   Edit,
 } from "lucide-react";
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
-import { AtelierBadge } from "./AtelierBadge";
 import { appConfirm, appToast } from "../AppDialogProvider";
 
 export type OrderStatusTone = "neutral" | "sky" | "amber" | "lilac" | "rose" | "emerald" | "danger";
@@ -189,8 +188,6 @@ export const OrderCard: React.FC<OrderCardProps> = ({
           <span className="inline-flex items-center px-2 py-0.5 rounded-[7px] bg-slate-100/85 border border-slate-200/75 text-[11px] font-medium font-mono text-[#475569] tabular-nums shrink-0">
             #{order.code}
           </span>
-
-          <AtelierBadge companyId={order.companyId} size="xs" />
 
           {order.operationType === "investment" && (
             <>

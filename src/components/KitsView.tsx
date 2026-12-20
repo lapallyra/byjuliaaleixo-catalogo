@@ -6,6 +6,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ShoppingBag, ChevronLeft, Gift, X, Sparkles, CheckCircle, ShoppingCart } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ProductDetailModal } from './ProductDetailModal';
+import { OFFICIAL_COMPANY_ID } from '../config/company';
 
 interface KitsViewProps {
   allProducts: Product[];
@@ -98,7 +99,7 @@ export const KitsView: React.FC<KitsViewProps> = ({ allProducts, setCarts }) => 
               handleAddToCart(prod, qty);
             }}
             allProducts={allProducts}
-            companyId={selectedKit.company || 'mimada'}
+            companyId={OFFICIAL_COMPANY_ID}
           />
         )}
       </AnimatePresence>

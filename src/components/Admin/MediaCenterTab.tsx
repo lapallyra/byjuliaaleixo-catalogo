@@ -194,7 +194,7 @@ export const MediaCenterTab: React.FC<MediaCenterTabProps> = React.memo(({ produ
       priority: 'HIGH',
       customerName: '',
       productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
+      companyId: 'madrinha',
       data: { success: false, title: 'Erro' }
     });
     }
@@ -221,7 +221,7 @@ export const MediaCenterTab: React.FC<MediaCenterTabProps> = React.memo(({ produ
       priority: 'HIGH',
       customerName: '',
       productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
+      companyId: 'madrinha',
       data: { success: false, title: 'Erro' }
     });
     }
@@ -241,7 +241,7 @@ export const MediaCenterTab: React.FC<MediaCenterTabProps> = React.memo(({ produ
       priority: 'HIGH',
       customerName: '',
       productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
+      companyId: 'madrinha',
       data: { success: true, title: 'Sucesso' }
     });
           return;
@@ -259,7 +259,7 @@ export const MediaCenterTab: React.FC<MediaCenterTabProps> = React.memo(({ produ
       priority: 'HIGH',
       customerName: '',
       productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
+      companyId: 'madrinha',
       data: { success: false, title: 'Erro' }
     });
     }
@@ -286,7 +286,7 @@ export const MediaCenterTab: React.FC<MediaCenterTabProps> = React.memo(({ produ
       priority: 'HIGH',
       customerName: '',
       productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
+      companyId: 'madrinha',
       data: { success: false, title: 'Erro' }
     });
     }
@@ -342,7 +342,7 @@ export const MediaCenterTab: React.FC<MediaCenterTabProps> = React.memo(({ produ
       priority: 'HIGH',
       customerName: '',
       productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
+      companyId: 'madrinha',
       data: { success: false, title: 'Erro' }
     });
     }
@@ -462,7 +462,7 @@ export const MediaCenterTab: React.FC<MediaCenterTabProps> = React.memo(({ produ
       priority: 'HIGH',
       customerName: '',
       productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
+      companyId: 'madrinha',
       data: { success: true, title: 'Sucesso' }
     });
   };

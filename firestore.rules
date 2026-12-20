@@ -439,6 +439,165 @@ service cloud.firestore {
     }
 
     // ----------------------------------------------------
+    // CUSTOMER COMPLETION TOKENS (BACKEND ADMIN SDK ONLY)
+    // ----------------------------------------------------
+    match /customer_completion_tokens/{tokenHash} {
+      allow read, write: if false;
+    }
+
+    // ----------------------------------------------------
+    // PRODUCT CLASSIFICATION HIERARCHY (CATEGORIA > SUBCATEGORIA > TIPO)
+    // ----------------------------------------------------
+    match /product_categories/{categoryId} {
+      function isValidProductCategory(data) {
+        return data.keys().hasAll(['name', 'normalizedName', 'active', 'createdAt', 'updatedAt']) &&
+               data.keys().hasOnly(['name', 'normalizedName', 'active', 'order', 'companyId', 'createdAt', 'updatedAt']) &&
+               data.name is string && data.name.size() > 0 && data.name.size() <= 80 &&
+               data.normalizedName is string && data.normalizedName.size() > 0 && data.normalizedName.size() <= 80 &&
+               data.active is bool &&
+               (!('order' in data) || data.order is number) &&
+               (!('companyId' in data) || (data.companyId is string && data.companyId in ['pallyra', 'guennita', 'mimada', 'tuttymimo', 'madrinha']));
+      }
+
+      allow get: if isValidId(categoryId);
+      allow list: if true;
+      allow create: if isStaff() && isValidId(categoryId) && isValidProductCategory(incoming()) &&
+                       incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isStaff() && isValidId(categoryId) && isValidProductCategory(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt == request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'normalizedName', 'active', 'order', 'updatedAt']);
+      allow delete: if isStaff() && isValidId(categoryId);
+    }
+
+    match /product_subcategories/{subcategoryId} {
+      function isValidProductSubcategory(data) {
+        return data.keys().hasAll(['categoryId', 'name', 'normalizedName', 'active', 'createdAt', 'updatedAt']) &&
+               data.keys().hasOnly(['categoryId', 'name', 'normalizedName', 'active', 'order', 'companyId', 'createdAt', 'updatedAt']) &&
+               isValidId(data.categoryId) &&
+               data.name is string && data.name.size() > 0 && data.name.size() <= 80 &&
+               data.normalizedName is string && data.normalizedName.size() > 0 && data.normalizedName.size() <= 80 &&
+               data.active is bool &&
+               (!('order' in data) || data.order is number) &&
+               (!('companyId' in data) || (data.companyId is string && data.companyId in ['pallyra', 'guennita', 'mimada', 'tuttymimo', 'madrinha']));
+      }
+
+      allow get: if isValidId(subcategoryId);
+      allow list: if true;
+      allow create: if isStaff() && isValidId(subcategoryId) && isValidProductSubcategory(incoming()) &&
+                       incoming().createdAt == request.time && incoming().updatedAt == request.time &&
+                       exists(/databases/$(database)/documents/product_categories/$(incoming().categoryId));
+      allow update: if isStaff() && isValidId(subcategoryId) && isValidProductSubcategory(incoming()) &&
+                       incoming().categoryId == existing().categoryId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt == request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'normalizedName', 'active', 'order', 'updatedAt']);
+      allow delete: if isStaff() && isValidId(subcategoryId);
+    }
+
+    match /product_types/{typeId} {
+      function isValidProductType(data) {
+        return data.keys().hasAll(['categoryId', 'subcategoryId', 'name', 'normalizedName', 'active', 'createdAt', 'updatedAt']) &&
+               data.keys().hasOnly(['categoryId', 'subcategoryId', 'name', 'normalizedName', 'active', 'order', 'companyId', 'createdAt', 'updatedAt']) &&
+               isValidId(data.categoryId) &&
+               isValidId(data.subcategoryId) &&
+               data.name is string && data.name.size() > 0 && data.name.size() <= 80 &&
+               data.normalizedName is string && data.normalizedName.size() > 0 && data.normalizedName.size() <= 80 &&
+               data.active is bool &&
+               (!('order' in data) || data.order is number) &&
+               (!('companyId' in data) || (data.companyId is string && data.companyId in ['pallyra', 'guennita', 'mimada', 'tuttymimo', 'madrinha']));
+      }
+
+      allow get: if isValidId(typeId);
+      allow list: if true;
+      allow create: if isStaff() && isValidId(typeId) && isValidProductType(incoming()) &&
+                       incoming().createdAt == request.time && incoming().updatedAt == request.time &&
+                       exists(/databases/$(database)/documents/product_categories/$(incoming().categoryId)) &&
+                       exists(/databases/$(database)/documents/product_subcategories/$(incoming().subcategoryId));
+      allow update: if isStaff() && isValidId(typeId) && isValidProductType(incoming()) &&
+                       incoming().categoryId == existing().categoryId &&
+                       incoming().subcategoryId == existing().subcategoryId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt == request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'normalizedName', 'active', 'order', 'updatedAt']);
+      allow delete: if isStaff() && isValidId(typeId);
+    }
+
+    // ----------------------------------------------------
+    // SUPPLY CLASSIFICATION HIERARCHY (INDEPENDENT OF PRODUCTS)
+    // ----------------------------------------------------
+    match /insumo_categories/{categoryId} {
+      function isValidInsumoCategory(data) {
+        return data.keys().hasAll(['name', 'normalizedName', 'active', 'createdAt', 'updatedAt']) &&
+               data.keys().hasOnly(['name', 'normalizedName', 'active', 'order', 'companyId', 'createdAt', 'updatedAt']) &&
+               data.name is string && data.name.size() > 0 && data.name.size() <= 80 &&
+               data.normalizedName is string && data.normalizedName.size() > 0 && data.normalizedName.size() <= 80 &&
+               data.active is bool &&
+               (!('order' in data) || data.order is number) &&
+               (!('companyId' in data) || (data.companyId is string && data.companyId in ['pallyra', 'guennita', 'mimada', 'tuttymimo', 'madrinha']));
+      }
+
+      allow get: if isStaff() && isValidId(categoryId);
+      allow list: if isStaff();
+      allow create: if isStaff() && isValidId(categoryId) && isValidInsumoCategory(incoming()) &&
+                       incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isStaff() && isValidId(categoryId) && isValidInsumoCategory(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt == request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'normalizedName', 'active', 'order', 'updatedAt']);
+      allow delete: if isStaff() && isValidId(categoryId);
+    }
+
+    match /insumo_subcategories/{subcategoryId} {
+      function isValidInsumoSubcategory(data) {
+        return data.keys().hasAll(['categoryId', 'name', 'normalizedName', 'active', 'createdAt', 'updatedAt']) &&
+               data.keys().hasOnly(['categoryId', 'name', 'normalizedName', 'active', 'order', 'companyId', 'createdAt', 'updatedAt']) &&
+               isValidId(data.categoryId) &&
+               data.name is string && data.name.size() > 0 && data.name.size() <= 80 &&
+               data.normalizedName is string && data.normalizedName.size() > 0 && data.normalizedName.size() <= 80 &&
+               data.active is bool &&
+               (!('order' in data) || data.order is number) &&
+               (!('companyId' in data) || (data.companyId is string && data.companyId in ['pallyra', 'guennita', 'mimada', 'tuttymimo', 'madrinha']));
+      }
+
+      allow get: if isStaff() && isValidId(subcategoryId);
+      allow list: if isStaff();
+      allow create: if isStaff() && isValidId(subcategoryId) && isValidInsumoSubcategory(incoming()) &&
+                       incoming().createdAt == request.time && incoming().updatedAt == request.time &&
+                       exists(/databases/$(database)/documents/insumo_categories/$(incoming().categoryId));
+      allow update: if isStaff() && isValidId(subcategoryId) && isValidInsumoSubcategory(incoming()) &&
+                       incoming().categoryId == existing().categoryId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt == request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'normalizedName', 'active', 'order', 'updatedAt']);
+      allow delete: if isStaff() && isValidId(subcategoryId);
+    }
+
+    // ----------------------------------------------------
+    // ATOMIC SKU SEQUENTIAL COUNTERS (INS-0001, CMP-0001)
+    // ----------------------------------------------------
+    match /sku_counters/{prefix} {
+      function isValidSkuCounter(data) {
+        return data.keys().hasAll(['prefix', 'lastSequence', 'updatedAt']) &&
+               data.keys().hasOnly(['prefix', 'lastSequence', 'updatedAt']) &&
+               data.prefix in ['INS', 'CMP'] &&
+               data.prefix == prefix &&
+               data.lastSequence is int &&
+               data.lastSequence >= 1;
+      }
+
+      allow get: if isStaff() && prefix in ['INS', 'CMP'];
+      allow list: if isStaff();
+      allow create: if isStaff() && prefix in ['INS', 'CMP'] && isValidSkuCounter(incoming()) &&
+                       incoming().updatedAt == request.time;
+      allow update: if isStaff() && prefix in ['INS', 'CMP'] && isValidSkuCounter(incoming()) &&
+                       incoming().prefix == existing().prefix &&
+                       incoming().lastSequence > existing().lastSequence &&
+                       incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // ----------------------------------------------------
     // DEFAULT DENY (LAST RESORT)
     // ----------------------------------------------------
     match /{document=**} {

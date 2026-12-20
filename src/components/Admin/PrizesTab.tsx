@@ -35,11 +35,8 @@ interface Prize {
   active?: boolean;
 }
 
-export const PrizesTab: React.FC<{ companyId?: CompanyId }> = React.memo(({
-  companyId: propCompanyId,
-}) => {
+export const PrizesTab: React.FC<{ companyId?: CompanyId }> = React.memo(() => {
   const orchestrator = useAdminOrchestrator();
-  const [selectedAtelier, setSelectedAtelier] = useState<CompanyId>(propCompanyId || "madrinha");
   const [prizes, setPrizes] = useState<Prize[]>([]);
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -60,14 +57,14 @@ export const PrizesTab: React.FC<{ companyId?: CompanyId }> = React.memo(({
     const unsub = subscribeToPrizes((items) => {
       setPrizes(items);
       setLoading(false);
-    }, selectedAtelier);
+    });
     return () => unsub();
-  }, [selectedAtelier]);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
     setLoadingCardBack(true);
-    getSiteSettings(selectedAtelier)
+    getSiteSettings("madrinha")
       .then((settings) => {
         if (!cancelled) {
           setCardBackImage(settings?.surprise_card_back_image || null);
@@ -82,7 +79,7 @@ export const PrizesTab: React.FC<{ companyId?: CompanyId }> = React.memo(({
     return () => {
       cancelled = true;
     };
-  }, [selectedAtelier]);
+  }, []);
 
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
@@ -114,7 +111,7 @@ export const PrizesTab: React.FC<{ companyId?: CompanyId }> = React.memo(({
         priority: 'HIGH',
         customerName: '',
         productName: '',
-        companyId: selectedAtelier as any,
+        companyId: "madrinha",
         data: { success: false, title: 'Aviso' }
       });
       return;
@@ -125,7 +122,7 @@ export const PrizesTab: React.FC<{ companyId?: CompanyId }> = React.memo(({
       await savePrize({
         ...editingPrize,
         name: editingPrize.name.trim(),
-        companyId: editingPrize.companyId || selectedAtelier,
+        companyId: editingPrize.id ? (editingPrize.companyId || "madrinha") : "madrinha",
         weight: editingPrize.weight || 1,
         image: editingPrize.image || "🎁",
         active: editingPrize.active !== false,
@@ -136,7 +133,7 @@ export const PrizesTab: React.FC<{ companyId?: CompanyId }> = React.memo(({
         priority: 'MEDIUM',
         customerName: '',
         productName: editingPrize.name.trim(),
-        companyId: selectedAtelier as any,
+        companyId: "madrinha",
         data: { success: true, title: 'Sucesso' }
       });
       setIsModalOpen(false);
@@ -156,7 +153,7 @@ export const PrizesTab: React.FC<{ companyId?: CompanyId }> = React.memo(({
       await savePrize({
         id: prize.id,
         active: nextActive,
-        companyId: prize.companyId || selectedAtelier,
+        companyId: prize.companyId || "madrinha",
       });
     } catch (error) {
       console.error("Erro ao alterar status do brinde:", error);
@@ -177,7 +174,7 @@ export const PrizesTab: React.FC<{ companyId?: CompanyId }> = React.memo(({
         image: prize.image || "🎁",
         weight: prize.weight || 1,
         active: prize.active !== false,
-        companyId: prize.companyId || selectedAtelier,
+        companyId: "madrinha",
       });
       orchestrator.dispatchEvent({
         type: 'FEEDBACK',
@@ -185,7 +182,7 @@ export const PrizesTab: React.FC<{ companyId?: CompanyId }> = React.memo(({
         priority: 'MEDIUM',
         customerName: '',
         productName: prize.name,
-        companyId: selectedAtelier as any,
+        companyId: "madrinha",
         data: { success: true, title: 'Duplicado' }
       });
     } catch (error) {
@@ -207,7 +204,7 @@ export const PrizesTab: React.FC<{ companyId?: CompanyId }> = React.memo(({
         priority: 'MEDIUM',
         customerName: '',
         productName: prize.name,
-        companyId: selectedAtelier as any,
+        companyId: "madrinha",
         data: { success: true, title: 'Excluído' }
       });
     } catch (error) {
@@ -220,7 +217,7 @@ export const PrizesTab: React.FC<{ companyId?: CompanyId }> = React.memo(({
   const handleCardBackUploadComplete = async (url: string) => {
     setSavingCardBack(true);
     try {
-      await saveSiteSettings(selectedAtelier, { surprise_card_back_image: url });
+      await saveSiteSettings("madrinha", { surprise_card_back_image: url });
       setCardBackImage(url);
       orchestrator.dispatchEvent({
         type: 'FEEDBACK',
@@ -228,7 +225,7 @@ export const PrizesTab: React.FC<{ companyId?: CompanyId }> = React.memo(({
         priority: 'MEDIUM',
         customerName: '',
         productName: '',
-        companyId: selectedAtelier as any,
+        companyId: "madrinha",
         data: { success: true, title: 'Sucesso' }
       });
     } catch (error) {
@@ -241,7 +238,7 @@ export const PrizesTab: React.FC<{ companyId?: CompanyId }> = React.memo(({
   const handleCardBackRemove = async () => {
     setSavingCardBack(true);
     try {
-      await saveSiteSettings(selectedAtelier, { surprise_card_back_image: null });
+      await saveSiteSettings("madrinha", { surprise_card_back_image: null });
       setCardBackImage(null);
       orchestrator.dispatchEvent({
         type: 'FEEDBACK',
@@ -249,7 +246,7 @@ export const PrizesTab: React.FC<{ companyId?: CompanyId }> = React.memo(({
         priority: 'MEDIUM',
         customerName: '',
         productName: '',
-        companyId: selectedAtelier as any,
+        companyId: "madrinha",
         data: { success: true, title: 'Removida' }
       });
     } catch (error) {
@@ -470,8 +467,8 @@ export const PrizesTab: React.FC<{ companyId?: CompanyId }> = React.memo(({
               </div>
             ) : (
               <ImageUpload
-                label={`Verso do Card (${selectedAtelier.toUpperCase()})`}
-                path={`catalogos/${selectedAtelier}/cards-surpresa-verso`}
+                label="Verso do Card Surpresa"
+                path="catalogos/madrinha/cards-surpresa-verso"
                 currentUrl={cardBackImage}
                 onUploadComplete={handleCardBackUploadComplete}
                 onRemove={handleCardBackRemove}

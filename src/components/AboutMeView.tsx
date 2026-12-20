@@ -5,6 +5,7 @@ import { ArrowLeft, Heart, Award, Smile, Camera } from 'lucide-react';
 import { getSiteSettings } from '../services/firebaseService';
 import { ImageWithFallback } from './ImageWithFallback';
 import { LoadingScreen } from './LoadingScreen';
+import { OFFICIAL_COMPANY_ID, OFFICIAL_COMPANY_NAME } from '../config/company';
 
 export const AboutMeView: React.FC = () => {
   const navigate = useNavigate();
@@ -12,20 +13,32 @@ export const AboutMeView: React.FC = () => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    getSiteSettings('pallyra').then((data) => {
-      if (data) {
-        setAboutSettings(data);
+    const loadAbout = async () => {
+      try {
+        const primary = await getSiteSettings(OFFICIAL_COMPANY_ID);
+        if (primary && (primary.about_me_title || primary.about_me_bio || primary.about_me_photo)) {
+          setAboutSettings(primary);
+        } else {
+          const legacy = await getSiteSettings('pallyra');
+          if (legacy) {
+            setAboutSettings(legacy);
+          } else if (primary) {
+            setAboutSettings(primary);
+          }
+        }
+      } catch {
+        // fallback to default institutional copy
+      } finally {
+        setLoading(false);
       }
-      setLoading(false);
-    }).catch(() => {
-      setLoading(false);
-    });
+    };
+    loadAbout();
   }, []);
 
   const title = aboutSettings?.about_me_title || "Olá, sou a Julia Aleixo!";
   
   const bio = aboutSettings?.about_me_bio || 
-    "Sempre fui apaixonada pelo poder que mimos feitos à mão possuem de tocar corações e selar laços. Para mim, o verdadeiro artesanato não se resume à beleza externa do produto; ele consiste no afeto, no tempo depositado e na lembrança afetiva que aquela peça trará toda vez que for admirada.\n\nFoi guiada por essa paixão que criei este espaço singular que reúne três marcas queridas, cada uma com foco em preencher diferentes momentos mágicos da sua jornada diária:";
+    `Sempre fui apaixonada pelo poder que mimos feitos à mão possuem de tocar corações e selar laços. Para mim, o verdadeiro artesanato não se resume à beleza externa do produto; ele consiste no afeto, no tempo depositado e na lembrança afetiva que aquela peça trará toda vez que for admirada.\n\nFoi guiada por essa paixão que criei a ${OFFICIAL_COMPANY_NAME}, um espaço singular dedicado a transformar cada detalhe em memórias especiais:`;
 
   const purpose = aboutSettings?.about_me_purpose || 
     "Queremos resgatar a proximidade, o diálogo e a satisfação de dar ou receber algo pensado especificamente para você. Por isso, oferecemos uma consultoria contínua: sua arte passa por um meticuloso ciclo de aprovação com até 3 alterações totalmente grátis para garantir que cada centímetro expresse perfeitamente o seu desejo.\n\nCada pedido produzido de forma individual entra em nossa esteira exclusiva e é cuidadosamente verificado antes de seguir viagem diretamente para as suas mãos.";
@@ -45,7 +58,7 @@ export const AboutMeView: React.FC = () => {
             Quem Faz Acontecer
           </h1>
           <p id="about-us-subtitle" className="text-xs sm:text-sm font-semibold uppercase tracking-widest text-[#D4AF37] flex items-center justify-center gap-2">
-            A história por trás da marca e de nossos três madrinhas
+            A história por trás da {OFFICIAL_COMPANY_NAME}
           </p>
         </div>
 
@@ -95,16 +108,16 @@ export const AboutMeView: React.FC = () => {
                 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4">
                   <div className="border border-[#D4AF37]/30 rounded-2xl p-4 bg-white/80 shadow-xs">
-                    <h4 className="font-bold text-[#0F2C59] text-[10px] uppercase tracking-wider mb-1">La Pallyra</h4>
+                    <h4 className="font-bold text-[#0F2C59] text-[10px] uppercase tracking-wider mb-1">Papelaria Afetiva</h4>
                     <p className="text-[11px] text-[#1B2537]/70 leading-relaxed">Encadernações e papelaria afetiva para organizar e guardar ideias.</p>
                   </div>
                   <div className="border border-[#D4AF37]/30 rounded-2xl p-4 bg-white/80 shadow-xs">
-                    <h4 className="font-bold text-[#0F2C59] text-[10px] uppercase tracking-wider mb-1">Guennita</h4>
+                    <h4 className="font-bold text-[#0F2C59] text-[10px] uppercase tracking-wider mb-1">Buquês Eternos</h4>
                     <p className="text-[11px] text-[#1B2537]/70 leading-relaxed">Romantismo infinito em delicados buquês de cetim exclusivos.</p>
                   </div>
                   <div className="border border-[#D4AF37]/30 rounded-2xl p-4 bg-white/80 shadow-xs">
-                    <h4 className="font-bold text-[#0F2C59] text-[10px] uppercase tracking-wider mb-1">Mimada Sim</h4>
-                    <p className="text-[11px] text-[#1B2537]/70 leading-relaxed">Lembranças criativas e alegres para decorar suas festas de alma.</p>
+                    <h4 className="font-bold text-[#0F2C59] text-[10px] uppercase tracking-wider mb-1">Lembranças & Festas</h4>
+                    <p className="text-[11px] text-[#1B2537]/70 leading-relaxed">Lembranças criativas e alegres para celebrar momentos especiais.</p>
                   </div>
                 </div>
               </motion.div>

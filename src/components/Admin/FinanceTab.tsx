@@ -30,6 +30,8 @@ import {
   Edit2,
   TrendingDown,
   Info,
+  CreditCard,
+  CheckCircle2,
 } from "lucide-react";
 import {
   AreaChart,
@@ -57,7 +59,13 @@ import {
   updateOrder,
   subscribeToAuditLogs,
 } from "../../services/firebaseService";
-import { AdminFormPageShell } from "./AdminFormPageShell";
+import {
+  AdminFormPageShell,
+  AdminFormSection,
+  AdminFormActions,
+  focusFirstFormError,
+} from "./AdminFormPageShell";
+import { OFFICIAL_COMPANY_ID, preserveOrDefaultCompanyId } from "../../config/company";
 
 interface FinanceTabProps {
   auditLogs: AuditLog[];
@@ -78,7 +86,6 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
   const [financeEntries, setFinanceEntries] = useState<FinanceEntry[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>(initialAuditLogs);
   const [loadingEntries, setLoadingEntries] = useState(true);
-  const [filterAtelier, setFilterAtelier] = useState<string>(companyId || "all");
 
   // Filter States
   const [dateFilter, setDateFilter] = useState<string>("month"); // default to this month
@@ -130,17 +137,17 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
     const unsubFinance = subscribeToFinance((entries) => {
       setFinanceEntries(entries);
       setLoadingEntries(false);
-    }, filterAtelier !== 'all' ? (filterAtelier as CompanyId) : undefined);
+    });
 
     const unsubAudit = subscribeToAuditLogs((logs) => {
       setAuditLogs(logs);
-    }, filterAtelier !== 'all' ? (filterAtelier as CompanyId) : undefined);
+    });
 
     return () => {
       unsubFinance();
       unsubAudit();
     };
-  }, [filterAtelier]);
+  }, []);
 
   // Unified Transaction List (Real database entries only)
   const unifiedTransactions = useMemo(() => {
@@ -239,7 +246,6 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
   const filteredOrders = useMemo(() => {
     return orders.filter((o) => {
       if (o.status === "cancelled") return false;
-      if (filterAtelier !== 'all' && !matchesAtelierScope(o, filterAtelier as any, 'pedidos')) return false;
       const dateObj = o.createdAt?.toDate ? o.createdAt.toDate() : new Date(o.createdAt);
       const dateStr = dateObj instanceof Date && !isNaN(dateObj.getTime())
         ? dateObj.toISOString().split("T")[0]
@@ -249,7 +255,7 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
       }
       return true;
     });
-  }, [orders, filterAtelier, dateFilter, customStartDate, customEndDate]);
+  }, [orders, dateFilter, customStartDate, customEndDate]);
 
   // Consolidated Financial Calculations
   const calculations = useMemo(() => {
@@ -569,7 +575,7 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
       date: newEntryDate,
       status: newEntryStatus,
       paymentMethod: newEntryPaymentMethod,
-      companyId: companyId || 'pallyra',
+      companyId: OFFICIAL_COMPANY_ID,
     });
 
     // Reset Form
@@ -582,7 +588,7 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
   // Delete manual entry action
   const handleDeleteEntry = async (id: string) => {
     if (await appConfirm({ title: "Excluir lançamento", message: "Deseja realmente excluir este lançamento financeiro?", danger: true, confirmText: "Excluir" })) {
-      await deleteFinanceEntry(id, companyId);
+      await deleteFinanceEntry(id, OFFICIAL_COMPANY_ID);
       setSelectedItem(null);
       appToast("Lançamento financeiro excluído.", "success");
     }
@@ -637,7 +643,7 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
       date: new Date().toISOString().split("T")[0],
       status: "paid",
       paymentMethod: paymentMethod,
-      companyId: paymentTargetOrder.companyId || companyId || 'pallyra',
+      companyId: preserveOrDefaultCompanyId(paymentTargetOrder.companyId),
       orderId: paymentTargetOrder.id,
     });
 
@@ -701,72 +707,113 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
   if (isNewEntryOpen) {
     return (
       <AdminFormPageShell
-        title="Novo Lançamento Financeiro"
-        subtitle="Registrar receita ou despesa manual no fluxo de caixa"
-        breadcrumb="Financeiro / Novo Lançamento"
+        title="Novo lançamento financeiro"
         onBack={() => setIsNewEntryOpen(false)}
-        icon={<DollarSign size={18} />}
+        icon={<DollarSign size={18} strokeWidth={1.75} />}
       >
-        <div className="bg-white w-full rounded-2xl sm:rounded-3xl p-4 sm:p-6 md:p-8 shadow-sm border border-slate-200 space-y-6">
-          <div className="space-y-4">
-            {/* Type selector */}
-            <div className="grid grid-cols-2 gap-2 bg-slate-100 p-1.5 rounded-2xl max-w-md">
-              <button
-                type="button"
-                onClick={() => {
-                  setNewEntryType("revenue");
-                  setNewEntryCategory("Venda de Produto");
-                }}
-                className={`py-2.5 text-xs font-black rounded-xl transition-all ${
-                  newEntryType === "revenue" ? "bg-white text-slate-950 shadow-sm border border-slate-200/40" : "text-slate-500"
-                }`}
-              >
-                Receita
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setNewEntryType("expense");
-                  setNewEntryCategory("Compra de Insumos");
-                }}
-                className={`py-2.5 text-xs font-black rounded-xl transition-all ${
-                  newEntryType === "expense" ? "bg-white text-slate-950 shadow-sm border border-slate-200/40" : "text-slate-500"
-                }`}
-              >
-                Despesa
-              </button>
-            </div>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!newEntryDesc.trim()) {
+              focusFirstFormError(e.currentTarget, "#finance-entry-desc");
+              return;
+            }
+            if (!newEntryValue.trim()) {
+              focusFirstFormError(e.currentTarget, "#finance-entry-value");
+              return;
+            }
+            handleCreateManualEntry();
+          }}
+          noValidate
+          className="w-full flex flex-col"
+        >
+          <AdminFormSection
+            title="Tipo e classificação"
+            icon={<DollarSign size={16} strokeWidth={1.75} />}
+            tint="rose"
+          >
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 items-end">
+              <div>
+                <span className="admin-form-label">Tipo de lançamento</span>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewEntryType("revenue");
+                      setNewEntryCategory("Venda de Produto");
+                    }}
+                    className={`h-[42px] rounded-[12px] text-[13px] font-medium border transition-colors cursor-pointer ${
+                      newEntryType === "revenue"
+                        ? "admin-wizard-option-active"
+                        : "bg-white border-slate-200/85 text-[#475569]"
+                    }`}
+                  >
+                    Receita
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewEntryType("expense");
+                      setNewEntryCategory("Compra de Insumos");
+                    }}
+                    className={`h-[42px] rounded-[12px] text-[13px] font-medium border transition-colors cursor-pointer ${
+                      newEntryType === "expense"
+                        ? "admin-wizard-option-active"
+                        : "bg-white border-slate-200/85 text-[#475569]"
+                    }`}
+                  >
+                    Despesa
+                  </button>
+                </div>
+              </div>
 
-            {/* Description */}
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Descrição</label>
-              <input
-                type="text"
-                placeholder="Ex: Compra de embalagens, Aluguel"
-                value={newEntryDesc}
-                onChange={(e) => setNewEntryDesc(e.target.value)}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs font-semibold outline-none focus:bg-white focus:border-slate-850 focus:ring-2 focus:ring-slate-100 transition-all text-slate-800 shadow-inner"
-              />
-            </div>
-
-            {/* Value & Category */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <label className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Valor (R$)</label>
+              <div className="md:col-span-2">
+                <label htmlFor="finance-entry-desc" className="admin-form-label">
+                  Descrição <span className="text-rose-500">*</span>
+                </label>
                 <input
+                  id="finance-entry-desc"
                   type="text"
+                  required
+                  placeholder="Ex: Compra de embalagens, Aluguel"
+                  value={newEntryDesc}
+                  onChange={(e) => setNewEntryDesc(e.target.value)}
+                  className="admin-form-input"
+                />
+              </div>
+            </div>
+          </AdminFormSection>
+
+          <AdminFormSection
+            title="Valores, data e pagamento"
+            icon={<CreditCard size={16} strokeWidth={1.75} />}
+            tint="lilac"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+              <div>
+                <label htmlFor="finance-entry-value" className="admin-form-label">
+                  Valor (R$) <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  id="finance-entry-value"
+                  type="text"
+                  required
                   placeholder="0,00"
                   value={newEntryValue}
                   onChange={(e) => setNewEntryValue(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs font-semibold outline-none focus:bg-white focus:border-slate-850 focus:ring-2 focus:ring-slate-100 transition-all text-slate-800 shadow-inner"
+                  className="admin-form-input tabular-nums"
                 />
               </div>
-              <div className="space-y-1.5">
-                <label className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Categoria</label>
+
+              <div>
+                <label htmlFor="finance-entry-category" className="admin-form-label">
+                  Categoria
+                </label>
                 <select
+                  id="finance-entry-category"
                   value={newEntryCategory}
                   onChange={(e) => setNewEntryCategory(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs font-semibold outline-none focus:bg-white focus:border-slate-850 focus:ring-2 focus:ring-slate-100 transition-all text-slate-700 shadow-inner"
+                  className="admin-form-select"
                 >
                   {newEntryType === "revenue" ? (
                     <>
@@ -787,25 +834,29 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
                   )}
                 </select>
               </div>
-            </div>
 
-            {/* Date & Payment Method */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <label className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Data</label>
+              <div>
+                <label htmlFor="finance-entry-date" className="admin-form-label">
+                  Data
+                </label>
                 <input
+                  id="finance-entry-date"
                   type="date"
                   value={newEntryDate}
                   onChange={(e) => setNewEntryDate(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs font-semibold outline-none focus:bg-white focus:border-slate-850 focus:ring-2 focus:ring-slate-100 transition-all text-slate-800 shadow-inner"
+                  className="admin-form-input"
                 />
               </div>
-              <div className="space-y-1.5">
-                <label className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Forma de pagamento</label>
+
+              <div>
+                <label htmlFor="finance-entry-method" className="admin-form-label">
+                  Forma de pagamento
+                </label>
                 <select
+                  id="finance-entry-method"
                   value={newEntryPaymentMethod}
                   onChange={(e) => setNewEntryPaymentMethod(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs font-semibold outline-none focus:bg-white focus:border-slate-850 focus:ring-2 focus:ring-slate-100 transition-all text-slate-700 shadow-inner"
+                  className="admin-form-select"
                 >
                   <option value="pix">PIX</option>
                   <option value="dinheiro">Dinheiro</option>
@@ -816,50 +867,45 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
                 </select>
               </div>
             </div>
+          </AdminFormSection>
 
-            {/* Status */}
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-black text-slate-400 uppercase tracking-wider block">Status</label>
-              <div className="flex flex-wrap gap-4">
-                <label className="flex items-center gap-2 cursor-pointer font-bold text-xs text-slate-700">
-                  <input
-                    type="radio"
-                    checked={newEntryStatus === "paid"}
-                    onChange={() => setNewEntryStatus("paid")}
-                    className="w-4 h-4 text-slate-900 focus:ring-slate-900 border-slate-200"
-                  />
-                  Conciliado (Pago/Recebido)
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer font-bold text-xs text-slate-700">
-                  <input
-                    type="radio"
-                    checked={newEntryStatus === "pending"}
-                    onChange={() => setNewEntryStatus("pending")}
-                    className="w-4 h-4 text-slate-900 focus:ring-slate-900 border-slate-200"
-                  />
-                  Pendente
-                </label>
-              </div>
+          <AdminFormSection
+            title="Status de conciliação"
+            icon={<CheckCircle2 size={16} strokeWidth={1.75} />}
+            tint="neutral"
+          >
+            <div className="flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={() => setNewEntryStatus("paid")}
+                className={`h-[42px] px-4 rounded-[12px] text-[13px] font-medium border cursor-pointer transition-colors ${
+                  newEntryStatus === "paid"
+                    ? "admin-wizard-option-active"
+                    : "bg-white border-slate-200/85 text-[#475569]"
+                }`}
+              >
+                Conciliado (Pago / Recebido)
+              </button>
+              <button
+                type="button"
+                onClick={() => setNewEntryStatus("pending")}
+                className={`h-[42px] px-4 rounded-[12px] text-[13px] font-medium border cursor-pointer transition-colors ${
+                  newEntryStatus === "pending"
+                    ? "admin-wizard-option-active"
+                    : "bg-white border-slate-200/85 text-[#475569]"
+                }`}
+              >
+                Pendente
+              </button>
             </div>
-          </div>
+          </AdminFormSection>
 
-          <div className="flex flex-wrap justify-end gap-3 border-t border-slate-100 pt-5">
-            <button
-              type="button"
-              onClick={() => setIsNewEntryOpen(false)}
-              className="px-6 py-3 bg-slate-100 text-slate-800 rounded-xl font-bold text-xs hover:bg-slate-200 transition-colors cursor-pointer"
-            >
-              Cancelar
-            </button>
-            <button
-              type="button"
-              onClick={handleCreateManualEntry}
-              className="px-8 py-3 bg-[#0F2C59] text-white rounded-xl font-bold text-xs hover:bg-[#091d3d] transition-colors cursor-pointer"
-            >
-              Salvar Lançamento
-            </button>
-          </div>
-        </div>
+          <AdminFormActions
+            onCancel={() => setIsNewEntryOpen(false)}
+            cancelLabel="Cancelar"
+            submitLabel="Salvar lançamento"
+          />
+        </form>
       </AdminFormPageShell>
     );
   }
@@ -877,23 +923,11 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
             Painel Executivo Financeiro
           </h2>
           <p className="text-xs font-semibold text-gray-400 uppercase tracking-widest mt-1.5">
-            Análise detalhada do fluxo de caixa e rentabilidade do madrinha
+            Análise detalhada do fluxo de caixa e rentabilidade da Madrinha dos Personalizados
           </p>
         </div>
 
         <div className="flex items-center gap-3">
-          <select
-            value={filterAtelier}
-            onChange={(e) => setFilterAtelier(e.target.value)}
-            className="px-4 py-2.5 bg-white border border-pink-100 rounded-xl text-xs font-bold text-gray-700 outline-none cursor-pointer shadow-xs"
-          >
-            <option value="all">Madrinha: Todos (Consolidado)</option>
-            <option value="madrinha">Pallyra</option>
-            
-            
-            
-            <option value="madrinha">Madrinha</option>
-          </select>
           <button
             onClick={() => setIsNewEntryOpen(true)}
             className="flex items-center gap-2.5 px-5 py-3 bg-gradient-to-b from-pink-400 to-pink-500 hover:from-pink-500 hover:to-pink-600 text-white font-extrabold rounded-xl text-xs shadow-md hover:-translate-y-0.5 active:translate-y-0 cursor-pointer transition-all duration-150"

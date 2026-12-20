@@ -59,7 +59,6 @@ export const CouponsTab: React.FC<CouponsTabProps> = React.memo(({
 
   // Filters & State
   const [searchTerm, setSearchTerm] = useState("");
-  const [filterAtelier, setFilterAtelier] = useState<string>("all");
   const [selectedStatus, setSelectedStatus] = useState<"all" | "active" | "inactive" | "archived" | "expired">("all");
   const [selectedType, setSelectedType] = useState<"all" | "percentage" | "fixed">("all");
   const [selectedScope, setSelectedScope] = useState<"all" | "products" | "categories" | "collections">("all");
@@ -219,9 +218,9 @@ export const CouponsTab: React.FC<CouponsTabProps> = React.memo(({
       // 1. Search term (Code, Name, Description)
       if (searchTerm) {
         const term = searchTerm.toLowerCase();
-        const codeMatch = c.code.toLowerCase().includes(term);
-        const nameMatch = c.name.toLowerCase().includes(term);
-        const descMatch = c.description?.toLowerCase().includes(term) || false;
+        const codeMatch = String(c?.code || "").toLowerCase().includes(term);
+        const nameMatch = String(c?.name || "").toLowerCase().includes(term);
+        const descMatch = String(c?.description || "").toLowerCase().includes(term);
         if (!codeMatch && !nameMatch && !descMatch) return false;
       }
 
@@ -240,17 +239,12 @@ export const CouponsTab: React.FC<CouponsTabProps> = React.memo(({
       // 3. Discount Type Filter
       if (selectedType !== "all" && c.discountType !== selectedType) return false;
 
-      // 0. Atelier filter
-      if (filterAtelier !== "all") {
-        if (c.companyId && (c.companyId as string) !== "all" && c.companyId !== filterAtelier) return false;
-      }
-
       // 4. Scope Filter
       if (selectedScope !== "all" && c.scope !== selectedScope) return false;
 
       return true;
     });
-  }, [coupons, searchTerm, filterAtelier, selectedStatus, selectedType, selectedScope]);
+  }, [coupons, searchTerm, selectedStatus, selectedType, selectedScope]);
 
   // Automatic Indicators
   const indicators = useMemo(() => {

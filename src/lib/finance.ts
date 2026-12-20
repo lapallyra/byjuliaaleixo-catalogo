@@ -1,13 +1,56 @@
 import { Product, Componente } from "../types";
+import { asArray, asNumber } from "../utils/safeData";
+import {
+  convertUnitQuantity,
+  getEffectiveInsumoUnitCost,
+  normalizeInsumoUnit,
+  roundDecimalPrecision,
+} from "../utils/insumoPricing";
+
+/**
+ * Calculates the unit cost of a product item in its technical sheet (ficha técnica),
+ * converting measurement units when needed (e.g. recipe uses cm while supply is stored in m),
+ * recursively resolving multi-level manufactured component costs when `allComponentes` is supplied,
+ * and preserving decimal precision across all line items.
+ */
+export const calculateInsumoLineCost = (
+  item: { insumoId?: string; quantity?: number; unit?: string } | null | undefined,
+  comp: Componente | null | undefined,
+  allComponentes?: Componente[]
+): number => {
+  if (!item || !comp) return 0;
+  const rawQty = asNumber(item.quantity, 0);
+  if (rawQty <= 0) return 0;
+
+  const unitCost = getEffectiveInsumoUnitCost(comp, allComponentes);
+  if (unitCost <= 0) return 0;
+
+  const compUnit = normalizeInsumoUnit(comp.unit);
+  const itemUnit = item.unit ? normalizeInsumoUnit(item.unit) : compUnit;
+
+  let qtyInCompUnit = rawQty;
+  if (itemUnit !== compUnit) {
+    const converted = convertUnitQuantity(rawQty, itemUnit, compUnit);
+    if (converted !== null) {
+      qtyInCompUnit = converted;
+    }
+  }
+
+  return roundDecimalPrecision(unitCost * qtyInCompUnit, 6);
+};
 
 export const calculateProductCost = (product: Product, componentes: Componente[]) => {
-  if (!product.insumos) return 0;
-  return product.insumos.reduce((acc, item) => {
-    const comp = componentes.find(c => c.id === item.insumoId);
-    return acc + ((comp?.unitCost || 0) * item.quantity);
+  const insumos = asArray<any>(product?.insumos);
+  const comps = asArray<Componente>(componentes);
+  if (insumos.length === 0) return 0;
+  const total = insumos.reduce((acc, item) => {
+    if (!item || typeof item !== "object") return acc;
+    const comp = comps.find((c) => c?.id === item.insumoId);
+    return acc + calculateInsumoLineCost(item, comp, comps);
   }, 0);
+  return roundDecimalPrecision(total, 4);
 };
 
 export const calculateSuggestedPrice = (cost: number, multiplier = 2.0) => {
-  return cost * multiplier;
+  return roundDecimalPrecision(asNumber(cost, 0) * asNumber(multiplier, 2.0), 2);
 };

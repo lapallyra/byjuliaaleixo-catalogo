@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useCustomer } from '../../hooks/useCustomer';
 import { updateCustomer, saveCustomer } from '../../services/firebaseService';
 import { useAuth } from '../AuthProvider';
@@ -15,11 +15,18 @@ import {
   AlertCircle,
   Calendar,
   CreditCard,
-  Sparkles
+  Sparkles,
+  MapPin,
+  Search,
+  Loader2,
 } from 'lucide-react';
 import { sendPasswordResetEmail } from 'firebase/auth';
 import { auth } from '../../lib/firebase';
 import { appToast } from '../AppDialogProvider';
+import { formatCPFOrCNPJ, formatPhone } from '../../utils/masks';
+import { validateCpfOrCnpj } from '../../utils/customerStatus';
+import { useCepAutofill } from '../../hooks/useCepAutofill';
+import { formatCep } from '../../utils/address';
 
 export const MinhaContaPage: React.FC = () => {
   const { customer, loading } = useCustomer();
@@ -31,33 +38,76 @@ export const MinhaContaPage: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [resetSent, setResetSent] = useState(false);
 
+  const numberInputRef = useRef<HTMLInputElement>(null);
+
   const [formData, setFormData] = useState({
     name: '',
     phone: '',
-    cpf: '',
+    cpfCnpj: '',
     birthDate: '',
-    notes: ''
+    notes: '',
+    zipCode: '',
+    address: '',
+    number: '',
+    neighborhood: '',
+    city: '',
+    state: '',
   });
+
+  const { cepLoading, cepFeedback, lookupCep, handleCepInputChange, resetCepState } =
+    useCepAutofill({
+      numberInputRef,
+      onCepChange: (formatted) =>
+        setFormData((prev) => ({ ...prev, zipCode: formatted })),
+      onAddressFound: (result, formattedCep) => {
+        setFormData((prev) => ({
+          ...prev,
+          zipCode: formattedCep,
+          address: result.address || prev.address,
+          neighborhood: result.neighborhood || prev.neighborhood,
+          city: result.city || prev.city,
+          state: (result.state || prev.state).toUpperCase().slice(0, 2),
+        }));
+      },
+    });
 
   useEffect(() => {
     if (customer) {
+      const mainAddr = Array.isArray(customer.addresses)
+        ? customer.addresses.find((a) => a.isMain) || customer.addresses[0]
+        : undefined;
+      const initialCep = formatCep(customer.zipCode || mainAddr?.zipCode || '');
+      resetCepState(initialCep);
       setFormData({
         name: customer.name || '',
-        phone: customer.phone || '',
-        cpf: (customer as any).cpf || '',
+        phone: formatPhone(customer.contact || customer.phone || ''),
+        cpfCnpj: formatCPFOrCNPJ(customer.cpfCnpj || (customer as any).cpf || ''),
         birthDate: (customer as any).birthDate || '',
-        notes: customer.notes || ''
+        notes: customer.notes || '',
+        zipCode: initialCep,
+        address: customer.address || mainAddr?.street || '',
+        number: customer.number || mainAddr?.number || '',
+        neighborhood: customer.neighborhood || mainAddr?.neighborhood || '',
+        city: customer.city || mainAddr?.city || '',
+        state: (customer.state || mainAddr?.state || '').toUpperCase().slice(0, 2),
       });
     } else if (user) {
+      resetCepState('');
       setFormData({
         name: user.displayName || '',
-        phone: user.phoneNumber || '',
-        cpf: '',
+        phone: formatPhone(user.phoneNumber || ''),
+        cpfCnpj: '',
         birthDate: '',
-        notes: ''
+        notes: '',
+        zipCode: '',
+        address: '',
+        number: '',
+        neighborhood: '',
+        city: '',
+        state: '',
       });
     }
-  }, [customer, user]);
+  }, [customer, user, resetCepState]);
 
   if (loading) {
     return (
@@ -69,27 +119,84 @@ export const MinhaContaPage: React.FC = () => {
   }
 
   const handleSave = async () => {
-    setSaving(true);
     setSuccessMsg(null);
     setErrorMsg(null);
+
+    const trimmedName = formData.name.trim();
+    const phoneDigits = formData.phone.replace(/\D/g, '');
+    if (trimmedName.length < 2) {
+      setErrorMsg('Informe seu nome completo.');
+      return;
+    }
+    if (phoneDigits.length < 10) {
+      setErrorMsg('Informe um número de WhatsApp / Telefone válido com DDD.');
+      return;
+    }
+
+    const docValidation = validateCpfOrCnpj(formData.cpfCnpj);
+    if (!docValidation.valid) {
+      setErrorMsg(docValidation.error || 'Informe um CPF ou CNPJ válido.');
+      return;
+    }
+
+    setSaving(true);
     try {
+      const addressPatch = {
+        zipCode: formatCep(formData.zipCode),
+        address: formData.address.trim(),
+        number: formData.number.trim(),
+        neighborhood: formData.neighborhood.trim(),
+        city: formData.city.trim(),
+        state: formData.state.trim().toUpperCase().slice(0, 2),
+      };
+
+      const existingAddresses = Array.isArray(customer?.addresses) ? [...customer.addresses] : [];
+      if (addressPatch.address || addressPatch.zipCode) {
+        const mainIdx = existingAddresses.findIndex((a) => a.isMain);
+        const mainObj = {
+          id: mainIdx >= 0 ? existingAddresses[mainIdx].id : `addr_${Date.now()}`,
+          alias: mainIdx >= 0 ? existingAddresses[mainIdx].alias || 'Principal' : 'Principal',
+          street: addressPatch.address,
+          number: addressPatch.number,
+          complement: mainIdx >= 0 ? existingAddresses[mainIdx].complement || '' : '',
+          neighborhood: addressPatch.neighborhood,
+          city: addressPatch.city,
+          state: addressPatch.state,
+          zipCode: addressPatch.zipCode,
+          isMain: true,
+        };
+        if (mainIdx >= 0) {
+          existingAddresses[mainIdx] = mainObj;
+        } else {
+          existingAddresses.unshift(mainObj);
+        }
+      }
+
       if (customer?.id) {
         await updateCustomer(customer.id, {
           ...customer,
-          name: formData.name,
-          phone: formData.phone,
-          cpf: formData.cpf,
+          name: trimmedName,
+          phone: formData.phone.trim(),
+          contact: formData.phone.trim(),
+          cpfCnpj: formData.cpfCnpj.trim(),
+          cpf: formData.cpfCnpj.trim(),
           birthDate: formData.birthDate,
-          notes: formData.notes
+          notes: formData.notes,
+          ...addressPatch,
+          ...(existingAddresses.length > 0 ? { addresses: existingAddresses } : {}),
         } as any);
       } else if (user?.email) {
         await saveCustomer({
-          name: formData.name || user.displayName || 'Cliente',
+          name: trimmedName || user.displayName || 'Cliente',
           email: user.email,
-          phone: formData.phone,
-          cpf: formData.cpf,
+          phone: formData.phone.trim(),
+          contact: formData.phone.trim(),
+          cpfCnpj: formData.cpfCnpj.trim(),
+          cpf: formData.cpfCnpj.trim(),
           birthDate: formData.birthDate,
-          notes: formData.notes
+          notes: formData.notes,
+          ...addressPatch,
+          ...(existingAddresses.length > 0 ? { addresses: existingAddresses } : {}),
         } as any);
       }
       setEditing(false);
@@ -220,13 +327,13 @@ export const MinhaContaPage: React.FC = () => {
           {/* TELEFONE */}
           <div className="space-y-1.5">
             <label className="text-[11px] font-bold text-[#6E645E] uppercase tracking-wider">
-              WhatsApp / Telefone
+              WhatsApp / Telefone *
             </label>
             {editing ? (
               <input 
                 type="tel"
                 value={formData.phone} 
-                onChange={(e) => setFormData({...formData, phone: e.target.value})} 
+                onChange={(e) => setFormData({...formData, phone: formatPhone(e.target.value)})} 
                 placeholder="(11) 99999-9999"
                 className="w-full bg-[#F5F1EB] p-3 rounded-xl border border-stone-200/80 text-xs text-[#2A2421] focus:outline-none focus:border-[#8C6D37]" 
               />
@@ -238,23 +345,23 @@ export const MinhaContaPage: React.FC = () => {
             )}
           </div>
 
-          {/* CPF */}
+          {/* CPF / CNPJ */}
           <div className="space-y-1.5">
             <label className="text-[11px] font-bold text-[#6E645E] uppercase tracking-wider">
-              CPF (para Emissão de Nota Fiscal)
+              CPF ou CNPJ * (Pessoa Física ou Jurídica)
             </label>
             {editing ? (
               <input 
                 type="text"
-                value={formData.cpf} 
-                onChange={(e) => setFormData({...formData, cpf: e.target.value})} 
-                placeholder="000.000.000-00"
+                value={formData.cpfCnpj} 
+                onChange={(e) => setFormData({...formData, cpfCnpj: formatCPFOrCNPJ(e.target.value)})} 
+                placeholder="000.000.000-00 ou 00.000.000/0000-00"
                 className="w-full bg-[#F5F1EB] p-3 rounded-xl border border-stone-200/80 text-xs text-[#2A2421] focus:outline-none focus:border-[#8C6D37]" 
               />
             ) : (
               <div className="flex items-center gap-3 p-3 bg-[#F5F1EB]/60 rounded-xl border border-stone-200/60 text-xs text-[#2A2421]">
                 <CreditCard size={18} className="text-[#8C6D37] shrink-0" />
-                <span className="font-semibold">{formData.cpf || 'Não cadastrado'}</span>
+                <span className="font-semibold">{formData.cpfCnpj || 'Não cadastrado'}</span>
               </div>
             )}
           </div>
@@ -280,6 +387,151 @@ export const MinhaContaPage: React.FC = () => {
           </div>
 
         </div>
+      </div>
+
+      {/* ADDRESS CARD (CEP autofill + Number auto-focus) */}
+      <div className="bg-white p-5 sm:p-6 rounded-3xl border border-stone-200/80 shadow-2xs space-y-5">
+        <div className="flex items-center justify-between border-b border-stone-200/80 pb-3">
+          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-[#8C6D37]">
+            <MapPin size={14} />
+            <span>Endereço Principal</span>
+          </div>
+          {editing && (
+            <span className="text-[11px] text-[#6E645E]">Preenchimento automático pelo CEP</span>
+          )}
+        </div>
+
+        {editing ? (
+          <div className="grid grid-cols-1 sm:grid-cols-6 gap-4">
+            <div className="sm:col-span-2 space-y-1.5">
+              <label htmlFor="account-cep" className="text-[11px] font-bold text-[#6E645E] uppercase tracking-wider">
+                CEP
+              </label>
+              <div className="flex gap-1.5">
+                <input
+                  id="account-cep"
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={9}
+                  value={formData.zipCode}
+                  onChange={(e) => handleCepInputChange(e.target.value)}
+                  onBlur={() => {
+                    const clean = formData.zipCode.replace(/\D/g, '');
+                    if (clean.length === 8) void lookupCep(clean);
+                  }}
+                  placeholder="00000-000"
+                  className="w-full bg-[#F5F1EB] p-3 rounded-xl border border-stone-200/80 text-xs text-[#2A2421] focus:outline-none focus:border-[#8C6D37] tabular-nums"
+                />
+                <button
+                  type="button"
+                  onClick={() => void lookupCep(formData.zipCode, true)}
+                  disabled={cepLoading}
+                  title="Buscar CEP"
+                  className="px-3 rounded-xl bg-[#F5F1EB] hover:bg-stone-200 border border-stone-200/80 text-[#2A2421] flex items-center justify-center shrink-0 cursor-pointer"
+                >
+                  {cepLoading ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />}
+                </button>
+              </div>
+              {cepFeedback && !cepLoading && (
+                <p className={`text-[11px] font-medium ${cepFeedback.type === 'success' ? 'text-emerald-700' : 'text-rose-600'}`}>
+                  {cepFeedback.text}
+                </p>
+              )}
+            </div>
+
+            <div className="sm:col-span-3 space-y-1.5">
+              <label htmlFor="account-address" className="text-[11px] font-bold text-[#6E645E] uppercase tracking-wider">
+                Logradouro (Rua / Av.)
+              </label>
+              <input
+                id="account-address"
+                type="text"
+                value={formData.address}
+                onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                placeholder="Rua, Avenida..."
+                className="w-full bg-[#F5F1EB] p-3 rounded-xl border border-stone-200/80 text-xs text-[#2A2421] focus:outline-none focus:border-[#8C6D37]"
+              />
+            </div>
+
+            <div className="sm:col-span-1 space-y-1.5">
+              <label htmlFor="account-number" className="text-[11px] font-bold text-[#6E645E] uppercase tracking-wider">
+                Número
+              </label>
+              <input
+                id="account-number"
+                ref={numberInputRef}
+                type="text"
+                value={formData.number}
+                onChange={(e) => setFormData({ ...formData, number: e.target.value })}
+                placeholder="Nº"
+                className="w-full bg-[#F5F1EB] p-3 rounded-xl border border-stone-200/80 text-xs text-[#2A2421] focus:outline-none focus:border-[#8C6D37]"
+              />
+            </div>
+
+            <div className="sm:col-span-2 space-y-1.5">
+              <label htmlFor="account-neighborhood" className="text-[11px] font-bold text-[#6E645E] uppercase tracking-wider">
+                Bairro
+              </label>
+              <input
+                id="account-neighborhood"
+                type="text"
+                value={formData.neighborhood}
+                onChange={(e) => setFormData({ ...formData, neighborhood: e.target.value })}
+                placeholder="Bairro"
+                className="w-full bg-[#F5F1EB] p-3 rounded-xl border border-stone-200/80 text-xs text-[#2A2421] focus:outline-none focus:border-[#8C6D37]"
+              />
+            </div>
+
+            <div className="sm:col-span-3 space-y-1.5">
+              <label htmlFor="account-city" className="text-[11px] font-bold text-[#6E645E] uppercase tracking-wider">
+                Cidade
+              </label>
+              <input
+                id="account-city"
+                type="text"
+                value={formData.city}
+                onChange={(e) => setFormData({ ...formData, city: e.target.value })}
+                placeholder="Cidade"
+                className="w-full bg-[#F5F1EB] p-3 rounded-xl border border-stone-200/80 text-xs text-[#2A2421] focus:outline-none focus:border-[#8C6D37]"
+              />
+            </div>
+
+            <div className="sm:col-span-1 space-y-1.5">
+              <label htmlFor="account-state" className="text-[11px] font-bold text-[#6E645E] uppercase tracking-wider">
+                UF
+              </label>
+              <input
+                id="account-state"
+                type="text"
+                maxLength={2}
+                value={formData.state}
+                onChange={(e) => setFormData({ ...formData, state: e.target.value.toUpperCase().slice(0, 2) })}
+                placeholder="PR"
+                className="w-full bg-[#F5F1EB] p-3 rounded-xl border border-stone-200/80 text-xs uppercase text-[#2A2421] focus:outline-none focus:border-[#8C6D37]"
+              />
+            </div>
+          </div>
+        ) : (
+          <div className="flex items-start gap-3 p-3.5 bg-[#F5F1EB]/60 rounded-xl border border-stone-200/60 text-xs text-[#2A2421]">
+            <MapPin size={18} className="text-[#8C6D37] shrink-0 mt-0.5" />
+            {formData.address || formData.city ? (
+              <div className="space-y-0.5">
+                <p className="font-semibold">
+                  {formData.address || 'Logradouro não informado'}
+                  {formData.number ? `, ${formData.number}` : ''}
+                </p>
+                <p className="text-[#6E645E]">
+                  {[formData.neighborhood, formData.city && formData.state ? `${formData.city}/${formData.state}` : formData.city]
+                    .filter(Boolean)
+                    .join(' · ')}
+                  {formData.zipCode ? ` · CEP ${formData.zipCode}` : ''}
+                </p>
+              </div>
+            ) : (
+              <span className="text-[#6E645E]">Nenhum endereço cadastrado. Clique em Editar Perfil para informar seu CEP.</span>
+            )}
+          </div>
+        )}
       </div>
 
       {/* SECURITY CARD */}

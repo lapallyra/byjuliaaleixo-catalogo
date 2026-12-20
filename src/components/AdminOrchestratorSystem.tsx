@@ -3,6 +3,7 @@ import { CompanyId, Order } from '../types';
 import { subscribeToSales } from '../services/firebaseService';
 import { useAuth } from './AuthProvider';
 import { safeRandomUUID } from '../lib/utils';
+import { OFFICIAL_COMPANY_ID } from '../config/company';
 
 // Types of Orchestrated Events
 export type EventPriority = 'HIGH' | 'MEDIUM' | 'LOW';
@@ -237,7 +238,7 @@ export const AdminOrchestratorProvider: React.FC<{ children: React.ReactNode }> 
             message: `${newest.customerName} comprou ${newest.items?.[0]?.product_name || 'um produto exclusivo'}`,
             customerName: newest.customerName,
             productName: newest.items?.[0]?.product_name || 'um produto exclusivo',
-            companyId: newest.companyId || 'pallyra',
+            companyId: newest.companyId || OFFICIAL_COMPANY_ID,
             location: 'São Paulo - SP',
             data: newest
           });

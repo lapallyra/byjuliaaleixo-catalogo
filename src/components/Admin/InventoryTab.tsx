@@ -36,7 +36,7 @@ import {
   RotateCcw
 } from "lucide-react";
 import { Order, Product, Insumo, ProductionBatch, Componente, CompanyId } from "../../types";
-import { matchesAtelierScope } from "../../services/atelierScopePolicy";
+import { OFFICIAL_COMPANY_ID } from "../../config/company";
 import { calculateOrderPriority, getPriorityStyles, PriorityResult } from "../../utils/priorityUtils";
 import { createProductionBatch, updateProductionBatch, subscribeToProductionBatches } from "../../services/firebaseService";
 import { suggestBatches, consolidateBatchInsumos } from "../../utils/batchUtils";
@@ -131,10 +131,10 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
 
   // Subscribe to production batches
   useEffect(() => {
-    return subscribeToProductionBatches((companyId || 'all') as any, (data) => {
+    return subscribeToProductionBatches(OFFICIAL_COMPANY_ID, (data) => {
       setBatches(data);
     });
-  }, [companyId]);
+  }, []);
 
   const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
   const tomorrowStr = useMemo(() => {
@@ -150,10 +150,9 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
     }
   }, [selectedItem]);
 
-  // Priority and score calculation on all orders (scoped by atelier or consolidated)
+  // Priority and score calculation on all orders
   const ordersWithCalculatedPriority = useMemo(() => {
     return orders
-      .filter((o) => !companyId || companyId === ('all' as any) || matchesAtelierScope(o, companyId, 'pedidos'))
       .map((o) => {
         const priorityInfo = calculateOrderPriority(o);
         // Ensure compatible structure for assembly/conferencing stage mapping
@@ -163,7 +162,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
         }
         return { ...o, status, priorityInfo };
       }) as (Order & { priorityInfo: PriorityResult })[];
-  }, [orders, companyId]);
+  }, [orders]);
 
   // Get list of components/insumos consumed by a given order
   const getOrderComponents = (order: Order) => {
@@ -248,9 +247,9 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
       // Search match
       const term = searchTerm.toLowerCase();
       const matchSearch =
-        o.code?.toLowerCase().includes(term) ||
-        o.customerName?.toLowerCase().includes(term) ||
-        o.items.some((i) => i.product_name.toLowerCase().includes(term));
+        String(o.code || "").toLowerCase().includes(term) ||
+        String(o.customerName || "").toLowerCase().includes(term) ||
+        (Array.isArray(o.items) && o.items.some((i) => String(i?.product_name || "").toLowerCase().includes(term)));
 
       if (!matchSearch) return false;
 
@@ -295,7 +294,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
 
       // 3. Data de entrega mais próxima
       if (a.deliveryDate && b.deliveryDate) {
-        return a.deliveryDate.localeCompare(b.deliveryDate);
+        return String(a.deliveryDate).localeCompare(String(b.deliveryDate));
       }
       if (a.deliveryDate) return -1;
       if (b.deliveryDate) return 1;
@@ -474,7 +473,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
       priority: 'HIGH',
       customerName: '',
       productName: '',
-      companyId: companyId,
+      companyId: OFFICIAL_COMPANY_ID,
       data: { success: true, title: 'Sucesso' }
     });
     } catch (err) {
@@ -485,7 +484,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
       priority: 'HIGH',
       customerName: '',
       productName: '',
-      companyId: companyId,
+      companyId: OFFICIAL_COMPANY_ID,
       data: { success: false, title: 'Erro' }
     });
     } finally {
@@ -509,7 +508,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
 
     const newBatch: Omit<ProductionBatch, 'id'> = {
       code,
-      companyId: batchOrders[0]?.companyId || companyId,
+      companyId: OFFICIAL_COMPANY_ID,
       orderIds,
       productIds: pIds,
       productNames: pNames,

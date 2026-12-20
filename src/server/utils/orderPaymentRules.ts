@@ -12,49 +12,59 @@ import {
 } from "../../utils/orderRules.js";
 import { OFFICIAL_WHATSAPP_CONTACT } from "../../lib/whatsapp.js";
 
+import {
+  PICKUP_ALL_WEEKDAYS,
+  PICKUP_EXTRA_FEE,
+  PICKUP_TIME_SLOTS,
+  isValidPickupTime,
+} from "../../utils/pickupScheduling.js";
+
 export interface StoreCheckoutConfig {
   storeCity: string;
   storeState: string;
   pickupDays: number[];
   pickupHours: string[];
+  pickupExtraFee: number;
   deliveryFee: number;
   storeWhatsapp: string;
   storeAddress: string;
 }
 
 export async function getStoreCheckoutConfig(companyId?: string): Promise<StoreCheckoutConfig> {
-  const [globalSnap, companySnap, pallyraSnap] = await Promise.all([
+  const [pallyraSnap, globalSnap, madrinhaSnap, companySnap] = await Promise.all([
+    dbAdmin.collection("settings").doc("pallyra").get(),
     dbAdmin.collection("settings").doc("global").get(),
-    companyId && companyId !== "global"
+    dbAdmin.collection("settings").doc("madrinha").get(),
+    companyId && companyId !== "global" && companyId !== "madrinha" && companyId !== "pallyra"
       ? dbAdmin.collection("settings").doc(companyId).get()
       : Promise.resolve(null),
-    dbAdmin.collection("settings").doc("pallyra").get(),
   ]);
 
-  const globalData = globalSnap.exists ? (globalSnap.data() as any) : {};
-  const companyData = companySnap && companySnap.exists ? (companySnap.data() as any) : {};
   const pallyraData = pallyraSnap.exists ? (pallyraSnap.data() as any) : {};
+  const globalData = globalSnap.exists ? (globalSnap.data() as any) : {};
+  const madrinhaData = madrinhaSnap.exists ? (madrinhaSnap.data() as any) : {};
+  const companyData = companySnap && companySnap.exists ? (companySnap.data() as any) : {};
 
-  const merged = { ...pallyraData, ...globalData, ...companyData };
+  const merged = { ...pallyraData, ...globalData, ...companyData, ...madrinhaData };
 
   const storeCity = String(merged.store_city || DEFAULT_STORE_CITY).trim();
   const storeState = String(merged.store_state || DEFAULT_STORE_STATE).trim().toUpperCase();
 
-  const pickupDays =
-    Array.isArray(merged.pickup_available_days) && merged.pickup_available_days.length > 0
-      ? merged.pickup_available_days.map(Number).filter((n: number) => !isNaN(n) && n >= 0 && n <= 6)
-      : DEFAULT_PICKUP_DAYS;
+  // Official rule: all calendar days are selectable (Mon-Fri free; Sat/Sun/Holiday R$ 10.00)
+  const pickupDays = PICKUP_ALL_WEEKDAYS;
 
-  const pickupHours =
-    Array.isArray(merged.pickup_available_hours) && merged.pickup_available_hours.length > 0
-      ? merged.pickup_available_hours.map(String).filter(Boolean)
-      : DEFAULT_PICKUP_HOURS;
+  // Official rule: pickup hours strictly between 18:00 and 21:00
+  const configuredHours = Array.isArray(merged.pickup_available_hours)
+    ? merged.pickup_available_hours.map(String).filter((h: string) => isValidPickupTime(h))
+    : [];
+  const pickupHours = configuredHours.length > 0 ? configuredHours : PICKUP_TIME_SLOTS;
 
   return {
     storeCity,
     storeState,
     pickupDays,
     pickupHours,
+    pickupExtraFee: PICKUP_EXTRA_FEE,
     deliveryFee: LOCAL_DELIVERY_FEE,
     storeWhatsapp: String(merged.store_contact || OFFICIAL_WHATSAPP_CONTACT).trim(),
     storeAddress: String(merged.store_address || `${storeCity} - ${storeState}`).trim(),

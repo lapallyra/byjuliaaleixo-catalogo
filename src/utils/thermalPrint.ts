@@ -153,7 +153,7 @@ export const shouldAutoPrintOrder = (
   return true;
 };
 
-export const createSampleThermalOrder = (companyId: CompanyId = 'pallyra'): Order => ({
+export const createSampleThermalOrder = (companyId: CompanyId = 'madrinha'): Order => ({
   id: 'TESTE58MM',
   code: 'TESTE58MM',
   companyId,

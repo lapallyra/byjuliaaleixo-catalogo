@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { CustomerNote } from '../../types';
+import { asArray, safeToDate } from '../../utils/safeData';
 
 interface NotesSectionProps {
   notes: CustomerNote[];
@@ -9,10 +10,11 @@ interface NotesSectionProps {
 
 export const NotesSection: React.FC<NotesSectionProps> = ({ notes, onChange, type }) => {
   const [newNote, setNewNote] = useState('');
+  const safeNotes = asArray<CustomerNote>(notes).filter((n) => n && typeof n === 'object');
 
   const addNote = () => {
     if (newNote.trim()) {
-      onChange([...notes, {
+      onChange([...safeNotes, {
         id: Math.random().toString(),
         date: new Date().toISOString(),
         userId: 'admin',
@@ -30,12 +32,17 @@ export const NotesSection: React.FC<NotesSectionProps> = ({ notes, onChange, typ
         {type === 'internal' ? 'Observações Internas Operacionais' : 'Notas Comerciais (Interações, Preferências, Oportunidades)'}
       </h5>
       <div className="space-y-2">
-        {notes.map((n) => (
-          <div key={n.id} className="bg-[#FAF9F6] p-3 rounded-xl border border-[#E5E5EA] text-xs">
-            <p className="text-[#8E8E93] text-[9px] mb-1">{new Date(n.date).toLocaleDateString()} - {n.userName}</p>
-            {n.note}
-          </div>
-        ))}
+        {safeNotes.map((n, idx) => {
+          const parsedDate = safeToDate(n.date);
+          return (
+            <div key={n.id || idx} className="bg-[#FAF9F6] p-3 rounded-xl border border-[#E5E5EA] text-xs">
+              <p className="text-[#8E8E93] text-[9px] mb-1">
+                {parsedDate ? parsedDate.toLocaleDateString("pt-BR") : "---"} - {n.userName || "Sistema"}
+              </p>
+              {n.note}
+            </div>
+          );
+        })}
         <textarea
           value={newNote}
           onChange={(e) => setNewNote(e.target.value)}

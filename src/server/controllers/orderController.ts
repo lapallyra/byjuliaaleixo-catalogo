@@ -3,27 +3,23 @@ import { dbAdmin } from "../config/firebaseAdmin.js";
 import { FieldValue } from "firebase-admin/firestore";
 import { getStoreCheckoutConfig, resolveReadyStatusTransition } from "../utils/orderPaymentRules.js";
 import { resolveOrderPaidAmount, resolveOrderRemainingAmount } from "../../utils/orderRules.js";
+import { OFFICIAL_COMPANY_ID, isOfficialOperationRecord } from "../../config/company.js";
 
 export const orderController = {
   /**
    * GET /api/orders
    * Lists orders for a company.
    */
-  listOrders: async (req: Request, res: Response): Promise<void> => {
+  listOrders: async (_req: Request, res: Response): Promise<void> => {
     try {
-      const companyId = req.query.companyId as string;
-      if (!companyId) {
-        res.status(400).json({ success: false, error: "companyId é obrigatório" });
-        return;
-      }
-
       const ordersSnap = await dbAdmin
         .collection("orders")
-        .where("companyId", "==", companyId)
         .where("status", "not-in", ["delivered", "cancelled"])
         .get();
 
-      const orders = ordersSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+      const orders = ordersSnap.docs
+        .map((doc) => ({ id: doc.id, ...doc.data() }))
+        .filter((order) => isOfficialOperationRecord(order));
       res.status(200).json({ success: true, orders });
     } catch (error: any) {
       console.error("[orderController.listOrders] Error:", error);
@@ -82,7 +78,7 @@ export const orderController = {
         order: {
           id: orderDoc.id,
           code: data.code || orderDoc.id,
-          companyId: data.companyId || "pallyra",
+          companyId: data.companyId || OFFICIAL_COMPANY_ID,
           customerName: data.customerName || "Cliente",
           items: Array.isArray(data.items)
             ? data.items.map((it: any) => ({
@@ -98,6 +94,8 @@ export const orderController = {
           subtotal: Number(data.subtotal ?? 0),
           discount: Number(data.discount ?? 0),
           shippingCost: Number(data.shippingCost ?? 0),
+          pickupFee: Number(data.pickupFee ?? 0),
+          pickupHolidayName: data.pickupHolidayName || "",
           total: Number(data.total ?? 0),
           paidAmount,
           remainingValue,

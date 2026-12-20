@@ -225,7 +225,7 @@ export async function getDevTestBootstrapHandler(req: Request, res: Response): P
   }
 }
 
-function generateTempOrderCode(companyId: string = "pallyra"): string {
+function generateTempOrderCode(companyId: string = "madrinha"): string {
   const prefixMap: Record<string, string> = {
     pallyra: "LP",
     guennita: "CG",
@@ -233,7 +233,7 @@ function generateTempOrderCode(companyId: string = "pallyra"): string {
     tuttymimo: "TM",
     madrinha: "MD",
   };
-  const prefix = prefixMap[companyId] || "LP";
+  const prefix = prefixMap[companyId] || "MD";
   const random = Math.floor(10000 + Math.random() * 90000).toString();
   return `${prefix}${random}`;
 }
@@ -251,7 +251,7 @@ export async function createDevTestOrderHandler(req: Request, res: Response): Pr
     const orderPayload = {
       ...data,
       code,
-      companyId: data.companyId || "pallyra",
+      companyId: data.companyId || "madrinha",
       status: data.status || "novo pedido",
       operationType: data.operationType || "sale",
       createdAt: FieldValue.serverTimestamp(),
@@ -339,7 +339,7 @@ export async function createDevTestCustomerHandler(req: Request, res: Response):
     const ref = await dbAdmin.collection("customers").add({
       ...data,
       code: customerCode,
-      companyId: data.companyId || "pallyra",
+      companyId: data.companyId || "madrinha",
       status: data.status || "Ativo",
       totalSpent: Number(data.totalSpent || 0),
       ordersCount: Number(data.ordersCount || 0),

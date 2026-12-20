@@ -8,6 +8,7 @@ import { ImageWithFallback } from './ImageWithFallback';
 import { themes, getTheme } from '../lib/theme';
 import { getCoupons } from '../services/firebaseService';
 import { appToast } from './AppDialogProvider';
+import { OFFICIAL_COMPANY_ID } from '../config/company';
 
 interface CartSidebarProps {
   cart: CartItem[];
@@ -60,8 +61,8 @@ export const CartSidebar: React.FC<CartSidebarProps> = ({
   companyId
 }) => {
   const navigate = useNavigate();
-  const theme = getTheme(companyId);
-  const isMimada = companyId === 'mimada';
+  const effectiveCompanyId = OFFICIAL_COMPANY_ID;
+  const theme = getTheme(effectiveCompanyId);
 
   const [coupon, setCoupon] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState<any | null>(null);
@@ -178,12 +179,11 @@ export const CartSidebar: React.FC<CartSidebarProps> = ({
     if (!cart || cart.length === 0) return;
 
     try {
-      // 1. Preservar todos os CartItem[] com company/companyId/atelier, variações, personalizações, addons, imagens, etc.
       const preservedItems = cart.map(item => ({
         ...item,
-        companyId: item.companyId || companyId,
-        company: item.company || item.companyId || companyId,
-        atelier: item.atelier || item.companyId || companyId
+        companyId: OFFICIAL_COMPANY_ID,
+        company: OFFICIAL_COMPANY_ID,
+        atelier: OFFICIAL_COMPANY_ID
       }));
 
       const couponCode = appliedCoupon?.code || (coupon.trim() ? coupon.trim().toUpperCase() : undefined);
@@ -191,9 +191,9 @@ export const CartSidebar: React.FC<CartSidebarProps> = ({
       // 2. Montar o payload completo para o sessionStorage
       const payload = {
         items: preservedItems,
-        companyId: companyId,
-        company: companyId,
-        atelier: companyId,
+        companyId: OFFICIAL_COMPANY_ID,
+        company: OFFICIAL_COMPANY_ID,
+        atelier: OFFICIAL_COMPANY_ID,
         coupon: couponCode,
         couponCode: couponCode,
         cupom: couponCode,
@@ -385,7 +385,7 @@ export const CartSidebar: React.FC<CartSidebarProps> = ({
               <>
                 {needsDeposit && (
                   <div className={`w-full rounded-xl p-3 text-[9px] text-center uppercase tracking-widest leading-relaxed border shadow-sm ${theme.specialBg} ${theme.specialBorder} ${theme.textPrimary}`}>
-                    <span className="font-black" style={{ color: companyId === 'pallyra' ? '#C6A664' : undefined }}>ATENÇÃO:</span> Sinal obrigatório para início de produção (compras acima de R$ 100).
+                    <span className="font-black text-[#C6A664]">ATENÇÃO:</span> Sinal obrigatório para início de produção (compras acima de R$ 100).
                   </div>
                 )}
 

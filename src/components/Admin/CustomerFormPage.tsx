@@ -1,8 +1,28 @@
-import React, { useState } from "react";
-import { ArrowLeft, X, Save, Loader2, User, Phone, Mail, FileText, Calendar, MapPin, Search } from "lucide-react";
+import React, { useState, useRef } from "react";
+import {
+  Save,
+  Loader2,
+  User,
+  MapPin,
+  Search,
+  FileText,
+} from "lucide-react";
 import { CompanyId, Customer } from "../../types";
 import { addCustomer } from "../../services/firebaseService";
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
+import { OFFICIAL_COMPANY_ID } from "../../config/company";
+import { formatCPFOrCNPJ, formatPhone } from "../../utils/masks";
+import {
+  calculateCustomerStatus,
+  validateAdminCustomerInput,
+} from "../../utils/customerStatus";
+import {
+  AdminFormPageShell,
+  AdminFormSection,
+  AdminFormActions,
+  focusFirstFormError,
+} from "./AdminFormPageShell";
+import { useCepAutofill } from "../../hooks/useCepAutofill";
 
 interface CustomerFormPageProps {
   companyId?: CompanyId;
@@ -11,14 +31,14 @@ interface CustomerFormPageProps {
 }
 
 export const CustomerFormPage: React.FC<CustomerFormPageProps> = ({
-  companyId,
   onClose,
   onSave,
 }) => {
   const orchestrator = useAdminOrchestrator();
-  const [selectedAtelier, setSelectedAtelier] = useState<string>(companyId || "");
+  const formRef = useRef<HTMLFormElement>(null);
+  const numberInputRef = useRef<HTMLInputElement>(null);
   const [isSaving, setIsSaving] = useState(false);
-  const [isSearchingCep, setIsSearchingCep] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
 
   const [formData, setFormData] = useState({
     name: "",
@@ -32,61 +52,99 @@ export const CustomerFormPage: React.FC<CustomerFormPageProps> = ({
     neighborhood: "",
     city: "",
     state: "",
-    status: "Ativo" as "Ativo" | "Inativo" | "Cadastro Incompleto",
     notes: "",
   });
 
-  const handleCepSearch = async () => {
-    const cleanCep = formData.zipCode.replace(/\D/g, "");
-    if (cleanCep.length !== 8) return;
+  const {
+    cepLoading: isSearchingCep,
+    cepFeedback,
+    lookupCep,
+    handleCepInputChange,
+  } = useCepAutofill({
+    numberInputRef,
+    onCepChange: (formatted) =>
+      setFormData((prev) => ({ ...prev, zipCode: formatted })),
+    onAddressFound: (result, formattedCep) => {
+      setFormData((prev) => ({
+        ...prev,
+        zipCode: formattedCep,
+        address: result.address || prev.address,
+        neighborhood: result.neighborhood || prev.neighborhood,
+        city: result.city || prev.city,
+        state: (result.state || prev.state).toUpperCase().slice(0, 2),
+      }));
+    },
+  });
 
-    setIsSearchingCep(true);
-    try {
-      const response = await fetch(`https://viacep.com.br/ws/${cleanCep}/json/`);
-      const data = await response.json();
-      if (!data.erro) {
-        setFormData((prev) => ({
-          ...prev,
-          address: data.logradouro || prev.address,
-          neighborhood: data.bairro || prev.neighborhood,
-          city: data.localidade || prev.city,
-          state: data.uf || prev.state,
-        }));
-      }
-    } catch (error) {
-      console.error("Erro ao buscar CEP:", error);
-    } finally {
-      setIsSearchingCep(false);
-    }
+  const clearError = (field: string) => {
+    setErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.name.trim()) return;
 
+    const validation = validateAdminCustomerInput({
+      name: formData.name,
+      contact: formData.contact,
+    });
+
+    if (!validation.valid) {
+      setErrors(validation.errors);
+      orchestrator.dispatchEvent({
+        type: "FEEDBACK",
+        message: Object.values(validation.errors)[0],
+        priority: "HIGH",
+        customerName: "",
+        productName: "",
+        companyId: OFFICIAL_COMPANY_ID,
+        data: { success: false, title: "Verifique os campos" },
+      });
+      requestAnimationFrame(() => {
+        focusFirstFormError(formRef.current);
+      });
+      return;
+    }
+
+    setErrors({});
     setIsSaving(true);
     try {
-      const newCustomerPayload: Partial<Customer> = {
+      const basePayload: Partial<Customer> = {
         ...formData,
-        ...(selectedAtelier ? { companyId: selectedAtelier as CompanyId } : {}),
+        name: formData.name.trim(),
+        contact: formData.contact.trim(),
+        phone: formData.contact.trim(),
+        email: formData.email.trim(),
+        cpfCnpj: formData.cpfCnpj.trim(),
+        companyId: OFFICIAL_COMPANY_ID,
         totalSpent: 0,
         ordersCount: 0,
         createdAt: new Date().toISOString(),
       };
 
+      const computed = calculateCustomerStatus(basePayload, []);
+      const newCustomerPayload: Partial<Customer> = {
+        ...basePayload,
+        status: computed.status,
+      };
+
       if (onSave) {
         await onSave(newCustomerPayload);
       } else {
-        await addCustomer(newCustomerPayload as any);
+        await addCustomer(newCustomerPayload as any, { bypassCpfCheck: true });
       }
 
       orchestrator.dispatchEvent({
         type: "FEEDBACK",
-        message: "Cliente cadastrado na base central com sucesso!",
+        message: "Cliente cadastrado com sucesso!",
         priority: "HIGH",
         customerName: formData.name,
         productName: "",
-        companyId: (selectedAtelier || undefined) as any,
+        companyId: OFFICIAL_COMPANY_ID,
         data: { success: true, title: "Sucesso" },
       });
 
@@ -99,7 +157,7 @@ export const CustomerFormPage: React.FC<CustomerFormPageProps> = ({
         priority: "HIGH",
         customerName: "",
         productName: "",
-        companyId: (selectedAtelier || undefined) as any,
+        companyId: OFFICIAL_COMPANY_ID,
         data: { success: false, title: "Erro" },
       });
     } finally {
@@ -108,267 +166,294 @@ export const CustomerFormPage: React.FC<CustomerFormPageProps> = ({
   };
 
   return (
-    <div className="w-full max-w-[1500px] mx-auto pb-12 animate-in fade-in duration-200 px-2 sm:px-3">
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm flex flex-col overflow-hidden relative">
-        {/* Header */}
-        <div className="bg-white border-b border-slate-100 p-4 md:p-6 shrink-0 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-2.5 rounded-xl hover:bg-slate-100 text-slate-600 hover:text-slate-900 transition-all border border-slate-200 flex items-center gap-1.5 text-xs font-bold"
-              title="Voltar para Clientes"
-            >
-              <ArrowLeft size={16} />
-              <span>Voltar</span>
-            </button>
+    <AdminFormPageShell
+      title="Novo cliente"
+      backLabel="Voltar"
+      icon={<User size={18} strokeWidth={1.75} />}
+      onBack={onClose}
+    >
+      <form
+        ref={formRef}
+        id="new-customer-form"
+        onSubmit={handleSubmit}
+        noValidate
+        className="w-full flex flex-col"
+      >
+        {/* 1. Dados Pessoais e Comerciais */}
+        <AdminFormSection
+          title="Dados pessoais e comerciais"
+          icon={<User size={16} strokeWidth={1.75} />}
+          tint="rose"
+        >
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
             <div>
-              <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-emerald-600">
-                <span>Clientes</span>
-                <span>/</span>
-                <span>Novo Cliente</span>
-              </div>
-              <h2 className="text-xl md:text-2xl font-black text-slate-900 tracking-tight">
-                Novo Cliente
-              </h2>
-              <p className="text-xs font-medium text-slate-500 mt-0.5">
-                Cadastre informações completas do cliente para vendas e relacionamento.
-              </p>
+              <label htmlFor="customer-name" className="admin-form-label">
+                Nome completo <span className="text-rose-500">*</span>
+              </label>
+              <input
+                id="customer-name"
+                type="text"
+                required
+                aria-invalid={Boolean(errors.name)}
+                placeholder="Nome do cliente..."
+                className={`admin-form-input ${errors.name ? "admin-form-input-error" : ""}`}
+                value={formData.name}
+                onChange={(e) => {
+                  clearError("name");
+                  setFormData((prev) => ({ ...prev, name: e.target.value }));
+                }}
+              />
+              {errors.name && (
+                <p className="text-[12px] text-rose-600 mt-1">{errors.name}</p>
+              )}
+            </div>
+
+            <div>
+              <label htmlFor="customer-contact" className="admin-form-label">
+                WhatsApp <span className="text-rose-500">*</span>
+              </label>
+              <input
+                id="customer-contact"
+                type="text"
+                required
+                aria-invalid={Boolean(errors.contact)}
+                placeholder="(00) 00000-0000"
+                className={`admin-form-input ${errors.contact ? "admin-form-input-error" : ""}`}
+                value={formData.contact}
+                onChange={(e) => {
+                  clearError("contact");
+                  setFormData((prev) => ({
+                    ...prev,
+                    contact: formatPhone(e.target.value),
+                  }));
+                }}
+              />
+              {errors.contact && (
+                <p className="text-[12px] text-rose-600 mt-1">{errors.contact}</p>
+              )}
+            </div>
+
+            <div>
+              <label htmlFor="customer-email" className="admin-form-label">
+                E-mail
+              </label>
+              <input
+                id="customer-email"
+                type="email"
+                placeholder="cliente@exemplo.com"
+                className="admin-form-input"
+                value={formData.email}
+                onChange={(e) =>
+                  setFormData((prev) => ({ ...prev, email: e.target.value }))
+                }
+              />
+            </div>
+
+            <div>
+              <label htmlFor="customer-cpf" className="admin-form-label">
+                CPF / CNPJ
+              </label>
+              <input
+                id="customer-cpf"
+                type="text"
+                placeholder="000.000.000-00"
+                className="admin-form-input"
+                value={formData.cpfCnpj}
+                onChange={(e) =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    cpfCnpj: formatCPFOrCNPJ(e.target.value),
+                  }))
+                }
+              />
+            </div>
+
+            <div>
+              <label htmlFor="customer-birthdate" className="admin-form-label">
+                Data de nascimento
+              </label>
+              <input
+                id="customer-birthdate"
+                type="date"
+                className="admin-form-input"
+                value={formData.birthDate}
+                onChange={(e) =>
+                  setFormData((prev) => ({ ...prev, birthDate: e.target.value }))
+                }
+              />
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2 rounded-xl hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition-all border border-slate-200"
-          >
-            <X size={18} />
-          </button>
-        </div>
+        </AdminFormSection>
 
-        {/* Content Form */}
-        <form id="new-customer-form" onSubmit={handleSubmit} className="p-4 md:p-8 space-y-6">
-          {/* Section: Dados Básicos */}
-          <div className="bg-slate-50/70 border border-slate-200/80 rounded-[20px] p-5 md:p-6 shadow-xs">
-            <h3 className="text-xs font-bold text-slate-600 uppercase tracking-widest block border-b border-slate-200/80 pb-2 mb-6">
-              Dados Pessoais / Comerciais
-            </h3>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-
-
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold text-slate-600 block">
-                  Nome Completo <span className="text-emerald-600">*</span>
-                </label>
-                <div className="relative">
-                  <User className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
-                  <input
-                    type="text"
-                    required
-                    placeholder="Nome do cliente..."
-                    className="w-full bg-white border border-slate-200 rounded-xl pl-10 pr-4 py-3 text-sm outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 transition-all text-slate-800 font-medium"
-                    value={formData.name}
-                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold text-slate-600 block">
-                  WhatsApp / Telefone <span className="text-emerald-600">*</span>
-                </label>
-                <div className="relative">
-                  <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
-                  <input
-                    type="text"
-                    required
-                    placeholder="(00) 00000-0000"
-                    className="w-full bg-white border border-slate-200 rounded-xl pl-10 pr-4 py-3 text-sm outline-none focus:border-emerald-500 transition-all text-slate-800 font-medium"
-                    value={formData.contact}
-                    onChange={(e) => setFormData({ ...formData, contact: e.target.value })}
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold text-slate-600 block">E-mail</label>
-                <div className="relative">
-                  <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
-                  <input
-                    type="email"
-                    placeholder="cliente@exemplo.com"
-                    className="w-full bg-white border border-slate-200 rounded-xl pl-10 pr-4 py-3 text-sm outline-none focus:border-emerald-500 transition-all text-slate-800 font-medium"
-                    value={formData.email}
-                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold text-slate-600 block">CPF / CNPJ</label>
-                <div className="relative">
-                  <FileText className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
-                  <input
-                    type="text"
-                    placeholder="000.000.000-00"
-                    className="w-full bg-white border border-slate-200 rounded-xl pl-10 pr-4 py-3 text-sm outline-none focus:border-emerald-500 transition-all text-slate-800 font-medium"
-                    value={formData.cpfCnpj}
-                    onChange={(e) => setFormData({ ...formData, cpfCnpj: e.target.value })}
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold text-slate-600 block">Data de Nascimento</label>
-                <div className="relative">
-                  <Calendar className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
-                  <input
-                    type="date"
-                    className="w-full bg-white border border-slate-200 rounded-xl pl-10 pr-4 py-3 text-sm outline-none focus:border-emerald-500 transition-all text-slate-800 font-medium"
-                    value={formData.birthDate}
-                    onChange={(e) => setFormData({ ...formData, birthDate: e.target.value })}
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold text-slate-600 block">Status do Cliente</label>
-                <select
-                  className="w-full bg-white border border-slate-200 rounded-xl px-4 py-3 text-sm outline-none focus:border-emerald-500 transition-all text-slate-800 font-medium"
-                  value={formData.status}
-                  onChange={(e) => setFormData({ ...formData, status: e.target.value as any })}
+        {/* 2. Endereço */}
+        <AdminFormSection
+          title="Endereço"
+          icon={<MapPin size={16} strokeWidth={1.75} />}
+          tint="lilac"
+        >
+          <div className="grid grid-cols-1 md:grid-cols-6 gap-3.5">
+            <div className="md:col-span-2">
+              <label htmlFor="customer-cep" className="admin-form-label">
+                CEP
+              </label>
+              <div className="flex gap-2">
+                <input
+                  id="customer-cep"
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={9}
+                  placeholder="00000-000"
+                  className="admin-form-input flex-1 tabular-nums"
+                  value={formData.zipCode}
+                  onChange={(e) => handleCepInputChange(e.target.value)}
+                  onBlur={() => {
+                    const clean = formData.zipCode.replace(/\D/g, "");
+                    if (clean.length === 8) void lookupCep(clean);
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => void lookupCep(formData.zipCode, true)}
+                  disabled={isSearchingCep}
+                  className="admin-btn-secondary h-[42px] px-3.5 rounded-[12px] text-[13px] font-medium flex items-center gap-1.5 shrink-0 cursor-pointer"
+                  title="Buscar CEP"
                 >
-                  <option value="Ativo">🟢 Ativo</option>
-                  <option value="Inativo">⚪ Inativo</option>
-                  <option value="Cadastro Incompleto">🟡 Cadastro Incompleto</option>
-                </select>
+                  {isSearchingCep ? (
+                    <Loader2 size={15} className="animate-spin" />
+                  ) : (
+                    <Search size={15} />
+                  )}
+                  <span className="hidden sm:inline">Buscar</span>
+                </button>
               </div>
+              {cepFeedback && !isSearchingCep && (
+                <p
+                  className={`text-[11px] font-medium mt-1 ${
+                    cepFeedback.type === "success" ? "text-emerald-700" : "text-rose-600"
+                  }`}
+                >
+                  {cepFeedback.text}
+                </p>
+              )}
+            </div>
+
+            <div className="md:col-span-3">
+              <label htmlFor="customer-address" className="admin-form-label">
+                Logradouro / Rua
+              </label>
+              <input
+                id="customer-address"
+                type="text"
+                placeholder="Rua, Avenida, Travessa..."
+                className="admin-form-input"
+                value={formData.address}
+                onChange={(e) =>
+                  setFormData((prev) => ({ ...prev, address: e.target.value }))
+                }
+              />
+            </div>
+
+            <div className="md:col-span-1">
+              <label htmlFor="customer-number" className="admin-form-label">
+                Número
+              </label>
+              <input
+                id="customer-number"
+                ref={numberInputRef}
+                type="text"
+                placeholder="123 ou S/N"
+                className="admin-form-input"
+                value={formData.number}
+                onChange={(e) =>
+                  setFormData((prev) => ({ ...prev, number: e.target.value }))
+                }
+              />
+            </div>
+
+            <div className="md:col-span-2">
+              <label htmlFor="customer-neighborhood" className="admin-form-label">
+                Bairro
+              </label>
+              <input
+                id="customer-neighborhood"
+                type="text"
+                placeholder="Bairro"
+                className="admin-form-input"
+                value={formData.neighborhood}
+                onChange={(e) =>
+                  setFormData((prev) => ({ ...prev, neighborhood: e.target.value }))
+                }
+              />
+            </div>
+
+            <div className="md:col-span-3">
+              <label htmlFor="customer-city" className="admin-form-label">
+                Cidade
+              </label>
+              <input
+                id="customer-city"
+                type="text"
+                placeholder="Cidade"
+                className="admin-form-input"
+                value={formData.city}
+                onChange={(e) =>
+                  setFormData((prev) => ({ ...prev, city: e.target.value }))
+                }
+              />
+            </div>
+
+            <div className="md:col-span-1">
+              <label htmlFor="customer-state" className="admin-form-label">
+                UF
+              </label>
+              <input
+                id="customer-state"
+                type="text"
+                maxLength={2}
+                placeholder="UF"
+                className="admin-form-input uppercase text-center"
+                value={formData.state}
+                onChange={(e) =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    state: e.target.value.toUpperCase(),
+                  }))
+                }
+              />
             </div>
           </div>
+        </AdminFormSection>
 
-          {/* Section: Endereço */}
-          <div className="bg-slate-50/70 border border-slate-200/80 rounded-[20px] p-5 md:p-6 shadow-xs">
-            <h3 className="text-xs font-bold text-slate-600 uppercase tracking-widest block border-b border-slate-200/80 pb-2 mb-6">
-              Endereço de Entrega / Cobrança
-            </h3>
+        {/* 3. Observações */}
+        <AdminFormSection
+          title="Observações gerais"
+          icon={<FileText size={16} strokeWidth={1.75} />}
+          tint="neutral"
+        >
+          <label htmlFor="customer-notes" className="admin-form-label">
+            Preferências e anotações comerciais
+          </label>
+          <textarea
+            id="customer-notes"
+            rows={3}
+            placeholder="Preferências do cliente, restrições ou anotações comerciais..."
+            className="admin-form-textarea"
+            value={formData.notes}
+            onChange={(e) =>
+              setFormData((prev) => ({ ...prev, notes: e.target.value }))
+            }
+          />
+        </AdminFormSection>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold text-slate-600 block">CEP</label>
-                <div className="flex gap-2">
-                  <div className="relative flex-1">
-                    <MapPin className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
-                    <input
-                      type="text"
-                      placeholder="00000-000"
-                      className="w-full bg-white border border-slate-200 rounded-xl pl-10 pr-3 py-2.5 text-xs outline-none focus:border-emerald-500 text-slate-800"
-                      value={formData.zipCode}
-                      onChange={(e) => setFormData({ ...formData, zipCode: e.target.value })}
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleCepSearch}
-                    disabled={isSearchingCep}
-                    className="px-3 py-2.5 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-xl text-xs font-bold transition-all flex items-center gap-1"
-                    title="Buscar CEP"
-                  >
-                    {isSearchingCep ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />}
-                  </button>
-                </div>
-              </div>
-
-              <div className="md:col-span-2 space-y-1">
-                <label className="text-[11px] font-bold text-slate-600 block">Logradouro / Rua</label>
-                <input
-                  type="text"
-                  placeholder="Rua, Avenida, etc."
-                  className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-xs outline-none focus:border-emerald-500 text-slate-800"
-                  value={formData.address}
-                  onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold text-slate-600 block">Número</label>
-                <input
-                  type="text"
-                  placeholder="Ex: 123 ou S/N"
-                  className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-xs outline-none focus:border-emerald-500 text-slate-800"
-                  value={formData.number}
-                  onChange={(e) => setFormData({ ...formData, number: e.target.value })}
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold text-slate-600 block">Bairro</label>
-                <input
-                  type="text"
-                  placeholder="Bairro"
-                  className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-xs outline-none focus:border-emerald-500 text-slate-800"
-                  value={formData.neighborhood}
-                  onChange={(e) => setFormData({ ...formData, neighborhood: e.target.value })}
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold text-slate-600 block">Cidade / UF</label>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    placeholder="Cidade"
-                    className="flex-1 bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-xs outline-none focus:border-emerald-500 text-slate-800"
-                    value={formData.city}
-                    onChange={(e) => setFormData({ ...formData, city: e.target.value })}
-                  />
-                  <input
-                    type="text"
-                    maxLength={2}
-                    placeholder="UF"
-                    className="w-16 bg-white border border-slate-200 rounded-xl px-2 py-2.5 text-xs outline-none focus:border-emerald-500 text-slate-800 uppercase text-center font-bold"
-                    value={formData.state}
-                    onChange={(e) => setFormData({ ...formData, state: e.target.value })}
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Section: Observações */}
-          <div className="bg-slate-50/70 border border-slate-200/80 rounded-[20px] p-5 md:p-6 shadow-xs">
-            <h3 className="text-xs font-bold text-slate-600 uppercase tracking-widest block border-b border-slate-200/80 pb-2 mb-6">
-              Observações Gerais
-            </h3>
-            <textarea
-              rows={3}
-              placeholder="Preferências do cliente, restrições ou anotações comerciais..."
-              className="w-full bg-white border border-slate-200 rounded-xl p-3 text-xs outline-none focus:border-emerald-500 text-slate-800"
-              value={formData.notes}
-              onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-            />
-          </div>
-        </form>
-
-        {/* Footer */}
-        <div className="bg-white border-t border-slate-100 p-4 md:p-6 shrink-0 flex items-center justify-end gap-3">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-6 py-3 bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 rounded-xl font-bold text-xs uppercase tracking-wider transition-all shadow-xs"
-          >
-            Cancelar
-          </button>
-          <button
-            form="new-customer-form"
-            type="submit"
-            disabled={isSaving}
-            className="flex items-center gap-2 px-8 py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-xs uppercase tracking-wider shadow-md transition-all disabled:opacity-50"
-          >
-            {isSaving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
-            Salvar Cliente
-          </button>
-        </div>
-      </div>
-    </div>
+        <AdminFormActions
+          onCancel={onClose}
+          cancelLabel="Cancelar"
+          submitLabel="Salvar cliente"
+          savingLabel="Salvando..."
+          isSaving={isSaving}
+          submitIcon={<Save size={16} />}
+        />
+      </form>
+    </AdminFormPageShell>
   );
 };

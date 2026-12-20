@@ -1,7 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { Search, X, Box, ShoppingBag, User, Package } from 'lucide-react';
 import { Order, Product, Insumo, Customer } from '../../types';
-import { AtelierBadge } from './AtelierBadge';
 
 interface GlobalSearchProps {
   orders: Order[];
@@ -59,7 +58,6 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
       id: o.id!,
       title: `Pedido ${o.code}`,
       info: o.customerName || 'Sem cliente',
-      origin: o.companyId,
       icon: ShoppingBag,
     }));
     const customerResults = filteredCustomers.map((c) => ({
@@ -67,7 +65,6 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
       id: c.id!,
       title: c.name || 'Sem nome',
       info: c.contact || 'Sem telefone',
-      origin: (c as any).companyId,
       icon: User,
     }));
     const productResults = filteredProducts.map((p) => ({
@@ -75,15 +72,13 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
       id: p.id!,
       title: p.product_name || 'Sem nome',
       info: p.code || 'Sem código',
-      origin: p.companyId || (p as any).company,
       icon: Box,
     }));
     const insumoResults = filteredInsumos.map((i) => ({
       type: 'Componente',
       id: i.id!,
       title: i.name || 'Sem nome',
-      info: 'Insumo compartilhado',
-      origin: i.companyId,
+      info: 'Insumo',
       icon: Package,
     }));
 
@@ -154,7 +149,6 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0 ml-2">
-                    {r.origin && <AtelierBadge companyId={r.origin} size="xs" />}
                     <span className="text-[12px] font-medium text-[#DB2777]">Abrir</span>
                   </div>
                 </button>

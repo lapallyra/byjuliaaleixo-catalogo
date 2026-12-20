@@ -1661,24 +1661,48 @@ body:has(.admin-login-wrapper) {
   box-shadow: none !important;
 }
 
-/* Scrollbars inside Admin */
+/* ETAPA 90: Ultra-discreet / practically invisible scrollbars across ALL Admin */
+.admin-wrapper,
 .admin-wrapper * {
   scrollbar-width: thin !important;
-  scrollbar-color: rgba(203, 213, 225, 0.75) transparent !important;
+  scrollbar-color: transparent transparent !important;
 }
 
+.admin-wrapper:hover,
+.admin-wrapper *:hover,
+.admin-wrapper *:focus-within {
+  scrollbar-color: rgba(148, 163, 184, 0.24) transparent !important;
+}
+
+.admin-wrapper::-webkit-scrollbar,
 .admin-wrapper *::-webkit-scrollbar {
-  width: 6px !important;
-  height: 6px !important;
+  width: 4px !important;
+  height: 4px !important;
+  background: transparent !important;
 }
 
+.admin-wrapper::-webkit-scrollbar-track,
+.admin-wrapper *::-webkit-scrollbar-track {
+  background: transparent !important;
+}
+
+.admin-wrapper::-webkit-scrollbar-thumb,
 .admin-wrapper *::-webkit-scrollbar-thumb {
-  background-color: rgba(203, 213, 225, 0.75) !important;
-  border-radius: 10px !important;
+  background-color: transparent !important;
+  border-radius: 9999px !important;
+  transition: background-color 0.2s ease !important;
 }
 
-.admin-wrapper *::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(148, 163, 184, 0.85) !important;
+.admin-wrapper:hover::-webkit-scrollbar-thumb,
+.admin-wrapper *:hover::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 163, 184, 0.24) !important;
+}
+
+.admin-wrapper::-webkit-scrollbar-thumb:hover,
+.admin-wrapper *::-webkit-scrollbar-thumb:hover,
+.admin-wrapper::-webkit-scrollbar-thumb:active,
+.admin-wrapper *::-webkit-scrollbar-thumb:active {
+  background-color: rgba(148, 163, 184, 0.42) !important;
 }
 
 /* Keep Sidebar & scrollbar-hide scrollbars visually hidden while preserving scroll */
@@ -2511,3 +2535,132 @@ body:has(.admin-login-wrapper) {
     animation-duration: 0.01ms !important;
   }
 }
+
+/* ==========================================================================
+   ETAPA 90 — PÁGINAS CONTÍNUAS DE CADASTRO E EDIÇÃO (ADMIN)
+   ========================================================================== */
+
+.admin-wrapper .admin-form-page {
+  background: #FFFFFF;
+  min-height: 100%;
+  width: 100%;
+}
+
+.admin-wrapper .admin-form-header {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.96) 0%,
+    rgba(253, 242, 248, 0.42) 55%,
+    rgba(245, 243, 255, 0.35) 100%
+  );
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid rgba(226, 232, 240, 0.85);
+}
+
+.admin-wrapper .admin-form-band {
+  border-bottom: 1px solid rgba(226, 232, 240, 0.72);
+  background: #FFFFFF;
+}
+
+.admin-wrapper .admin-form-band-rose {
+  background: linear-gradient(
+    180deg,
+    rgba(253, 242, 248, 0.32) 0%,
+    rgba(255, 255, 255, 0.98) 60%
+  );
+}
+
+.admin-wrapper .admin-form-band-lilac {
+  background: linear-gradient(
+    180deg,
+    rgba(245, 243, 255, 0.34) 0%,
+    rgba(255, 255, 255, 0.98) 60%
+  );
+}
+
+.admin-wrapper .admin-form-band-sky {
+  background: linear-gradient(
+    180deg,
+    rgba(240, 249, 255, 0.38) 0%,
+    rgba(255, 255, 255, 0.98) 60%
+  );
+}
+
+.admin-wrapper .admin-form-band-neutral {
+  background: #FFFFFF;
+}
+
+.admin-wrapper .admin-form-label {
+  display: block;
+  font-family: "Poppins", sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: #334155;
+  margin-bottom: 6px;
+}
+
+.admin-wrapper .admin-form-input,
+.admin-wrapper .admin-form-select {
+  width: 100%;
+  height: 42px !important;
+  min-height: 42px !important;
+  padding: 0 12px !important;
+  border-radius: 12px !important;
+  font-family: "Poppins", sans-serif !important;
+  font-size: 16px !important;
+  font-weight: 400 !important;
+  color: #1E293B !important;
+  background: rgba(255, 255, 255, 0.96) !important;
+  border: 1px solid rgba(203, 213, 225, 0.9) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95) !important;
+  outline: none !important;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease !important;
+}
+
+.admin-wrapper .admin-form-textarea {
+  width: 100%;
+  min-height: 88px !important;
+  padding: 10px 12px !important;
+  border-radius: 12px !important;
+  font-family: "Poppins", sans-serif !important;
+  font-size: 16px !important;
+  font-weight: 400 !important;
+  line-height: 1.45 !important;
+  color: #1E293B !important;
+  background: rgba(255, 255, 255, 0.96) !important;
+  border: 1px solid rgba(203, 213, 225, 0.9) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95) !important;
+  outline: none !important;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease !important;
+}
+
+.admin-wrapper .admin-form-input:focus,
+.admin-wrapper .admin-form-select:focus,
+.admin-wrapper .admin-form-textarea:focus {
+  border-color: rgba(219, 39, 119, 0.52) !important;
+  box-shadow:
+    0 0 0 3px rgba(244, 114, 182, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 1) !important;
+  background: #FFFFFF !important;
+}
+
+.admin-wrapper .admin-form-input-error,
+.admin-wrapper .admin-form-input[aria-invalid="true"],
+.admin-wrapper .admin-form-select[aria-invalid="true"],
+.admin-wrapper .admin-form-textarea[aria-invalid="true"] {
+  border-color: rgba(225, 29, 72, 0.72) !important;
+  background: rgba(255, 241, 242, 0.45) !important;
+  box-shadow: 0 0 0 3px rgba(225, 29, 72, 0.12) !important;
+}
+
+.admin-wrapper .admin-form-footer {
+  border-top: 1px solid rgba(226, 232, 240, 0.85);
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.96) 0%,
+    rgba(248, 250, 252, 0.7) 100%
+  );
+}
+

@@ -51,8 +51,7 @@ import {
   OperationType,
 } from "../../services/firebaseService";
 import { eventBus } from "../../services/eventBus";
-import { matchesAtelierScope } from "../../services/atelierScopePolicy";
-import { AtelierBadge } from "./AtelierBadge";
+import { OFFICIAL_COMPANY_ID, isOfficialOperationRecord } from "../../config/company";
 import {
   AdminCard,
   AdminButton,
@@ -130,25 +129,16 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   onOpenOrder,
 }) => {
   const filteredOrders = useMemo(
-    () =>
-      companyId && companyId !== ("all" as any)
-        ? orders.filter((o) => matchesAtelierScope(o, companyId, "pedidos"))
-        : orders,
-    [orders, companyId]
+    () => orders.filter((o) => isOfficialOperationRecord(o)),
+    [orders]
   );
   const filteredProducts = useMemo(
-    () =>
-      companyId && companyId !== ("all" as any)
-        ? products.filter((p) => matchesAtelierScope(p, companyId, "produtos"))
-        : products,
-    [products, companyId]
+    () => products.filter((p) => isOfficialOperationRecord(p)),
+    [products]
   );
   const filteredCustomers = useMemo(
-    () =>
-      companyId && companyId !== ("all" as any)
-        ? customers.filter((c) => matchesAtelierScope(c, companyId, "clientes"))
-        : customers,
-    [customers, companyId]
+    () => customers.filter((c) => isOfficialOperationRecord(c)),
+    [customers]
   );
 
   // Keep references to scoped collections preserved for future/child continuity
@@ -306,20 +296,14 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   // Fetch Checklist
   useEffect(() => {
     if (!auth.currentUser) return;
-    const q = companyId
-      ? query(
-          collection(db, "checklist"),
-          where("companyId", "==", companyId),
-          limit(100)
-        )
-      : query(collection(db, "checklist"), limit(100));
+    const q = query(collection(db, "checklist"), limit(100));
     const unsub = onSnapshot(
       q,
       (snap) => {
         setChecklist(
-          snap.docs.map(
-            (docSnap) => ({ id: docSnap.id, ...docSnap.data() } as ChecklistItem)
-          )
+          snap.docs
+            .map((docSnap) => ({ id: docSnap.id, ...docSnap.data() } as ChecklistItem))
+            .filter((item) => isOfficialOperationRecord(item))
         );
       },
       (error) => {
@@ -327,7 +311,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       }
     );
     return () => unsub();
-  }, [companyId]);
+  }, []);
 
   // Fetch Campaigns
   useEffect(() => {
@@ -429,26 +413,22 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 
     let unsubEvents = () => {};
     if (auth.currentUser) {
-      const q = companyId
-        ? query(
-            collection(db, "events"),
-            where("companyId", "==", companyId),
-            limit(100)
-          )
-        : query(collection(db, "events"), limit(100));
+      const q = query(collection(db, "events"), limit(100));
       unsubEvents = onSnapshot(
         q,
         (snap) => {
-          customEvents = snap.docs.map(
-            (docSnap) =>
-              ({
-                id: docSnap.id,
-                ...docSnap.data(),
-                date: docSnap.data().date?.toDate()
-                  ? docSnap.data().date.toDate()
-                  : new Date(docSnap.data().date),
-              } as EventItem)
-          );
+          customEvents = snap.docs
+            .map(
+              (docSnap) =>
+                ({
+                  id: docSnap.id,
+                  ...docSnap.data(),
+                  date: docSnap.data().date?.toDate()
+                    ? docSnap.data().date.toDate()
+                    : new Date(docSnap.data().date),
+                } as EventItem)
+            )
+            .filter((item) => isOfficialOperationRecord(item));
           updateEvents();
         },
         (error) => {
@@ -461,7 +441,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       unsubCommemorative();
       unsubEvents();
     };
-  }, [companyId]);
+  }, []);
 
   // Metrics: Monthly Goal (R$ 2.500,00)
   const monthlyMetrics = useMemo(() => {
@@ -497,20 +477,6 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       0
     );
     return { count, revenue };
-  }, [filteredOrders]);
-
-  const atelierMetrics = useMemo(() => {
-    const completedOrders = filteredOrders.filter(
-      (o) => !["cancelled", "pending"].includes(o.status)
-    );
-    const count = completedOrders.length;
-    const revenue = completedOrders.reduce(
-      (sum, o) => sum + (Number(o.total) || 0),
-      0
-    );
-    return [
-      { id: "madrinha", name: "Madrinha dos Personalizados", count, revenue },
-    ];
   }, [filteredOrders]);
 
   const activeOrders = useMemo(() => {
@@ -549,7 +515,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     await addDoc(collection(db, "checklist"), {
       text: newChecklistItem.trim(),
       completed: false,
-      companyId: companyId || "empresa",
+      companyId: OFFICIAL_COMPANY_ID,
       createdAt: serverTimestamp(),
     });
     setNewChecklistItem("");
@@ -571,7 +537,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       title: newEvent.title,
       date: new Date(newEvent.date),
       category: newEvent.category,
-      companyId: companyId || "empresa",
+      companyId: OFFICIAL_COMPANY_ID,
       createdAt: serverTimestamp(),
     });
     setNewEvent({ title: "", date: "", category: "personalizado" });
@@ -781,13 +747,6 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                           <AdminBadge tone={statusInfo.tone}>
                             {statusInfo.label}
                           </AdminBadge>
-                          {order.companyId && (
-                            <AtelierBadge
-                              companyId={order.companyId}
-                              size="xs"
-                              showDot={false}
-                            />
-                          )}
                         </div>
                         <p className="text-[14px] font-medium text-[#1E293B] truncate">
                           {order.customerName}
@@ -1074,41 +1033,6 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               ))}
           </div>
         </AdminCard>
-      </section>
-
-      {/* Resumo por ateliê */}
-      <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 w-full">
-        {atelierMetrics.map((atelier) => (
-          <AdminCard
-            key={atelier.id}
-            tint="neutral"
-            padded={false}
-            className="p-4 sm:p-5 flex flex-col justify-between gap-4"
-          >
-            <div>
-              <h3 className="text-[14px] font-semibold text-[#1E293B] truncate">
-                {atelier.name}
-              </h3>
-              <div className="w-8 h-0.5 bg-gradient-to-r from-pink-300 to-purple-300 mt-2 rounded-full" />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <p className="text-[12px] text-[#64748B] mb-0.5">Pedidos</p>
-                <p className="text-[16px] font-semibold text-[#1E293B] tabular-nums">
-                  {atelier.count.toString().padStart(2, "0")}
-                </p>
-              </div>
-
-              <div>
-                <p className="text-[12px] text-[#64748B] mb-0.5">Faturamento</p>
-                <p className="text-[16px] font-semibold text-[#1E293B] tabular-nums">
-                  {formatCurrency(atelier.revenue)}
-                </p>
-              </div>
-            </div>
-          </AdminCard>
-        ))}
       </section>
     </div>
   );

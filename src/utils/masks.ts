@@ -2,8 +2,8 @@
  * Utility functions for automatic and consistent data masking
  */
 
-export const formatCPF = (value: string): string => {
-  const clean = value.replace(/\D/g, "");
+export const formatCPF = (value: unknown): string => {
+  const clean = String(value ?? "").replace(/\D/g, "");
   if (!clean) return "";
   let formatted = clean;
   if (clean.length > 3) formatted = `${clean.slice(0, 3)}.${clean.slice(3)}`;
@@ -12,8 +12,8 @@ export const formatCPF = (value: string): string => {
   return formatted.slice(0, 14);
 };
 
-export const formatCNPJ = (value: string): string => {
-  const clean = value.replace(/\D/g, "");
+export const formatCNPJ = (value: unknown): string => {
+  const clean = String(value ?? "").replace(/\D/g, "");
   if (!clean) return "";
   let formatted = clean;
   if (clean.length > 2) formatted = `${clean.slice(0, 2)}.${clean.slice(2)}`;
@@ -23,8 +23,8 @@ export const formatCNPJ = (value: string): string => {
   return formatted.slice(0, 18);
 };
 
-export const formatCPFOrCNPJ = (value: string): string => {
-  const clean = value.replace(/\D/g, "");
+export const formatCPFOrCNPJ = (value: unknown): string => {
+  const clean = String(value ?? "").replace(/\D/g, "");
   if (clean.length <= 11) {
     return formatCPF(clean);
   } else {
@@ -32,8 +32,8 @@ export const formatCPFOrCNPJ = (value: string): string => {
   }
 };
 
-export const formatPhone = (value: string): string => {
-  const clean = value.replace(/\D/g, "");
+export const formatPhone = (value: unknown): string => {
+  const clean = String(value ?? "").replace(/\D/g, "");
   if (!clean) return "";
   
   if (clean.length <= 2) {

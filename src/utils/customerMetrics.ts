@@ -1,4 +1,9 @@
 import { Customer, Order } from "../types";
+import {
+  isConfirmedPurchaseOrder,
+  isPurchaseWithinSixMonths,
+  parseOrderDate,
+} from "./customerStatus";
 
 export interface CustomerMetrics {
   ordersCount: number;
@@ -10,29 +15,48 @@ export interface CustomerMetrics {
   segment: 'Novo' | 'Recorrente' | 'VIP' | 'Inativo' | 'Orçamento';
 }
 
-export const calculateCustomerMetrics = (customer: Customer, customerOrders: Order[]): CustomerMetrics => {
-  const orders = customerOrders;
-  const ordersCount = orders.length;
-  const ltv = orders.reduce((sum, o) => sum + (o.total || 0), 0);
+export const calculateCustomerMetrics = (
+  customer: Customer,
+  customerOrders: Order[],
+  referenceDate: Date = new Date()
+): CustomerMetrics => {
+  const confirmedOrders = customerOrders.filter((o) => isConfirmedPurchaseOrder(o));
+  const ordersCount = confirmedOrders.length;
+  const ltv = confirmedOrders.reduce((sum, o) => sum + (o.total || 0), 0);
   const avgTicket = ordersCount > 0 ? ltv / ordersCount : 0;
-  
+
   let lastPurchaseDate: Date | undefined;
-  if (orders.length > 0) {
-    lastPurchaseDate = new Date(Math.max(...orders.map(o => new Date(o.createdAt).getTime())));
+  for (const order of confirmedOrders) {
+    const d = parseOrderDate(order.createdAt);
+    if (d && (!lastPurchaseDate || d.getTime() > lastPurchaseDate.getTime())) {
+      lastPurchaseDate = d;
+    }
   }
 
-  const daysSinceLastPurchase = lastPurchaseDate 
-    ? Math.floor((new Date().getTime() - lastPurchaseDate.getTime()) / (1000 * 60 * 60 * 24))
+  if (!lastPurchaseDate && customerOrders.length === 0 && customer.lastPurchaseDate) {
+    const legacy = parseOrderDate(customer.lastPurchaseDate);
+    if (legacy) lastPurchaseDate = legacy;
+  }
+
+  const daysSinceLastPurchase = lastPurchaseDate
+    ? Math.max(
+        0,
+        Math.floor(
+          (referenceDate.getTime() - lastPurchaseDate.getTime()) /
+            (1000 * 60 * 60 * 24)
+        )
+      )
     : undefined;
 
-  const frequency = daysSinceLastPurchase && ordersCount > 1 
-    ? Math.floor(daysSinceLastPurchase / ordersCount)
-    : 0;
+  const frequency =
+    daysSinceLastPurchase !== undefined && ordersCount > 1
+      ? Math.floor(daysSinceLastPurchase / ordersCount)
+      : 0;
 
   let segment: CustomerMetrics['segment'] = 'Orçamento';
-  if (ordersCount === 0) {
+  if (ordersCount === 0 && !lastPurchaseDate) {
     segment = 'Orçamento';
-  } else if (daysSinceLastPurchase !== undefined && daysSinceLastPurchase > 90) {
+  } else if (!isPurchaseWithinSixMonths(lastPurchaseDate, referenceDate)) {
     segment = 'Inativo';
   } else if (ltv > 2000 || ordersCount > 10) {
     segment = 'VIP';
@@ -49,6 +73,6 @@ export const calculateCustomerMetrics = (customer: Customer, customerOrders: Ord
     lastPurchaseDate,
     daysSinceLastPurchase,
     frequency,
-    segment
+    segment,
   };
 };

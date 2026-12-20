@@ -31,7 +31,7 @@ import {
 } from "../../services/firebaseService";
 import { ImageUpload } from "./ImageUpload";
 import { ImageWithFallback } from "../ImageWithFallback";
-import { matchesAtelierScope } from "../../services/atelierScopePolicy";
+import { OFFICIAL_COMPANY_ID } from "../../config/company";
 
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
 import { AdminFormPageShell } from "./AdminFormPageShell";
@@ -125,7 +125,7 @@ export const CollectionsTab: React.FC<CollectionsTabProps> = React.memo(({ produ
       priority: 'HIGH',
       customerName: '',
       productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
+      companyId: OFFICIAL_COMPANY_ID,
       data: { success: false, title: 'Erro' }
     });
     }
@@ -145,7 +145,7 @@ export const CollectionsTab: React.FC<CollectionsTabProps> = React.memo(({ produ
       priority: 'HIGH',
       customerName: '',
       productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
+      companyId: OFFICIAL_COMPANY_ID,
       data: { success: false, title: 'Erro' }
     });
     }
@@ -170,7 +170,7 @@ export const CollectionsTab: React.FC<CollectionsTabProps> = React.memo(({ produ
       priority: 'HIGH',
       customerName: '',
       productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
+      companyId: OFFICIAL_COMPANY_ID,
       data: { success: false, title: 'Erro' }
     });
     }
@@ -185,7 +185,7 @@ export const CollectionsTab: React.FC<CollectionsTabProps> = React.memo(({ produ
       priority: 'HIGH',
       customerName: '',
       productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
+      companyId: OFFICIAL_COMPANY_ID,
       data: { success: false, title: 'Aviso' }
     });
       return;
@@ -204,7 +204,7 @@ export const CollectionsTab: React.FC<CollectionsTabProps> = React.memo(({ produ
       priority: 'HIGH',
       customerName: '',
       productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
+      companyId: OFFICIAL_COMPANY_ID,
       data: { success: false, title: 'Erro' }
     });
     } finally {
@@ -269,9 +269,6 @@ export const CollectionsTab: React.FC<CollectionsTabProps> = React.memo(({ produ
 
   // Available products for selection (not already added)
   const availableProducts = products.filter((p) => {
-    if (companyId && !matchesAtelierScope(p, companyId, 'produtos')) {
-      return false;
-    }
     const isAlreadyInCollection = editingCollection?.productIds?.includes(p.id);
     const matchesSearch = (p.product_name || "").toLowerCase().includes(prodSearchQuery.toLowerCase()) ||
       (p.category || "").toLowerCase().includes(prodSearchQuery.toLowerCase());

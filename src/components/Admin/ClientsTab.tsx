@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   Users,
   Search,
@@ -37,11 +37,15 @@ import {
   Zap,
   Star,
   Clock,
+  Link2,
+  Loader2,
+  Send,
 } from "lucide-react";
 import { CSVHandler } from "./CSVHandler";
+import { useAuth } from "../AuthProvider";
+import { customerCompletionService } from "../../services/customerCompletionService";
 import { Customer, CompanyId, Order, CustomerContact, CustomerAddress, CustomerTag, CustomerNote } from "../../types";
-import { getAtelierDisplayName, matchesAtelierScope } from "../../services/atelierScopePolicy";
-import { AtelierBadge } from "./AtelierBadge";
+import { OFFICIAL_COMPANY_ID, preserveOrDefaultCompanyId } from "../../config/company";
 import { openExternalUrl } from "../../lib/openExternal";
 import { buildWhatsappUrl } from "../../lib/whatsapp";
 import {
@@ -52,6 +56,12 @@ import {
 } from "../../services/firebaseService";
 import { exportGenericReportPDF } from "../../utils/pdfGenerator";
 import { calculateCustomerMetrics } from "../../utils/customerMetrics";
+import {
+  buildCustomerStatusMap,
+  calculateCustomerStatus,
+  validateAdminCustomerInput,
+  CustomerAutomaticStatus,
+} from "../../utils/customerStatus";
 import { formatPhone, formatCPFOrCNPJ } from "../../utils/masks";
 import { HorizontalScroll } from "../shared/HorizontalScroll";
 import { motion, AnimatePresence } from "motion/react";
@@ -60,8 +70,40 @@ import { ContactsSection, AddressesSection } from "./CustomerFormSections";
 import { TagsSection } from "./TagsSection";
 import { NotesSection } from "./NotesSection";
 import { InteractionsSection } from "./InteractionsSection";
-import { AdminFormPageShell } from "./AdminFormPageShell";
+import {
+  AdminFormPageShell,
+  AdminFormSection,
+  AdminFormActions,
+  focusFirstFormError,
+} from "./AdminFormPageShell";
 import { CustomerInteraction } from "../../types";
+import { asArray, asDateMs, asNumber, asString } from "../../utils/safeData";
+
+const getStatusIndicatorMeta = (status: CustomerAutomaticStatus) => {
+  switch (status) {
+    case "Ativo":
+      return {
+        label: "Ativo",
+        dotClass: "bg-emerald-500",
+        textClass: "text-emerald-700",
+        subtleBgClass: "bg-emerald-50/70 border-emerald-200/70",
+      };
+    case "Cadastro incompleto":
+      return {
+        label: "Cadastro incompleto",
+        dotClass: "bg-amber-400",
+        textClass: "text-amber-700",
+        subtleBgClass: "bg-amber-50/80 border-amber-200/80",
+      };
+    default:
+      return {
+        label: "Inativo",
+        dotClass: "bg-slate-400",
+        textClass: "text-slate-600",
+        subtleBgClass: "bg-slate-50/90 border-slate-200/80",
+      };
+  }
+};
 
 const translateStatus = (status: string): string => {
   const s = (status || "").toLowerCase();
@@ -111,8 +153,26 @@ export const ClientsTab: React.FC<ClientsTabProps> = React.memo(({
   // Search & Filter state
   const [searchTerm, setSearchTerm] = useState("");
   const [isFetchingAddress, setIsFetchingAddress] = useState(false);
-  const [filterAtelier, setFilterAtelier] = useState<string>("all");
-  const [quickFilter, setQuickFilter] = useState<"Todos" | "PF" | "PJ" | "ComPedidos" | "SemPedidos" | "Recorrentes" | "Aniversariantes" | "VIP" | "Inativos" | "Novos" | "MaiorLTV" | "MaiorFreq" | "Oportunidade" | "AltoValor" | "SemCompra" | "Prioritarios">("Todos");
+  const [quickFilter, setQuickFilter] = useState<
+    | "Todos"
+    | "Ativos"
+    | "Inativos"
+    | "Incompletos"
+    | "PF"
+    | "PJ"
+    | "ComPedidos"
+    | "SemPedidos"
+    | "Recorrentes"
+    | "Aniversariantes"
+    | "VIP"
+    | "Novos"
+    | "MaiorLTV"
+    | "MaiorFreq"
+    | "Oportunidade"
+    | "AltoValor"
+    | "SemCompra"
+    | "Prioritarios"
+  >("Todos");
   const [selectedTagFilter, setSelectedTagFilter] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<"name_asc" | "name_desc" | "newest" | "oldest" | "revenue" | "orders">("newest");
 
@@ -125,12 +185,128 @@ export const ClientsTab: React.FC<ClientsTabProps> = React.memo(({
   const [isDetailDrawerOpen, setIsDetailDrawerOpen] = useState(false);
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
   const orchestrator = useAdminOrchestrator();
+  const { adminToken } = useAuth();
   const activeCustomer = useMemo(() => customers.find(c => c.id === selectedCustomer?.id) || selectedCustomer, [customers, selectedCustomer]);
   const [customerToDelete, setCustomerToDelete] = useState<string | null>(null);
   const [openDropdownId, setOpenDropdownId] = useState<string | null>(null);
 
-  // Clipboard copy state
+  // Clipboard & completion link states
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copiedCompletionLinkId, setCopiedCompletionLinkId] = useState<string | null>(null);
+  const [generatingLinkAction, setGeneratingLinkAction] = useState<{
+    customerId: string;
+    mode: "copy" | "whatsapp";
+  } | null>(null);
+
+  const copyTextToClipboard = async (text: string): Promise<boolean> => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      // fallback below
+    }
+    try {
+      const textarea = document.createElement("textarea");
+      textarea.value = text;
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.appendChild(textarea);
+      textarea.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(textarea);
+      return ok;
+    } catch {
+      return false;
+    }
+  };
+
+  const handleCopyCompletionLink = async (customer: Customer) => {
+    if (generatingLinkAction) return;
+    setGeneratingLinkAction({ customerId: customer.id, mode: "copy" });
+    try {
+      const result = await customerCompletionService.createLink(customer.id, adminToken);
+      const copied = await copyTextToClipboard(result.url);
+      setCopiedCompletionLinkId(customer.id);
+      setTimeout(() => {
+        setCopiedCompletionLinkId((prev) => (prev === customer.id ? null : prev));
+      }, 2800);
+      orchestrator.dispatchEvent({
+        type: "FEEDBACK",
+        message: copied
+          ? `Link de cadastro copiado para ${customer.name} (válido por 7 dias).`
+          : `Link gerado: ${result.url}`,
+        priority: "HIGH",
+        customerName: customer.name,
+        productName: "",
+        companyId,
+        data: { success: true, title: "Link de cadastro" },
+      });
+    } catch (error: any) {
+      console.error("Erro ao gerar link de cadastro:", error);
+      orchestrator.dispatchEvent({
+        type: "FEEDBACK",
+        message: error?.message || "Não foi possível gerar o link de cadastro.",
+        priority: "HIGH",
+        customerName: customer.name,
+        productName: "",
+        companyId,
+        data: { success: false, title: "Erro ao gerar link" },
+      });
+    } finally {
+      setGeneratingLinkAction(null);
+    }
+  };
+
+  const handleSendCompletionLinkWhatsapp = async (customer: Customer) => {
+    if (generatingLinkAction) return;
+    setGeneratingLinkAction({ customerId: customer.id, mode: "whatsapp" });
+    try {
+      const result = await customerCompletionService.createLink(customer.id, adminToken);
+      const targetPhone = customer.contact || customer.phone || result.customerContact;
+      const waUrl = buildWhatsappUrl(targetPhone, result.whatsappMessage, {
+        fallbackToOfficial: false,
+      });
+
+      if (waUrl) {
+        openExternalUrl(waUrl);
+        orchestrator.dispatchEvent({
+          type: "FEEDBACK",
+          message: `WhatsApp aberto com link exclusivo de cadastro para ${customer.name}.`,
+          priority: "HIGH",
+          customerName: customer.name,
+          productName: "",
+          companyId,
+          data: { success: true, title: "Enviar pelo WhatsApp" },
+        });
+      } else {
+        await copyTextToClipboard(result.whatsappMessage);
+        orchestrator.dispatchEvent({
+          type: "FEEDBACK",
+          message: "Cliente sem WhatsApp válido. A mensagem com o link foi copiada para a área de transferência.",
+          priority: "HIGH",
+          customerName: customer.name,
+          productName: "",
+          companyId,
+          data: { success: true, title: "Mensagem copiada" },
+        });
+      }
+    } catch (error: any) {
+      console.error("Erro ao enviar link de cadastro via WhatsApp:", error);
+      orchestrator.dispatchEvent({
+        type: "FEEDBACK",
+        message: error?.message || "Não foi possível gerar o link de cadastro.",
+        priority: "HIGH",
+        customerName: customer.name,
+        productName: "",
+        companyId,
+        data: { success: false, title: "Erro ao gerar link" },
+      });
+    } finally {
+      setGeneratingLinkAction(null);
+    }
+  };
 
   // Bulk operation states
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -146,8 +322,10 @@ export const ClientsTab: React.FC<ClientsTabProps> = React.memo(({
   // Local sales database subscription for detailed history
   const sales = salesData;
   const loadingSales = false;
-// Form states
+
+  // Form states (no manual status field — status is 100% automatic)
   const [loading, setLoading] = useState(false);
+  const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [formData, setFormData] = useState({
     name: "",
     contact: "",
@@ -160,7 +338,6 @@ export const ClientsTab: React.FC<ClientsTabProps> = React.memo(({
     city: "",
     state: "",
     zipCode: "",
-    status: "Ativo" as "Ativo" | "Inativo" | "Cadastro Incompleto",
     notes: "",
     contacts: [] as CustomerContact[],
     addresses: [] as CustomerAddress[],
@@ -176,26 +353,43 @@ export const ClientsTab: React.FC<ClientsTabProps> = React.memo(({
     }
   }, [activeCustomer]);
 
-  // KPI Calculations
+  // Centralized automatic status calculation (O(N+M), zero extra Firestore queries)
+  const customerStatusMap = useMemo(
+    () => buildCustomerStatusMap(customers, sales),
+    [customers, sales]
+  );
+
+  // KPI Calculations powered by automatic status
   const clientKPIs = useMemo(() => {
     const total = customers.length;
-    const active = customers.filter((c) => (c.status || "Ativo") === "Ativo").length;
-    const inactive = total - active;
-    
+    let active = 0;
+    let inactive = 0;
+    let incomplete = 0;
+    let recurrent = 0;
+
+    customers.forEach((c) => {
+      const info = customerStatusMap.get(c.id);
+      if (info?.status === "Ativo") active++;
+      else if (info?.status === "Cadastro incompleto") incomplete++;
+      else inactive++;
+      if (info?.isRecurrent) recurrent++;
+    });
+
     const now = new Date();
     const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-    const newCustomers = customers.filter(c => {
+    const newCustomers = customers.filter((c) => {
       const created = c.createdAt?.toDate ? c.createdAt.toDate() : new Date(c.createdAt || 0);
       return created >= thirtyDaysAgo;
     }).length;
 
-    const recurrent = customers.filter(c => (c.ordersCount || 0) >= 2).length;
-
-    const accumulatedRevenue = customers.reduce((acc, c) => acc + (c.totalSpent || 0), 0);
+    const accumulatedRevenue = customers.reduce((acc, c) => {
+      const info = customerStatusMap.get(c.id);
+      return acc + (info?.confirmedTotalSpent || c.totalSpent || 0);
+    }, 0);
     const avgTicket = total > 0 ? accumulatedRevenue / total : 0;
-    
-    return { total, active, inactive, newCustomers, recurrent, accumulatedRevenue, avgTicket };
-  }, [customers]);
+
+    return { total, active, inactive, incomplete, newCustomers, recurrent, accumulatedRevenue, avgTicket };
+  }, [customers, customerStatusMap]);
 
   // Bulk selection handlers
   const handleSelectAll = (checked: boolean) => {
@@ -247,10 +441,12 @@ export const ClientsTab: React.FC<ClientsTabProps> = React.memo(({
     }
   };
 
+  const editNumberInputRef = useRef<HTMLInputElement>(null);
+
   // Pre-process customer fields for search to avoid repeating replace, trim, and toLowerCase inside loops
   const birthdayCustomers = useMemo(() => {
-    return customers.filter((c) => {
-      if (!c.birthDate) return false;
+    return asArray<Customer>(customers).filter((c) => {
+      if (!c || typeof c.birthDate !== "string" || !c.birthDate) return false;
       try {
         const parts = c.birthDate.split("/");
         if (parts.length < 2) return false;
@@ -258,8 +454,8 @@ export const ClientsTab: React.FC<ClientsTabProps> = React.memo(({
         const currentYear = new Date().getFullYear();
         const birthDate = new Date(
           currentYear,
-          parseInt(month) - 1,
-          parseInt(day)
+          parseInt(month, 10) - 1,
+          parseInt(day, 10)
         );
         const today = new Date();
         today.setHours(0, 0, 0, 0);
@@ -267,89 +463,28 @@ export const ClientsTab: React.FC<ClientsTabProps> = React.memo(({
         nextWeek.setDate(today.getDate() + 7);
         nextWeek.setHours(23, 59, 59, 999);
         return birthDate >= today && birthDate <= nextWeek;
-      } catch (e) {
+      } catch {
         return false;
       }
     });
   }, [customers]);
 
-  // Global customer metrics map for quick summary, optimized using O(N+M) mapping
+  // Global customer metrics map reusing centralized customerStatusMap (O(N+M))
   const customerMetricsMap = useMemo(() => {
     const map = new Map<string, {
       activeOrders: number;
       lastPurchaseDate: Date | null;
       isRecurrent: boolean;
       topProducts: string[];
-      purchasedAteliers: CompanyId[];
-      metrics: any;
+      metrics: ReturnType<typeof calculateCustomerMetrics>;
     }>();
 
-    // Map sales by normalized match identifiers (phone, CPF/CNPJ, and lowercase trimmed name)
-    const salesByCustomerId = new Map<string, any[]>();
-    const salesByPhone = new Map<string, any[]>();
-    const salesByCpf = new Map<string, any[]>();
-    const salesByName = new Map<string, any[]>();
-
-    sales.forEach((o) => {
-      const orderCustomerId = o.customerId;
-      const orderPhone = o.contact ? o.contact.replace(/\D/g, "") : "";
-      const orderCpf = o.customerCpfCnpj ? o.customerCpfCnpj.replace(/\D/g, "") : "";
-      const orderName = o.customerName ? o.customerName.toLowerCase().trim() : "";
-
-      if (orderCustomerId) {
-        if (!salesByCustomerId.has(orderCustomerId)) salesByCustomerId.set(orderCustomerId, []);
-        salesByCustomerId.get(orderCustomerId)!.push(o);
-      }
-      if (orderPhone) {
-        if (!salesByPhone.has(orderPhone)) salesByPhone.set(orderPhone, []);
-        salesByPhone.get(orderPhone)!.push(o);
-      }
-      if (orderCpf) {
-        if (!salesByCpf.has(orderCpf)) salesByCpf.set(orderCpf, []);
-        salesByCpf.get(orderCpf)!.push(o);
-      }
-      if (orderName) {
-        if (!salesByName.has(orderName)) salesByName.set(orderName, []);
-        salesByName.get(orderName)!.push(o);
-      }
-    });
-
     customers.forEach((c) => {
-      const cleanPhone = c.contact ? c.contact.replace(/\D/g, "") : "";
-      const cleanCpf = c.cpfCnpj ? c.cpfCnpj.replace(/\D/g, "") : "";
-      const lowerName = c.name ? c.name.toLowerCase().trim() : "";
+      const statusInfo = customerStatusMap.get(c.id);
+      const cSales = statusInfo?.matchedOrders || [];
 
-      // Deduplicate matching orders using a Set to prevent double counting
-      const matchedSalesSet = new Set<any>();
-
-      if (c.id && salesByCustomerId.has(c.id)) {
-        salesByCustomerId.get(c.id)!.forEach((o) => matchedSalesSet.add(o));
-      }
-      if (cleanPhone && salesByPhone.has(cleanPhone)) {
-        salesByPhone.get(cleanPhone)!.forEach((o) => matchedSalesSet.add(o));
-      }
-      if (cleanCpf && salesByCpf.has(cleanCpf)) {
-        salesByCpf.get(cleanCpf)!.forEach((o) => matchedSalesSet.add(o));
-      }
-      if (lowerName && salesByName.has(lowerName)) {
-        salesByName.get(lowerName)!.forEach((o) => matchedSalesSet.add(o));
-      }
-
-      const cSales = Array.from(matchedSalesSet);
-
-      let activeCount = 0;
-      let lastDate: Date | null = null;
       const productsMap: { [name: string]: number } = {};
-
       cSales.forEach((o) => {
-        if (["pending", "processing", "production", "shipped"].includes(o.status || "")) {
-          activeCount++;
-        }
-        const oDate = o.createdAt?.toDate ? o.createdAt.toDate() : new Date(o.createdAt || 0);
-        if (!lastDate || oDate > lastDate) {
-          lastDate = oDate;
-        }
-
         o.items?.forEach((item) => {
           const pName = item.product_name || "Produto";
           productsMap[pName] = (productsMap[pName] || 0) + (item.quantity || 1);
@@ -362,30 +497,29 @@ export const ClientsTab: React.FC<ClientsTabProps> = React.memo(({
         .map((entry) => entry[0]);
 
       const metrics = calculateCustomerMetrics(c, cSales);
-      const purchasedAteliers = Array.from(new Set(cSales.map((o: any) => o.companyId).filter(Boolean))) as CompanyId[];
 
       map.set(c.id, {
-        activeOrders: activeCount,
-        lastPurchaseDate: lastDate,
-        isRecurrent: cSales.length > 1,
+        activeOrders: statusInfo?.activeOrdersCount || 0,
+        lastPurchaseDate: statusInfo?.lastConfirmedPurchaseDate || null,
+        isRecurrent: Boolean(statusInfo?.isRecurrent),
         topProducts,
-        purchasedAteliers,
-        metrics
+        metrics,
       });
     });
 
     return map;
-  }, [customers, sales]);
+  }, [customers, customerStatusMap]);
+
   const preprocessedCustomers = useMemo(() => {
-    return customers.map((c) => {
+    return asArray<Customer>(customers).map((c) => {
       return {
         customer: c,
-        normName: (c.name || "").toLowerCase().trim(),
-        normEmail: (c.email || "").toLowerCase().trim(),
-        normCity: (c.city || "").toLowerCase().trim(),
-        normCode: (c.code || "").toLowerCase().trim(),
-        cleanContact: (c.contact || "").replace(/\D/g, ""),
-        cleanCpfCnpj: (c.cpfCnpj || "").replace(/\D/g, ""),
+        normName: asString(c?.name).toLowerCase().trim(),
+        normEmail: asString(c?.email).toLowerCase().trim(),
+        normCity: asString(c?.city).toLowerCase().trim(),
+        normCode: asString(c?.code).toLowerCase().trim(),
+        cleanContact: asString(c?.contact || c?.phone).replace(/\D/g, ""),
+        cleanCpfCnpj: asString(c?.cpfCnpj || (c as any)?.cpf).replace(/\D/g, ""),
       };
     });
   }, [customers]);
@@ -397,14 +531,8 @@ export const ClientsTab: React.FC<ClientsTabProps> = React.memo(({
 
     return preprocessedCustomers
       .filter(({ customer: c, normName, normEmail, normCity, normCode, cleanContact, cleanCpfCnpj }) => {
-        if (filterAtelier !== "all") {
-          const cMetrics = customerMetricsMap.get(c.id);
-          const hasOrderInAtelier = cMetrics?.purchasedAteliers?.includes(filterAtelier as CompanyId);
-          const hasOriginAtelier = c.companyId === filterAtelier;
-          if (!hasOrderInAtelier && !hasOriginAtelier) return false;
-        }
-
         const matchesSearch =
+          !normSearch ||
           normName.includes(normSearch) ||
           normEmail.includes(normSearch) ||
           normCity.includes(normSearch) ||
@@ -414,47 +542,61 @@ export const ClientsTab: React.FC<ClientsTabProps> = React.memo(({
 
         if (!matchesSearch) return false;
 
-        // Quick Filters
+        const statusInfo = customerStatusMap.get(c.id);
         const metricsData = customerMetricsMap.get(c.id)?.metrics;
-        if (quickFilter === "PF" && c.cpfCnpj && c.cpfCnpj.length > 14) return false; // Basic PF check
-        if (quickFilter === "PJ" && c.cpfCnpj && c.cpfCnpj.length <= 14) return false; // Basic PJ check
-        if (quickFilter === "ComPedidos" && (c.ordersCount || 0) === 0) return false;
-        if (quickFilter === "SemPedidos" && (c.ordersCount || 0) > 0) return false;
+
+        // Primary automatic status filters
+        if (quickFilter === "Ativos" && statusInfo?.status !== "Ativo") return false;
+        if (quickFilter === "Inativos" && statusInfo?.status !== "Inativo") return false;
+        if (quickFilter === "Incompletos" && statusInfo?.status !== "Cadastro incompleto") return false;
+
+        // Secondary CRM filters
+        if (quickFilter === "PF" && cleanCpfCnpj.length !== 11) return false;
+        if (quickFilter === "PJ" && cleanCpfCnpj.length !== 14) return false;
+        if (quickFilter === "ComPedidos" && (statusInfo?.confirmedOrdersCount || 0) === 0) return false;
+        if (quickFilter === "SemPedidos" && (statusInfo?.confirmedOrdersCount || 0) > 0) return false;
         if (quickFilter === "Recorrentes" && metricsData?.segment !== "Recorrente") return false;
         if (quickFilter === "Novos" && metricsData?.segment !== "Novo") return false;
         if (quickFilter === "VIP" && metricsData?.segment !== "VIP") return false;
-        if (quickFilter === "Inativos" && metricsData?.segment !== "Inativo") return false;
-        if (quickFilter === "MaiorLTV" && (!metricsData || metricsData.ltv < 1000)) return false; // Exemplo para filtro rápido
-        if (quickFilter === "MaiorFreq" && (!metricsData || metricsData.frequency === 0 || metricsData.frequency > 30)) return false; // Frequência menor que 30 dias
+        if (quickFilter === "MaiorLTV" && (!metricsData || metricsData.ltv < 1000)) return false;
+        if (quickFilter === "MaiorFreq" && (!metricsData || metricsData.frequency === 0 || metricsData.frequency > 30)) return false;
 
-        if (selectedTagFilter && !c.tags?.some(t => t.name === selectedTagFilter && t.active)) return false;
+        if (selectedTagFilter && !asArray<CustomerTag>(c.tags).some((t) => t && t.name === selectedTagFilter && t.active)) return false;
 
         if (quickFilter === "Aniversariantes") {
-          if (!c.birthDate) return false;
+          if (typeof c.birthDate !== "string" || !c.birthDate) return false;
           const [, month] = c.birthDate.split("/");
-          if (parseInt(month) !== new Date().getMonth() + 1) return false;
+          if (parseInt(month, 10) !== new Date().getMonth() + 1) return false;
         }
-        if (quickFilter === "Oportunidade" && metricsData?.segment !== "Inativo") return false; 
-        if (quickFilter === "AltoValor" && (!metricsData || metricsData.ltv < 5000)) return false; 
-        if (quickFilter === "SemCompra" && (!c.lastPurchaseDate || (new Date().getTime() - new Date(c.lastPurchaseDate.split('/').reverse().join('-')).getTime()) / (1000 * 3600 * 24) < 90)) return false; 
+        if (quickFilter === "Oportunidade" && statusInfo?.status !== "Inativo") return false;
+        if (quickFilter === "AltoValor" && (!metricsData || metricsData.ltv < 5000)) return false;
+        if (quickFilter === "SemCompra" && statusInfo?.status !== "Inativo") return false;
         if (quickFilter === "Prioritarios" && metricsData?.segment !== "VIP" && metricsData?.segment !== "Recorrente") return false;
 
         return true;
       })
       .map(({ customer }) => customer)
       .sort((a, b) => {
-        if (sortBy === "name_asc") return a.name.localeCompare(b.name);
-        if (sortBy === "name_desc") return b.name.localeCompare(a.name);
-        if (sortBy === "orders") return (b.ordersCount || 0) - (a.ordersCount || 0);
-        if (sortBy === "revenue") return (b.totalSpent || 0) - (a.totalSpent || 0);
-        
-        const dateA = a.createdAt?.toDate ? a.createdAt.toDate().getTime() : new Date(a.createdAt || 0).getTime();
-        const dateB = b.createdAt?.toDate ? b.createdAt.toDate().getTime() : new Date(b.createdAt || 0).getTime();
-        
+        if (sortBy === "name_asc") return asString(a?.name).localeCompare(asString(b?.name));
+        if (sortBy === "name_desc") return asString(b?.name).localeCompare(asString(a?.name));
+        if (sortBy === "orders") {
+          const ordersA = customerStatusMap.get(a.id)?.confirmedOrdersCount || 0;
+          const ordersB = customerStatusMap.get(b.id)?.confirmedOrdersCount || 0;
+          return ordersB - ordersA;
+        }
+        if (sortBy === "revenue") {
+          const revA = customerStatusMap.get(a.id)?.confirmedTotalSpent || asNumber(a.totalSpent, 0);
+          const revB = customerStatusMap.get(b.id)?.confirmedTotalSpent || asNumber(b.totalSpent, 0);
+          return revB - revA;
+        }
+
+        const dateA = asDateMs(a.createdAt, 0);
+        const dateB = asDateMs(b.createdAt, 0);
+
         if (sortBy === "oldest") return dateA - dateB;
         return dateB - dateA; // newest default
       });
-  }, [preprocessedCustomers, searchTerm, quickFilter, sortBy]);
+  }, [preprocessedCustomers, searchTerm, quickFilter, selectedTagFilter, sortBy, customerStatusMap, customerMetricsMap]);
 
   const paginatedCustomers = useMemo(() => {
     const startIndex = (currentPage - 1) * itemsPerPage;
@@ -584,7 +726,15 @@ export const ClientsTab: React.FC<ClientsTabProps> = React.memo(({
     return events.sort((a, b) => b.date.getTime() - a.date.getTime());
   }, [activeCustomer, customerOrders]);
 
-  const activeCustomerMetrics = useMemo(() => activeCustomer ? calculateCustomerMetrics(activeCustomer, customerOrders) : null, [activeCustomer, customerOrders]);
+  const activeCustomerStatus = useMemo(
+    () => (activeCustomer ? customerStatusMap.get(activeCustomer.id) : undefined),
+    [activeCustomer, customerStatusMap]
+  );
+
+  const activeCustomerMetrics = useMemo(
+    () => (activeCustomer ? calculateCustomerMetrics(activeCustomer, customerOrders) : null),
+    [activeCustomer, customerOrders]
+  );
 
   const handleSaveInteractions = async (interactions: CustomerInteraction[]) => {
     if (!activeCustomer) return;
@@ -649,44 +799,14 @@ export const ClientsTab: React.FC<ClientsTabProps> = React.memo(({
     }
   };
 
-  // Toggle quick status (Ativo / Inativo)
-  const handleToggleStatus = async (customer: Customer) => {
-    const newStatus = (customer.status || "Ativo") === "Ativo" ? "Inativo" : "Ativo";
-    try {
-      await updateCustomer(customer.id, { status: newStatus });
-      if (activeCustomer?.id === customer.id) {
-        setSelectedCustomer({ ...activeCustomer, status: newStatus });
-      }
-      orchestrator.dispatchEvent({
-        type: 'FEEDBACK',
-        message: `Status alterado para ${newStatus}.`,
-        priority: 'HIGH',
-        customerName: '',
-        productName: '',
-        companyId,
-        data: { success: true, title: 'Sucesso' }
-      });
-    } catch (err) {
-      console.error(err);
-      orchestrator.dispatchEvent({
-        type: 'FEEDBACK',
-        message: 'Erro ao alterar status do cliente.',
-        priority: 'HIGH',
-        customerName: '',
-        productName: '',
-        companyId,
-        data: { success: false, title: 'Erro' }
-      });
-    }
-  };
-
-  // Form handlers
+  // Form handlers (status is always calculated automatically — never manually set)
   const handleOpenNewForm = () => {
     if (onNavigateNewCustomer) {
       onNavigateNewCustomer();
       return;
     }
     setSelectedCustomer(null);
+    setFormErrors({});
     setFormData({
       name: "",
       contact: "",
@@ -699,7 +819,6 @@ export const ClientsTab: React.FC<ClientsTabProps> = React.memo(({
       city: "",
       state: "",
       zipCode: "",
-      status: "Ativo",
       notes: "",
       contacts: [],
       addresses: [],
@@ -712,47 +831,56 @@ export const ClientsTab: React.FC<ClientsTabProps> = React.memo(({
 
   const handleOpenEdit = (customer: Customer) => {
     setSelectedCustomer(customer);
+    setFormErrors({});
+    const safeContact = asString(customer?.contact || customer?.phone);
+    const safeEmail = asString(customer?.email);
+    const safeNotes = asString(customer?.notes);
+    const existingContacts = asArray<CustomerContact>(customer?.contacts).filter(Boolean);
+    const existingAddresses = asArray<CustomerAddress>(customer?.addresses).filter(Boolean);
+    const existingTags = asArray<CustomerTag>(customer?.tags).filter((t) => t && typeof t === "object");
+    const existingInternalNotes = asArray<CustomerNote>(customer?.internalNotes).filter(Boolean);
+    const existingCommercialNotes = asArray<CustomerNote>(customer?.commercialNotes).filter(Boolean);
+
     setFormData({
-      name: customer.name,
-      contact: customer.contact,
-      email: customer.email || "",
-      cpfCnpj: customer.cpfCnpj || "",
-      birthDate: customer.birthDate || "",
-      address: customer.address || "",
-      number: customer.number || "",
-      neighborhood: customer.neighborhood || "",
-      city: customer.city || "",
-      state: customer.state || "",
-      zipCode: customer.zipCode || "",
-      status: customer.status || "Ativo",
-      notes: customer.notes || "",
-      contacts: customer.contacts || [{
+      name: asString(customer?.name),
+      contact: safeContact,
+      email: safeEmail,
+      cpfCnpj: asString(customer?.cpfCnpj || (customer as any)?.cpf),
+      birthDate: asString(customer?.birthDate),
+      address: asString(customer?.address),
+      number: asString(customer?.number),
+      neighborhood: asString(customer?.neighborhood),
+      city: asString(customer?.city),
+      state: asString(customer?.state),
+      zipCode: asString(customer?.zipCode),
+      notes: safeNotes,
+      contacts: existingContacts.length > 0 ? existingContacts : [{
         id: Math.random().toString(),
-        phone: customer.contact || "",
-        email: customer.email || "",
+        phone: safeContact,
+        email: safeEmail,
         type: 'Principal',
         isMain: true
       }],
-      addresses: customer.addresses || [{
+      addresses: existingAddresses.length > 0 ? existingAddresses : [{
         id: Math.random().toString(),
-        zipCode: customer.zipCode || "",
-        street: customer.address || "",
-        number: customer.number || "",
-        neighborhood: customer.neighborhood || "",
-        city: customer.city || "",
-        state: customer.state || "",
+        zipCode: asString(customer?.zipCode),
+        street: asString(customer?.address),
+        number: asString(customer?.number),
+        neighborhood: asString(customer?.neighborhood),
+        city: asString(customer?.city),
+        state: asString(customer?.state),
         isMain: true
       }],
-      tags: customer.tags || [],
-      internalNotes: customer.internalNotes || (customer.notes ? [{
+      tags: existingTags,
+      internalNotes: existingInternalNotes.length > 0 ? existingInternalNotes : (safeNotes ? [{
         id: Math.random().toString(),
         date: new Date().toISOString(),
         userId: 'system',
         userName: 'Sistema',
-        note: customer.notes,
+        note: safeNotes,
         type: 'internal'
       }] : []),
-      commercialNotes: customer.commercialNotes || [],
+      commercialNotes: existingCommercialNotes,
     });
     setIsDetailDrawerOpen(false);
     setIsModalOpen(true);
@@ -776,51 +904,106 @@ export const ClientsTab: React.FC<ClientsTabProps> = React.memo(({
     }
   };
 
-  const handleSave = async (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    const formEl = e.currentTarget;
+
+    const validation = validateAdminCustomerInput({
+      name: formData.name,
+      contact: formData.contact,
+    });
+
+    if (!validation.valid) {
+      setFormErrors(validation.errors);
+      orchestrator.dispatchEvent({
+        type: 'FEEDBACK',
+        message: Object.values(validation.errors)[0],
+        priority: 'HIGH',
+        customerName: '',
+        productName: '',
+        companyId: OFFICIAL_COMPANY_ID,
+        data: { success: false, title: 'Verifique os campos' }
+      });
+      requestAnimationFrame(() => focusFirstFormError(formEl));
+      return;
+    }
+
+    setFormErrors({});
     setLoading(true);
     try {
-      let finalStatus = formData.status;
-      if (activeCustomer && activeCustomer.status === "Cadastro Incompleto") {
-        const hasAllMandatory = formData.cpfCnpj && formData.email && formData.address && formData.city && formData.state && formData.zipCode;
-        if (hasAllMandatory) {
-          finalStatus = "Ativo";
+      const normalizedAddresses: CustomerAddress[] = (() => {
+        const list = Array.isArray(formData.addresses) ? [...formData.addresses] : [];
+        const hasTopAddress = Boolean(
+          formData.zipCode || formData.address || formData.number || formData.neighborhood || formData.city || formData.state
+        );
+        if (hasTopAddress) {
+          const mainIdx = list.findIndex((a) => a.isMain);
+          const updatedMain: CustomerAddress = {
+            id: mainIdx >= 0 ? list[mainIdx].id : Math.random().toString(),
+            zipCode: formData.zipCode,
+            street: formData.address,
+            number: formData.number,
+            neighborhood: formData.neighborhood,
+            city: formData.city,
+            state: formData.state,
+            isMain: true,
+          };
+          if (mainIdx >= 0) list[mainIdx] = { ...list[mainIdx], ...updatedMain };
+          else list.unshift(updatedMain);
         }
-      }
+        return list;
+      })();
+
+      const basePayload: Partial<Customer> = {
+        ...formData,
+        name: formData.name.trim(),
+        contact: formData.contact.trim(),
+        phone: formData.contact.trim(),
+        email: formData.email.trim(),
+        cpfCnpj: formData.cpfCnpj.trim(),
+        contacts: formData.contacts,
+        addresses: normalizedAddresses,
+      };
+
+      const computedStatus = calculateCustomerStatus(
+        basePayload,
+        activeCustomer ? customerOrders : []
+      ).status;
 
       if (activeCustomer) {
+        const targetCompany = preserveOrDefaultCompanyId(activeCustomer.companyId);
         await updateCustomer(activeCustomer.id, {
-          ...formData,
-          status: finalStatus,
-          ...(companyId || activeCustomer?.companyId ? { companyId: companyId || activeCustomer?.companyId } : {}),
-          contacts: formData.contacts,
-          addresses: formData.addresses
+          ...basePayload,
+          status: computedStatus,
+          companyId: targetCompany,
         });
         orchestrator.dispatchEvent({
           type: 'FEEDBACK',
-          message: 'Cliente atualizado na base central!',
+          message: 'Cliente atualizado com sucesso!',
           priority: 'HIGH',
           customerName: '',
           productName: '',
-          companyId: (companyId || activeCustomer?.companyId) as any,
+          companyId: OFFICIAL_COMPANY_ID,
           data: { success: true, title: 'Sucesso' }
         });
       } else {
-        await addCustomer({
-          ...formData,
-          ...(companyId ? { companyId } : {}),
-          totalSpent: 0,
-          ordersCount: 0,
-          contacts: formData.contacts,
-          addresses: formData.addresses
-        });
+        await addCustomer(
+          {
+            ...(basePayload as any),
+            status: computedStatus,
+            companyId: OFFICIAL_COMPANY_ID,
+            totalSpent: 0,
+            ordersCount: 0,
+          },
+          { bypassCpfCheck: true }
+        );
         orchestrator.dispatchEvent({
           type: 'FEEDBACK',
-          message: 'Cliente cadastrado na base central com sucesso!',
+          message: 'Cliente cadastrado com sucesso!',
           priority: 'HIGH',
           customerName: '',
           productName: '',
-          companyId: (companyId || undefined) as any,
+          companyId: OFFICIAL_COMPANY_ID,
           data: { success: true, title: 'Sucesso' }
         });
       }
@@ -830,14 +1013,14 @@ export const ClientsTab: React.FC<ClientsTabProps> = React.memo(({
     } catch (error) {
       console.error("Erro ao salvar cliente:", error);
       orchestrator.dispatchEvent({
-      type: 'FEEDBACK',
-      message: "Erro ao salvar cliente.",
-      priority: 'HIGH',
-      customerName: '',
-      productName: '',
-      companyId,
-      data: { success: false, title: 'Erro' }
-    });
+        type: 'FEEDBACK',
+        message: "Erro ao salvar cliente.",
+        priority: 'HIGH',
+        customerName: '',
+        productName: '',
+        companyId: OFFICIAL_COMPANY_ID,
+        data: { success: false, title: 'Erro' }
+      });
     } finally {
       setLoading(false);
     }
@@ -845,26 +1028,27 @@ export const ClientsTab: React.FC<ClientsTabProps> = React.memo(({
 
   // Copy full customer summary card to clipboard
   const handleCopyCustomerSummary = (customer: Customer) => {
-    const ordersSummary = sales.filter((o) => {
-      const cleanPhone = customer.contact.replace(/\D/g, "");
-      const orderPhone = o.contact?.replace(/\D/g, "");
-      return cleanPhone && orderPhone === cleanPhone;
-    });
+    const statusInfo = customerStatusMap.get(customer.id);
+    const computedStatus = statusInfo?.status || calculateCustomerStatus(customer, []).status;
+    const lastPurchaseStr = statusInfo?.lastConfirmedPurchaseDate
+      ? statusInfo.lastConfirmedPurchaseDate.toLocaleDateString("pt-BR")
+      : "Sem compra confirmada";
 
     const summaryText = `
 === RESUMO CRM CLIENTE ===
 Código: #${customer.code}
 Nome: ${customer.name}
-Telefone: ${formatPhone(customer.contact)}
+Telefone: ${formatPhone(customer.contact || customer.phone || "")}
 E-mail: ${customer.email || "Não cadastrado"}
 CPF/CNPJ: ${customer.cpfCnpj ? formatCPFOrCNPJ(customer.cpfCnpj) : "Não cadastrado"}
 Data de Nascimento: ${customer.birthDate || "Não informada"}
 Endereço: ${customer.address ? `${customer.address}, ${customer.number} - ${customer.neighborhood}, ${customer.city}/${customer.state} (${customer.zipCode})` : "Sem endereço cadastrado"}
-Status: ${customer.status || "Ativo"}
+Status: ${computedStatus}${statusInfo?.missingSummary ? ` (Pendências: ${statusInfo.missingSummary})` : ""}
 
-Histórico de Compras:
-- Total Pedidos: ${customer.ordersCount || 0} un.
-- Valor Investido: R$ ${(customer.totalSpent || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+Histórico de Compras Confirmadas:
+- Total Pedidos: ${statusInfo?.confirmedOrdersCount ?? (customer.ordersCount || 0)} un.
+- Última Compra: ${lastPurchaseStr}
+- Valor Investido: R$ ${(statusInfo?.confirmedTotalSpent ?? (customer.totalSpent || 0)).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
 - Observações CRM: ${customer.notes || "Nenhuma anotação disponível"}
     `.trim();
 
@@ -874,10 +1058,11 @@ Histórico de Compras:
   };
 
   // Premium initials avatar renderer
-  const renderAvatar = (name: string, url?: string, size: "sm" | "md" | "lg" = "sm") => {
-    const initials = name
-      .split(" ")
-      .map((n) => n[0])
+  const renderAvatar = (name: unknown, url?: string, size: "sm" | "md" | "lg" = "sm") => {
+    const safeName = asString(name, "Cliente").trim() || "Cliente";
+    const initials = safeName
+      .split(/\s+/)
+      .map((n) => n[0] || "")
       .slice(0, 2)
       .join("")
       .toUpperCase();
@@ -892,7 +1077,7 @@ Histórico de Compras:
       return (
         <img
           src={url}
-          alt={name}
+          alt={safeName}
           className={`${dimensions[size]} rounded-2xl object-cover border border-[#E5E5EA]`}
           referrerPolicy="no-referrer"
         />
@@ -906,7 +1091,7 @@ Histórico de Compras:
       "from-blue-50 to-blue-100 text-blue-700",
     ];
 
-    const hash = name.split("").reduce((acc, char) => acc + char.charCodeAt(0), 0);
+    const hash = safeName.split("").reduce((acc, char) => acc + char.charCodeAt(0), 0);
     const selectedGradient = gradients[hash % gradients.length];
 
     return (
@@ -921,192 +1106,144 @@ Histórico de Compras:
   if (isModalOpen) {
     return (
       <AdminFormPageShell
-        title={activeCustomer ? "Editar Cadastro do Cliente" : "Cadastrar Novo Cliente"}
-        subtitle="Vitrine CRM Database"
-        breadcrumb={activeCustomer ? "Clientes / Editar Cliente" : "Clientes / Novo Cliente"}
+        title={activeCustomer ? "Editar cliente" : "Novo cliente"}
         onBack={() => {
           setIsModalOpen(false);
           setSelectedCustomer(null);
+          setFormErrors({});
         }}
-        icon={<Users size={18} />}
+        icon={<Users size={18} strokeWidth={1.75} />}
       >
-        <div className="bg-[#fffdfa] w-full rounded-2xl sm:rounded-3xl border border-[#E5E5EA] shadow-sm overflow-hidden">
-          <form onSubmit={handleSave} className="p-4 sm:p-6 md:p-8 space-y-6">
-            {/* Basic info header */}
-            <div className="space-y-4">
-              <h5 className="text-[10px] font-extrabold uppercase tracking-widest text-[#cca062] border-b border-[#E5E5EA] pb-1.5">
-                Informações Pessoais
-              </h5>
+        <form
+          onSubmit={handleSave}
+          noValidate
+          className="w-full flex flex-col"
+        >
+          {/* 1. Informações Pessoais */}
+          <AdminFormSection
+            title="Informações pessoais"
+            icon={<Users size={16} strokeWidth={1.75} />}
+            tint="rose"
+          >
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              <div>
+                <label htmlFor="client-edit-name" className="admin-form-label">
+                  Nome completo <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  id="client-edit-name"
+                  required
+                  type="text"
+                  aria-invalid={Boolean(formErrors.name)}
+                  placeholder="Ex: Maria Alice Ferreira"
+                  className={`admin-form-input ${formErrors.name ? "admin-form-input-error" : ""}`}
+                  value={formData.name}
+                  onChange={(e) => {
+                    if (formErrors.name) setFormErrors((prev) => ({ ...prev, name: "" }));
+                    setFormData({ ...formData, name: e.target.value });
+                  }}
+                />
+                {formErrors.name && (
+                  <p className="text-[12px] text-rose-600 mt-1">{formErrors.name}</p>
+                )}
+              </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-1">
-                  <label className="text-[9px] uppercase font-bold text-[#8E8E93] tracking-wider">Nome Completo *</label>
-                  <input
-                    required
-                    type="text"
-                    placeholder="Ex: Maria Alice Ferreira"
-                    className="w-full bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl px-4 py-2.5 text-xs font-semibold outline-none focus:border-[#1C1C1E]"
-                    value={formData.name}
-                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  />
-                </div>
+              <div>
+                <label htmlFor="client-edit-contact" className="admin-form-label">
+                  WhatsApp <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  id="client-edit-contact"
+                  required
+                  type="text"
+                  aria-invalid={Boolean(formErrors.contact)}
+                  placeholder="(00) 00000-0000"
+                  className={`admin-form-input ${formErrors.contact ? "admin-form-input-error" : ""}`}
+                  value={formData.contact}
+                  onChange={(e) => {
+                    if (formErrors.contact) setFormErrors((prev) => ({ ...prev, contact: "" }));
+                    setFormData({ ...formData, contact: formatPhone(e.target.value) });
+                  }}
+                />
+                {formErrors.contact && (
+                  <p className="text-[12px] text-rose-600 mt-1">{formErrors.contact}</p>
+                )}
+              </div>
 
-                <div className="space-y-1">
-                  <label className="text-[9px] uppercase font-bold text-[#8E8E93] tracking-wider">Contato / WhatsApp *</label>
-                  <input
-                    required
-                    type="text"
-                    placeholder="(00) 00000-0000"
-                    className="w-full bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl px-4 py-2.5 text-xs font-semibold outline-none focus:border-[#1C1C1E]"
-                    value={formData.contact}
-                    onChange={(e) => setFormData({ ...formData, contact: formatPhone(e.target.value) })}
-                  />
-                </div>
+              <div>
+                <label htmlFor="client-edit-email" className="admin-form-label">
+                  E-mail
+                </label>
+                <input
+                  id="client-edit-email"
+                  type="email"
+                  placeholder="exemplo@gmail.com"
+                  className="admin-form-input"
+                  value={formData.email}
+                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                />
+              </div>
 
-                <div className="space-y-1 md:col-span-2">
-                  <label className="text-[9px] uppercase font-bold text-[#8E8E93] tracking-wider">E-mail (Opcional)</label>
-                  <input
-                    type="email"
-                    placeholder="exemplo@gmail.com"
-                    className="w-full bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl px-4 py-2.5 text-xs font-semibold outline-none focus:border-[#1C1C1E]"
-                    value={formData.email}
-                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                  />
-                </div>
+              <div>
+                <label htmlFor="client-edit-cpf" className="admin-form-label">
+                  CPF / CNPJ
+                </label>
+                <input
+                  id="client-edit-cpf"
+                  type="text"
+                  placeholder="000.000.000-00"
+                  className="admin-form-input"
+                  value={formData.cpfCnpj}
+                  onChange={(e) =>
+                    setFormData({ ...formData, cpfCnpj: formatCPFOrCNPJ(e.target.value) })
+                  }
+                />
+              </div>
 
-                <div className="space-y-1">
-                  <label className="text-[9px] uppercase font-bold text-[#8E8E93] tracking-wider">CPF ou CNPJ</label>
-                  <input
-                    type="text"
-                    placeholder="000.000.000-00"
-                    className="w-full bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl px-4 py-2.5 text-xs font-semibold outline-none focus:border-[#1C1C1E]"
-                    value={formData.cpfCnpj}
-                    onChange={(e) => setFormData({ ...formData, cpfCnpj: formatCPFOrCNPJ(e.target.value) })}
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-[9px] uppercase font-bold text-[#8E8E93] tracking-wider">Data de Nascimento</label>
-                  <input
-                    type="text"
-                    placeholder="DD/MM/AAAA"
-                    className="w-full bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl px-4 py-2.5 text-xs font-semibold outline-none focus:border-[#1C1C1E]"
-                    value={formData.birthDate}
-                    onChange={(e) => {
-                      let v = e.target.value.replace(/\D/g, "");
-                      v = v.replace(/(\d{2})(\d{2})(\d{4})/, "$1/$2/$3");
-                      setFormData({ ...formData, birthDate: v });
-                    }}
-                  />
-                </div>
+              <div>
+                <label htmlFor="client-edit-birth" className="admin-form-label">
+                  Data de nascimento
+                </label>
+                <input
+                  id="client-edit-birth"
+                  type="text"
+                  placeholder="DD/MM/AAAA"
+                  className="admin-form-input"
+                  value={formData.birthDate}
+                  onChange={(e) => {
+                    let v = e.target.value.replace(/\D/g, "");
+                    v = v.replace(/(\d{2})(\d{2})(\d{4})/, "$1/$2/$3");
+                    setFormData({ ...formData, birthDate: v });
+                  }}
+                />
               </div>
             </div>
+          </AdminFormSection>
 
-            <ContactsSection
-              contacts={formData.contacts}
-              onChange={(contacts) => setFormData({ ...formData, contacts })}
-            />
-
-            <AddressesSection
-              addresses={formData.addresses}
-              onChange={(addresses) => setFormData({ ...formData, addresses })}
-            />
-
-            <TagsSection
-              tags={formData.tags}
-              onChange={(tags) => setFormData({ ...formData, tags })}
-            />
-
-            <NotesSection
-              type="internal"
-              notes={formData.internalNotes}
-              onChange={(internalNotes) => setFormData({ ...formData, internalNotes })}
-            />
-
-            <NotesSection
-              type="commercial"
-              notes={formData.commercialNotes}
-              onChange={(commercialNotes) => setFormData({ ...formData, commercialNotes })}
-            />
-
-            {/* Address block */}
-            <div className="space-y-4 pt-2">
-              <h5 className="text-[10px] font-extrabold uppercase tracking-widest text-[#cca062] border-b border-[#E5E5EA] pb-1.5 flex items-center gap-1">
-                <MapPin size={11} /> Endereço Residencial
-              </h5>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="space-y-1 md:col-span-2">
-                  <label className="text-[9px] uppercase font-bold text-[#8E8E93] tracking-wider">Rua / Logradouro</label>
-                  <input
-                    type="text"
-                    placeholder="Rua das Acácias"
-                    className="w-full bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl px-4 py-2.5 text-xs font-semibold outline-none focus:border-[#1C1C1E]"
-                    value={formData.address}
-                    onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-[9px] uppercase font-bold text-[#8E8E93] tracking-wider">Número</label>
-                  <input
-                    type="text"
-                    placeholder="123"
-                    className="w-full bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl px-4 py-2.5 text-xs font-semibold outline-none focus:border-[#1C1C1E]"
-                    value={formData.number}
-                    onChange={(e) => setFormData({ ...formData, number: e.target.value })}
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-[9px] uppercase font-bold text-[#8E8E93] tracking-wider">Bairro</label>
-                  <input
-                    type="text"
-                    placeholder="Centro"
-                    className="w-full bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl px-4 py-2.5 text-xs font-semibold outline-none focus:border-[#1C1C1E]"
-                    value={formData.neighborhood}
-                    onChange={(e) => setFormData({ ...formData, neighborhood: e.target.value })}
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-[9px] uppercase font-bold text-[#8E8E93] tracking-wider">Cidade</label>
-                  <input
-                    type="text"
-                    placeholder="São Paulo"
-                    className="w-full bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl px-4 py-2.5 text-xs font-semibold outline-none focus:border-[#1C1C1E]"
-                    value={formData.city}
-                    onChange={(e) => setFormData({ ...formData, city: e.target.value })}
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-[9px] uppercase font-bold text-[#8E8E93] tracking-wider">UF (Estado)</label>
-                  <select
-                    className="w-full bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl px-4 py-2.5 text-xs font-bold text-[#1C1C1E]"
-                    value={formData.state}
-                    onChange={(e) => setFormData({ ...formData, state: e.target.value })}
-                  >
-                    <option value="">UF</option>
-                    {["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"].map((uf) => (
-                      <option key={uf} value={uf}>{uf}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="space-y-1 md:col-span-3 relative">
-                  <label className="text-[9px] uppercase font-bold text-[#8E8E93] tracking-wider">CEP</label>
-                  <input
-                    type="text"
-                    placeholder="00000-000"
-                    className="w-full bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl px-4 py-2.5 text-xs font-semibold outline-none focus:border-[#1C1C1E]"
-                    value={formData.zipCode}
-                    onChange={async (e) => {
-                      let v = e.target.value.replace(/\D/g, "");
-                      const formatted = v.replace(/(\d{5})(\d{3})/, "$1-$2");
-                      setFormData({ ...formData, zipCode: formatted });
-                      if (v.length === 8) {
-                        setIsFetchingAddress(true);
+          {/* 2. Endereço */}
+          <AdminFormSection
+            title="Endereço"
+            icon={<MapPin size={16} strokeWidth={1.75} />}
+            tint="lilac"
+          >
+            <div className="grid grid-cols-1 md:grid-cols-6 gap-3.5">
+              <div className="md:col-span-2 relative">
+                <label htmlFor="client-edit-cep" className="admin-form-label">
+                  CEP
+                </label>
+                <input
+                  id="client-edit-cep"
+                  type="text"
+                  placeholder="00000-000"
+                  className="admin-form-input"
+                  value={formData.zipCode}
+                  onChange={async (e) => {
+                    const v = e.target.value.replace(/\D/g, "").slice(0, 8);
+                    const formatted = v.length > 5 ? `${v.slice(0, 5)}-${v.slice(5)}` : v;
+                    setFormData((prev) => ({ ...prev, zipCode: formatted }));
+                    if (v.length === 8) {
+                      setIsFetchingAddress(true);
+                      try {
                         const address = await fetchAddressByCep(formatted);
                         if (address) {
                           setFormData((prev) => ({
@@ -1116,76 +1253,171 @@ Histórico de Compras:
                             city: address.city || prev.city,
                             state: address.state || prev.state,
                           }));
+                          requestAnimationFrame(() => {
+                            editNumberInputRef.current?.focus();
+                          });
                         }
+                      } finally {
                         setIsFetchingAddress(false);
                       }
-                    }}
-                  />
-                  {isFetchingAddress && (
-                    <div className="absolute right-3 top-9">
-                      <RefreshCw size={14} className="animate-spin text-[#1C1C1E]" />
-                    </div>
-                  )}
-                </div>
+                    }
+                  }}
+                />
+                {isFetchingAddress && (
+                  <div className="absolute right-3 top-9">
+                    <RefreshCw size={14} className="animate-spin text-[#DB2777]" />
+                  </div>
+                )}
+              </div>
+
+              <div className="md:col-span-3">
+                <label htmlFor="client-edit-street" className="admin-form-label">
+                  Rua / Logradouro
+                </label>
+                <input
+                  id="client-edit-street"
+                  type="text"
+                  placeholder="Rua das Acácias"
+                  className="admin-form-input"
+                  value={formData.address}
+                  onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                />
+              </div>
+
+              <div className="md:col-span-1">
+                <label htmlFor="client-edit-number" className="admin-form-label">
+                  Número
+                </label>
+                <input
+                  ref={editNumberInputRef}
+                  id="client-edit-number"
+                  type="text"
+                  placeholder="123"
+                  className="admin-form-input"
+                  value={formData.number}
+                  onChange={(e) => setFormData({ ...formData, number: e.target.value })}
+                />
+              </div>
+
+              <div className="md:col-span-2">
+                <label htmlFor="client-edit-neighborhood" className="admin-form-label">
+                  Bairro
+                </label>
+                <input
+                  id="client-edit-neighborhood"
+                  type="text"
+                  placeholder="Centro"
+                  className="admin-form-input"
+                  value={formData.neighborhood}
+                  onChange={(e) =>
+                    setFormData({ ...formData, neighborhood: e.target.value })
+                  }
+                />
+              </div>
+
+              <div className="md:col-span-3">
+                <label htmlFor="client-edit-city" className="admin-form-label">
+                  Cidade
+                </label>
+                <input
+                  id="client-edit-city"
+                  type="text"
+                  placeholder="São Paulo"
+                  className="admin-form-input"
+                  value={formData.city}
+                  onChange={(e) => setFormData({ ...formData, city: e.target.value })}
+                />
+              </div>
+
+              <div className="md:col-span-1">
+                <label htmlFor="client-edit-state" className="admin-form-label">
+                  UF
+                </label>
+                <select
+                  id="client-edit-state"
+                  className="admin-form-select"
+                  value={formData.state}
+                  onChange={(e) => setFormData({ ...formData, state: e.target.value })}
+                >
+                  <option value="">UF</option>
+                  {[
+                    "AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG",
+                    "PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO",
+                  ].map((uf) => (
+                    <option key={uf} value={uf}>
+                      {uf}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
+          </AdminFormSection>
 
-            {/* CRM Notes & Status */}
-            <div className="space-y-4 pt-2">
-              <h5 className="text-[10px] font-extrabold uppercase tracking-widest text-[#cca062] border-b border-[#E5E5EA] pb-1.5">
-                Configuração CRM
-              </h5>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="space-y-1">
-                  <label className="text-[9px] uppercase font-bold text-[#8E8E93] tracking-wider">Status CRM</label>
-                  <select
-                    className="w-full bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl px-4 py-2.5 text-xs font-bold text-[#1C1C1E]"
-                    value={formData.status}
-                    onChange={(e) => setFormData({ ...formData, status: e.target.value as any })}
-                  >
-                    <option value="Ativo">Ativo</option>
-                    <option value="Inativo">Inativo</option>
-                    <option value="Cadastro Incompleto">Cadastro Incompleto</option>
-                  </select>
-                </div>
-
-                <div className="space-y-1 md:col-span-2">
-                  <label className="text-[9px] uppercase font-bold text-[#8E8E93] tracking-wider">Observações Iniciais</label>
-                  <input
-                    type="text"
-                    placeholder="Preferências, feedbacks..."
-                    className="w-full bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl px-4 py-2.5 text-xs font-semibold outline-none focus:border-[#1C1C1E]"
-                    value={formData.notes}
-                    onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                  />
-                </div>
+          {/* 3. Contatos adicionais, Tags e Anotações */}
+          <AdminFormSection
+            title="Contatos, endereços adicionais e anotações"
+            icon={<Bookmark size={16} strokeWidth={1.75} />}
+            tint="sky"
+          >
+            <div className="space-y-4">
+              <div>
+                <label htmlFor="client-edit-notes" className="admin-form-label">
+                  Observações iniciais
+                </label>
+                <textarea
+                  id="client-edit-notes"
+                  rows={2}
+                  placeholder="Preferências, feedbacks..."
+                  className="admin-form-textarea"
+                  value={formData.notes}
+                  onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
+                />
               </div>
-            </div>
 
-            {/* Actions bottom */}
-            <div className="pt-6 border-t border-[#E5E5EA] flex flex-wrap items-center justify-end gap-3 bg-white">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsModalOpen(false);
-                  setSelectedCustomer(null);
-                }}
-                disabled={loading}
-                className="px-5 py-2.5 border border-[#E5E5EA] rounded-xl text-xs font-bold text-[#8E8E93] hover:text-[#1C1C1E] transition-colors cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                disabled={loading}
-                className="px-6 py-2.5 bg-[#0F2C59] hover:bg-[#091d3d] text-white rounded-xl text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40 flex items-center gap-2 cursor-pointer"
-              >
-                {loading ? "Salvando..." : activeCustomer ? "Atualizar Cliente" : "Cadastrar Cliente"}
-              </button>
+              <ContactsSection
+                contacts={formData.contacts}
+                onChange={(contacts) => setFormData({ ...formData, contacts })}
+              />
+
+              <AddressesSection
+                addresses={formData.addresses}
+                onChange={(addresses) => setFormData({ ...formData, addresses })}
+              />
+
+              <TagsSection
+                tags={formData.tags}
+                onChange={(tags) => setFormData({ ...formData, tags })}
+              />
+
+              <NotesSection
+                type="internal"
+                notes={formData.internalNotes}
+                onChange={(internalNotes) =>
+                  setFormData({ ...formData, internalNotes })
+                }
+              />
+
+              <NotesSection
+                type="commercial"
+                notes={formData.commercialNotes}
+                onChange={(commercialNotes) =>
+                  setFormData({ ...formData, commercialNotes })
+                }
+              />
             </div>
-          </form>
-        </div>
+          </AdminFormSection>
+
+          <AdminFormActions
+            onCancel={() => {
+              setIsModalOpen(false);
+              setSelectedCustomer(null);
+            }}
+            cancelLabel="Cancelar"
+            submitLabel={activeCustomer ? "Atualizar cliente" : "Cadastrar cliente"}
+            savingLabel="Salvando..."
+            isSaving={loading}
+          />
+        </form>
       </AdminFormPageShell>
     );
   }
@@ -1211,7 +1443,15 @@ Histórico de Compras:
         <div className="flex flex-wrap items-center gap-3">
           <CSVHandler
             moduleName="Clientes"
-            data={filteredCustomers}
+            data={filteredCustomers.map((c) => {
+              const info = customerStatusMap.get(c.id);
+              return {
+                ...c,
+                status: info?.status || "Inativo",
+                ordersCount: info?.confirmedOrdersCount ?? (c.ordersCount || 0),
+                totalSpent: info?.confirmedTotalSpent ?? (c.totalSpent || 0),
+              };
+            })}
             companyId={companyId}
             fields={[
               "name",
@@ -1230,13 +1470,20 @@ Histórico de Compras:
             onImport={(newData) => {
               if (!companyId) {
                 for (const item of newData) {
-                  addCustomer({
-                    ...item,
-                    companyId,
-                    totalSpent: parseFloat(item.totalSpent) || 0,
-                    ordersCount: parseInt(item.ordersCount) || 0,
-                    status: item.status || "Ativo",
-                  });
+                  const autoStatus = calculateCustomerStatus(
+                    { ...item, companyId },
+                    []
+                  ).status;
+                  addCustomer(
+                    {
+                      ...item,
+                      companyId,
+                      totalSpent: parseFloat(item.totalSpent) || 0,
+                      ordersCount: parseInt(item.ordersCount) || 0,
+                      status: autoStatus,
+                    },
+                    { bypassCpfCheck: true }
+                  );
                 }
               }
             }}
@@ -1244,17 +1491,24 @@ Histórico de Compras:
 
           <button
             onClick={() => {
-              const rows = filteredCustomers.map((c) => [
-                c.name,
-                c.contact || "---",
-                c.email || "---",
-                `${c.ordersCount || 0}`,
-                `R$ ${(c.totalSpent || 0).toFixed(2)}`,
-                c.status || "Ativo",
-              ]);
+              const rows = filteredCustomers.map((c) => {
+                const info = customerStatusMap.get(c.id);
+                const lastBuy = info?.lastConfirmedPurchaseDate
+                  ? info.lastConfirmedPurchaseDate.toLocaleDateString("pt-BR")
+                  : "Sem compra";
+                return [
+                  c.name,
+                  c.contact || "---",
+                  c.email || "---",
+                  `${info?.confirmedOrdersCount ?? (c.ordersCount || 0)}`,
+                  lastBuy,
+                  `R$ ${(info?.confirmedTotalSpent ?? (c.totalSpent || 0)).toFixed(2)}`,
+                  info?.status || "Inativo",
+                ];
+              });
               exportGenericReportPDF({
                 title: "Relatório CRM de Clientes",
-                columns: ["Nome", "Telefone", "E-mail", "Pedidos", "Total Gasto", "Status"],
+                columns: ["Nome", "Telefone", "E-mail", "Pedidos", "Última Compra", "Total Gasto", "Status"],
                 rows,
                 filters: `Busca: ${searchTerm || "Nenhuma"} | Filtro Rápido: ${quickFilter}`,
               });
@@ -1274,31 +1528,68 @@ Histórico de Compras:
       </div>
 
       {/* METRIC CARDS GRID */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div className="bg-white p-5 rounded-2xl border border-[#E5E5EA] shadow-xs flex flex-col justify-between">
-          <span className="text-[9px] font-bold text-[#8E8E93] uppercase tracking-widest block">Total Clientes</span>
-          <div className="flex items-baseline gap-2 mt-2">
-            <span className="text-2xl font-extrabold text-[#1C1C1E]">{clientKPIs.total}</span>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
+        <button
+          type="button"
+          onClick={() => setQuickFilter("Todos")}
+          className={`text-left bg-white p-4 rounded-2xl border shadow-xs flex flex-col justify-between transition-all cursor-pointer ${
+            quickFilter === "Todos" ? "border-slate-900 ring-1 ring-slate-900/10" : "border-[#E5E5EA] hover:border-slate-300"
+          }`}
+        >
+          <span className="text-[11px] font-medium text-slate-500 block">Total de clientes</span>
+          <div className="flex items-baseline justify-between gap-2 mt-2">
+            <span className="text-2xl font-bold text-slate-900 tabular-nums">{clientKPIs.total}</span>
+            <span className="text-[11px] text-slate-400">+{clientKPIs.newCustomers} em 30d</span>
           </div>
-        </div>
-        <div className="bg-white p-5 rounded-2xl border border-[#E5E5EA] shadow-xs flex flex-col justify-between">
-          <span className="text-[9px] font-bold text-[#8E8E93] uppercase tracking-widest block">Novos Clientes (30 dias)</span>
-          <div className="flex items-baseline gap-2 mt-2">
-            <span className="text-2xl font-extrabold text-emerald-600">+{clientKPIs.newCustomers}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setQuickFilter(quickFilter === "Ativos" ? "Todos" : "Ativos")}
+          className={`text-left bg-white p-4 rounded-2xl border shadow-xs flex flex-col justify-between transition-all cursor-pointer ${
+            quickFilter === "Ativos" ? "border-emerald-500 ring-1 ring-emerald-500/20" : "border-[#E5E5EA] hover:border-emerald-300"
+          }`}
+        >
+          <span className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" aria-hidden="true" />
+            Ativos
+          </span>
+          <div className="flex items-baseline justify-between gap-2 mt-2">
+            <span className="text-2xl font-bold text-slate-900 tabular-nums">{clientKPIs.active}</span>
+            <span className="text-[11px] text-emerald-700/80">Compra &lt; 6 meses</span>
           </div>
-        </div>
-        <div className="bg-white p-5 rounded-2xl border border-[#E5E5EA] shadow-xs flex flex-col justify-between">
-          <span className="text-[9px] font-bold text-[#8E8E93] uppercase tracking-widest block">Clientes Ativos</span>
-          <div className="flex items-baseline gap-2 mt-2">
-            <span className="text-2xl font-extrabold text-[#cca062]">{clientKPIs.active}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setQuickFilter(quickFilter === "Inativos" ? "Todos" : "Inativos")}
+          className={`text-left bg-white p-4 rounded-2xl border shadow-xs flex flex-col justify-between transition-all cursor-pointer ${
+            quickFilter === "Inativos" ? "border-slate-500 ring-1 ring-slate-500/20" : "border-[#E5E5EA] hover:border-slate-300"
+          }`}
+        >
+          <span className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-full bg-slate-400 shrink-0" aria-hidden="true" />
+            Inativos
+          </span>
+          <div className="flex items-baseline justify-between gap-2 mt-2">
+            <span className="text-2xl font-bold text-slate-900 tabular-nums">{clientKPIs.inactive}</span>
+            <span className="text-[11px] text-slate-500">6+ meses ou s/ compra</span>
           </div>
-        </div>
-        <div className="bg-white p-5 rounded-2xl border border-[#E5E5EA] shadow-xs flex flex-col justify-between">
-          <span className="text-[9px] font-bold text-[#8E8E93] uppercase tracking-widest block">Clientes Recorrentes</span>
-          <div className="flex items-baseline gap-2 mt-2">
-            <span className="text-2xl font-extrabold text-[#1C1C1E]">{clientKPIs.recurrent}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setQuickFilter(quickFilter === "Incompletos" ? "Todos" : "Incompletos")}
+          className={`text-left bg-white p-4 rounded-2xl border shadow-xs flex flex-col justify-between transition-all cursor-pointer ${
+            quickFilter === "Incompletos" ? "border-amber-500 ring-1 ring-amber-500/20" : "border-[#E5E5EA] hover:border-amber-300"
+          }`}
+        >
+          <span className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" aria-hidden="true" />
+            Cadastros incompletos
+          </span>
+          <div className="flex items-baseline justify-between gap-2 mt-2">
+            <span className="text-2xl font-bold text-slate-900 tabular-nums">{clientKPIs.incomplete}</span>
+            <span className="text-[11px] text-amber-700/90">Dados pendentes</span>
           </div>
-        </div>
+        </button>
       </div>
 
       {/* BIRTHDAYS CORNER */}
@@ -1357,23 +1648,6 @@ Histórico de Compras:
           </div>
 
           <div className="flex items-center gap-3 w-full lg:w-auto shrink-0">
-            {/* Atelier Filter selection */}
-            <div className="flex items-center gap-2 border border-[#E5E5EA] rounded-xl px-3 py-2 bg-white">
-              <span className="text-[10px] font-bold text-[#8E8E93] uppercase">ATELIÊ:</span>
-              <select
-                className="text-xs font-bold bg-transparent outline-none text-[#1C1C1E] uppercase cursor-pointer"
-                value={filterAtelier}
-                onChange={(e) => setFilterAtelier(e.target.value)}
-              >
-                <option value="all">Todos (Consolidado)</option>
-                <option value="madrinha">Pallyra</option>
-                
-                
-                
-                <option value="madrinha">Madrinha</option>
-              </select>
-            </div>
-
             {/* Sort selection */}
             <div className="flex items-center gap-2 border border-[#E5E5EA] rounded-xl px-3 py-2 bg-white">
               <span className="text-[10px] font-bold text-[#8E8E93] uppercase">ORDENAR POR:</span>
@@ -1396,13 +1670,15 @@ Histórico de Compras:
         {/* Quick Filters */}
         <div className="flex flex-wrap items-center gap-2 pt-2">
           {[
-            { id: "Todos", label: "Todos" },
+            { id: "Todos", label: "Todos", count: clientKPIs.total, dotClass: "" },
+            { id: "Ativos", label: "Ativos", count: clientKPIs.active, dotClass: "bg-emerald-500" },
+            { id: "Inativos", label: "Inativos", count: clientKPIs.inactive, dotClass: "bg-slate-400" },
+            { id: "Incompletos", label: "Cadastros incompletos", count: clientKPIs.incomplete, dotClass: "bg-amber-400" },
             { id: "PF", label: "Pessoa Física" },
             { id: "PJ", label: "Pessoa Jurídica" },
             { id: "Recorrentes", label: "Recorrentes" },
             { id: "Novos", label: "Novos" },
             { id: "VIP", label: "VIP" },
-            { id: "Inativos", label: "Inativos" },
             { id: "MaiorLTV", label: "Maior LTV" },
             { id: "MaiorFreq", label: "Maior Freq." },
             { id: "Aniversariantes", label: "Aniversariantes" },
@@ -1414,21 +1690,29 @@ Histórico de Compras:
             <button
               key={f.id}
               onClick={() => setQuickFilter(f.id as any)}
-              className={`px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all border ${
-                quickFilter === f.id 
-                  ? "bg-[#1C1C1E] text-white border-[#1C1C1E]" 
-                  : "bg-white text-[#8E8E93] border-[#E5E5EA] hover:border-[#1C1C1E] hover:text-[#1C1C1E]"
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-all border cursor-pointer ${
+                quickFilter === f.id
+                  ? "bg-slate-900 text-white border-slate-900"
+                  : "bg-white text-slate-600 border-[#E5E5EA] hover:border-slate-400 hover:text-slate-900"
               }`}
             >
-              {f.label}
+              {f.dotClass && (
+                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${f.dotClass}`} aria-hidden="true" />
+              )}
+              <span>{f.label}</span>
+              {typeof f.count === "number" && (
+                <span className={`text-[10px] tabular-nums ${quickFilter === f.id ? "text-slate-300" : "text-slate-400"}`}>
+                  ({f.count})
+                </span>
+              )}
             </button>
           ))}
           {quickFilter !== "Todos" && (
             <button
               onClick={() => setQuickFilter("Todos")}
-              className="px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider text-rose-500 hover:text-rose-700 hover:bg-rose-50 transition-all ml-auto flex items-center gap-1"
+              className="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 transition-all ml-auto flex items-center gap-1 cursor-pointer"
             >
-              <X size={12} /> Limpar Filtro
+              <X size={12} /> Limpar filtro
             </button>
           )}
         </div>
@@ -1449,6 +1733,11 @@ Histórico de Compras:
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {paginatedCustomers.map((c) => {
             const metrics = customerMetricsMap.get(c.id);
+            const statusInfo = customerStatusMap.get(c.id);
+            const statusMeta = getStatusIndicatorMeta(statusInfo?.status || "Inativo");
+            const confirmedOrdersCount = statusInfo?.confirmedOrdersCount ?? (c.ordersCount || 0);
+            const confirmedSpent = statusInfo?.confirmedTotalSpent ?? (c.totalSpent || 0);
+            const lastPurchaseDate = statusInfo?.lastConfirmedPurchaseDate || null;
 
             return (
               <div
@@ -1460,42 +1749,35 @@ Histórico de Compras:
                 className="bg-white p-5 rounded-2xl border border-[#E5E5EA] shadow-xs hover:border-[#1C1C1E] transition-all cursor-pointer group flex flex-col relative"
               >
                 {/* Header row: Avatar + Name + Actions */}
-                <div className="flex items-start justify-between mb-4">
-                  <div className="flex items-center gap-3">
-                    <div className="relative">
+                <div className="flex items-start justify-between mb-3.5 gap-2">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="relative shrink-0">
                       {renderAvatar(c.name, c.avatarUrl, "md")}
                       {metrics?.activeOrders ? (
                         <div className="absolute -top-1 -right-1 w-3.5 h-3.5 bg-emerald-500 rounded-full shadow-[0_0_8px_#10b981] animate-pulse border-2 border-white" />
                       ) : null}
                     </div>
-                    <div className="flex flex-col items-start">
-                      <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex flex-col items-start min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="text-[10px] font-bold text-[#cca062] uppercase tracking-wider">
                           #{c.code || "----"}
                         </span>
-                        {metrics?.purchasedAteliers && metrics.purchasedAteliers.length > 0 ? (
-                          metrics.purchasedAteliers.map((atId: CompanyId) => (
-                            <AtelierBadge key={atId} companyId={atId} size="xs" />
-                          ))
-                        ) : c.companyId ? (
-                          <AtelierBadge companyId={c.companyId} size="xs" />
-                        ) : (
-                          <span className="text-[9px] font-semibold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
-                            Cliente Central
-                          </span>
-                        )}
+                        <span className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${statusMeta.textClass}`}>
+                          <span className={`w-2 h-2 rounded-full shrink-0 ${statusMeta.dotClass}`} aria-hidden="true" />
+                          <span>{statusMeta.label}</span>
+                        </span>
                       </div>
-                      <h3 className="text-sm font-bold text-[#1C1C1E] uppercase group-hover:text-[#cca062] transition-colors line-clamp-1 mt-0.5">
+                      <h3 className="text-sm font-bold text-[#1C1C1E] group-hover:text-[#cca062] transition-colors line-clamp-1 mt-0.5">
                         {c.name}
                       </h3>
-                      {metrics?.isRecurrent && (
-                        <span className="text-[8px] font-black text-white bg-[#cca062] px-1.5 py-[1px] rounded uppercase tracking-widest mt-1">
-                          Recorrente
-                        </span>
-                      )}
                       <div className="flex flex-wrap gap-1 mt-1">
-                        {c.tags?.filter(t => t.active).map(t => (
-                          <span key={t.id} style={{ backgroundColor: t.color }} className="text-[8px] font-black text-white px-1.5 py-[1px] rounded uppercase tracking-widest">
+                        {metrics?.isRecurrent && (
+                          <span className="text-[9px] font-semibold text-[#9a7338] bg-[#cca062]/15 px-1.5 py-[1px] rounded">
+                            Recorrente
+                          </span>
+                        )}
+                        {asArray<CustomerTag>(c.tags).filter((t) => t && t.active).map((t, idx) => (
+                          <span key={t.id || idx} style={{ backgroundColor: t.color || "#64748B" }} className="text-[8px] font-bold text-white px-1.5 py-[1px] rounded uppercase tracking-wider">
                             {t.name}
                           </span>
                         ))}
@@ -1504,9 +1786,9 @@ Histórico de Compras:
                   </div>
 
                   {/* Actions Dropdown Trigger (preventing drawer open) */}
-                  <div className="relative" onClick={(e) => e.stopPropagation()}>
+                  <div className="relative shrink-0" onClick={(e) => e.stopPropagation()}>
                     <button
-                      className="p-1.5 rounded-lg text-[#8E8E93] hover:text-[#1C1C1E] hover:bg-[#F5F5F7] transition-all"
+                      className="p-1.5 rounded-lg text-[#8E8E93] hover:text-[#1C1C1E] hover:bg-[#F5F5F7] transition-all cursor-pointer"
                       onClick={(e) => {
                         e.stopPropagation();
                         setOpenDropdownId(openDropdownId === c.id ? null : c.id);
@@ -1519,7 +1801,7 @@ Histórico de Compras:
                         {onNewOrder && (
                           <button
                             onClick={(e) => { e.stopPropagation(); onNewOrder(c.id); setOpenDropdownId(null); }}
-                            className="w-full text-left px-4 py-2 text-xs font-bold text-[#1C1C1E] hover:bg-[#F5F5F7] flex items-center gap-2"
+                            className="w-full text-left px-4 py-2 text-xs font-bold text-[#1C1C1E] hover:bg-[#F5F5F7] flex items-center gap-2 cursor-pointer"
                           >
                             <Plus size={14} /> Novo Pedido
                           </button>
@@ -1530,7 +1812,7 @@ Histórico de Compras:
                             handleOpenEdit(c);
                             setOpenDropdownId(null);
                           }}
-                          className="w-full text-left px-4 py-2 text-xs font-bold text-[#1C1C1E] hover:bg-[#F5F5F7] flex items-center gap-2"
+                          className="w-full text-left px-4 py-2 text-xs font-bold text-[#1C1C1E] hover:bg-[#F5F5F7] flex items-center gap-2 cursor-pointer"
                         >
                           <Edit2 size={14} /> Editar Cliente
                         </button>
@@ -1543,7 +1825,7 @@ Histórico de Compras:
                             }
                             setOpenDropdownId(null);
                           }}
-                          className="w-full text-left px-4 py-2 text-xs font-bold text-[#1C1C1E] hover:bg-[#F5F5F7] flex items-center gap-2"
+                          className="w-full text-left px-4 py-2 text-xs font-bold text-[#1C1C1E] hover:bg-[#F5F5F7] flex items-center gap-2 cursor-pointer"
                         >
                           <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51a12.8 12.8 0 0 0-.57-.01c-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413Z"/></svg> Abrir WhatsApp
                         </button>
@@ -1555,10 +1837,37 @@ Histórico de Compras:
                             setDrawerTab("orders");
                             setOpenDropdownId(null);
                           }}
-                          className="w-full text-left px-4 py-2 text-xs font-bold text-[#1C1C1E] hover:bg-[#F5F5F7] flex items-center gap-2"
+                          className="w-full text-left px-4 py-2 text-xs font-bold text-[#1C1C1E] hover:bg-[#F5F5F7] flex items-center gap-2 cursor-pointer"
                         >
                           <History size={14} /> Ver Histórico
                         </button>
+                        {statusInfo?.status === "Cadastro incompleto" && (
+                          <>
+                            <div className="h-px bg-[#F2F2F7] my-1" />
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setOpenDropdownId(null);
+                                void handleCopyCompletionLink(c);
+                              }}
+                              disabled={Boolean(generatingLinkAction)}
+                              className="w-full text-left px-4 py-2 text-xs font-bold text-amber-800 hover:bg-amber-50 flex items-center gap-2 cursor-pointer disabled:opacity-60"
+                            >
+                              <Link2 size={14} /> Copiar link de cadastro
+                            </button>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setOpenDropdownId(null);
+                                void handleSendCompletionLinkWhatsapp(c);
+                              }}
+                              disabled={Boolean(generatingLinkAction)}
+                              className="w-full text-left px-4 py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-50 flex items-center gap-2 cursor-pointer disabled:opacity-60"
+                            >
+                              <Send size={14} /> Enviar pelo WhatsApp
+                            </button>
+                          </>
+                        )}
                         <div className="h-px bg-[#F2F2F7] my-1" />
                         <button
                           onClick={(e) => {
@@ -1566,7 +1875,7 @@ Histórico de Compras:
                             setCustomerToDelete(c.id);
                             setOpenDropdownId(null);
                           }}
-                          className="w-full text-left px-4 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50 flex items-center gap-2"
+                          className="w-full text-left px-4 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50 flex items-center gap-2 cursor-pointer"
                         >
                           <Archive size={14} /> Arquivar Cliente
                         </button>
@@ -1575,32 +1884,80 @@ Histórico de Compras:
                   </div>
                 </div>
 
+                {/* Incomplete registration missing fields indicator & completion link actions */}
+                {statusInfo?.status === "Cadastro incompleto" && statusInfo.missingFields.length > 0 && (
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="mb-3 px-3 py-2.5 rounded-xl bg-amber-50/75 border border-amber-200/70 text-[11px] text-amber-900 leading-snug space-y-2"
+                    title={`Campos pendentes: ${statusInfo.missingFields.map((f) => f.label).join(", ")}`}
+                  >
+                    <div>
+                      <span className="font-semibold text-amber-800">Pendente: </span>
+                      <span className="text-amber-900/90">{statusInfo.missingSummary}</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-amber-200/60">
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyCompletionLink(c)}
+                        disabled={generatingLinkAction !== null}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white hover:bg-amber-100/70 border border-amber-200 text-[11px] font-semibold text-amber-900 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                      >
+                        {generatingLinkAction?.customerId === c.id && generatingLinkAction.mode === "copy" ? (
+                          <Loader2 size={12} className="animate-spin" />
+                        ) : copiedCompletionLinkId === c.id ? (
+                          <Check size={12} className="text-emerald-600" />
+                        ) : (
+                          <Link2 size={12} />
+                        )}
+                        <span>
+                          {copiedCompletionLinkId === c.id ? "Link copiado!" : "Copiar link de cadastro"}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleSendCompletionLinkWhatsapp(c)}
+                        disabled={generatingLinkAction !== null}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                      >
+                        {generatingLinkAction?.customerId === c.id && generatingLinkAction.mode === "whatsapp" ? (
+                          <Loader2 size={12} className="animate-spin" />
+                        ) : (
+                          <Send size={12} />
+                        )}
+                        <span>Enviar pelo WhatsApp</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {/* Details grid */}
                 <div className="grid grid-cols-2 gap-y-3 gap-x-2 mt-auto text-xs border-t border-[#F2F2F7] pt-3">
                   <div>
-                    <span className="text-[9px] font-bold text-[#8E8E93] uppercase tracking-wider block mb-0.5">Telefone</span>
-                    <span className="font-semibold text-[#1C1C1E]">{formatPhone(c.contact) || "N/A"}</span>
+                    <span className="text-[10px] font-medium text-slate-400 block mb-0.5">WhatsApp</span>
+                    <span className="font-semibold text-[#1C1C1E]">{formatPhone(c.contact || c.phone || "") || "Não informado"}</span>
                   </div>
                   <div>
-                    <span className="text-[9px] font-bold text-[#8E8E93] uppercase tracking-wider block mb-0.5">Cidade / UF</span>
-                    <span className="font-medium text-[#1C1C1E] capitalize truncate block" title={`${c.city || ""} / ${c.state || ""}`}>
-                      {c.city ? `${c.city} / ${c.state || ""}` : "Não informada"}
+                    <span className="text-[10px] font-medium text-slate-400 block mb-0.5">Cidade / UF</span>
+                    <span className="font-medium text-[#1C1C1E] truncate block" title={`${c.city || ""} / ${c.state || ""}`}>
+                      {c.city ? `${c.city}${c.state ? ` / ${c.state}` : ""}` : "Não informada"}
                     </span>
                   </div>
                   <div>
-                    <span className="text-[9px] font-bold text-[#8E8E93] uppercase tracking-wider block mb-0.5">Total de Pedidos</span>
-                    <span className="font-bold text-[#1C1C1E] bg-[#F5F5F7] px-2 py-0.5 rounded-md border border-[#E5E5EA]">{c.ordersCount || 0}</span>
+                    <span className="text-[10px] font-medium text-slate-400 block mb-0.5">Compras confirmadas</span>
+                    <span className="font-semibold text-[#1C1C1E] bg-[#F5F5F7] px-2 py-0.5 rounded-md border border-[#E5E5EA] tabular-nums">
+                      {confirmedOrdersCount}
+                    </span>
                   </div>
                   <div>
-                    <span className="text-[9px] font-bold text-[#8E8E93] uppercase tracking-wider block mb-0.5">Última Compra</span>
-                    <span className="font-medium text-[#1C1C1E]">
-                      {metrics?.lastPurchaseDate ? metrics.lastPurchaseDate.toLocaleDateString("pt-BR") : "Nenhum pedido"}
+                    <span className="text-[10px] font-medium text-slate-400 block mb-0.5">Última compra</span>
+                    <span className="font-medium text-[#1C1C1E] tabular-nums">
+                      {lastPurchaseDate ? lastPurchaseDate.toLocaleDateString("pt-BR") : "Sem compra"}
                     </span>
                   </div>
                   <div className="col-span-2 pt-2 mt-1 border-t border-[#F2F2F7] flex items-center justify-between">
-                    <span className="text-[9px] font-bold text-[#8E8E93] uppercase tracking-wider block">Valor Investido</span>
-                    <span className="font-extrabold text-emerald-600">
-                      R$ {(c.totalSpent || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                    <span className="text-[10px] font-medium text-slate-400 block">Valor investido</span>
+                    <span className="font-bold text-emerald-700 tabular-nums">
+                      R$ {confirmedSpent.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
                     </span>
                   </div>
                 </div>
@@ -1652,34 +2009,23 @@ Histórico de Compras:
                 <div className="flex items-center gap-4">
                   {renderAvatar(activeCustomer.name, activeCustomer.avatarUrl, "md")}
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <h4 className="text-base font-extrabold text-[#1C1C1E] tracking-tight truncate max-w-[280px]">
                         {activeCustomer.name}
                       </h4>
-                      <span className={`px-2 py-0.5 rounded-full text-[8px] font-bold uppercase tracking-widest border ${
-                        (activeCustomer.status || "Ativo") === "Ativo"
-                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                          : "bg-slate-50 text-slate-400 border-slate-200"
-                      }`}>
-                        {activeCustomer.status || "Ativo"}
-                      </span>
+                      {(() => {
+                        const activeMeta = getStatusIndicatorMeta(activeCustomerStatus?.status || "Inativo");
+                        return (
+                          <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-[11px] font-semibold border ${activeMeta.subtleBgClass} ${activeMeta.textClass}`}>
+                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${activeMeta.dotClass}`} aria-hidden="true" />
+                            <span>{activeMeta.label}</span>
+                          </span>
+                        );
+                      })()}
                     </div>
                     <p className="text-[10px] text-[#cca062] font-bold uppercase tracking-widest mt-1">
                       Código do Cliente: #{activeCustomer.code || "---"}
                     </p>
-                    <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                      {customerMetricsMap.get(activeCustomer.id)?.purchasedAteliers && (customerMetricsMap.get(activeCustomer.id)?.purchasedAteliers?.length || 0) > 0 ? (
-                        customerMetricsMap.get(activeCustomer.id)!.purchasedAteliers.map((atId: CompanyId) => (
-                          <AtelierBadge key={atId} companyId={atId} size="xs" />
-                        ))
-                      ) : activeCustomer.companyId ? (
-                        <AtelierBadge companyId={activeCustomer.companyId} size="xs" />
-                      ) : (
-                        <span className="text-[9px] font-semibold text-slate-500 bg-slate-200/70 px-2 py-0.5 rounded-md">
-                          Base Central Compartilhada
-                        </span>
-                      )}
-                    </div>
                   </div>
                 </div>
 
@@ -1695,31 +2041,33 @@ Histórico de Compras:
               </div>
 
               {/* CRM KPIs Strip */}
-              <div className="grid grid-cols-3 border-b border-[#E5E5EA] bg-[#FAF9F6]/50 shrink-0 text-center">
-                <div className="p-4 border-r border-[#E5E5EA]">
-                  <span className="text-[8px] font-bold text-[#8E8E93] uppercase tracking-wider block">Total Investido</span>
-                  <span className="text-base font-extrabold text-emerald-600 mt-1 block">
-                    R$ {(activeCustomer.totalSpent || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
-                  </span>
-                </div>
-                <div className="p-4 border-r border-[#E5E5EA]">
-                  <span className="text-[8px] font-bold text-[#8E8E93] uppercase tracking-wider block">Pedidos Realizados</span>
-                  <span className="text-base font-extrabold text-[#1C1C1E] mt-1 block">
-                    {activeCustomer.ordersCount || 0} un.
-                  </span>
-                </div>
-                <div className="p-4">
-                  <span className="text-[8px] font-bold text-[#8E8E93] uppercase tracking-wider block">Ticket Médio</span>
-                  <span className="text-base font-extrabold text-[#cca062] mt-1 block">
-                    R$ {
-                      (activeCustomer.ordersCount > 0
-                        ? activeCustomer.totalSpent / activeCustomer.ordersCount
-                        : 0
-                      ).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-                    }
-                  </span>
-                </div>
-              </div>
+              {(() => {
+                const confirmedSpent = activeCustomerStatus?.confirmedTotalSpent ?? (activeCustomer.totalSpent || 0);
+                const confirmedCount = activeCustomerStatus?.confirmedOrdersCount ?? (activeCustomer.ordersCount || 0);
+                const avgTicket = confirmedCount > 0 ? confirmedSpent / confirmedCount : 0;
+                return (
+                  <div className="grid grid-cols-3 border-b border-[#E5E5EA] bg-[#FAF9F6]/50 shrink-0 text-center">
+                    <div className="p-4 border-r border-[#E5E5EA]">
+                      <span className="text-[10px] font-medium text-slate-500 block">Total investido</span>
+                      <span className="text-base font-bold text-emerald-700 mt-1 block tabular-nums">
+                        R$ {confirmedSpent.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                      </span>
+                    </div>
+                    <div className="p-4 border-r border-[#E5E5EA]">
+                      <span className="text-[10px] font-medium text-slate-500 block">Compras confirmadas</span>
+                      <span className="text-base font-bold text-[#1C1C1E] mt-1 block tabular-nums">
+                        {confirmedCount} un.
+                      </span>
+                    </div>
+                    <div className="p-4">
+                      <span className="text-[10px] font-medium text-slate-500 block">Ticket médio</span>
+                      <span className="text-base font-bold text-[#cca062] mt-1 block tabular-nums">
+                        R$ {avgTicket.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Navigation Tabs inside Drawer */}
               <HorizontalScroll className="border-b border-[#E5E5EA] bg-white text-xs shrink-0 w-full">
@@ -1734,7 +2082,7 @@ Histórico de Compras:
                   <button
                     key={tab.id}
                     onClick={() => setDrawerTab(tab.id as any)}
-                    className={`flex-1 min-w-[90px] py-3.5 border-b-2 text-center font-bold uppercase text-[9px] tracking-wider transition-all whitespace-nowrap ${
+                    className={`flex-1 min-w-[90px] py-3.5 border-b-2 text-center font-bold uppercase text-[9px] tracking-wider transition-all whitespace-nowrap cursor-pointer ${
                       drawerTab === tab.id
                         ? "border-[#cca062] text-[#cca062] bg-[#FAF9F6]/30"
                         : "border-transparent text-[#8E8E93] hover:text-[#1C1C1E]"
@@ -1749,6 +2097,72 @@ Histórico de Compras:
               <div className="flex-1 overflow-y-auto p-6 bg-[#FAF9F6]/30">
                 {drawerTab === "details" && (
                   <div className="space-y-6">
+                    {/* Incomplete registration banner */}
+                    {activeCustomerStatus?.status === "Cadastro incompleto" && activeCustomerStatus.missingFields.length > 0 && (
+                      <div className="bg-amber-50/80 p-4 rounded-2xl border border-amber-200/80 space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-amber-900 flex items-center gap-2">
+                            <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" aria-hidden="true" />
+                            Cadastro incompleto — dados obrigatórios pendentes
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEdit(activeCustomer)}
+                            className="text-xs font-semibold text-amber-900 underline hover:text-amber-700 cursor-pointer shrink-0"
+                          >
+                            Editar no Admin
+                          </button>
+                        </div>
+                        <ul className="flex flex-wrap gap-1.5">
+                          {activeCustomerStatus.missingFields.map((field) => (
+                            <li
+                              key={field.key}
+                              className="text-[11px] font-medium text-amber-900 bg-white/80 border border-amber-200/80 px-2.5 py-1 rounded-lg"
+                            >
+                              {field.label}
+                            </li>
+                          ))}
+                        </ul>
+                        <div className="pt-2.5 border-t border-amber-200/70 flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyCompletionLink(activeCustomer)}
+                            disabled={generatingLinkAction !== null}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-amber-100/70 border border-amber-200 text-xs font-semibold text-amber-900 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                          >
+                            {generatingLinkAction?.customerId === activeCustomer.id && generatingLinkAction.mode === "copy" ? (
+                              <Loader2 size={13} className="animate-spin" />
+                            ) : copiedCompletionLinkId === activeCustomer.id ? (
+                              <Check size={13} className="text-emerald-600" />
+                            ) : (
+                              <Link2 size={13} />
+                            )}
+                            <span>
+                              {copiedCompletionLinkId === activeCustomer.id
+                                ? "Link copiado!"
+                                : "Copiar link de cadastro"}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleSendCompletionLinkWhatsapp(activeCustomer)}
+                            disabled={generatingLinkAction !== null}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                          >
+                            {generatingLinkAction?.customerId === activeCustomer.id && generatingLinkAction.mode === "whatsapp" ? (
+                              <Loader2 size={13} className="animate-spin" />
+                            ) : (
+                              <Send size={13} />
+                            )}
+                            <span>Enviar pelo WhatsApp</span>
+                          </button>
+                          <span className="text-[11px] text-amber-800/80 w-full">
+                            Link exclusivo válido por 7 dias. Gerar um novo link invalida automaticamente o anterior.
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
                     {/* Dados Principais */}
                     <div className="bg-white p-5 rounded-2xl border border-[#E5E5EA] shadow-3xs">
                       <div className="flex justify-between items-start mb-4">
@@ -1762,20 +2176,28 @@ Histórico de Compras:
                           <span className="text-sm font-semibold text-[#1C1C1E]">{activeCustomer.name}</span>
                         </div>
                         <div>
-                          <span className="text-[10px] font-bold text-[#8E8E93] uppercase tracking-widest block mb-1">Contato/Telefone</span>
-                          <span className="text-sm font-semibold text-[#1C1C1E]">{activeCustomer.contact || activeCustomer.phone || "-"}</span>
+                          <span className="text-[10px] font-bold text-[#8E8E93] uppercase tracking-widest block mb-1">WhatsApp / Telefone</span>
+                          <span className="text-sm font-semibold text-[#1C1C1E]">{formatPhone(activeCustomer.contact || activeCustomer.phone || "") || "-"}</span>
                         </div>
                         <div className="col-span-2 md:col-span-1">
-                          <span className="text-[10px] font-bold text-[#8E8E93] uppercase tracking-widest block mb-1">Email</span>
+                          <span className="text-[10px] font-bold text-[#8E8E93] uppercase tracking-widest block mb-1">E-mail</span>
                           <span className="text-sm font-semibold text-[#1C1C1E] break-all">{activeCustomer.email || "-"}</span>
                         </div>
                         <div>
                           <span className="text-[10px] font-bold text-[#8E8E93] uppercase tracking-widest block mb-1">CPF/CNPJ</span>
-                          <span className="text-sm font-semibold text-[#1C1C1E]">{activeCustomer.cpfCnpj || "-"}</span>
+                          <span className="text-sm font-semibold text-[#1C1C1E]">{activeCustomer.cpfCnpj || (activeCustomer as any).cpf || "-"}</span>
                         </div>
                         <div>
                           <span className="text-[10px] font-bold text-[#8E8E93] uppercase tracking-widest block mb-1">Aniversário</span>
                           <span className="text-sm font-semibold text-[#1C1C1E]">{activeCustomer.birthDate || "-"}</span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] font-bold text-[#8E8E93] uppercase tracking-widest block mb-1">Última compra confirmada</span>
+                          <span className="text-sm font-semibold text-[#1C1C1E] tabular-nums">
+                            {activeCustomerStatus?.lastConfirmedPurchaseDate
+                              ? activeCustomerStatus.lastConfirmedPurchaseDate.toLocaleDateString("pt-BR")
+                              : "Sem compra confirmada"}
+                          </span>
                         </div>
                       </div>
                     </div>
@@ -1928,7 +2350,14 @@ Histórico de Compras:
                             <div className="p-3 bg-[#F5F5F7] rounded-lg">
                               <span className="block text-[#8E8E93] mb-1">Primeira Compra:</span>
                               <span className="font-bold text-[#1C1C1E]">
-                                {customerOrders.length > 0 ? new Date(Math.min(...customerOrders.map(o => new Date(o.createdAt).getTime()))).toLocaleDateString("pt-BR") : "N/A"}
+                                {(() => {
+                                  const validMs = customerOrders
+                                    .map((o) => asDateMs(o?.createdAt, 0))
+                                    .filter((ms) => ms > 0);
+                                  return validMs.length > 0
+                                    ? new Date(Math.min(...validMs)).toLocaleDateString("pt-BR")
+                                    : "N/A";
+                                })()}
                               </span>
                             </div>
                             <div className="p-3 bg-[#F5F5F7] rounded-lg">
@@ -1970,9 +2399,6 @@ Histórico de Compras:
                             <div className="flex items-center justify-between">
                               <div className="flex items-center gap-2">
                                 <span className="text-xs font-bold text-[#cca062]">#{order.code || "---"}</span>
-                                <span className="text-[9px] font-semibold text-[#8E8E93] bg-[#F2F2F7] px-2 py-0.5 rounded">
-                                  {getAtelierDisplayName(order.companyId || 'pallyra')}
-                                </span>
                               </div>
                               <span className={`px-2.5 py-0.5 rounded-full text-[8px] font-extrabold uppercase tracking-wider border ${
                                 order.status === "paid" || order.status === "fully_paid"

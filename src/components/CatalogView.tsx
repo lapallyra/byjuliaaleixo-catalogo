@@ -35,7 +35,7 @@ import {
   Megaphone,
   Clock
 } from 'lucide-react';
-import { CompanyId, AppConfig, Product, CartItem, SiteSettings, Campaign } from '../types';
+import { CompanyId, AppConfig, Product, CartItem, SiteSettings, Campaign, ProductTaxonomy } from '../types';
 import { CartSidebar } from './CartSidebar';
 import { GiftListSidebar } from './GiftListSidebar';
 import { SuggestionBox } from './SuggestionBox';
@@ -47,8 +47,17 @@ import { ProductCard } from './ui/ProductCard';
 import { CatalogHeader } from './Catalog/CatalogHeader';
 import { FloatingMenu } from './Catalog/FloatingMenu';
 import { CatalogInfoBar } from './Catalog/CatalogInfoBar';
+import { CatalogHierarchyNav } from './Catalog/CatalogHierarchyNav';
 import { FeaturedProductsCarousel } from './Catalog/FeaturedProductsCarousel';
 import { subscribeToProducts, addProduct, getSiteSettings, getGlobalSettings, getGiftList, subscribeToCampaigns } from '../services/firebaseService';
+import { subscribeToProductTaxonomy } from '../services/productTaxonomyService';
+import {
+  buildPublicStoreTaxonomyTree,
+  EMPTY_PRODUCT_TAXONOMY,
+  matchesProductHierarchyFilter,
+  matchesProductTaxonomySearch,
+  normalizeTaxonomyName,
+} from '../utils/productTaxonomy';
 import { functions } from '../lib/firebase';
 import { httpsCallable } from 'firebase/functions';
 import { PRODUCTS, INITIAL_CONFIG } from '../constants';
@@ -60,6 +69,7 @@ import { formatCurrency } from '../lib/currencyUtils';
 import { ImageWithFallback } from './ImageWithFallback';
 import { buildWhatsappUrl } from '../lib/whatsapp';
 import { matchesAtelierScope } from '../services/atelierScopePolicy';
+import { OFFICIAL_COMPANY_ID, OFFICIAL_COMPANY_NAME } from '../config/company';
 
 interface CatalogViewProps {
   companyId: CompanyId;
@@ -137,7 +147,10 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
 
   const [siteSettings, setSiteSettings] = useState<SiteSettings | null>(null);
   const [globalSettings, setGlobalSettings] = useState<any>(null);
-  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+  const [taxonomy, setTaxonomy] = useState<ProductTaxonomy>(EMPTY_PRODUCT_TAXONOMY);
+  const [selectedCategoryKey, setSelectedCategoryKey] = useState<string | null>(null);
+  const [selectedSubcategoryId, setSelectedSubcategoryId] = useState<string | null>(null);
+  const [selectedProductTypeId, setSelectedProductTypeId] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<'latest' | 'price_asc' | 'price_desc' | 'alphabetical' | 'bestselling'>('latest');
   const [view, setView] = useState<'catalog' | 'collections'>('catalog');
   const [searchQuery, setSearchQuery] = useState('');
@@ -145,14 +158,47 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   const [suggestions, setSuggestions] = useState<{ label: string, type: 'product' | 'category' }[]>([]);
   const [isFiltering, setIsFiltering] = useState(false);
 
+  useEffect(() => {
+    const unsubTaxonomy = subscribeToProductTaxonomy(setTaxonomy);
+    return () => unsubTaxonomy();
+  }, []);
+
   const isLoja = !companyId || companyId === 'madrinha' || (companyId as string) === 'all';
 
   const companyProducts = useMemo(() => {
-    if (isLoja) {
-      return allProducts.filter(p => !p.isKit);
-    }
-    return allProducts.filter(p => matchesAtelierScope(p, companyId, 'produtos') && !p.isKit);
+    const base = isLoja
+      ? allProducts.filter(p => !p.isKit && p.isVisible !== false)
+      : allProducts.filter(p => matchesAtelierScope(p, companyId, 'produtos') && !p.isKit && p.isVisible !== false);
+    return base;
   }, [allProducts, companyId, isLoja]);
+
+  const storeTaxonomyTree = useMemo(
+    () => buildPublicStoreTaxonomyTree(companyProducts, taxonomy),
+    [companyProducts, taxonomy]
+  );
+
+  // Auto-reset selections if a selected node is deactivated or no longer has available products
+  useEffect(() => {
+    if (!selectedCategoryKey) return;
+    const catNode = storeTaxonomyTree.find((c) => c.key === selectedCategoryKey);
+    if (!catNode) {
+      setSelectedCategoryKey(null);
+      setSelectedSubcategoryId(null);
+      setSelectedProductTypeId(null);
+      return;
+    }
+    if (selectedSubcategoryId) {
+      const subNode = catNode.subcategories.find((s) => s.id === selectedSubcategoryId);
+      if (!subNode) {
+        setSelectedSubcategoryId(null);
+        setSelectedProductTypeId(null);
+        return;
+      }
+      if (selectedProductTypeId && !subNode.types.some((t) => t.id === selectedProductTypeId)) {
+        setSelectedProductTypeId(null);
+      }
+    }
+  }, [storeTaxonomyTree, selectedCategoryKey, selectedSubcategoryId, selectedProductTypeId]);
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
@@ -160,26 +206,67 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     if (searchParam) {
       setSearchQuery(searchParam);
     }
-  }, [location.search]);
+    const catParam = params.get('categoria');
+    if (catParam && storeTaxonomyTree.length > 0) {
+      const norm = normalizeTaxonomyName(catParam);
+      const foundCat = storeTaxonomyTree.find(
+        (c) => c.key === catParam || normalizeTaxonomyName(c.name) === norm
+      );
+      if (foundCat) {
+        setSelectedCategoryKey(foundCat.key);
+        const subParam = params.get('subcategoria');
+        if (subParam) {
+          const normSub = normalizeTaxonomyName(subParam);
+          const foundSub = foundCat.subcategories.find(
+            (s) => s.id === subParam || normalizeTaxonomyName(s.name) === normSub
+          );
+          if (foundSub) {
+            setSelectedSubcategoryId(foundSub.id);
+            const tipoParam = params.get('tipo');
+            if (tipoParam) {
+              const normTipo = normalizeTaxonomyName(tipoParam);
+              const foundTipo = foundSub.types.find(
+                (t) => t.id === tipoParam || normalizeTaxonomyName(t.name) === normTipo
+              );
+              if (foundTipo) {
+                setSelectedProductTypeId(foundTipo.id);
+              }
+            }
+          }
+        }
+      }
+    }
+  }, [location.search, storeTaxonomyTree]);
 
   useEffect(() => {
     if (!searchQuery.trim()) {
       setSuggestions([]);
       return;
     }
-    const query = searchQuery.toLowerCase();
+    const q = normalizeTaxonomyName(searchQuery);
     const productMatches = companyProducts
-      .filter(p => p.product_name.toLowerCase().includes(query))
+      .filter(p => normalizeTaxonomyName(p.product_name).includes(q))
       .slice(0, 3)
       .map(p => ({ label: p.product_name, type: 'product' as const }));
 
-    const categoryMatches = Array.from(new Set(companyProducts.map(p => p.category)))
-      .filter(cat => cat.toLowerCase().includes(query))
+    const taxonomyLabels: string[] = [];
+    for (const cat of storeTaxonomyTree) {
+      taxonomyLabels.push(cat.name);
+      for (const sub of cat.subcategories) {
+        taxonomyLabels.push(sub.name);
+        for (const typ of sub.types) {
+          taxonomyLabels.push(typ.name);
+        }
+      }
+    }
+
+    const categoryMatches = Array.from(new Set(taxonomyLabels))
+      .filter(label => normalizeTaxonomyName(label).includes(q))
       .slice(0, 3)
-      .map(cat => ({ label: cat, type: 'category' as const }));
+      .map(label => ({ label, type: 'category' as const }));
 
     setSuggestions([...productMatches, ...categoryMatches]);
-  }, [searchQuery, companyProducts]);
+  }, [searchQuery, companyProducts, storeTaxonomyTree]);
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 10;
   
@@ -320,7 +407,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     if (!siteSettings) return;
     
     const root = document.documentElement;
-    const prefix = companyId === 'mimada' ? 'mimadasim' : companyId === 'pallyra' ? 'lapallyra' : companyId === 'tuttymimo' ? 'tuttymimo' : 'guennita';
+    const prefix = 'madrinha';
     
     if (siteSettings.theme_primary_color) root.style.setProperty(`--theme-primary-${prefix}`, siteSettings.theme_primary_color);
     if (siteSettings.theme_accent_color) root.style.setProperty(`--theme-accent-${prefix}`, siteSettings.theme_accent_color);
@@ -330,12 +417,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     root.style.setProperty('--dynamic-accent', siteSettings.theme_accent_color || theme.accentColor);
     root.style.setProperty('--dynamic-primary', siteSettings.theme_primary_color || theme.primaryColor);
     root.style.setProperty('--dynamic-text', siteSettings.theme_text_color || theme.textPrimary);
-    
-    // Mimada Sim special case injection
-    if (companyId === 'mimada') {
-      root.style.setProperty('--theme-mimada-pink', '#FF007F');
-    }
-  }, [siteSettings, companyId, theme]);
+  }, [siteSettings, theme]);
 
   const handleSearch = async (val: string) => {
     setSearchQuery(val);
@@ -427,7 +509,8 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
 
   useEffect(() => {
     const loadSettings = async () => {
-      const data = await getSiteSettings(companyId);
+      const primary = await getSiteSettings(OFFICIAL_COMPANY_ID);
+      const data = primary || await getSiteSettings('pallyra');
       if (data) setSiteSettings(data);
       const global = await getGlobalSettings();
       if (global) setGlobalSettings(global);
@@ -469,32 +552,62 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     return <Icon size={14} className="opacity-70" />;
   };
 
-  const handleCategoryClick = (category: string | null) => {
+  const handleCategoryClick = (categoryKey: string | null) => {
     setIsFiltering(false);
-    setSelectedCategory(category);
+    setSelectedCategoryKey(categoryKey);
+    setSelectedSubcategoryId(null);
+    setSelectedProductTypeId(null);
     setCurrentPage(1);
   };
 
-  const companyName = isLoja 
-    ? (config.site_name || "Madrinha dos Personalizados") 
-    : (companyId === 'pallyra' ? config.company_1_name : companyId === 'guennita' ? config.company_2_name : companyId === 'mimada' ? config.company_3_name : config.company_4_name);
+  const handleSubcategoryClick = (subcategoryId: string | null) => {
+    setIsFiltering(false);
+    setSelectedSubcategoryId(subcategoryId);
+    setSelectedProductTypeId(null);
+    setCurrentPage(1);
+  };
+
+  const handleProductTypeClick = (productTypeId: string | null) => {
+    setIsFiltering(false);
+    setSelectedProductTypeId(productTypeId);
+    setCurrentPage(1);
+  };
+
+  const selectedCategoryNode = useMemo(
+    () => storeTaxonomyTree.find((c) => c.key === selectedCategoryKey) || null,
+    [storeTaxonomyTree, selectedCategoryKey]
+  );
+  const selectedSubcategoryNode = useMemo(
+    () =>
+      selectedCategoryNode?.subcategories.find((s) => s.id === selectedSubcategoryId) ||
+      null,
+    [selectedCategoryNode, selectedSubcategoryId]
+  );
+  const selectedProductTypeNode = useMemo(
+    () =>
+      selectedSubcategoryNode?.types.find((t) => t.id === selectedProductTypeId) || null,
+    [selectedSubcategoryNode, selectedProductTypeId]
+  );
+
+  const selectedCategory = selectedCategoryNode?.name || null;
+
+  const companyName = config.site_name || OFFICIAL_COMPANY_NAME;
   const isotipo = siteSettings?.store_isotipo;
-  
-  const categories = useMemo(() => {
-    return Array.from(new Set(companyProducts.map(p => p.category))).sort();
-  }, [companyProducts]);
 
   const filteredProducts = useMemo(() => {
     let filtered = companyProducts.filter(p => {
-      const matchesCategory = !selectedCategory || p.category === selectedCategory;
-      const matchesSearch = !searchQuery || 
-        p.product_name.toLowerCase().includes(searchQuery.toLowerCase()) || 
-        p.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        p.category.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        p.subcategory.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (p.tags && p.tags.some(tag => tag.toLowerCase().includes(searchQuery.toLowerCase())));
+      const matchesHierarchy = matchesProductHierarchyFilter(
+        p,
+        {
+          categoryKey: selectedCategoryKey,
+          subcategoryId: selectedSubcategoryId,
+          productTypeId: selectedProductTypeId,
+        },
+        taxonomy
+      );
+      const matchesSearch = matchesProductTaxonomySearch(p, searchQuery, taxonomy);
       
-      return matchesCategory && matchesSearch;
+      return matchesHierarchy && matchesSearch;
     });
 
     // Sort logic
@@ -515,21 +628,30 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
           return dateB - dateA;
       }
     });
-  }, [companyProducts, selectedCategory, searchQuery, sortBy]);
+  }, [
+    companyProducts,
+    selectedCategoryKey,
+    selectedSubcategoryId,
+    selectedProductTypeId,
+    taxonomy,
+    searchQuery,
+    sortBy,
+  ]);
 
   const clearFilters = () => {
-    setSelectedCategory(null);
+    setSelectedCategoryKey(null);
+    setSelectedSubcategoryId(null);
+    setSelectedProductTypeId(null);
     setSearchQuery('');
     setSortBy('latest');
     setCurrentPage(1);
   };
 
-  const hasActiveFilters = selectedCategory || searchQuery || sortBy !== 'latest';
+  const hasActiveFilters =
+    selectedCategoryKey || selectedSubcategoryId || selectedProductTypeId || searchQuery || sortBy !== 'latest';
 
   const totalPages = Math.ceil(filteredProducts.length / itemsPerPage);
   const paginatedProducts = filteredProducts.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
-
-  const isPallyra = companyId === 'pallyra';
 
   const cartTotal = cart.reduce((sum, item) => sum + (item.retail_price * item.quantity), 0);
 
@@ -547,7 +669,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
 
   return (
     <div 
-      className={`vitrine-root min-h-[100dvh] pt-0 ${theme.bg} flex flex-col relative theme-${companyId === 'mimada' ? 'mimadasim' : companyId === 'pallyra' ? 'lapallyra' : companyId === 'tuttymimo' ? 'tuttymimo' : 'guennita'}`}
+      className={`vitrine-root min-h-[100dvh] pt-0 ${theme.bg} flex flex-col relative theme-madrinha`}
     >
       <CatalogHeader 
         companyName={companyName}
@@ -739,8 +861,21 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
 
                 <div className="w-full h-full flex flex-col pt-1">
                   
+                  <CatalogHierarchyNav
+                    tree={storeTaxonomyTree}
+                    selectedCategoryKey={selectedCategoryKey}
+                    selectedSubcategoryId={selectedSubcategoryId}
+                    selectedProductTypeId={selectedProductTypeId}
+                    totalAvailableProducts={companyProducts.length}
+                    onSelectCategory={handleCategoryClick}
+                    onSelectSubcategory={handleSubcategoryClick}
+                    onSelectProductType={handleProductTypeClick}
+                  />
+
                   <CatalogInfoBar 
                     selectedCategory={selectedCategory}
+                    selectedSubcategory={selectedSubcategoryNode?.name || null}
+                    selectedProductType={selectedProductTypeNode?.name || null}
                     sortBy={sortBy}
                     onSortChange={(val) => setSortBy(val as any)}
                     hasActiveFilters={!!hasActiveFilters}
@@ -852,21 +987,21 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                         <div className="w-full bg-white/40 backdrop-blur-sm border border-[#e8dcc8]/20 rounded-2xl p-6 text-left">
                           <h4 className="text-[10px] font-bold tracking-[0.2em] uppercase text-[#cca062] mb-4 font-poppins text-center">Explorar Outras Coleções</h4>
                           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                            {categories.map((cat) => {
+                            {storeTaxonomyTree.map((cat) => {
                               return (
                                 <button
-                                  key={cat}
+                                  key={cat.key}
                                   onClick={() => {
-                                    handleCategoryClick(cat);
+                                    handleCategoryClick(cat.key);
                                     handleSearch('');
                                   }}
                                   className="flex items-center gap-3 p-3 bg-white hover:bg-white/95 border border-neutral-100 hover:border-[#cca062]/40 rounded-xl transition-all shadow-sm hover:shadow-md text-left group cursor-pointer"
                                 >
                                   <div className="w-8 h-8 flex items-center justify-center rounded-full bg-[#3A312D]/5 group-hover:bg-[#3A312D] text-[#3A312D] group-hover:text-[#cca062] transition-all shrink-0">
-                                    {getCategoryIcon(cat)}
+                                    {getCategoryIcon(cat.name)}
                                   </div>
                                   <span className="text-[11px] font-bold text-neutral-700 group-hover:text-neutral-900 transition-colors uppercase tracking-wider truncate">
-                                    {cat}
+                                    {cat.name}
                                   </span>
                                 </button>
                               );

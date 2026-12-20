@@ -3,6 +3,8 @@ import { TrendingUp, Filter, ChevronDown, Search, X } from 'lucide-react';
 
 interface CatalogInfoBarProps {
   selectedCategory: string | null;
+  selectedSubcategory?: string | null;
+  selectedProductType?: string | null;
   sortBy: string;
   onSortChange: (value: string) => void;
   hasActiveFilters: boolean;
@@ -14,6 +16,8 @@ interface CatalogInfoBarProps {
 
 export const CatalogInfoBar: React.FC<CatalogInfoBarProps> = ({
   selectedCategory,
+  selectedSubcategory = null,
+  selectedProductType = null,
   sortBy,
   onSortChange,
   hasActiveFilters,
@@ -22,14 +26,24 @@ export const CatalogInfoBar: React.FC<CatalogInfoBarProps> = ({
   totalResults = 0,
   onClearSearch
 }) => {
+  const breadcrumbParts = [selectedCategory, selectedSubcategory, selectedProductType].filter(
+    Boolean
+  ) as string[];
+
   return (
     <div className="catalog-info-bar mb-2 py-1.5 border-b border-[#D4AF37]/20 flex flex-col md:flex-row md:items-center justify-between gap-3">
       {/* Left side: Category Title & Search badge */}
-      <div className="flex flex-col gap-1.5 min-w-0 overflow-visible">
+      <div className="flex flex-col gap-1 min-w-0 overflow-visible">
         {selectedCategory && (
-          <h2 className="whitespace-nowrap overflow-visible text-[clamp(1.6rem,3vw,2.3rem)] font-mea-culpa text-[#0F2C59] tracking-tight leading-[1.42] py-1 px-1.5">
-            {selectedCategory}
+          <h2 className="whitespace-nowrap overflow-visible text-[clamp(1.45rem,3vw,2.2rem)] font-mea-culpa text-[#0F2C59] tracking-tight leading-[1.42] py-0.5 px-1">
+            {selectedProductType || selectedSubcategory || selectedCategory}
           </h2>
+        )}
+
+        {breadcrumbParts.length > 1 && (
+          <p className="text-[11px] font-semibold tracking-wide text-[#A88334] px-1">
+            {breadcrumbParts.join(" › ")}
+          </p>
         )}
 
         {searchQuery && (

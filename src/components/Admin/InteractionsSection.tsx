@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Plus, Trash2, Calendar, User, MessageSquare } from "lucide-react";
 import { CustomerInteraction } from "../../types";
 import { useAuth } from "../../components/AuthProvider";
+import { asArray, asDateMs, safeToDate } from "../../utils/safeData";
 
 interface InteractionsSectionProps {
   interactions: CustomerInteraction[];
@@ -13,6 +14,9 @@ export function InteractionsSection({ interactions, onChange }: InteractionsSect
   const [isAdding, setIsAdding] = useState(false);
   const [description, setDescription] = useState("");
   const [actionType, setActionType] = useState<CustomerInteraction['actionType']>('contato');
+  const safeInteractions = asArray<CustomerInteraction>(interactions).filter(
+    (item) => item && typeof item === "object"
+  );
 
   const handleAdd = () => {
     if (!description.trim() || !user) return;
@@ -26,13 +30,13 @@ export function InteractionsSection({ interactions, onChange }: InteractionsSect
       description: description.trim()
     };
 
-    onChange([...interactions, newInteraction]);
+    onChange([...safeInteractions, newInteraction]);
     setDescription("");
     setIsAdding(false);
   };
 
   const handleRemove = (id: string) => {
-    onChange(interactions.filter(i => i.id !== id));
+    onChange(safeInteractions.filter(i => i.id !== id));
   };
 
   const getActionLabel = (type: string) => {
@@ -116,14 +120,16 @@ export function InteractionsSection({ interactions, onChange }: InteractionsSect
         </div>
       )}
 
-      {interactions.length === 0 ? (
+      {safeInteractions.length === 0 ? (
         <div className="text-center py-6 bg-[#FAF9F6] rounded-xl border border-dashed border-[#E5E5EA]">
           <p className="text-xs font-semibold text-[#8E8E93]">Nenhuma interação registrada.</p>
         </div>
       ) : (
         <div className="space-y-3">
-          {[...interactions].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()).map(interaction => (
-            <div key={interaction.id} className="bg-white p-3 rounded-xl border border-[#E5E5EA] shadow-3xs group relative">
+          {[...safeInteractions].sort((a, b) => asDateMs(b?.date) - asDateMs(a?.date)).map((interaction, idx) => {
+            const parsedDate = safeToDate(interaction?.date);
+            return (
+            <div key={interaction.id || idx} className="bg-white p-3 rounded-xl border border-[#E5E5EA] shadow-3xs group relative">
               <div className="flex justify-between items-start mb-2">
                 <span className={`text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded border ${getActionColor(interaction.actionType)}`}>
                   {getActionLabel(interaction.actionType)}
@@ -142,17 +148,18 @@ export function InteractionsSection({ interactions, onChange }: InteractionsSect
               <div className="flex items-center gap-4 text-[9px] font-bold text-[#8E8E93] uppercase tracking-wider">
                 <div className="flex items-center gap-1">
                   <Calendar size={10} />
-                  {new Date(interaction.date).toLocaleDateString("pt-BR", {
+                  {parsedDate ? parsedDate.toLocaleDateString("pt-BR", {
                     day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit"
-                  })}
+                  }) : "---"}
                 </div>
                 <div className="flex items-center gap-1">
                   <User size={10} />
-                  {interaction.userName}
+                  {interaction.userName || "Sistema"}
                 </div>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

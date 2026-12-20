@@ -40,6 +40,12 @@ import { safeRandomUUID } from "../../lib/utils";
 import { appConfirm, appPrompt, appToast } from "../AppDialogProvider";
 
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
+import {
+  AdminFormPageShell,
+  AdminFormSection,
+  AdminFormActions,
+  focusFirstFormError,
+} from "./AdminFormPageShell";
 
 interface GiftListsTabProps {
   companyId?: string;
@@ -167,10 +173,10 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
       })) as GiftList[];
       setLists(formatted);
       setLoading(false);
-    }, companyId);
+    });
 
     return () => unsub();
-  }, [companyId]);
+  }, []);
 
   // Keep selectedList synced with real-time lists updates
   const activeSelectedList = useMemo(() => {
@@ -290,7 +296,7 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
       priority: 'HIGH',
       customerName: '',
       productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
+      companyId: 'madrinha',
       data: { success: true, title: 'Sucesso' }
     });
       handleFirestoreError(err, OperationType.WRITE, path);
@@ -326,18 +332,26 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
     setIsFormOpen(true);
   };
 
-  const handleSave = async (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!formData.code || !formData.listName || !formData.hostName) {
+    const formEl = e.currentTarget;
+    if (!formData.listName?.trim() || !formData.hostName?.trim() || !formData.code?.trim()) {
       orchestrator.dispatchEvent({
-      type: 'FEEDBACK',
-      message: "Por favor, preencha os campos obrigatórios: Código, Nome da Lista e Anfitrião.",
-      priority: 'HIGH',
-      customerName: '',
-      productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
-      data: { success: false, title: 'Aviso' }
-    });
+        type: 'FEEDBACK',
+        message: "Por favor, preencha os campos obrigatórios: Nome da Lista, Anfitrião e Código.",
+        priority: 'HIGH',
+        customerName: '',
+        productName: '',
+        companyId: 'madrinha',
+        data: { success: false, title: 'Aviso' }
+      });
+      if (!formData.listName?.trim()) {
+        focusFirstFormError(formEl, '[data-field="gift-list-name"]');
+      } else if (!formData.hostName?.trim()) {
+        focusFirstFormError(formEl, '[data-field="gift-host-name"]');
+      } else {
+        focusFirstFormError(formEl, '[data-field="gift-code"]');
+      }
       return;
     }
 
@@ -345,14 +359,15 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
 
     if (!isEditMode && lists.some((l) => l.code === codeUpper)) {
       orchestrator.dispatchEvent({
-      type: 'FEEDBACK',
-      message: `O código "${codeUpper}" já está em uso por outra lista de presentes.`,
-      priority: 'HIGH',
-      customerName: '',
-      productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
-      data: { success: true, title: 'Sucesso' }
-    });
+        type: 'FEEDBACK',
+        message: `O código "${codeUpper}" já está em uso por outra lista de presentes.`,
+        priority: 'HIGH',
+        customerName: '',
+        productName: '',
+        companyId: 'madrinha',
+        data: { success: false, title: 'Aviso' }
+      });
+      focusFirstFormError(formEl, '[data-field="gift-code"]');
       return;
     }
 
@@ -379,7 +394,7 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
           description: `A lista de presentes "${formData.listName.trim()}" foi criada com sucesso para o anfitrião ${formData.hostName.trim()}.`,
           timestamp: new Date().toISOString()
         }] : (formData.history || []),
-        companyId
+        companyId: isNew ? "madrinha" : (formData.companyId || "madrinha")
       };
 
       await setDoc(docRef, payload, { merge: true });
@@ -393,7 +408,7 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
       priority: 'HIGH',
       customerName: '',
       productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
+      companyId: 'madrinha',
       data: { success: false, title: 'Erro' }
     });
       handleFirestoreError(err, isEditMode ? OperationType.UPDATE : OperationType.CREATE, path);
@@ -433,7 +448,7 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
       priority: 'HIGH',
       customerName: '',
       productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
+      companyId: 'madrinha',
       data: { success: true, title: 'Sucesso' }
     });
     } catch (err) {
@@ -463,7 +478,7 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
       priority: 'HIGH',
       customerName: '',
       productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
+      companyId: 'madrinha',
       data: { success: true, title: 'Sucesso' }
     });
     } catch (err) {
@@ -493,7 +508,7 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
       priority: 'HIGH',
       customerName: '',
       productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
+      companyId: 'madrinha',
       data: { success: true, title: 'Sucesso' }
     });
     } catch (err) {
@@ -519,7 +534,7 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
       priority: 'HIGH',
       customerName: '',
       productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
+      companyId: 'madrinha',
       data: { success: true, title: 'Sucesso' }
     });
         if (selectedList?.id === list.id) {
@@ -543,7 +558,7 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
       priority: 'HIGH',
       customerName: '',
       productName: '',
-      companyId: ((typeof window !== 'undefined' && (window as any).companyId) || 'company_1') as any,
+      companyId: 'madrinha',
       data: { success: true, title: 'Sucesso' }
     });
       return;
@@ -725,11 +740,10 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
   // Helper to filter store catalog products
   const filteredStoreProducts = useMemo(() => {
     return products.filter((p) => {
-      const matchBrand = p.company === companyId;
       const matchQuery = !storeSearch || p.product_name?.toLowerCase().includes(storeSearch.toLowerCase());
-      return matchBrand && matchQuery;
+      return matchQuery;
     });
-  }, [products, companyId, storeSearch]);
+  }, [products, storeSearch]);
 
   // Helper to filter and sort list products
   const sortedAndFilteredListProducts = useMemo(() => {
@@ -738,6 +752,154 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
       .filter((item) => !listProductSearch || item.product_name?.toLowerCase().includes(listProductSearch.toLowerCase()))
       .sort((a, b) => (a.order || 0) - (b.order || 0));
   }, [activeSelectedList, listProductSearch]);
+
+  if (isFormOpen) {
+    return (
+      <AdminFormPageShell
+        title={isEditMode ? "Editar lista de presentes" : "Nova lista de presentes"}
+        onBack={() => setIsFormOpen(false)}
+        icon={<Gift size={18} strokeWidth={1.75} />}
+      >
+        <form onSubmit={handleSave} noValidate className="w-full flex flex-col">
+          <AdminFormSection title="Identificação da lista" tint="rose">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="admin-form-label">Nome da lista *</label>
+                <input
+                  data-field="gift-list-name"
+                  type="text"
+                  required
+                  placeholder="Ex: Casamento de Maria & João"
+                  value={formData.listName || ""}
+                  onChange={(e) => setFormData({ ...formData, listName: e.target.value })}
+                  className="admin-form-input"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="admin-form-label">Nome completo do anfitrião *</label>
+                <input
+                  data-field="gift-host-name"
+                  type="text"
+                  required
+                  placeholder="Ex: Maria Souza"
+                  value={formData.hostName || ""}
+                  onChange={(e) => setFormData({ ...formData, hostName: e.target.value })}
+                  className="admin-form-input"
+                />
+              </div>
+            </div>
+          </AdminFormSection>
+
+          <AdminFormSection title="Evento e status" tint="lilac">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="space-y-1">
+                <label className="admin-form-label">Tipo de evento</label>
+                <select
+                  value={formData.eventType || "Casamento"}
+                  onChange={(e) => setFormData({ ...formData, eventType: e.target.value })}
+                  className="admin-form-select"
+                >
+                  {EVENT_TYPES.map((type) => (
+                    <option key={type} value={type}>{type}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="admin-form-label">Código da lista *</label>
+                <input
+                  data-field="gift-code"
+                  type="text"
+                  required
+                  disabled={isEditMode}
+                  placeholder="Ex: MAD-WEDDING"
+                  value={formData.code || ""}
+                  onChange={(e) => setFormData({ ...formData, code: e.target.value.toUpperCase().replace(/\s/g, "") })}
+                  className="admin-form-input font-mono disabled:opacity-65"
+                  title={isEditMode ? "O código identificador de uma lista não pode ser modificado após sua criação." : ""}
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="admin-form-label">Data do evento</label>
+                <input
+                  type="date"
+                  value={formData.eventDate || ""}
+                  onChange={(e) => setFormData({ ...formData, eventDate: e.target.value })}
+                  className="admin-form-input"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="admin-form-label">Status</label>
+                <select
+                  value={formData.status || "active"}
+                  onChange={(e) => setFormData({ ...formData, status: e.target.value as any })}
+                  className="admin-form-select"
+                >
+                  <option value="active">Ativa</option>
+                  <option value="ended">Encerrada</option>
+                  <option value="archived">Arquivada</option>
+                </select>
+              </div>
+            </div>
+          </AdminFormSection>
+
+          <AdminFormSection title="Mensagem e banner" tint="sky">
+            <div className="space-y-1">
+              <label className="admin-form-label">Mensagem para os convidados</label>
+              <textarea
+                placeholder="Deixe uma mensagem para os convidados..."
+                value={formData.message || ""}
+                onChange={(e) => setFormData({ ...formData, message: e.target.value })}
+                rows={4}
+                className="admin-form-textarea"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <div className="space-y-1">
+                <label className="admin-form-label">Banner da lista (URL opcional)</label>
+                <input
+                  type="url"
+                  placeholder="https://exemplo.com/imagem.jpg"
+                  value={formData.banner || ""}
+                  onChange={(e) => setFormData({ ...formData, banner: e.target.value })}
+                  className="admin-form-input"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="admin-form-label">Ou selecione um tema padrão</span>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2.5">
+                  {PRESET_BANNERS.map((preset) => (
+                    <button
+                      key={preset.name}
+                      type="button"
+                      onClick={() => setFormData({ ...formData, banner: preset.url })}
+                      className={`relative h-14 rounded-[12px] overflow-hidden border transition-all cursor-pointer ${
+                        formData.banner === preset.url
+                          ? "ring-2 ring-rose-400 border-rose-400"
+                          : "border-slate-200 hover:border-slate-300"
+                      }`}
+                    >
+                      <img src={preset.url} alt={preset.name} className="w-full h-full object-cover" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </AdminFormSection>
+
+          <AdminFormActions
+            onCancel={() => setIsFormOpen(false)}
+            submitLabel={isEditMode ? "Salvar alterações" : "Salvar lista"}
+          />
+        </form>
+      </AdminFormPageShell>
+    );
+  }
 
   return (
     <div className="space-y-8 select-none font-sans bg-[#FCFBF9] min-h-screen text-[#1C1C1E] pb-12">
@@ -1147,191 +1309,6 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
             )}
         </div>
       </section>
-
-      {/* MODAL POPUP DEDICADO DE NOVA / EDITAR LISTA */}
-      <AnimatePresence>
-        {isFormOpen && (
-          <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 15 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 15 }}
-              transition={{ duration: 0.2 }}
-              className="bg-white rounded-[2rem] border border-[#E5E5EA] shadow-2xl p-6 sm:p-8 max-w-xl w-full my-auto relative max-h-[90vh] overflow-y-auto space-y-6"
-            >
-              <div className="flex items-center justify-between border-b border-gray-100 pb-4">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-[#0F2C59]/10 text-[#0F2C59] flex items-center justify-center border border-[#D4AF37]/30">
-                    <Gift size={20} className="text-[#D4AF37]" />
-                  </div>
-                  <div>
-                    <h3 className="font-black text-sm uppercase tracking-wider text-[#0F2C59]">
-                      {isEditMode ? "Editar Lista de Presentes" : "Nova Lista de Presentes"}
-                    </h3>
-                    <p className="text-[9px] text-[#8E8E93] font-bold uppercase tracking-widest">
-                      Madrinha dos Personalizados • Vitrine
-                    </p>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setIsFormOpen(false)}
-                  className="p-2 hover:bg-gray-100 rounded-xl text-gray-400 hover:text-gray-700 transition-colors cursor-pointer"
-                >
-                  <X size={20} />
-                </button>
-              </div>
-
-              <form onSubmit={handleSave} className="space-y-4 text-xs">
-                {/* Event Name */}
-                <div className="space-y-1">
-                  <label className="block text-[9px] font-black uppercase tracking-wider text-gray-500">Nome da Lista *</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Ex: Casamento de Maria & João"
-                    value={formData.listName || ""}
-                    onChange={(e) => setFormData({ ...formData, listName: e.target.value })}
-                    className="w-full bg-[#FAF9F6] border border-[#E5E5EA] focus:border-[#D4AF37] rounded-xl px-3.5 py-2.5 text-xs font-bold outline-none text-gray-800 transition-colors placeholder:text-gray-300"
-                  />
-                </div>
-
-                {/* Host Name */}
-                <div className="space-y-1">
-                  <label className="block text-[9px] font-black uppercase tracking-wider text-gray-500">Nome Completo do Anfitrião *</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Ex: Maria Souza"
-                    value={formData.hostName || ""}
-                    onChange={(e) => setFormData({ ...formData, hostName: e.target.value })}
-                    className="w-full bg-[#FAF9F6] border border-[#E5E5EA] focus:border-[#D4AF37] rounded-xl px-3.5 py-2.5 text-xs font-bold outline-none text-gray-800 transition-colors placeholder:text-gray-300"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  {/* Event Type */}
-                  <div className="space-y-1">
-                    <label className="block text-[9px] font-black uppercase tracking-wider text-gray-500">Tipo de Evento</label>
-                    <select
-                      value={formData.eventType || "Casamento"}
-                      onChange={(e) => setFormData({ ...formData, eventType: e.target.value })}
-                      className="w-full bg-[#FAF9F6] border border-[#E5E5EA] focus:border-[#D4AF37] rounded-xl px-3 py-2.5 text-xs font-bold outline-none text-gray-800 transition-colors"
-                    >
-                      {EVENT_TYPES.map((type) => (
-                        <option key={type} value={type}>{type}</option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {/* List Unique Code */}
-                  <div className="space-y-1">
-                    <label className="block text-[9px] font-black uppercase tracking-wider text-gray-500">Código da Lista</label>
-                    <input
-                      type="text"
-                      disabled={isEditMode}
-                      placeholder="Ex: MAD-WEDDING"
-                      value={formData.code || ""}
-                      onChange={(e) => setFormData({ ...formData, code: e.target.value.toUpperCase().replace(/\s/g, "") })}
-                      className="w-full bg-gray-50 border border-[#E5E5EA] disabled:opacity-75 rounded-xl px-3 py-2.5 text-xs font-mono font-black outline-none text-gray-800 transition-colors"
-                      title={isEditMode ? "O código identificador de uma lista não pode ser modificado após sua criação." : ""}
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  {/* Event Date */}
-                  <div className="space-y-1">
-                    <label className="block text-[9px] font-black uppercase tracking-wider text-gray-500">Data do Evento</label>
-                    <input
-                      type="date"
-                      value={formData.eventDate || ""}
-                      onChange={(e) => setFormData({ ...formData, eventDate: e.target.value })}
-                      className="w-full bg-[#FAF9F6] border border-[#E5E5EA] focus:border-[#D4AF37] rounded-xl px-3 py-2.5 text-xs font-bold outline-none text-gray-800 transition-colors"
-                    />
-                  </div>
-
-                  {/* List Status */}
-                  <div className="space-y-1">
-                    <label className="block text-[9px] font-black uppercase tracking-wider text-gray-500">Status</label>
-                    <select
-                      value={formData.status || "active"}
-                      onChange={(e) => setFormData({ ...formData, status: e.target.value as any })}
-                      className="w-full bg-[#FAF9F6] border border-[#E5E5EA] focus:border-[#D4AF37] rounded-xl px-3 py-2.5 text-xs font-bold outline-none text-gray-800 transition-colors"
-                    >
-                      <option value="active">Ativa</option>
-                      <option value="ended">Encerrada</option>
-                      <option value="archived">Arquivada</option>
-                    </select>
-                  </div>
-                </div>
-
-                {/* Custom Personalized Message */}
-                <div className="space-y-1">
-                  <label className="block text-[9px] font-black uppercase tracking-wider text-gray-500">Mensagem para os Convidados</label>
-                  <textarea
-                    placeholder="Deixe uma mensagem bonita aqui..."
-                    value={formData.message || ""}
-                    onChange={(e) => setFormData({ ...formData, message: e.target.value })}
-                    rows={3}
-                    className="w-full bg-[#FAF9F6] border border-[#E5E5EA] focus:border-[#D4AF37] rounded-xl p-3.5 text-xs font-bold outline-none text-gray-800 transition-colors resize-none leading-relaxed"
-                  />
-                </div>
-
-                {/* Banner Image URL */}
-                <div className="space-y-1.5">
-                  <label className="block text-[9px] font-black uppercase tracking-wider text-gray-500">Banner da Lista (URL Opcional)</label>
-                  <input
-                    type="url"
-                    placeholder="https://exemplo.com/imagem.jpg"
-                    value={formData.banner || ""}
-                    onChange={(e) => setFormData({ ...formData, banner: e.target.value })}
-                    className="w-full bg-[#FAF9F6] border border-[#E5E5EA] focus:border-[#D4AF37] rounded-xl px-3.5 py-2.5 text-xs font-bold outline-none text-gray-800 transition-colors"
-                  />
-
-                  {/* Preset Banner Selector */}
-                  <div className="space-y-1 mt-2">
-                    <span className="block text-[8px] font-black uppercase text-gray-400">Ou selecione um tema padrão:</span>
-                    <div className="grid grid-cols-3 gap-2">
-                      {PRESET_BANNERS.map((preset) => (
-                        <button
-                          key={preset.name}
-                          type="button"
-                          onClick={() => setFormData({ ...formData, banner: preset.url })}
-                          className={`relative h-10 rounded-lg overflow-hidden border transition-all cursor-pointer ${
-                            formData.banner === preset.url ? "ring-2 ring-[#D4AF37] border-[#D4AF37] scale-95" : "border-gray-200"
-                          }`}
-                        >
-                          <img src={preset.url} alt={preset.name} className="w-full h-full object-cover" />
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Form Buttons */}
-                <div className="flex gap-3 pt-3 border-t border-gray-100">
-                  <button
-                    type="button"
-                    onClick={() => setIsFormOpen(false)}
-                    className="flex-1 bg-gray-50 hover:bg-gray-100 border border-gray-200 rounded-xl py-3 text-[10px] font-black uppercase tracking-widest text-gray-600 transition-all cursor-pointer"
-                  >
-                    Cancelar
-                  </button>
-                  
-                  <button
-                    type="submit"
-                    className="flex-1 bg-[#0F2C59] hover:bg-[#163a75] text-white shadow-md border border-[#D4AF37]/50 rounded-xl py-3 text-[10px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-95"
-                  >
-                    Salvar Dados
-                  </button>
-                </div>
-              </form>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
 
       {/* SLIDING PAINEL LATERAL (LIST DETAILS, OPERATIONS AND HISTORY) */}
       <AnimatePresence>

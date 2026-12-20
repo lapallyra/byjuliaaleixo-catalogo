@@ -11,7 +11,7 @@ import {
 } from 'firebase/firestore';
 import { db, auth } from '../lib/firebase';
 import { AuditLog, AuditModule, AuditActionType, CompanyId } from '../types';
-import { matchesAtelierScope } from './atelierScopePolicy';
+import { OFFICIAL_COMPANY_ID, isOfficialOperationRecord, preserveOrDefaultCompanyId } from '../config/company';
 
 /**
  * Creates a new audit log entry.
@@ -59,7 +59,7 @@ export const createAuditLog = async (
       newData: data?.newData || null,
       origin: data?.origin || 'Web',
       details: data?.details || null,
-      companyId
+      companyId: companyId ? preserveOrDefaultCompanyId(companyId) : OFFICIAL_COMPANY_ID
     };
 
     await addDoc(collection(db, 'audit_logs'), auditData);
@@ -106,11 +106,7 @@ export const subscribeToAuditLogs = (
       ...doc.data() 
     } as AuditLog));
     
-    let filteredLogs = logs;
-
-    if (normalizedFilters.companyId && (normalizedFilters.companyId as string) !== 'all') {
-      filteredLogs = filteredLogs.filter(log => matchesAtelierScope(log, normalizedFilters.companyId as CompanyId, 'auditoria'));
-    }
+    let filteredLogs = logs.filter(log => isOfficialOperationRecord(log));
 
     // Client-side date filtering since Firestore composite indexes are complex
     if (normalizedFilters.dateStart) {
