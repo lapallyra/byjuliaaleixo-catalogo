@@ -1,9 +1,12 @@
 import { initializeApp, getApps, getApp, cert, type ServiceAccount, type App } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
+import { getStorage } from "firebase-admin/storage";
 
 const FIREBASE_PROJECT_ID = "gen-lang-client-0841512066";
 const FIRESTORE_DATABASE_ID = "ai-studio-c4cc2b71-da7b-4f2b-a88e-7badffe10d83";
+export const STORAGE_BUCKET_NAME =
+  process.env.FIREBASE_STORAGE_BUCKET?.trim() || "gen-lang-client-0841512066.firebasestorage.app";
 
 function stripWrappingQuotes(value: string): string {
   let result = value.trim();
@@ -146,6 +149,7 @@ function initFirebaseAdminApp(): App {
       const app = initializeApp({
         credential: cert(serviceAccount),
         projectId: (serviceAccount as any).project_id || serviceAccount.projectId || FIREBASE_PROJECT_ID,
+        storageBucket: STORAGE_BUCKET_NAME,
       });
       loadedWithServiceAccount = true;
       return app;
@@ -161,6 +165,7 @@ function initFirebaseAdminApp(): App {
 
   return initializeApp({
     projectId: FIREBASE_PROJECT_ID,
+    storageBucket: STORAGE_BUCKET_NAME,
   });
 }
 
@@ -169,3 +174,4 @@ const adminApp = initFirebaseAdminApp();
 export const hasAdminCredentials = loadedWithServiceAccount;
 export const authAdmin = getAuth(adminApp);
 export const dbAdmin = getFirestore(adminApp, FIRESTORE_DATABASE_ID);
+export const storageAdmin = getStorage(adminApp);

@@ -25,6 +25,8 @@ import {
 } from "../../utils/addons";
 import { OrderProductionSheet } from "./OrderProductionSheet";
 import { orderTrackingService } from "../../services/orderTrackingService";
+import { PersonalizationImagePreview } from "../shared/PersonalizationImagePreview";
+import { isPersonalizationImageRef } from "../../utils/personalizationFiles";
 
 interface OrderDetailsViewProps {
   order: Order;
@@ -1092,6 +1094,57 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                                     </ol>
                                   </div>
                                 )}
+                                {item.personalizationValues && typeof item.personalizationValues === "object" && Object.keys(item.personalizationValues).length > 0 && (() => {
+                                  const prod = products.find(
+                                    (p) =>
+                                      p.id === item.productId ||
+                                      p.id === item.id ||
+                                      (item.code && p.code === item.code)
+                                  );
+                                  return (
+                                    <div className="mt-1.5 space-y-1">
+                                      {Object.entries(item.personalizationValues).map(([key, rawVal]) => {
+                                        const val = String(rawVal || "").trim();
+                                        if (!val) return null;
+                                        const field = (prod?.personalizationSettings || item.personalizationSettings)?.find(
+                                          (s: any) => s.id === key
+                                        );
+                                        const label = field?.label || key;
+                                        const parts = val.split(",").map((p) => p.trim()).filter(Boolean);
+                                        const isImageField =
+                                          field?.type === "image" || parts.some(isPersonalizationImageRef);
+                                        if (isImageField) {
+                                          return (
+                                            <div key={key} className="flex flex-wrap items-center gap-1.5">
+                                              <span className="text-[9px] font-bold uppercase tracking-wider text-gray-400">
+                                                {label}:
+                                              </span>
+                                              {parts.map((url, imgIdx) => (
+                                                <PersonalizationImagePreview
+                                                  key={imgIdx}
+                                                  refValue={url}
+                                                  alt={`Referência ${imgIdx + 1}`}
+                                                  isAdmin={true}
+                                                  asLink
+                                                  linkClassName="w-10 h-10 rounded-lg border border-[#D4AF37]/30 overflow-hidden block bg-white hover:scale-105 transition-transform"
+                                                  className="w-full h-full object-cover"
+                                                />
+                                              ))}
+                                            </div>
+                                          );
+                                        }
+                                        return (
+                                          <p key={key} className="text-[10px] text-gray-600">
+                                            <span className="font-bold text-gray-400 uppercase text-[9px] mr-1">
+                                              {label}:
+                                            </span>
+                                            {val}
+                                          </p>
+                                        );
+                                      })}
+                                    </div>
+                                  );
+                                })()}
                                 {item.observations && <p className="text-[10px] text-amber-600 italic mt-0.5">Obs: {item.observations}</p>}
                               </div>
                             </div>

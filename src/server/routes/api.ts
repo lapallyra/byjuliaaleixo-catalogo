@@ -1,4 +1,4 @@
-import { Router } from "express";
+import express, { Router } from "express";
 import { checkoutController } from "../controllers/checkoutController.js";
 import { paymentController } from "../controllers/paymentController.js";
 import { dataController } from "../controllers/dataController.js";
@@ -9,6 +9,7 @@ import { productionController } from "../controllers/productionController.js";
 import { trackableLinkController } from "../controllers/trackableLinkController.js";
 import { customerCompletionController } from "../controllers/customerCompletionController.js";
 import { trackingController } from "../controllers/trackingController.js";
+import { personalizationFileController } from "../controllers/personalizationFileController.js";
 import {
   createAdminSessionHandler,
   getAdminSessionHandler,
@@ -63,6 +64,43 @@ apiRouter.post(
 // Checkout Routes
 apiRouter.post("/checkout/create-order", checkoutController.createOrder);
 apiRouter.post("/checkout/update-order", checkoutController.updateOrder);
+
+// Private Personalization Image Routes (anonymous session-scoped upload + signed temporary read)
+const personalizationRawParser = express.raw({
+  type: ["image/png", "image/jpeg", "image/webp"],
+  limit: "5mb",
+});
+apiRouter.post(
+  "/personalization/upload",
+  (req, res, next) => {
+    personalizationRawParser(req, res, (err: any) => {
+      if (err) {
+        if (err.type === "entity.too.large" || err.status === 413) {
+          res.status(413).json({
+            success: false,
+            error: "A imagem excede o limite máximo de 5 MB.",
+          });
+          return;
+        }
+        res.status(400).json({
+          success: false,
+          error: "Falha ao ler os dados da imagem enviada.",
+        });
+        return;
+      }
+      next();
+    });
+  },
+  personalizationFileController.upload
+);
+apiRouter.get("/personalization/files/:fileId", personalizationFileController.serve);
+apiRouter.post("/personalization/files/:fileId/refresh", personalizationFileController.refreshUrl);
+apiRouter.delete("/personalization/files/:fileId", personalizationFileController.remove);
+apiRouter.get(
+  "/admin/personalization/files/:fileId/url",
+  requireAdminAuth,
+  personalizationFileController.getAdminUrl
+);
 
 // Order Routes
 apiRouter.get("/orders", requireAdminAuth, orderController.listOrders);

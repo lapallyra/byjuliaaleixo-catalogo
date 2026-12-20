@@ -43,6 +43,16 @@ import {
 } from "../services/firebaseService";
 import { OrderItemAddonsSelector } from "./OrderItemAddonsSelector";
 import {
+  MAX_PERSONALIZATION_IMAGE_BYTES,
+  deletePersonalizationImage,
+  formatPersonalizationSummaryValue,
+  getOrCreatePersonalizationSessionId,
+  isPrivatePersonalizationRef,
+  uploadPersonalizationImage,
+} from "../utils/personalizationFiles";
+import { PersonalizationImagePreview } from "./shared/PersonalizationImagePreview";
+import { getAdminAuthHeaders } from "../utils/adminAuthHeader";
+import {
   computeOrderItemTotals,
   computeOrderSubtotalFromItems,
   getAddonChargeModeLabel,
@@ -633,9 +643,14 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
     let serverOrder: any = null;
     let serverErrorMsg = "";
     try {
+      const adminHeaders = isAdmin ? await getAdminAuthHeaders() : {};
       const response = await fetch('/api/checkout/update-order', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Personalization-Session': getOrCreatePersonalizationSessionId(),
+          ...adminHeaders,
+        },
         body: JSON.stringify({ orderId, updateData })
       });
       const result = await response.json().catch(() => null);
@@ -913,7 +928,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
           if (!val) return;
           const field = (prod?.personalizationSettings || item.personalizationSettings)?.find((s) => s.id === key);
           const label = field?.label || key;
-          lines.push(`   • ${label}: ${val}`);
+          const formattedVal = formatPersonalizationSummaryValue(String(val), field?.type);
+          lines.push(`   • ${label}: ${formattedVal}`);
         });
       }
       if (item.observations) {
@@ -1094,9 +1110,14 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
         let createdViaServer = false;
         let createdTrackingToken = "";
         try {
+          const adminHeaders = isAdmin ? await getAdminAuthHeaders() : {};
           const response = await fetch('/api/checkout/create-order', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Personalization-Session': getOrCreatePersonalizationSessionId(),
+              ...adminHeaders,
+            },
             body: JSON.stringify(orderData)
           });
           const result = await response.json().catch(() => null);
@@ -1355,7 +1376,10 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
         try {
           const response = await fetch('/api/checkout/create-order', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Personalization-Session': getOrCreatePersonalizationSessionId(),
+            },
             body: JSON.stringify(newOrderPayload)
           });
           const result = await response.json().catch(() => null);
@@ -1857,24 +1881,23 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                                   const field = (prod?.personalizationSettings || item.personalizationSettings)?.find(s => s.id === key);
                                   const label = field?.label || key;
                                   
-                                  if (field?.type === 'image') {
-                                    const imgUrls = val.split(',').filter(Boolean);
-                                    if (imgUrls.length === 0) return null;
+                                  const imgParts = val.split(',').map((u) => u.trim()).filter(Boolean);
+                                  if (field?.type === 'image' || imgParts.some(isPrivatePersonalizationRef)) {
+                                    if (imgParts.length === 0) return null;
                                     return (
                                       <div key={key} className="text-xs text-slate-700 font-medium flex items-center gap-1.5 mt-1">
                                         <span className="font-bold uppercase text-[9px] text-slate-400 mr-1">{label}:</span>
                                         <div className="flex gap-1">
-                                          {imgUrls.map((url, uIdx) => (
-                                            <a 
-                                              key={uIdx} 
-                                              href={url} 
-                                              target="_blank" 
-                                              referrerPolicy="no-referrer"
-                                              rel="noreferrer" 
-                                              className="w-6 h-6 rounded border border-black/10 overflow-hidden block hover:scale-105 transition-transform"
-                                            >
-                                              <img src={url} alt="Ref" className="w-full h-full object-cover" />
-                                            </a>
+                                          {imgParts.map((url, uIdx) => (
+                                            <PersonalizationImagePreview
+                                              key={uIdx}
+                                              refValue={url}
+                                              alt="Ref"
+                                              isAdmin={isAdmin}
+                                              asLink
+                                              linkClassName="w-6 h-6 rounded border border-black/10 overflow-hidden block hover:scale-105 transition-transform"
+                                              className="w-full h-full object-cover"
+                                            />
                                           ))}
                                         </div>
                                       </div>
@@ -2314,13 +2337,22 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                                                   key={imgIdx}
                                                   className="relative w-14 h-14 rounded-xl overflow-hidden border border-[#D4AF37]/30 bg-white shadow-xs"
                                                 >
-                                                  <img src={imgUrl.trim()} alt="Ref" className="w-full h-full object-cover" />
+                                                  <PersonalizationImagePreview
+                                                    refValue={imgUrl.trim()}
+                                                    alt="Ref"
+                                                    isAdmin={isAdmin}
+                                                    className="w-full h-full object-cover"
+                                                  />
                                                   <button
                                                     type="button"
                                                     onClick={() => {
                                                       const currentUrls = (item.personalizationValues?.[field.id] || "")
                                                         .split(",")
                                                         .filter(Boolean);
+                                                      const removedUrl = currentUrls[imgIdx];
+                                                      if (removedUrl) {
+                                                        void deletePersonalizationImage(removedUrl);
+                                                      }
                                                       const updatedUrls = currentUrls.filter((_, i) => i !== imgIdx);
                                                       setItems((prev) =>
                                                         prev.map((curr, i) =>
@@ -2348,28 +2380,31 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                                             <div className="relative">
                                               <input
                                                 type="file"
-                                                accept="image/*"
+                                                accept="image/png,image/jpeg,image/webp"
                                                 id={`checkout-upload-${item.id}-${field.id}-${idx}`}
                                                 className="hidden"
                                                 onChange={async (e) => {
                                                   const file = e.target.files?.[0];
+                                                  e.target.value = "";
                                                   if (!file) return;
                                                   const allowedTypes = ["image/png", "image/jpeg", "image/webp"];
                                                   if (!allowedTypes.includes(file.type)) {
                                                     setStep1Error("Formato de imagem não suportado. Use PNG, JPG ou WEBP.");
                                                     return;
                                                   }
+                                                  if (file.size > MAX_PERSONALIZATION_IMAGE_BYTES) {
+                                                    setStep1Error("A imagem excede o limite máximo de 5 MB.");
+                                                    return;
+                                                  }
                                                   try {
                                                     setStep1Error(null);
-                                                    const { compressImage, uploadImage } = await import("../services/firebaseStorageService");
+                                                    const { compressImage } = await import("../services/firebaseStorageService");
                                                     const compressedFile = await compressImage(file);
-                                                    const path = `sales_personalization/ref_${Date.now()}`;
-                                                    const { promise } = uploadImage(compressedFile, path);
-                                                    const url = await promise;
+                                                    const uploaded = await uploadPersonalizationImage(compressedFile);
                                                     const currentUrls = (item.personalizationValues?.[field.id] || "")
                                                       .split(",")
                                                       .filter(Boolean);
-                                                    const updatedUrls = [...currentUrls, url];
+                                                    const updatedUrls = [...currentUrls, uploaded.ref];
                                                     setItems((prev) =>
                                                       prev.map((curr, i) =>
                                                         i === idx
@@ -2383,9 +2418,11 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                                                           : curr
                                                       )
                                                     );
-                                                  } catch (err) {
+                                                  } catch (err: any) {
                                                     console.error(err);
-                                                    setStep1Error("Não foi possível enviar a imagem de referência. Tente novamente.");
+                                                    setStep1Error(
+                                                      err?.message || "Não foi possível enviar a imagem de referência. Tente novamente."
+                                                    );
                                                   }
                                                 }}
                                               />
@@ -3394,7 +3431,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                                 .filter(([, val]) => Boolean(val))
                                 .map(([key, val]) => {
                                   const field = (prod?.personalizationSettings || item.personalizationSettings)?.find((s) => s.id === key);
-                                  return `${field?.label || key}: ${val}`;
+                                  return `${field?.label || key}: ${formatPersonalizationSummaryValue(String(val), field?.type)}`;
                                 })
                                 .join(" · ")}
                             </p>

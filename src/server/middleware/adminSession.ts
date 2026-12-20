@@ -16,18 +16,37 @@ export const AUTHORIZED_ADMIN_EMAILS = new Set([
 ]);
 
 const DEFAULT_TTL_SECONDS = 2 * 60 * 60; // 2 hours
-const EPHEMERAL_SESSION_SECRET = crypto.randomBytes(32).toString("hex");
+let devEphemeralSessionSecret: string | null = null;
 let warnedMissingSessionSecret = false;
 
-function getSessionSecret(): string {
+function isProductionRuntime(): boolean {
+  return process.env.NODE_ENV === "production" || Boolean(process.env.VERCEL);
+}
+
+function getSessionSecret(): string | null {
   const envSecret = process.env.ADMIN_SESSION_SECRET?.trim();
   if (envSecret) return envSecret;
 
-  if (!warnedMissingSessionSecret) {
-    warnedMissingSessionSecret = true;
-    console.warn("[adminSession] ADMIN_SESSION_SECRET não definido; usando segredo efêmero em memória.");
+  if (isProductionRuntime()) {
+    if (!warnedMissingSessionSecret) {
+      warnedMissingSessionSecret = true;
+      console.warn(
+        "[adminSession] ADMIN_SESSION_SECRET não definido em produção; emissão/validação de token HMAC desativada até configuração."
+      );
+    }
+    return null;
   }
-  return EPHEMERAL_SESSION_SECRET;
+
+  if (!devEphemeralSessionSecret) {
+    devEphemeralSessionSecret = crypto.randomBytes(32).toString("hex");
+    if (!warnedMissingSessionSecret) {
+      warnedMissingSessionSecret = true;
+      console.warn(
+        "[adminSession] ADMIN_SESSION_SECRET não definido em desenvolvimento; usando segredo efêmero local em memória."
+      );
+    }
+  }
+  return devEphemeralSessionSecret;
 }
 
 function getSessionTtlSeconds(): number {
@@ -73,9 +92,18 @@ export function signAdminToken(
     jti: crypto.randomUUID(),
   };
 
+  const secret = getSessionSecret();
+  if (!secret) {
+    const err = new Error(
+      "Sessão administrativa indisponível: configure ADMIN_SESSION_SECRET no servidor."
+    ) as Error & { code?: string };
+    err.code = "ADMIN_SESSION_NOT_CONFIGURED";
+    throw err;
+  }
+
   const encodedPayload = toBase64Url(JSON.stringify(payload));
   const signature = crypto
-    .createHmac("sha256", getSessionSecret())
+    .createHmac("sha256", secret)
     .update(encodedPayload)
     .digest();
   const encodedSignature = toBase64Url(signature);
@@ -95,9 +123,12 @@ export function verifyAdminToken(token: string): AdminSessionPayload | null {
   const [encodedPayload, encodedSignature] = parts;
   if (!encodedPayload || !encodedSignature) return null;
 
+  const secret = getSessionSecret();
+  if (!secret) return null;
+
   try {
     const expectedSig = crypto
-      .createHmac("sha256", getSessionSecret())
+      .createHmac("sha256", secret)
       .update(encodedPayload)
       .digest();
     const providedSig = fromBase64Url(encodedSignature);
@@ -177,14 +208,29 @@ export async function createAdminSessionHandler(req: Request, res: Response): Pr
     return;
   }
 
-  const { token, expiresAt, payload } = signAdminToken(getSessionTtlSeconds(), verified.sub);
-  res.status(200).json({
-    success: true,
-    token,
-    expiresAt,
-    role: payload.role,
-    email: verified.sub,
-  });
+  try {
+    const { token, expiresAt, payload } = signAdminToken(getSessionTtlSeconds(), verified.sub);
+    res.status(200).json({
+      success: true,
+      token,
+      expiresAt,
+      role: payload.role,
+      email: verified.sub,
+    });
+  } catch (error: any) {
+    if (error?.code === "ADMIN_SESSION_NOT_CONFIGURED") {
+      res.status(503).json({
+        success: false,
+        code: "ADMIN_SESSION_NOT_CONFIGURED",
+        error: "Sessão administrativa temporariamente indisponível: configure ADMIN_SESSION_SECRET no servidor.",
+      });
+      return;
+    }
+    res.status(500).json({
+      success: false,
+      error: "Erro ao emitir sessão administrativa.",
+    });
+  }
 }
 
 /**

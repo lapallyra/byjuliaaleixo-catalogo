@@ -23,6 +23,12 @@ import {
   resolveProductUnitPriceForQty,
   validateItemPersonalizationList,
 } from "../../utils/wholesalePricing.js";
+import {
+  PersonalizationFileError,
+  bindPersonalizationFilesToOrder,
+  isRequestVerifiedAdmin,
+  validateAndPrepareOrderPersonalizationFiles,
+} from "./personalizationFileController.js";
 
 class CheckoutValidationError extends Error {
   statusCode: number;
@@ -455,6 +461,20 @@ export const checkoutController = {
       );
 
       const orderCode = await generateUniqueOrderCode(resolvedCompanyId);
+      const isCallerAdmin = await isRequestVerifiedAdmin(req);
+      const callerSessionId =
+        req.get("x-personalization-session")?.trim() ||
+        (typeof req.body?.personalizationSessionId === "string"
+          ? req.body.personalizationSessionId.trim()
+          : "");
+      const validatedPers = await validateAndPrepareOrderPersonalizationFiles({
+        items: recalculated.items,
+        sessionId: callerSessionId,
+        orderId: orderCode,
+        isAdmin: isCallerAdmin,
+      });
+      recalculated.items = validatedPers.normalizedItems;
+
       const trackingToken = generateTrackingToken();
       const trackingLinkCreatedAt = new Date().toISOString();
 
@@ -517,10 +537,27 @@ export const checkoutController = {
       };
 
       const orderRef = dbAdmin.collection("orders").doc(orderCode);
-      await orderRef.set({
-        ...orderData,
-        id: orderCode,
-      });
+      if (validatedPers.bindFileIds.length > 0) {
+        const nowIso = new Date().toISOString();
+        const batch = dbAdmin.batch();
+        batch.set(orderRef, {
+          ...orderData,
+          id: orderCode,
+        });
+        for (const fileId of validatedPers.bindFileIds) {
+          batch.update(dbAdmin.collection("personalization_files").doc(fileId), {
+            orderId: orderCode,
+            status: "attached",
+            updatedAt: nowIso,
+          });
+        }
+        await batch.commit();
+      } else {
+        await orderRef.set({
+          ...orderData,
+          id: orderCode,
+        });
+      }
 
       console.log(
         `[checkoutController.createOrder] Created validated 100%-payment order successfully. ID: ${orderCode}, ProductsTotal: R$ ${recalculated.subtotal}, Discount: R$ ${recalculated.discount}, Shipping: R$ ${recalculated.shippingCost}, PickupFee: R$ ${recalculated.pickupFee}, Total: R$ ${recalculated.total}`
@@ -542,7 +579,7 @@ export const checkoutController = {
         message: "Pedido criado e validado com sucesso.",
       });
     } catch (error: any) {
-      if (error instanceof CheckoutValidationError) {
+      if (error instanceof CheckoutValidationError || error instanceof PersonalizationFileError) {
         res.status(error.statusCode).json({
           success: false,
           error: error.message,
@@ -736,7 +773,29 @@ export const checkoutController = {
         }
       }
 
+      let persFileIdsToBind: string[] = [];
+      if (sanitizedPatch.items !== undefined) {
+        const isCallerAdmin = await isRequestVerifiedAdmin(req);
+        const callerSessionId =
+          req.get("x-personalization-session")?.trim() ||
+          (typeof req.body?.personalizationSessionId === "string"
+            ? req.body.personalizationSessionId.trim()
+            : "");
+        const validatedPers = await validateAndPrepareOrderPersonalizationFiles({
+          items: sanitizedPatch.items,
+          sessionId: callerSessionId,
+          orderId,
+          allowExistingOrderId: orderId,
+          isAdmin: isCallerAdmin,
+        });
+        sanitizedPatch.items = validatedPers.normalizedItems;
+        persFileIdsToBind = validatedPers.bindFileIds;
+      }
+
       await orderRef.update({ ...sanitizedPatch, updatedAt: new Date() });
+      if (persFileIdsToBind.length > 0) {
+        await bindPersonalizationFilesToOrder(persFileIdsToBind, orderId);
+      }
 
       res.status(200).json({
         success: true,
@@ -745,6 +804,10 @@ export const checkoutController = {
         message: "Pedido atualizado.",
       });
     } catch (error: any) {
+      if (error instanceof CheckoutValidationError || error instanceof PersonalizationFileError) {
+        res.status(error.statusCode).json({ success: false, error: error.message });
+        return;
+      }
       console.error("[checkoutController.updateOrder] Error:", error);
       res.status(500).json({ success: false, error: "Erro ao atualizar pedido." });
     }

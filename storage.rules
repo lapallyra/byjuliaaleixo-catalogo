@@ -2,27 +2,166 @@ rules_version = '2';
 
 service firebase.storage {
   match /b/{bucket}/o {
-    
-    // Helper to verify if the user is an authorized admin
+
+    // Verified authorized administrators only
     function isAdmin() {
-      return request.auth != null && 
+      return request.auth != null &&
              request.auth.token.email_verified == true && (
                request.auth.token.email == 'juualleixo@gmail.com' ||
                request.auth.token.email == 'lapallyra@gmail.com'
              );
     }
 
-    match /{allPaths=**} {
-      // Allow public read for storefront images and brand assets
-      allow read: if true;
-      
-      // Restrict all write operations (create, update, delete) to authenticated admins with upload validation
-      allow write: if isAdmin() && (
+    function isValidAdminImageWrite() {
+      return isAdmin() && (
         request.resource == null || (
+          request.resource.size > 0 &&
+          request.resource.size < 20 * 1024 * 1024 &&
+          request.resource.contentType.matches('image/.*')
+        )
+      );
+    }
+
+    function isValidAdminMediaWrite() {
+      return isAdmin() && (
+        request.resource == null || (
+          request.resource.size > 0 &&
           request.resource.size < 20 * 1024 * 1024 &&
           request.resource.contentType.matches('image/.*|application/pdf')
         )
       );
+    }
+
+    function isValidAdminPdfWrite() {
+      return isAdmin() && (
+        request.resource == null || (
+          request.resource.size > 0 &&
+          request.resource.size < 20 * 1024 * 1024 &&
+          request.resource.contentType == 'application/pdf'
+        )
+      );
+    }
+
+    function isPublicImageResource() {
+      return resource != null && resource.contentType.matches('image/.*');
+    }
+
+    // ---------------------------------------------------------
+    // 1. PUBLIC STOREFRONT ASSETS (direct image get only; no public list)
+    // ---------------------------------------------------------
+    match /products/{allPaths=**} {
+      allow get: if isPublicImageResource() || isAdmin();
+      allow list: if isAdmin();
+      allow write: if isValidAdminImageWrite();
+    }
+
+    match /kits/{allPaths=**} {
+      allow get: if isPublicImageResource() || isAdmin();
+      allow list: if isAdmin();
+      allow write: if isValidAdminImageWrite();
+    }
+
+    match /addons/{allPaths=**} {
+      allow get: if isPublicImageResource() || isAdmin();
+      allow list: if isAdmin();
+      allow write: if isValidAdminImageWrite();
+    }
+
+    match /catalogos/{allPaths=**} {
+      allow get: if isPublicImageResource() || isAdmin();
+      allow list: if isAdmin();
+      allow write: if isValidAdminImageWrite();
+    }
+
+    match /campaigns/{allPaths=**} {
+      allow get: if isPublicImageResource() || isAdmin();
+      allow list: if isAdmin();
+      allow write: if isValidAdminImageWrite();
+    }
+
+    match /collections/{allPaths=**} {
+      allow get: if isPublicImageResource() || isAdmin();
+      allow list: if isAdmin();
+      allow write: if isValidAdminImageWrite();
+    }
+
+    match /promotional_campaigns/{allPaths=**} {
+      allow get: if isPublicImageResource() || isAdmin();
+      allow list: if isAdmin();
+      allow write: if isValidAdminImageWrite();
+    }
+
+    match /datas_comemorativas/{allPaths=**} {
+      allow get: if isPublicImageResource() || isAdmin();
+      allow list: if isAdmin();
+      allow write: if isValidAdminImageWrite();
+    }
+
+    match /sobrenos/{allPaths=**} {
+      allow get: if isPublicImageResource() || isAdmin();
+      allow list: if isAdmin();
+      allow write: if isValidAdminImageWrite();
+    }
+
+    match /pix/{allPaths=**} {
+      allow get: if isPublicImageResource() || isAdmin();
+      allow list: if isAdmin();
+      allow write: if isValidAdminImageWrite();
+    }
+
+    // Media Center: storefront images allowed by direct get; PDFs and non-image assets are admin-only
+    match /media_center/{allPaths=**} {
+      allow get: if isPublicImageResource() || isAdmin();
+      allow list: if isAdmin();
+      allow write: if isValidAdminMediaWrite();
+    }
+
+    // ---------------------------------------------------------
+    // 2. PRIVATE PERSONALIZATION IMAGES (backend Admin SDK uploads only; direct client create/read/list blocked)
+    // ---------------------------------------------------------
+    match /sales_personalization/{allPaths=**} {
+      allow get, list, update, delete: if isAdmin();
+      allow create: if false;
+    }
+
+    // ---------------------------------------------------------
+    // 3. PRIVATE ORDER PDFs & COMMERCIAL DOCUMENTS (admin-only)
+    // ---------------------------------------------------------
+    match /orders/{allPaths=**} {
+      allow read: if isAdmin();
+      allow write: if isValidAdminMediaWrite();
+    }
+
+    match /order_pdfs/{allPaths=**} {
+      allow read: if isAdmin();
+      allow write: if isValidAdminPdfWrite();
+    }
+
+    match /orcamentos/{allPaths=**} {
+      allow read: if isAdmin();
+      allow write: if isValidAdminPdfWrite();
+    }
+
+    match /documents/{allPaths=**} {
+      allow read: if isAdmin();
+      allow write: if isValidAdminMediaWrite();
+    }
+
+    match /receipts/{allPaths=**} {
+      allow read: if isAdmin();
+      allow write: if isValidAdminMediaWrite();
+    }
+
+    match /private/{allPaths=**} {
+      allow read: if isAdmin();
+      allow write: if isValidAdminMediaWrite();
+    }
+
+    // ---------------------------------------------------------
+    // 4. DEFAULT DENY (no global public read or list anywhere)
+    // ---------------------------------------------------------
+    match /{allPaths=**} {
+      allow read, write: if false;
     }
   }
 }

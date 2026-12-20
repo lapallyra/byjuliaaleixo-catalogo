@@ -103,9 +103,11 @@ async function resolveMpAccessToken(companyId?: string): Promise<string> {
     }
   }
   if (!accessToken) {
-    throw new Error(
-      "O token de acesso do Mercado Pago não está configurado nem nas variáveis de ambiente nem nas configurações do Madrinha."
-    );
+    const err = new Error(
+      "O token de acesso do Mercado Pago não está configurado nas variáveis de ambiente nem nas configurações do Madrinha."
+    ) as Error & { code?: string };
+    err.code = "MP_NOT_CONFIGURED";
+    throw err;
   }
   return accessToken;
 }
@@ -120,6 +122,7 @@ function resolveOrigin(req: Request): string {
     req.get("origin"),
     req.get("referer"),
     forwardedOrigin,
+    process.env.PUBLIC_APP_URL,
     process.env.APP_URL,
     "https://ais-pre-yf23zg6gau7wb2z33utrgt-583398540969.us-east1.run.app",
   ];
@@ -532,7 +535,11 @@ export const paymentController = {
    */
   createPreference: async (req: Request, res: Response): Promise<void> => {
     try {
-      console.log("[paymentController.createPreference] Received payload:", req.body);
+      console.log("[paymentController.createPreference] Request:", {
+        orderId: req.body?.orderId,
+        paymentModality: req.body?.paymentModality,
+        paymentPhase: req.body?.paymentPhase,
+      });
       const {
         orderId,
         paymentModality: requestedModality,
@@ -765,6 +772,15 @@ export const paymentController = {
       console.error("[paymentController.createPreference] Error Caught:", error);
       const status = error.status || error.response?.status || 500;
       const errMessage = (error.message || "").toLowerCase();
+
+      if (error?.code === "MP_NOT_CONFIGURED") {
+        res.status(503).json({
+          success: false,
+          code: "MP_NOT_CONFIGURED",
+          error: "Pagamento temporariamente indisponível: configure MERCADOPAGO_ACCESS_TOKEN no servidor.",
+        });
+        return;
+      }
 
       if (
         status === 401 ||
@@ -1084,11 +1100,18 @@ export const paymentController = {
         status: paymentStatus,
       });
     } catch (error: any) {
+      if (error?.code === "MP_NOT_CONFIGURED") {
+        res.status(503).json({
+          success: false,
+          code: "MP_NOT_CONFIGURED",
+          error: "Webhook aguardando configuração de MERCADOPAGO_ACCESS_TOKEN no servidor.",
+        });
+        return;
+      }
       console.error("[paymentController.webhook] Unexpected error:", error);
       res.status(500).json({
         success: false,
         error: "Erro interno no servidor ao processar o webhook.",
-        details: error.message,
       });
     }
   },

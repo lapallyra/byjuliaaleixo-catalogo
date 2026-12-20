@@ -21,7 +21,13 @@ import { ImageWithFallback } from './ImageWithFallback';
 import { getAddons } from '../services/firebaseService';
 import { cleanOptionName, extractPriceFromOption } from '../utils/priceUtils';
 import { formatCurrency } from '../lib/currencyUtils';
-import { uploadImage, compressImage } from '../services/firebaseStorageService';
+import { compressImage } from '../services/firebaseStorageService';
+import {
+  MAX_PERSONALIZATION_IMAGE_BYTES,
+  deletePersonalizationImage,
+  uploadPersonalizationImage,
+} from '../utils/personalizationFiles';
+import { PersonalizationImagePreview } from './shared/PersonalizationImagePreview';
 import { OrderItemAddonsSelector } from './OrderItemAddonsSelector';
 import {
   computeOrderItemTotals,
@@ -544,8 +550,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                                     key={imgIdx}
                                     className="relative w-16 h-16 rounded-xl overflow-hidden border border-[#E2D8C7] bg-white"
                                   >
-                                    <img
-                                      src={imgUrl.trim()}
+                                    <PersonalizationImagePreview
+                                      refValue={imgUrl.trim()}
                                       alt={`Referência ${imgIdx + 1}`}
                                       className="w-full h-full object-cover"
                                     />
@@ -557,6 +563,10 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                                         )
                                           .split(',')
                                           .filter(Boolean);
+                                        const removedUrl = currentUrls[imgIdx];
+                                        if (removedUrl) {
+                                          void deletePersonalizationImage(removedUrl);
+                                        }
                                         setPersonalizationValues({
                                           ...personalizationValues,
                                           [field.id]: currentUrls
@@ -579,28 +589,31 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                             <div>
                               <input
                                 type="file"
-                                accept="image/*"
+                                accept="image/png,image/jpeg,image/webp"
                                 id={`ref-upload-page-${field.id}`}
                                 className="hidden"
                                 onChange={async (e) => {
                                   const file = e.target.files?.[0];
+                                  e.target.value = '';
                                   if (!file) return;
                                   const allowedTypes = ['image/png', 'image/jpeg', 'image/webp'];
                                   if (!allowedTypes.includes(file.type)) {
                                     setUploadError('Formato não suportado. Use PNG, JPG ou WEBP.');
                                     return;
                                   }
+                                  if (file.size > MAX_PERSONALIZATION_IMAGE_BYTES) {
+                                    setUploadError('A imagem excede o limite máximo de 5 MB.');
+                                    return;
+                                  }
                                   try {
+                                    setUploadError(null);
                                     setUploadingFieldId(field.id);
                                     setUploadProgress(0);
                                     const compressedFile = await compressImage(file);
-                                    const path = `sales_personalization/ref_${Date.now()}`;
-                                    const { promise } = uploadImage(
+                                    const uploaded = await uploadPersonalizationImage(
                                       compressedFile,
-                                      path,
                                       (progress) => setUploadProgress(Math.round(progress))
                                     );
-                                    const url = await promise;
                                     const currentUrls = (
                                       personalizationValues[field.id] || ''
                                     )
@@ -608,11 +621,13 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                                       .filter(Boolean);
                                     setPersonalizationValues({
                                       ...personalizationValues,
-                                      [field.id]: [...currentUrls, url].join(','),
+                                      [field.id]: [...currentUrls, uploaded.ref].join(','),
                                     });
-                                  } catch (err) {
+                                  } catch (err: any) {
                                     console.error(err);
-                                    setUploadError('Erro ao enviar a imagem de referência.');
+                                    setUploadError(
+                                      err?.message || 'Erro ao enviar a imagem de referência.'
+                                    );
                                   } finally {
                                     setUploadingFieldId(null);
                                     setUploadProgress(0);

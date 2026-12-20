@@ -269,23 +269,51 @@ export function extractApproxGeo(req: Request): TrackableLinkGeo | null {
   return Object.keys(geo).length > 0 ? geo : null;
 }
 
-const EPHEMERAL_LINK_HASH_SECRET = crypto.randomBytes(32).toString("hex");
+let devEphemeralLinkHashSecret: string | null = null;
+let warnedMissingLinkHashSecret = false;
 
-function getHashSecret(): string {
+function isProductionRuntime(): boolean {
+  return process.env.NODE_ENV === "production" || Boolean(process.env.VERCEL);
+}
+
+function getHashSecret(): string | null {
   const explicit = process.env.LINK_HASH_SECRET?.trim() || process.env.ADMIN_SESSION_SECRET?.trim();
   if (explicit) return explicit;
-  return EPHEMERAL_LINK_HASH_SECRET;
+
+  if (isProductionRuntime()) {
+    if (!warnedMissingLinkHashSecret) {
+      warnedMissingLinkHashSecret = true;
+      console.warn(
+        "[TrackableLinks] LINK_HASH_SECRET (e ADMIN_SESSION_SECRET) não definido em produção; hash diário de visitantes únicos desativado até configuração."
+      );
+    }
+    return null;
+  }
+
+  if (!devEphemeralLinkHashSecret) {
+    devEphemeralLinkHashSecret = crypto.randomBytes(32).toString("hex");
+    if (!warnedMissingLinkHashSecret) {
+      warnedMissingLinkHashSecret = true;
+      console.warn(
+        "[TrackableLinks] LINK_HASH_SECRET não definido em desenvolvimento; usando segredo efêmero local em memória."
+      );
+    }
+  }
+  return devEphemeralLinkHashSecret;
 }
 
 /**
  * Generates an irreversible daily HMAC hash from IP + coarse UA without storing raw IP anywhere.
+ * Returns null in production when LINK_HASH_SECRET / ADMIN_SESSION_SECRET is not configured.
  */
 export function computeDailyVisitorHash(
   ip: string,
   parsedUa: ParsedUserAgent,
   dateKey: string = new Date().toISOString().slice(0, 10)
-): string {
-  const dailySecret = `${getHashSecret()}:${dateKey}`;
+): string | null {
+  const secret = getHashSecret();
+  if (!secret) return null;
+  const dailySecret = `${secret}:${dateKey}`;
   const input = `${ip || "unknown"}|${parsedUa.deviceType}|${parsedUa.os}|${parsedUa.browser}`;
   return crypto.createHmac("sha256", dailySecret).update(input).digest("hex").slice(0, 24);
 }
@@ -439,14 +467,15 @@ export const trackableLinkController = {
       const parsedUa = parseUserAgent(req.get("user-agent"));
       if (!shouldSkipTracking(req, parsedUa)) {
         const visitorDailyHash = computeDailyVisitorHash(req.ip || "unknown", parsedUa);
-        const guardKey = `${code}:${visitorDailyHash}`;
-
-        if (!isFloodDuplicate(guardKey)) {
-          // Bound tracking latency so redirects stay fast even under transient Firestore spikes
-          await Promise.race([
-            recordLinkAccess(code, req, parsedUa, visitorDailyHash),
-            new Promise<void>((resolve) => setTimeout(resolve, 600)),
-          ]);
+        if (visitorDailyHash) {
+          const guardKey = `${code}:${visitorDailyHash}`;
+          if (!isFloodDuplicate(guardKey)) {
+            // Bound tracking latency so redirects stay fast even under transient Firestore spikes
+            await Promise.race([
+              recordLinkAccess(code, req, parsedUa, visitorDailyHash),
+              new Promise<void>((resolve) => setTimeout(resolve, 600)),
+            ]);
+          }
         }
       }
 

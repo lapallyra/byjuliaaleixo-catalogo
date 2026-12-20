@@ -80,7 +80,11 @@ export async function createApp() {
       const chatId = process.env.TELEGRAM_CHAT_ID;
 
       if (!token || !chatId) {
-        return res.status(500).json({ error: "Telegram credentials not configured on server" });
+        return res.status(503).json({
+          success: false,
+          code: "TELEGRAM_NOT_CONFIGURED",
+          error: "Notificações do Telegram não configuradas no servidor.",
+        });
       }
 
       // Read config from Firestore using Admin SDK (bypassing security rules)

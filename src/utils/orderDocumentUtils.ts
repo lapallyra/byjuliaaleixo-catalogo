@@ -6,6 +6,7 @@ import {
 } from "./addons";
 import { resolveOrderPaidAmount, resolveOrderRemainingAmount } from "./orderRules";
 import { buildTrackingPath } from "./orderTracking";
+import { formatPersonalizationSummaryValue } from "./personalizationFiles";
 
 export interface OrderPaymentStatusInfo {
   label: string;
@@ -190,7 +191,10 @@ export function collectItemCustomizationLines(item: any): {
   if (item?.personalizationValues && typeof item.personalizationValues === "object") {
     for (const [k, v] of Object.entries(item.personalizationValues)) {
       const val = String(v || "").trim();
-      if (val) variationLines.push(`${k}: ${val}`);
+      if (val) {
+        const formatted = formatPersonalizationSummaryValue(val);
+        variationLines.push(`${k}: ${formatted}`);
+      }
     }
   }
   if (item?.customization && typeof item.customization === "object") {
