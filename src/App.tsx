@@ -10,6 +10,7 @@ import { LoadingScreen } from './components/LoadingScreen';
 import { AppDialogProvider } from './components/AppDialogProvider';
 import { AdminApp } from './components/Admin/AdminApp';
 import { CustomerCompletionPage } from './components/Site/CustomerCompletionPage';
+import { PublicOrderTrackingPage } from './components/PublicOrderTrackingPage';
 
 function MainApp() {
   const isAdminDomain = checkIsAdminDomain();
@@ -18,6 +19,7 @@ function MainApp() {
     <Suspense fallback={<LoadingScreen />}>
       <Routes>
         <Route path="/completar-cadastro/:token" element={<CustomerCompletionPage />} />
+        <Route path="/acompanhar/:code" element={<PublicOrderTrackingPage />} />
         {isAdminDomain ? (
           <>
             <Route path="/admin/login" element={<Navigate to="/login" replace />} />

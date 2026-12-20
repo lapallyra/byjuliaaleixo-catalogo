@@ -1,8 +1,9 @@
+import crypto from "node:crypto";
 import type { Request, Response } from "express";
 import { dbAdmin } from "../config/firebaseAdmin.js";
 import type { Order, CompanyId } from "../../types.js";
+import { buildTrackingPath } from "../../utils/orderTracking.js";
 import {
-  calculateSignalBreakdown,
   isCityAllowedForDelivery,
   isOrderEligibleForSurpriseCards,
 } from "../../utils/orderRules.js";
@@ -15,6 +16,22 @@ import {
   roundCurrency,
 } from "../../utils/addons.js";
 import type { CheckoutAddon, SelectedOrderAddon } from "../../types.js";
+import {
+  getProductMinPurchaseQty,
+  getWholesalePersonalizationConfig,
+  normalizePersonalizationList,
+  resolveProductUnitPriceForQty,
+  validateItemPersonalizationList,
+} from "../../utils/wholesalePricing.js";
+
+class CheckoutValidationError extends Error {
+  statusCode: number;
+  constructor(message: string, statusCode = 400) {
+    super(message);
+    this.name = "CheckoutValidationError";
+    this.statusCode = statusCode;
+  }
+}
 
 /**
  * Validates the order payload received from the client checkout.
@@ -59,7 +76,7 @@ function validateOrderPayload(body: any): string | null {
 }
 
 /**
- * Generates a unique order code based on company prefix.
+ * Generates a random order code: MD + 7 numeric digits (e.g., MD1547289).
  */
 function generateOrderCode(companyId: CompanyId = OFFICIAL_COMPANY_ID): string {
   const prefixMap: Record<CompanyId, string> = {
@@ -70,8 +87,26 @@ function generateOrderCode(companyId: CompanyId = OFFICIAL_COMPANY_ID): string {
     madrinha: "MD",
   };
   const prefix = prefixMap[companyId] || "MD";
-  const random = Math.floor(10000 + Math.random() * 90000).toString();
-  return `${prefix}${random}`;
+  const randomDigits = crypto.randomInt(0, 10_000_000).toString().padStart(7, "0");
+  return `${prefix}${randomDigits}`;
+}
+
+/**
+ * Generates a guaranteed unique order code verified against Firestore.
+ */
+async function generateUniqueOrderCode(companyId: CompanyId = OFFICIAL_COMPANY_ID): Promise<string> {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const candidate = generateOrderCode(companyId);
+    const snap = await dbAdmin.collection("orders").doc(candidate).get();
+    if (!snap.exists) {
+      return candidate;
+    }
+  }
+  throw new Error("Não foi possível gerar um código de pedido único. Tente novamente.");
+}
+
+function generateTrackingToken(): string {
+  return crypto.randomBytes(16).toString("hex");
 }
 
 /**
@@ -123,6 +158,9 @@ async function validateAndRecalculateOrder(
     let officialInsumos = item.insumos || [];
     let linkedAddonIds = new Set<string>();
     let hasProdDoc = false;
+    let appliedWholesaleTierLabel = "";
+    let itemIsWholesaleApplied = false;
+    let normalizedPersonalizationList = normalizePersonalizationList(item.personalizationList);
 
     if (productId) {
       const prodSnap = await dbAdmin.collection("products").doc(productId).get();
@@ -139,11 +177,36 @@ async function validateAndRecalculateOrder(
           );
         }
 
-        const retail = Number(prodData.retail_price || prodData.current_price || officialBasePrice);
-        const wholesale = Number(prodData.wholesale_price || retail);
-        const minQty = Number(prodData.wholesale_min_qty || 5);
+        // Enforce authoritative minimum purchase quantity
+        const minPurchaseQty = getProductMinPurchaseQty(prodData);
+        if (qty < minPurchaseQty) {
+          throw new CheckoutValidationError(
+            `A quantidade mínima de compra para "${productName}" é ${minPurchaseQty} unidade(s).`
+          );
+        }
 
-        let calculated = isWholesale && prodData.isWholesaleEnabled && qty >= minQty ? wholesale : retail;
+        // Enforce authoritative per-unit personalization list (including charLimit truncation)
+        const persConfig = getWholesalePersonalizationConfig(prodData);
+        normalizedPersonalizationList = normalizePersonalizationList(
+          item.personalizationList,
+          persConfig.charLimit
+        );
+        const listCheck = validateItemPersonalizationList(
+          prodData,
+          qty,
+          normalizedPersonalizationList
+        );
+        if (!listCheck.isValid) {
+          throw new CheckoutValidationError(
+            `${productName}: ${listCheck.error || "Personalização individual incompleta."}`
+          );
+        }
+
+        // Authoritative progressive wholesale tier (or retail) base price
+        const resolvedPricing = resolveProductUnitPriceForQty(prodData, qty);
+        let calculated = resolvedPricing.unitPrice;
+        appliedWholesaleTierLabel = resolvedPricing.tierLabel || "";
+        itemIsWholesaleApplied = resolvedPricing.isWholesaleTierApplied;
 
         if (item.selectedVariation && Array.isArray(prodData.variations)) {
           const pairs = String(item.selectedVariation)
@@ -225,6 +288,8 @@ async function validateAndRecalculateOrder(
       baseUnitPrice,
       addonsTotal,
       selectedAddons: validatedAddons,
+      personalizationList: normalizedPersonalizationList,
+      appliedWholesaleTierLabel,
       insumos: officialInsumos,
       totalItem: itemTotal,
     });
@@ -232,11 +297,14 @@ async function validateAndRecalculateOrder(
 
   const shipping = Math.max(0, Number(shippingCost) || 0);
   const pickupFeeVal = Math.max(0, Number(pickupFee) || 0);
-  const discountVal = Math.max(0, Number(discount) || 0);
+  const grossBeforeDiscount = Number((subtotal + shipping + pickupFeeVal).toFixed(2));
+  const rawDiscount = Math.max(0, Number(discount) || 0);
+  const discountVal = Number(Math.min(rawDiscount, grossBeforeDiscount).toFixed(2));
   const finalTotal = Math.max(
     0,
     Number((subtotal - discountVal + shipping + pickupFeeVal).toFixed(2))
   );
+  const computedIsWholesale = validatedItems.some((it) => Boolean(it.appliedWholesaleTierLabel));
 
   return {
     items: validatedItems,
@@ -245,6 +313,7 @@ async function validateAndRecalculateOrder(
     shippingCost: shipping,
     pickupFee: pickupFeeVal,
     total: finalTotal,
+    isWholesale: computedIsWholesale,
   };
 }
 
@@ -287,9 +356,44 @@ export const checkoutController = {
         retiradaTime = "",
         observations = "",
         source = "catalog",
-        paymentModality,
-        fullPaymentConditionAccepted = false,
+        idempotencyKey = "",
       } = req.body;
+
+      const normalizedIdempotencyKey =
+        typeof idempotencyKey === "string" ? idempotencyKey.trim().slice(0, 128) : "";
+
+      if (normalizedIdempotencyKey) {
+        const existingSnap = await dbAdmin
+          .collection("orders")
+          .where("idempotencyKey", "==", normalizedIdempotencyKey)
+          .limit(1)
+          .get();
+        if (!existingSnap.empty) {
+          const existingDoc = existingSnap.docs[0];
+          const existingData = existingDoc.data() as any;
+          const existingCode = existingData.code || existingDoc.id;
+          const existingTrackingToken =
+            typeof existingData.trackingToken === "string" ? existingData.trackingToken : "";
+          res.status(200).json({
+            success: true,
+            deduplicated: true,
+            orderId: existingDoc.id,
+            code: existingCode,
+            trackingToken: existingTrackingToken,
+            trackingPath: existingTrackingToken
+              ? buildTrackingPath(existingCode, existingTrackingToken)
+              : "",
+            productsTotal: Number(existingData.productsTotal ?? existingData.subtotal ?? 0),
+            shippingCost: Number(existingData.shippingCost || 0),
+            pickupFee: Number(existingData.pickupFee || 0),
+            pickupHolidayName: existingData.pickupHolidayName || "",
+            total: Number(existingData.total || 0),
+            order: { id: existingDoc.id, ...existingData },
+            message: "Pedido existente recuperado com sucesso.",
+          });
+          return;
+        }
+      }
 
       const resolvedCompanyId: CompanyId = OFFICIAL_COMPANY_ID;
       const isPickup = deliveryType === "retirada" || deliveryType === "pickup";
@@ -339,15 +443,20 @@ export const checkoutController = {
           ? Number(shippingCost)
           : storeConfig.deliveryFee;
 
+      // Only admin-created manual orders may specify a manual discount directly
+      const safeDiscount = source === "admin" ? Math.max(0, Number(discount) || 0) : 0;
+
       const recalculated = await validateAndRecalculateOrder(
         items,
         Boolean(isWholesale),
         effectiveShipping,
-        Number(discount),
+        safeDiscount,
         isPickup ? calculatedPickupFee : 0
       );
 
-      const orderCode = generateOrderCode(resolvedCompanyId);
+      const orderCode = await generateUniqueOrderCode(resolvedCompanyId);
+      const trackingToken = generateTrackingToken();
+      const trackingLinkCreatedAt = new Date().toISOString();
 
       const today = new Date();
       const defaultDeliveryDate = new Date(today);
@@ -356,13 +465,11 @@ export const checkoutController = {
         ? retiradaDate
         : requestedDeliveryDate || defaultDeliveryDate.toISOString().split("T")[0];
 
-      const resolvedModality = paymentModality === "signal" || paymentModality === "full"
-        ? paymentModality
-        : undefined;
-      const signalBreakdown = calculateSignalBreakdown(recalculated.subtotal, recalculated.total);
-
+      // Official 100% full-payment policy: NO signal/deposit allowed on any new order.
       const orderData: Omit<Order, "id"> & Record<string, any> = {
         code: orderCode,
+        trackingToken,
+        trackingLinkCreatedAt,
         companyId: resolvedCompanyId,
         customerName: customerName.trim(),
         customerCpfCnpj: customerCpfCnpj.trim(),
@@ -374,6 +481,8 @@ export const checkoutController = {
         discount: recalculated.discount,
         total: recalculated.total,
         status: "waiting_payment",
+        productionStage: "aguardando_producao",
+        deliveryStatus: "pendente",
         deliveryType: isPickup ? "retirada" : "delivery",
         shippingCost: recalculated.shippingCost,
         pickupFee: recalculated.pickupFee,
@@ -389,21 +498,18 @@ export const checkoutController = {
         retiradaDate: isPickup ? retiradaDate : "",
         retiradaTime: isPickup ? retiradaTime : "",
         isEmergency: Boolean(isEmergency),
-        isWholesale: Boolean(isWholesale),
+        isWholesale: Boolean(recalculated.isWholesale || isWholesale),
         deliveryDate: deliveryDateStr,
         paymentStatus: "pending",
+        paymentModality: "full",
+        paymentMode: "full",
+        hasSignal: false,
+        signalValue: 0,
+        fullPaymentConditionAccepted: true,
         paidAmount: 0,
         remainingValue: recalculated.total,
         remainingAmount: recalculated.total,
-        ...(resolvedModality
-          ? {
-              paymentModality: resolvedModality,
-              paymentMode: resolvedModality === "signal" ? "planned" : "full",
-              hasSignal: resolvedModality === "signal",
-              signalValue: resolvedModality === "signal" ? signalBreakdown.signalValue : 0,
-              fullPaymentConditionAccepted: Boolean(fullPaymentConditionAccepted),
-            }
-          : {}),
+        ...(normalizedIdempotencyKey ? { idempotencyKey: normalizedIdempotencyKey } : {}),
         source: source || "catalog",
         observations: observations || "",
         createdAt: new Date(),
@@ -417,14 +523,17 @@ export const checkoutController = {
       });
 
       console.log(
-        `[checkoutController.createOrder] Created validated order successfully. ID: ${orderCode}, ProductsTotal: R$ ${recalculated.subtotal}, Shipping: R$ ${recalculated.shippingCost}, PickupFee: R$ ${recalculated.pickupFee}, Total: R$ ${recalculated.total}`
+        `[checkoutController.createOrder] Created validated 100%-payment order successfully. ID: ${orderCode}, ProductsTotal: R$ ${recalculated.subtotal}, Discount: R$ ${recalculated.discount}, Shipping: R$ ${recalculated.shippingCost}, PickupFee: R$ ${recalculated.pickupFee}, Total: R$ ${recalculated.total}`
       );
 
       res.status(201).json({
         success: true,
         orderId: orderCode,
         code: orderCode,
+        trackingToken,
+        trackingPath: buildTrackingPath(orderCode, trackingToken),
         productsTotal: recalculated.subtotal,
+        discount: recalculated.discount,
         shippingCost: recalculated.shippingCost,
         pickupFee: recalculated.pickupFee,
         pickupHolidayName: isPickup ? calculatedPickupHolidayName : "",
@@ -433,6 +542,13 @@ export const checkoutController = {
         message: "Pedido criado e validado com sucesso.",
       });
     } catch (error: any) {
+      if (error instanceof CheckoutValidationError) {
+        res.status(error.statusCode).json({
+          success: false,
+          error: error.message,
+        });
+        return;
+      }
       console.error("[checkoutController.createOrder] Error creating order:", error);
       res.status(500).json({
         success: false,
@@ -465,17 +581,45 @@ export const checkoutController = {
       const storeConfig = await getStoreCheckoutConfig(existingData.companyId);
       const sanitizedPatch: Record<string, any> = { ...updateData };
 
-      // Guard against client-side payment status tampering through generic update endpoint
-      delete sanitizedPatch.paymentStatus;
-      delete sanitizedPatch.paidAmount;
-      delete sanitizedPatch.mpPaymentId;
-      delete sanitizedPatch.webhookLogs;
+      // Guard against client-side payment, pricing, and stock tampering through generic update endpoint
+      const protectedFields = [
+        "paymentStatus",
+        "paidAmount",
+        "remainingValue",
+        "remainingAmount",
+        "hasSignal",
+        "signalValue",
+        "paymentModality",
+        "paymentMode",
+        "total",
+        "productsTotal",
+        "subtotal",
+        "discount",
+        "mpPaymentId",
+        "mpPreferenceId",
+        "mpExternalReference",
+        "mpInitPoint",
+        "webhookLogs",
+        "insumosDeducted",
+        "stockReserved",
+        "stockDeducted",
+        "productionStage",
+        "status",
+        "trackingToken",
+        "trackingLinkCreatedAt",
+      ];
+      for (const field of protectedFields) {
+        delete sanitizedPatch[field];
+      }
 
-      // Enforce surprise card eligibility & anti-replay
+      // Enforce surprise card eligibility & anti-replay (uses central rule: paid for new orders, partial only for legacy)
       if (sanitizedPatch.roulettePrize || sanitizedPatch.roulettePlayed) {
-        const currentTotal = Number(existingData.total || 0);
-        const approved = existingData.paymentStatus === "partial" || existingData.paymentStatus === "paid";
-        if (currentTotal <= 500 || !approved) {
+        const eligible = isOrderEligibleForSurpriseCards({
+          ...existingData,
+          roulettePlayed: false,
+          roulettePrize: undefined,
+        });
+        if (!eligible) {
           res.status(400).json({
             success: false,
             error: "Os Cards Surpresa são liberados apenas após pagamento aprovado em compras acima de R$ 500,00.",

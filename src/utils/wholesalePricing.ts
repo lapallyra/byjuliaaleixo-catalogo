@@ -1,0 +1,418 @@
+import type { Product, ProductSaleMode, WholesalePriceTier } from "../types";
+import { asArray, asNumber, asString } from "./safeData";
+import { roundCurrency } from "./addons";
+
+/**
+ * Resolves the effective sale mode of a product while remaining fully backward-compatible
+ * with legacy products that only have `isWholesaleEnabled`.
+ */
+export function resolveProductSaleMode(
+  product?: Partial<Product> | null
+): ProductSaleMode {
+  if (!product) return "varejo";
+  if (
+    product.saleMode === "varejo" ||
+    product.saleMode === "atacado" ||
+    product.saleMode === "ambos"
+  ) {
+    return product.saleMode;
+  }
+  const hasLegacyWholesale =
+    Boolean(product.isWholesaleEnabled) &&
+    (asNumber(product.wholesale_price, 0) > 0 ||
+      asArray(product.wholesaleTiers).length > 0);
+  return hasLegacyWholesale ? "ambos" : "varejo";
+}
+
+export function isWholesaleEnabledForProduct(
+  product?: Partial<Product> | null
+): boolean {
+  const mode = resolveProductSaleMode(product);
+  return mode === "atacado" || mode === "ambos";
+}
+
+export function isWholesaleOnlyProduct(
+  product?: Partial<Product> | null
+): boolean {
+  return resolveProductSaleMode(product) === "atacado";
+}
+
+/**
+ * Sanitizes and sorts progressive wholesale tiers ascending by `minQty`.
+ */
+export function normalizeWholesaleTiers(
+  rawTiers: unknown
+): WholesalePriceTier[] {
+  if (!Array.isArray(rawTiers)) return [];
+  const cleaned: WholesalePriceTier[] = [];
+  for (let i = 0; i < rawTiers.length; i++) {
+    const entry = rawTiers[i] as Record<string, unknown> | null;
+    if (!entry || typeof entry !== "object") continue;
+    const minQty = Math.max(1, Math.floor(asNumber(entry.minQty, 0)));
+    const hasMax =
+      entry.maxQty !== undefined &&
+      entry.maxQty !== null &&
+      String(entry.maxQty).trim() !== "";
+    const rawMax = hasMax ? Math.floor(asNumber(entry.maxQty, 0)) : null;
+    const maxQty = rawMax !== null && rawMax > 0 ? rawMax : null;
+    const unitPrice = roundCurrency(Math.max(0, asNumber(entry.unitPrice, 0)));
+    cleaned.push({
+      ...(typeof entry.id === "string" && entry.id.trim() ? { id: entry.id.trim() } : {}),
+      minQty,
+      maxQty,
+      unitPrice,
+    });
+  }
+  return cleaned.sort((a, b) => a.minQty - b.minQty);
+}
+
+/**
+ * Returns the effective progressive tiers for a product.
+ * Falls back to synthesizing a single tier from legacy `wholesale_min_qty` + `wholesale_price`
+ * when `wholesaleTiers` has not been configured yet.
+ */
+export function getEffectiveWholesaleTiers(
+  product?: Partial<Product> | null
+): WholesalePriceTier[] {
+  if (!product || !isWholesaleEnabledForProduct(product)) return [];
+  const explicit = normalizeWholesaleTiers(product.wholesaleTiers);
+  if (explicit.length > 0) return explicit;
+
+  const legacyPrice = roundCurrency(Math.max(0, asNumber(product.wholesale_price, 0)));
+  if (legacyPrice <= 0) return [];
+  const legacyMin = Math.max(1, Math.floor(asNumber(product.wholesale_min_qty, 5)));
+  const legacyMax =
+    product.wholesale_max_qty && asNumber(product.wholesale_max_qty, 0) >= legacyMin
+      ? Math.floor(asNumber(product.wholesale_max_qty, 0))
+      : null;
+
+  return [{ minQty: legacyMin, maxQty: legacyMax, unitPrice: legacyPrice }];
+}
+
+/**
+ * Validates progressive tiers for invalid bounds, negative prices, and overlapping ranges.
+ */
+export function validateWholesaleTiers(
+  tiers: WholesalePriceTier[],
+  saleMode: ProductSaleMode
+): { isValid: boolean; errors: string[] } {
+  if (saleMode === "varejo") return { isValid: true, errors: [] };
+  const errors: string[] = [];
+
+  if (tiers.length === 0) {
+    return { isValid: true, errors: [] };
+  }
+
+  const sorted = [...tiers].sort((a, b) => a.minQty - b.minQty);
+
+  for (let i = 0; i < sorted.length; i++) {
+    const t = sorted[i];
+    const rowLabel = `Faixa ${i + 1}`;
+    if (!Number.isInteger(t.minQty) || t.minQty < 1) {
+      errors.push(`${rowLabel}: a quantidade mínima deve ser pelo menos 1.`);
+    }
+    if (t.maxQty !== null && t.maxQty !== undefined) {
+      if (!Number.isInteger(t.maxQty) || t.maxQty < t.minQty) {
+        errors.push(
+          `${rowLabel}: a quantidade máxima deve ser maior ou igual à mínima (${t.minQty}).`
+        );
+      }
+    }
+    if (!Number.isFinite(t.unitPrice) || t.unitPrice < 0) {
+      errors.push(`${rowLabel}: o preço unitário não pode ser negativo.`);
+    }
+
+    if (i > 0) {
+      const prev = sorted[i - 1];
+      const prevEnd =
+        prev.maxQty === null || prev.maxQty === undefined ? Infinity : prev.maxQty;
+      if (t.minQty <= prevEnd) {
+        errors.push(
+          `Conflito entre faixas: "${formatWholesaleTierLabel(prev)}" se sobrepõe a "${formatWholesaleTierLabel(t)}".`
+        );
+      }
+    }
+  }
+
+  return { isValid: errors.length === 0, errors };
+}
+
+export function formatWholesaleTierLabel(tier: Pick<WholesalePriceTier, "minQty" | "maxQty">): string {
+  const min = Math.max(1, Math.floor(asNumber(tier.minQty, 1)));
+  const max =
+    tier.maxQty !== null && tier.maxQty !== undefined && Number(tier.maxQty) > 0
+      ? Math.floor(Number(tier.maxQty))
+      : null;
+
+  if (max === null) {
+    return `A partir de ${min} un.`;
+  }
+  if (max === min) {
+    return `${min} un.`;
+  }
+  return `${min} a ${max} un.`;
+}
+
+/**
+ * Returns the minimum enforceable purchase quantity for a product.
+ * - `atacado`: enforces `wholesale_min_qty` (or lowest tier's `minQty`, at least 1).
+ * - `varejo` / `ambos`: minimum is always 1.
+ */
+export function getProductMinPurchaseQty(product?: Partial<Product> | null): number {
+  if (!product) return 1;
+  const mode = resolveProductSaleMode(product);
+  if (mode !== "atacado") return 1;
+
+  const explicitMin = Math.floor(asNumber(product.wholesale_min_qty, 0));
+  if (explicitMin >= 1) return explicitMin;
+
+  const tiers = getEffectiveWholesaleTiers(product);
+  if (tiers.length > 0) return Math.max(1, tiers[0].minQty);
+  return 1;
+}
+
+export interface ResolvedUnitPriceResult {
+  unitPrice: number;
+  saleMode: ProductSaleMode;
+  isWholesaleTierApplied: boolean;
+  appliedTier: WholesalePriceTier | null;
+  tierLabel: string;
+  minPurchaseQty: number;
+  meetsMinimum: boolean;
+  nextTier: WholesalePriceTier | null;
+}
+
+/**
+ * Single source of truth for resolving a product's base unit price for a given quantity.
+ * Shared across Product Page, Product Modal, Checkout, Admin Orders, and Backend validation.
+ */
+export function resolveProductUnitPriceForQty(
+  product: Partial<Product> | null | undefined,
+  quantity: number
+): ResolvedUnitPriceResult {
+  const qty = Math.max(1, Math.floor(asNumber(quantity, 1)));
+  const saleMode = resolveProductSaleMode(product);
+  const retailBase = roundCurrency(
+    Math.max(0, asNumber(product?.retail_price ?? product?.current_price ?? product?.price, 0))
+  );
+  const minPurchaseQty = getProductMinPurchaseQty(product);
+  const meetsMinimum = qty >= minPurchaseQty;
+
+  if (!product || saleMode === "varejo") {
+    return {
+      unitPrice: retailBase,
+      saleMode: "varejo",
+      isWholesaleTierApplied: false,
+      appliedTier: null,
+      tierLabel: "",
+      minPurchaseQty: 1,
+      meetsMinimum: true,
+      nextTier: null,
+    };
+  }
+
+  const tiers = getEffectiveWholesaleTiers(product);
+  const matchingTier =
+    tiers.find((t) => {
+      const upper = t.maxQty === null || t.maxQty === undefined ? Infinity : t.maxQty;
+      return qty >= t.minQty && qty <= upper;
+    }) || null;
+
+  const nextTier = tiers.find((t) => t.minQty > qty) || null;
+
+  if (matchingTier) {
+    return {
+      unitPrice: roundCurrency(matchingTier.unitPrice),
+      saleMode,
+      isWholesaleTierApplied: true,
+      appliedTier: matchingTier,
+      tierLabel: formatWholesaleTierLabel(matchingTier),
+      minPurchaseQty,
+      meetsMinimum,
+      nextTier,
+    };
+  }
+
+  // No exact tier match
+  if (saleMode === "atacado") {
+    // If quantity is above the highest bounded tier, keep the last tier's price;
+    // if below the first tier (only when validation hasn't blocked it yet), show first tier or retail base.
+    const legacyWholesale = roundCurrency(Math.max(0, asNumber(product.wholesale_price, 0)));
+    const highestTier = tiers.length > 0 ? tiers[tiers.length - 1] : null;
+    const lowestTier = tiers.length > 0 ? tiers[0] : null;
+    const fallbackTier =
+      highestTier && qty > highestTier.minQty
+        ? highestTier
+        : lowestTier && qty < lowestTier.minQty
+        ? lowestTier
+        : null;
+    const fallbackPrice = fallbackTier
+      ? roundCurrency(fallbackTier.unitPrice)
+      : legacyWholesale > 0
+      ? legacyWholesale
+      : retailBase;
+
+    return {
+      unitPrice: fallbackPrice,
+      saleMode,
+      isWholesaleTierApplied: Boolean(fallbackTier || legacyWholesale > 0),
+      appliedTier: fallbackTier,
+      tierLabel: fallbackTier ? formatWholesaleTierLabel(fallbackTier) : "",
+      minPurchaseQty,
+      meetsMinimum,
+      nextTier,
+    };
+  }
+
+  // saleMode === "ambos" without matching tier: check if qty exceeds highest bounded tier
+  const highestTier = tiers.length > 0 ? tiers[tiers.length - 1] : null;
+  if (highestTier && highestTier.maxQty !== null && highestTier.maxQty !== undefined && qty > highestTier.maxQty) {
+    return {
+      unitPrice: roundCurrency(highestTier.unitPrice),
+      saleMode,
+      isWholesaleTierApplied: true,
+      appliedTier: highestTier,
+      tierLabel: formatWholesaleTierLabel(highestTier),
+      minPurchaseQty,
+      meetsMinimum,
+      nextTier: null,
+    };
+  }
+
+  return {
+    unitPrice: retailBase,
+    saleMode,
+    isWholesaleTierApplied: false,
+    appliedTier: null,
+    tierLabel: "",
+    minPurchaseQty: 1,
+    meetsMinimum: true,
+    nextTier,
+  };
+}
+
+export interface TierEconomics {
+  unitPrice: number;
+  totalCost: number;
+  profit: number;
+  marginPercent: number;
+  isBelowCost: boolean;
+}
+
+export function calculateWholesaleTierEconomics(
+  unitPrice: number,
+  totalCost: number
+): TierEconomics {
+  const safePrice = roundCurrency(Math.max(0, asNumber(unitPrice, 0)));
+  const safeCost = Math.max(0, asNumber(totalCost, 0));
+  const profit = roundCurrency(safePrice - safeCost);
+  const marginPercent =
+    safePrice > 0 ? Math.round(((profit / safePrice) * 100) * 100) / 100 : 0;
+  return {
+    unitPrice: safePrice,
+    totalCost: safeCost,
+    profit,
+    marginPercent,
+    isBelowCost: safePrice > 0 && profit < 0,
+  };
+}
+
+/**
+ * Sanitizes a personalization text list while PRESERVING duplicate texts and original order.
+ */
+export function normalizePersonalizationList(
+  raw: unknown,
+  charLimit?: number
+): string[] {
+  if (!Array.isArray(raw)) return [];
+  const limit =
+    typeof charLimit === "number" && Number.isFinite(charLimit) && charLimit > 0
+      ? Math.floor(charLimit)
+      : 0;
+  return raw
+    .map((entry) => {
+      const text = asString(entry).trim();
+      if (!text) return "";
+      return limit > 0 ? text.slice(0, limit) : text;
+    })
+    .filter((text) => text.length > 0);
+}
+
+/**
+ * Determines whether the individual per-unit personalization list should be displayed
+ * for a given product and order item.
+ */
+export function shouldShowWholesalePersonalization(
+  product?: Partial<Product> | null,
+  existingList?: unknown
+): boolean {
+  if (Array.isArray(existingList) && existingList.length > 0) return true;
+  if (!product) return false;
+  if (product.wholesalePersonalizationEnabled === true) return true;
+  if (product.wholesalePersonalizationEnabled === false) return false;
+  // Backward compatibility: if legacy wholesale product has text personalization field configured, allow list
+  if (isWholesaleEnabledForProduct(product)) {
+    const settings = asArray<any>(product.personalizationSettings);
+    return settings.some((s) => s && s.type === "text");
+  }
+  return false;
+}
+
+export function isWholesalePersonalizationRequiredForItem(
+  product?: Partial<Product> | null
+): boolean {
+  if (!product) return false;
+  return (
+    product.wholesalePersonalizationEnabled === true &&
+    product.wholesalePersonalizationRequired === true
+  );
+}
+
+export function getWholesalePersonalizationConfig(product?: Partial<Product> | null): {
+  enabled: boolean;
+  required: boolean;
+  label: string;
+  charLimit: number;
+} {
+  const label =
+    asString(product?.wholesalePersonalizationLabel).trim() ||
+    "Personalização da unidade (ex: nome)";
+  const charLimit = Math.max(0, Math.floor(asNumber(product?.wholesalePersonalizationCharLimit, 0)));
+  return {
+    enabled: Boolean(product?.wholesalePersonalizationEnabled),
+    required: isWholesalePersonalizationRequiredForItem(product),
+    label,
+    charLimit,
+  };
+}
+
+export function validateItemPersonalizationList(
+  product: Partial<Product> | null | undefined,
+  itemQuantity: number,
+  rawList: unknown
+): { isValid: boolean; error: string | null; list: string[] } {
+  const cfg = getWholesalePersonalizationConfig(product);
+  const list = normalizePersonalizationList(rawList, cfg.charLimit || undefined);
+  const qty = Math.max(1, Math.floor(asNumber(itemQuantity, 1)));
+
+  if (cfg.required && list.length < qty) {
+    const missing = qty - list.length;
+    const prodName = asString(product?.product_name, "este produto");
+    return {
+      isValid: false,
+      error: `Preencha todas as ${qty} personalizações de "${prodName}" (faltam ${missing}).`,
+      list,
+    };
+  }
+
+  return { isValid: true, error: null, list };
+}
+
+/**
+ * Deterministic key for cart deduplication that keeps items with different personalization lists separate.
+ */
+export function buildCartPersonalizationListKey(rawList: unknown): string {
+  const list = normalizePersonalizationList(rawList);
+  if (list.length === 0) return "";
+  return list.join("\u241F");
+}

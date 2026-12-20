@@ -28,6 +28,9 @@ export const OrderProductionLabel: React.FC<OrderProductionLabelProps> = ({ orde
     .flatMap((it) => (Array.isArray(it?.selectedAddons) ? it.selectedAddons : []))
     .filter((a: any) => a && typeof a === "object" && a.name)
     .map((a: any) => `${a.quantity > 1 ? `${a.quantity}x ` : ""}${a.name}`);
+  const firstPersonalizationList = Array.isArray((firstItem as any)?.personalizationList)
+    ? ((firstItem as any).personalizationList as string[]).filter(Boolean)
+    : [];
 
   return (
     <div className="w-[80mm] h-[40mm] p-[2mm] bg-white text-black font-sans flex flex-col justify-between box-border overflow-hidden print:m-0">
@@ -44,6 +47,11 @@ export const OrderProductionLabel: React.FC<OrderProductionLabelProps> = ({ orde
         {allAddonLabels.length > 0 && (
           <div className="text-[8px] font-semibold text-gray-700 truncate">
             + {allAddonLabels.join(", ")}
+          </div>
+        )}
+        {firstPersonalizationList.length > 0 && (
+          <div className="text-[7.5px] font-medium text-gray-800 truncate">
+            Pers. ({firstPersonalizationList.length}): {firstPersonalizationList.map((t, i) => `${i + 1}.${t}`).join(" | ")}
           </div>
         )}
       </div>

@@ -49,6 +49,17 @@ import {
   getLinkedAddonsForProduct,
   normalizeSelectedAddonsForItem,
 } from "../utils/addons";
+import { WholesaleTiersTable } from "./WholesaleTiersTable";
+import { WholesalePersonalizationListEditor } from "./WholesalePersonalizationListEditor";
+import {
+  getProductMinPurchaseQty,
+  getWholesalePersonalizationConfig,
+  isWholesaleEnabledForProduct,
+  normalizePersonalizationList,
+  resolveProductUnitPriceForQty,
+  shouldShowWholesalePersonalization,
+  validateItemPersonalizationList,
+} from "../utils/wholesalePricing";
 import { playSuccessSound } from "../utils/audio";
 import { 
   Order, 
@@ -77,7 +88,7 @@ import {
   DEFAULT_PICKUP_HOURS,
   SURPRISE_CARD_MIN_TOTAL,
   isCityAllowedForDelivery,
-  calculateSignalBreakdown,
+  isLegacySignalOrder,
   resolveOrderPaidAmount,
   resolveOrderRemainingAmount,
   isOrderEligibleForSurpriseCards,
@@ -172,6 +183,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
   const numberInputRef = React.useRef<HTMLInputElement | null>(null);
   const activeOrderIdRef = React.useRef<string>("");
   const step2ErrorRef = React.useRef<HTMLDivElement | null>(null);
+  const idempotencyKeyRef = React.useRef<string>(
+    `chk_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
+  );
   
   const [allCustomers, setAllCustomers] = useState<Customer[]>([]);
   const [allProducts, setAllProducts] = useState<Product[]>([]);
@@ -221,12 +235,13 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
   const [prizesPool, setPrizesPool] = useState<PrizeOption[]>([]);
   const [isSurpriseModalOpen, setIsSurpriseModalOpen] = useState(false);
 
-  // Payment states and objects
-  const [paymentModality, setPaymentModality] = useState<"signal" | "full">("signal");
-  const [fullPaymentConditionAccepted, setFullPaymentConditionAccepted] = useState(false);
+  // Payment states and objects (100% full-payment policy for all new orders)
+  const [paymentModality, setPaymentModality] = useState<"signal" | "full">("full");
+  const [fullPaymentConditionAccepted, setFullPaymentConditionAccepted] = useState(true);
   const [isPaying, setIsPaying] = useState(false);
   const [isPaid, setIsPaid] = useState(false);
   const [paymentRedirectStatus, setPaymentRedirectStatus] = useState<"success" | "pending" | "failure" | null>(null);
+  const [paymentMismatchError, setPaymentMismatchError] = useState<string | null>(null);
   const [payingError, setPayingError] = useState<string | null>(null);
   const [siteSettings, setSiteSettings] = useState<any>(null);
   const [globalSettings, setGlobalSettings] = useState<any>(null);
@@ -382,6 +397,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                 paymentStatusFromUrl === 'failed' ||
                 paymentStatusFromUrl === 'failure';
 
+              let verifiedMpStatus = "";
+              let verifyMismatchMsg = "";
+
               if (hasPaymentRedirect) {
                 try {
                   const verifyRes = await fetch('/api/payment/verify-return', {
@@ -393,8 +411,14 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                     }),
                   });
                   const verifyData = await verifyRes.json().catch(() => null);
-                  if (verifyRes.ok && verifyData?.order) {
-                    fetched = verifyData.order;
+                  if (verifyRes.ok && verifyData) {
+                    if (verifyData.order) {
+                      fetched = verifyData.order;
+                    }
+                    verifiedMpStatus = String(verifyData.mpStatus || "").toLowerCase();
+                    if (verifyData.amountMismatch || verifyData.error) {
+                      verifyMismatchMsg = verifyData.error || "O valor confirmado divergiu do total do pedido.";
+                    }
                   }
                 } catch (verifyErr) {
                   console.warn("Aviso ao verificar pagamento no retorno:", verifyErr);
@@ -417,12 +441,11 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
               setRetiradaDate(fetched.retiradaDate || "");
               setRetiradaTime(fetched.retiradaTime || "");
               const restoredModality: "signal" | "full" =
-                fetched.paymentModality === "full" ||
-                (!fetched.paymentModality && (fetched.paymentMode === "full" || Boolean(fetched.fullPaymentConditionAccepted)))
-                  ? "full"
-                  : "signal";
+                isLegacySignalOrder(fetched) && fetched.paymentStatus === "partial"
+                  ? "signal"
+                  : "full";
               setPaymentModality(restoredModality);
-              setFullPaymentConditionAccepted(Boolean(fetched.fullPaymentConditionAccepted));
+              setFullPaymentConditionAccepted(true);
 
               const parsedAddress = parseAddressFields(fetched);
               if (parsedAddress.cep) {
@@ -445,14 +468,27 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                 entrega: (fetched.deliveryType === "retirada" || (fetched.deliveryType as any) === "pickup") ? "pickup" : "delivery"
               }));
 
+              const isLegacyPartialPaid =
+                isLegacySignalOrder(fetched) && fetched.paymentStatus === "partial";
               const paymentApproved =
-                fetched.paymentStatus === "partial" ||
                 fetched.paymentStatus === "paid" ||
+                isLegacyPartialPaid ||
                 fetched.status === "paid" ||
                 fetched.status === "waiting_production" ||
                 fetched.status === "production" ||
                 fetched.status === "delivery" ||
                 fetched.status === "delivered";
+
+              const serverReportedRejected =
+                verifiedMpStatus === "rejected" ||
+                verifiedMpStatus === "cancelled" ||
+                verifiedMpStatus === "charged_back" ||
+                String((fetched as any).mpLastPaymentStatus || "").toLowerCase() === "rejected" ||
+                String((fetched as any).mpLastPaymentStatus || "").toLowerCase() === "cancelled";
+
+              if (verifyMismatchMsg) {
+                setPaymentMismatchError(verifyMismatchMsg);
+              }
 
               if (paymentApproved) {
                 setIsPaid(true);
@@ -474,10 +510,27 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                     // ignore storage error
                   }
                 }
-              } else if (paymentStatusFromUrl === 'pending' || paymentStatusFromUrl === 'in_process' || paymentStatusFromUrl === 'approved' || paymentStatusFromUrl === 'success') {
-                setPaymentRedirectStatus('pending');
-              } else if (paymentStatusFromUrl === 'rejected' || paymentStatusFromUrl === 'cancelled' || paymentStatusFromUrl === 'failed' || paymentStatusFromUrl === 'failure') {
+              } else if (
+                verifyMismatchMsg ||
+                serverReportedRejected ||
+                (!verifiedMpStatus &&
+                  (paymentStatusFromUrl === 'rejected' ||
+                    paymentStatusFromUrl === 'cancelled' ||
+                    paymentStatusFromUrl === 'failed' ||
+                    paymentStatusFromUrl === 'failure'))
+              ) {
+                setIsPaid(false);
                 setPaymentRedirectStatus('failure');
+              } else if (
+                verifiedMpStatus === 'pending' ||
+                verifiedMpStatus === 'in_process' ||
+                paymentStatusFromUrl === 'pending' ||
+                paymentStatusFromUrl === 'in_process' ||
+                paymentStatusFromUrl === 'approved' ||
+                paymentStatusFromUrl === 'success'
+              ) {
+                setIsPaid(false);
+                setPaymentRedirectStatus('pending');
               }
 
               if (hasPaymentRedirect) {
@@ -607,49 +660,13 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
     return serverOrder;
   };
 
-  const handleFullPaymentConditionChange = async (accepted: boolean) => {
-    setPayingError(null);
-    setFullPaymentConditionAccepted(accepted);
-    if (accepted) {
-      setPaymentModality("full");
-    }
-
-    if (!order?.id) return;
-
-    const patch: Partial<Order> & Record<string, any> = accepted
-      ? {
-          fullPaymentConditionAccepted: true,
-          paymentModality: "full",
-          paymentMode: "full",
-          hasSignal: false,
-          signalValue: 0,
-        }
-      : {
-          fullPaymentConditionAccepted: false,
-        };
-
-    setOrder((prev) => (prev ? { ...prev, ...patch } : prev));
-    try {
-      const saved = await persistOrderUpdate(order.id, patch);
-      if (saved) {
-        setOrder((prev) => (prev ? { ...prev, ...saved } : prev));
-      }
-    } catch (err: any) {
-      console.warn("Erro ao salvar aceite do pagamento completo:", err);
-      setPayingError(err?.message || "Não foi possível salvar a confirmação do pedido.");
-    }
-  };
-
-  const handleProcessedPayment = async (modality: 'signal' | 'full') => {
+  const handleProcessedPayment = async (forceNewPreference = false) => {
     if (!order?.id || isPaying) return;
-    if (modality === 'full' && !fullPaymentConditionAccepted) {
-      setPayingError("Marque a caixa de ciência antes de prosseguir para o pagamento completo.");
-      return;
-    }
 
     setIsPaying(true);
     setPayingError(null);
-    setPaymentModality(modality);
+    setPaymentMismatchError(null);
+    setPaymentModality("full");
     try {
       const response = await fetch('/api/payment/create-preference', {
         method: 'POST',
@@ -657,8 +674,12 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
         body: JSON.stringify({
           orderId: order.id,
           paymentPhase: 'initial',
-          paymentModality: modality,
-          fullPaymentConditionAccepted: modality === 'full' ? fullPaymentConditionAccepted : false,
+          paymentModality: 'full',
+          forceNewPreference:
+            forceNewPreference ||
+            paymentRedirectStatus === 'failure' ||
+            String((order as any)?.mpLastPaymentStatus || '').toLowerCase() === 'rejected' ||
+            String((order as any)?.mpLastPaymentStatus || '').toLowerCase() === 'cancelled',
         })
       });
 
@@ -710,21 +731,16 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
     item: CartItem,
     prod: Product | undefined,
     nextVariationStr?: string,
-    nextPersonalizationValues?: Record<string, string>
+    nextPersonalizationValues?: Record<string, string>,
+    overrideQty?: number
   ): number => {
     if (!prod) {
       return Number(item.current_price || item.retail_price || 0);
     }
 
-    const qty = Number(item.quantity || 1);
-    const useWholesale =
-      Boolean(prod.isWholesaleEnabled) &&
-      qty >= Number(prod.wholesale_min_qty || 5) &&
-      Boolean(prod.wholesale_price);
-
-    let price = useWholesale
-      ? Number(prod.wholesale_price || prod.retail_price || prod.current_price || 0)
-      : Number(prod.retail_price || prod.current_price || 0);
+    const qty = Number(overrideQty ?? item.quantity ?? 1);
+    const resolved = resolveProductUnitPriceForQty(prod, qty);
+    let price = resolved.unitPrice;
 
     const variationMap = parseVariationString(nextVariationStr);
     Object.entries(variationMap).forEach(([varName, optName]) => {
@@ -741,7 +757,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
       });
     }
 
-    return price > 0 ? price : Number(item.current_price || item.retail_price || 0);
+    return price > 0 ? Number(price.toFixed(2)) : Number(item.current_price || item.retail_price || 0);
   };
 
   const handleCepLookup = async (rawCep: string, showEmptyOrLengthError = false) => {
@@ -820,9 +836,17 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
   }, [pickupHours]);
 
   const subtotal = computeOrderSubtotalFromItems(items);
+  const totalAddonsAmount = React.useMemo(
+    () =>
+      items.reduce(
+        (sum, item) => sum + computeOrderItemTotals(item).addonsTotal,
+        0
+      ),
+    [items]
+  );
+  const productsOnlySubtotal = Math.max(0, Number((subtotal - totalAddonsAmount).toFixed(2)));
   const effectiveFreight = isPickupSelected ? 0 : (order?.source === "admin" ? freight : localDeliveryFee);
   const total = Math.max(0, subtotal - discount + effectiveFreight + pickupFee);
-  const signalBreakdown = calculateSignalBreakdown(subtotal, total);
 
   const todayBrazilIso = React.useMemo(() => getTodayBrazilISODate(), []);
 
@@ -919,11 +943,13 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
     const statusLabel =
       order?.paymentStatus === "paid"
         ? "Pagamento integral confirmado"
-        : order?.paymentStatus === "partial"
-          ? `Sinal pago (R$ ${paidVal.toFixed(2).replace(".", ",")}) · Restante: R$ ${remainingVal.toFixed(2).replace(".", ",")}`
+        : isLegacySignalOrder(order) && order?.paymentStatus === "partial"
+          ? `Pago anteriormente (R$ ${paidVal.toFixed(2).replace(".", ",")}) · Saldo restante: R$ ${remainingVal.toFixed(2).replace(".", ",")}`
           : paymentRedirectStatus === "pending"
             ? "Pagamento em análise"
-            : "Aguardando pagamento";
+            : paymentRedirectStatus === "failure"
+              ? "Pagamento não aprovado"
+              : "Aguardando pagamento";
     lines.push(`*Pagamento:* ${statusLabel}`);
 
     if (order?.roulettePrize || order?.giftInfo) {
@@ -942,26 +968,66 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
   };
 
   const handleAddItem = (product: Product) => {
+    const minQty = getProductMinPurchaseQty(product);
     setItems(prev => {
       const existing = prev.find(i => i.id === product.id);
       if (existing) {
-        return prev.map(i => i.id === product.id ? { ...i, quantity: i.quantity + 1 } : i);
+        const nextQty = existing.quantity + 1;
+        const resolved = resolveProductUnitPriceForQty(product, nextQty);
+        const nextBase = computeUpdatedItemPrice(existing, product, existing.selectedVariation, existing.personalizationValues, nextQty);
+        const totals = computeOrderItemTotals({ ...existing, quantity: nextQty, baseUnitPrice: nextBase, retail_price: nextBase, current_price: nextBase });
+        return prev.map(i => i.id === product.id ? {
+          ...i,
+          quantity: nextQty,
+          baseUnitPrice: totals.baseUnitPrice,
+          retail_price: totals.baseUnitPrice,
+          current_price: totals.baseUnitPrice,
+          addonsTotal: totals.addonsTotal,
+          totalItem: totals.totalItem,
+          appliedWholesaleTierLabel: resolved.tierLabel || undefined,
+        } : i);
       }
-      return [...prev, { ...product as CartItem, quantity: 1, productId: product.id }];
+      const resolved = resolveProductUnitPriceForQty(product, minQty);
+      return [...prev, {
+        ...product as CartItem,
+        quantity: minQty,
+        productId: product.id,
+        baseUnitPrice: resolved.unitPrice,
+        retail_price: resolved.unitPrice,
+        current_price: resolved.unitPrice,
+        appliedWholesaleTierLabel: resolved.tierLabel || undefined,
+      }];
     });
   };
 
   const handleUpdateQty = (id: string, qty: number) => {
-    const safeQty = Math.max(1, qty);
+    setStep1Error(null);
     setItems(prev => prev.map(i => {
       if (i.id === id || i.productId === id) {
-        const totals = computeOrderItemTotals({ ...i, quantity: safeQty });
+        const prod = resolveProductForItem(i);
+        const minQty = getProductMinPurchaseQty(prod || i);
+        const safeQty = Math.max(minQty, Math.floor(Number.isFinite(qty) ? qty : minQty));
+        const resolved = resolveProductUnitPriceForQty(prod || i, safeQty);
+        const nextUnitPrice = prod
+          ? computeUpdatedItemPrice(i, prod, i.selectedVariation, i.personalizationValues, safeQty)
+          : resolved.unitPrice;
+        const totals = computeOrderItemTotals({
+          ...i,
+          quantity: safeQty,
+          baseUnitPrice: nextUnitPrice,
+          retail_price: nextUnitPrice,
+          current_price: nextUnitPrice,
+        });
         return {
           ...i,
           quantity: safeQty,
+          baseUnitPrice: totals.baseUnitPrice,
+          retail_price: totals.baseUnitPrice,
+          current_price: totals.baseUnitPrice,
           selectedAddons: totals.selectedAddons.length > 0 ? totals.selectedAddons : i.selectedAddons,
           addonsTotal: totals.addonsTotal,
           totalItem: totals.totalItem,
+          appliedWholesaleTierLabel: resolved.tierLabel || undefined,
         };
       }
       return i;
@@ -1017,6 +1083,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
         customerId: customerId || undefined,
         status: generateLink ? "waiting_payment" : "quote",
         source: "admin",
+        idempotencyKey: idempotencyKeyRef.current,
       };
 
       let orderId = order?.id;
@@ -1025,6 +1092,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
         setOrder({ ...order, ...orderData });
       } else {
         let createdViaServer = false;
+        let createdTrackingToken = "";
         try {
           const response = await fetch('/api/checkout/create-order', {
             method: 'POST',
@@ -1034,6 +1102,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
           const result = await response.json().catch(() => null);
           if (response.ok && result?.success && result?.orderId) {
             orderId = result.orderId;
+            createdTrackingToken = result.trackingToken || result.order?.trackingToken || "";
             createdViaServer = true;
           }
         } catch {
@@ -1055,6 +1124,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
             source: "admin",
           });
           orderId = created.orderId;
+          createdTrackingToken = created.trackingToken || "";
         }
 
         if (!orderId) {
@@ -1062,7 +1132,12 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
         }
 
         activeOrderIdRef.current = orderId;
-        setOrder({ ...orderData, id: orderId, code: orderId });
+        setOrder({
+          ...orderData,
+          id: orderId,
+          code: orderId,
+          ...(createdTrackingToken ? { trackingToken: createdTrackingToken } : {}),
+        });
         navigate(`/checkout/${orderId}`, { replace: true });
       }
       
@@ -1230,7 +1305,10 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
           contact: customerForm.contato.trim(),
           customerEmail: customerForm.email.trim(),
           items: items.map(item => {
+            const prod = resolveProductForItem(item);
+            const resolved = resolveProductUnitPriceForQty(prod || item, item.quantity || 1);
             const totals = computeOrderItemTotals(item);
+            const normalizedList = normalizePersonalizationList(item.personalizationList);
             return {
               ...item,
               productId: item.productId || (typeof item.id === "string" ? item.id.split("_")[0] : item.id),
@@ -1241,6 +1319,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
               addonsTotal: totals.addonsTotal,
               totalItem: totals.totalItem,
               selectedAddons: totals.selectedAddons.length > 0 ? totals.selectedAddons : [],
+              personalizationList: normalizedList,
+              appliedWholesaleTierLabel: item.appliedWholesaleTierLabel || resolved.tierLabel || "",
               quantity: totals.itemQty,
               insumos: item.insumos || []
             };
@@ -1253,12 +1333,16 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
           address: formattedAddress,
           ...structuredAddressFields,
           isEmergency: order?.isEmergency || false,
-          isWholesale: items.some(item => (item.quantity || 0) >= (item.wholesale_min_qty || 5)),
+          isWholesale: items.some(item => {
+            const prod = resolveProductForItem(item);
+            return resolveProductUnitPriceForQty(prod || item, item.quantity || 1).isWholesaleTierApplied || Boolean(item.appliedWholesaleTierLabel);
+          }),
           deliveryDate: resolvedDeliveryDate,
           retiradaDate: isPickup ? retiradaDate : "",
           retiradaTime: isPickup ? retiradaTime : "",
           observations: combinedObservations,
-          source: "catalog"
+          source: "catalog",
+          idempotencyKey: idempotencyKeyRef.current,
         };
 
         let createdOrderId = "";
@@ -1266,6 +1350,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
         let createdTotal = total;
         let createdOrderFromServer: any = null;
 
+        let createdTrackingToken = "";
         let networkFallbackNeeded = false;
         try {
           const response = await fetch('/api/checkout/create-order', {
@@ -1277,6 +1362,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
           if (response.ok && result?.success && result?.orderId) {
             createdOrderId = result.orderId;
             createdCode = result.code || createdOrderId;
+            createdTrackingToken = result.trackingToken || result.order?.trackingToken || "";
             createdTotal = typeof result.total === "number" ? result.total : total;
             createdOrderFromServer = result.order || null;
           } else if (response.status >= 400 && response.status < 500 && result?.error) {
@@ -1295,6 +1381,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
           const fallbackOrder = await createPublicCheckoutOrder(newOrderPayload);
           createdOrderId = fallbackOrder.orderId;
           createdCode = fallbackOrder.code;
+          createdTrackingToken = fallbackOrder.trackingToken || "";
           createdTotal = fallbackOrder.total;
         }
 
@@ -1307,6 +1394,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
           ...(createdOrderFromServer || {}),
           id: createdOrderId,
           code: createdCode,
+          ...(createdTrackingToken ? { trackingToken: createdTrackingToken } : {}),
           companyId: effectiveCompanyId,
           customerName: customerForm.nome.trim(),
           contact: customerForm.contato.trim(),
@@ -1562,15 +1650,15 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
             <div className="text-3xl font-black text-slate-900 tracking-tighter mt-1">
               R$ {total.toFixed(2).replace('.', ',')}
             </div>
-            {(step >= 3 || paymentModality === "signal" || order?.hasSignal) && (
+            {isLegacySignalOrder(order) && order?.paymentStatus === "partial" && resolveOrderRemainingAmount(order) > 0 && (
               <div className="mt-4 p-3.5 rounded-2xl bg-[#FAF8F5] border border-[#D4AF37]/25 space-y-1.5 text-xs">
                 <div className="flex justify-between font-bold text-[#0F2C59]">
-                  <span>Sinal (sobre produtos)</span>
-                  <span className="tabular-nums">R$ {signalBreakdown.signalValue.toFixed(2).replace('.', ',')}</span>
+                  <span>Pago anteriormente (pedido legado)</span>
+                  <span className="tabular-nums">R$ {resolveOrderPaidAmount(order).toFixed(2).replace('.', ',')}</span>
                 </div>
                 <div className="flex justify-between text-[#1B2537]/75">
-                  <span>Restante ao finalizar</span>
-                  <span className="tabular-nums">R$ {signalBreakdown.remainingValue.toFixed(2).replace('.', ',')}</span>
+                  <span>Saldo restante</span>
+                  <span className="tabular-nums">R$ {resolveOrderRemainingAmount(order).toFixed(2).replace('.', ',')}</span>
                 </div>
               </div>
             )}
@@ -1799,9 +1887,26 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                                     </p>
                                   );
                                 })
-                              ) : !item.selectedVariation ? (
+                              ) : !item.selectedVariation && !(item.personalizationList && item.personalizationList.length > 0) ? (
                                 <p className="text-xs italic text-slate-400">Personalização descrita em observações gerais.</p>
                               ) : null}
+                              {item.appliedWholesaleTierLabel && (
+                                <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+                                  Faixa aplicada: {item.appliedWholesaleTierLabel}
+                                </p>
+                              )}
+                              {item.personalizationList && item.personalizationList.length > 0 && (
+                                <div className="pt-1.5 mt-1.5 border-t border-slate-200/70 space-y-1">
+                                  <span className="font-bold uppercase text-[9px] text-[#0F2C59] block">
+                                    Personalizações individuais ({item.personalizationList.length} / {item.quantity || 1}):
+                                  </span>
+                                  <ol className="text-xs text-slate-700 font-medium space-y-0.5 pl-4 list-decimal">
+                                    {item.personalizationList.map((entry, pIdx) => (
+                                      <li key={pIdx}>{entry}</li>
+                                    ))}
+                                  </ol>
+                                </div>
+                              )}
                               {(() => {
                                 const itemTotals = computeOrderItemTotals(item);
                                 if (itemTotals.selectedAddons.length === 0) return null;
@@ -2044,26 +2149,42 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                                   </div>
                                 </div>
 
-                                {!order?.id && (
-                                  <div className="flex items-center gap-2 self-end sm:self-center">
-                                    <button
-                                      type="button"
-                                      onClick={() => handleUpdateQty(item.id, item.quantity - 1)}
-                                      className="w-8 h-8 rounded-lg bg-white border border-[#D4AF37]/30 flex items-center justify-center text-[#0F2C59] font-bold hover:bg-[#F3ECDF] transition-colors cursor-pointer"
-                                    >
-                                      -
-                                    </button>
-                                    <span className="text-xs font-bold w-6 text-center tabular-nums">{item.quantity}</span>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleUpdateQty(item.id, item.quantity + 1)}
-                                      className="w-8 h-8 rounded-lg bg-white border border-[#D4AF37]/30 flex items-center justify-center text-[#0F2C59] font-bold hover:bg-[#F3ECDF] transition-colors cursor-pointer"
-                                    >
-                                      +
-                                    </button>
-                                  </div>
-                                )}
+                                {!order?.id && (() => {
+                                  const minQty = getProductMinPurchaseQty(prod || item);
+                                  return (
+                                    <div className="flex items-center gap-2 self-end sm:self-center">
+                                      <button
+                                        type="button"
+                                        disabled={item.quantity <= minQty}
+                                        onClick={() => handleUpdateQty(item.id, item.quantity - 1)}
+                                        className="w-8 h-8 rounded-lg bg-white border border-[#D4AF37]/30 flex items-center justify-center text-[#0F2C59] font-bold hover:bg-[#F3ECDF] disabled:opacity-35 transition-colors cursor-pointer"
+                                      >
+                                        -
+                                      </button>
+                                      <span className="text-xs font-bold w-7 text-center tabular-nums">{item.quantity}</span>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleUpdateQty(item.id, item.quantity + 1)}
+                                        className="w-8 h-8 rounded-lg bg-white border border-[#D4AF37]/30 flex items-center justify-center text-[#0F2C59] font-bold hover:bg-[#F3ECDF] transition-colors cursor-pointer"
+                                      >
+                                        +
+                                      </button>
+                                    </div>
+                                  );
+                                })()}
                               </div>
+
+                              {/* Tabela compacta de faixas de preço por quantidade */}
+                              {isWholesaleEnabledForProduct(prod || item) && (
+                                <WholesaleTiersTable
+                                  product={prod || item}
+                                  quantity={item.quantity || 1}
+                                  variant="compact"
+                                  onSelectQuantity={
+                                    !order?.id ? (qty) => handleUpdateQty(item.id, qty) : undefined
+                                  }
+                                />
+                              )}
 
                               {/* Variações do Produto (Cor, Tema, Modelo, Tamanho, etc.) */}
                               {itemVariations.length > 0 && (
@@ -2355,6 +2476,30 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                                   />
                                 );
                               })()}
+
+                              {/* Lista de personalização individual para itens de atacado */}
+                              {shouldShowWholesalePersonalization(prod || item, item.personalizationList) && (() => {
+                                const config = getWholesalePersonalizationConfig(prod || item);
+                                return (
+                                  <WholesalePersonalizationListEditor
+                                    items={item.personalizationList || []}
+                                    targetQuantity={item.quantity || 1}
+                                    label={config.label}
+                                    charLimit={config.charLimit}
+                                    required={config.required}
+                                    readOnly={Boolean(order?.id)}
+                                    variant="storefront"
+                                    onChange={(nextList) => {
+                                      setStep1Error(null);
+                                      setItems((prev) =>
+                                        prev.map((curr, i) =>
+                                          i === idx ? { ...curr, personalizationList: nextList } : curr
+                                        )
+                                      );
+                                    }}
+                                  />
+                                );
+                              })()}
                             </div>
                           );
                         })}
@@ -2392,6 +2537,24 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                                 );
                                 return;
                               }
+                            }
+
+                            const minQty = getProductMinPurchaseQty(prod || item);
+                            if ((item.quantity || 1) < minQty) {
+                              setStep1Error(
+                                `A quantidade mínima de compra para "${item.product_name}" é ${minQty} unidade(s).`
+                              );
+                              return;
+                            }
+
+                            const listValidation = validateItemPersonalizationList(
+                              prod || item,
+                              item.quantity || 1,
+                              item.personalizationList
+                            );
+                            if (!listValidation.isValid && listValidation.error) {
+                              setStep1Error(`${item.product_name}: ${listValidation.error}`);
+                              return;
                             }
                           }
 
@@ -2904,133 +3067,133 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                 </button>
               </div>
 
-              <section className="bg-white rounded-3xl p-5 sm:p-8 border border-[#D4AF37]/25 shadow-sm text-center flex flex-col justify-start">
-                <div className="inline-flex p-4 rounded-full bg-[#F3ECDF] text-[#0F2C59] mb-4 mx-auto border border-[#D4AF37]/30">
-                  <CreditCard size={28} />
+              <section className="bg-white rounded-3xl p-5 sm:p-8 border border-[#D4AF37]/25 shadow-sm text-left flex flex-col justify-start space-y-6">
+                <div className="text-center space-y-2">
+                  <div className="inline-flex p-4 rounded-full bg-[#F3ECDF] text-[#0F2C59] mx-auto border border-[#D4AF37]/30">
+                    <CreditCard size={28} />
+                  </div>
+                  <p className="text-[11px] font-bold uppercase tracking-widest text-[#A88334]">
+                    Etapa 3 · Pagamento via Mercado Pago
+                  </p>
+                  <h2 className="whitespace-nowrap text-[clamp(1.05rem,2.5vw,1.5rem)] font-bold text-[#0F2C59] tracking-tight">
+                    Resumo e Pagamento Integral
+                  </h2>
+                  <p className="text-[#1B2537]/75 text-xs leading-relaxed max-w-xl mx-auto">
+                    O pagamento corresponde a 100% do valor final do pedido. Assim que aprovado pelo Mercado Pago, seu pedido é liberado imediatamente para produção.
+                  </p>
                 </div>
-                <p className="text-[11px] font-bold uppercase tracking-widest text-[#A88334] mb-1">
-                  Etapa 3 · Pagamento via Mercado Pago
-                </p>
-                <h2 className="whitespace-nowrap text-[clamp(1.05rem,2.5vw,1.5rem)] font-bold text-[#0F2C59] tracking-tight mb-2">
-                  Escolha a Modalidade de Pagamento
-                </h2>
-                <p className="text-[#1B2537]/75 text-xs leading-relaxed mb-6 font-medium max-w-xl mx-auto">
-                  Selecione entre o pagamento do sinal para iniciar a produção ou a quitação total do pedido via Mercado Pago.
-                </p>
 
                 {payingError && (
-                  <div className="p-3 bg-red-50 text-red-700 border border-red-200 rounded-xl text-center text-xs mb-4 font-medium">
+                  <div className="p-3 bg-red-50 text-red-700 border border-red-200 rounded-xl text-center text-xs font-medium">
                     {payingError}
                   </div>
                 )}
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5 text-left">
-                  {/* MODALIDADE A — PAGAMENTO DE SINAL */}
-                  <div className="p-5 sm:p-6 rounded-2xl border border-[#D4AF37]/35 bg-[#FAF8F5] flex flex-col justify-between space-y-5">
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#A88334]">
-                          Modalidade A
-                        </span>
-                        <span className="px-2.5 py-0.5 rounded-md bg-[#F3ECDF] text-[#0F2C59] text-[10px] font-bold uppercase">
-                          Sinal para Produção
-                        </span>
-                      </div>
-                      <h3 className="text-base font-bold text-[#0F2C59]">
-                        Pagamento de Sinal
-                      </h3>
-                      <p className="text-xs text-[#1B2537]/75 leading-relaxed">
-                        {signalBreakdown.ruleLabel}. O restante será liberado em link exclusivo quando o pedido ficar pronto.
-                      </p>
-
-                      <div className="bg-white rounded-xl p-3.5 border border-[#D4AF37]/20 space-y-2 text-xs">
-                        <div className="flex justify-between">
-                          <span className="text-[#1B2537]/70">Total dos Produtos</span>
-                          <span className="font-bold text-[#1B2537] tabular-nums">
-                            R$ {signalBreakdown.productsTotal.toFixed(2).replace(".", ",")}
-                          </span>
-                        </div>
-                        <div className="flex justify-between text-[#0F2C59] font-bold">
-                          <span>Valor do Sinal Agora</span>
-                          <span className="text-sm tabular-nums">
-                            R$ {signalBreakdown.signalValue.toFixed(2).replace(".", ",")}
-                          </span>
-                        </div>
-                        <div className="flex justify-between border-t border-[#D4AF37]/15 pt-2">
-                          <span className="text-[#1B2537]/70">Restante quando estiver pronto</span>
-                          <span className="font-bold text-[#A88334] tabular-nums">
-                            R$ {signalBreakdown.remainingValue.toFixed(2).replace(".", ",")}
-                          </span>
-                        </div>
-                      </div>
+                <div className="rounded-2xl border border-[#D4AF37]/35 bg-[#FAF8F5] p-5 sm:p-6 space-y-4">
+                  {/* Produtos e quantidades */}
+                  <div className="space-y-2">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#A88334]">
+                      Produtos e Quantidades
+                    </p>
+                    <div className="divide-y divide-[#D4AF37]/15 bg-white rounded-xl border border-[#D4AF37]/20 px-4">
+                      {items.map((item, idx) => {
+                        const itemTotals = computeOrderItemTotals(item);
+                        return (
+                          <div key={item.id || idx} className="py-2.5 flex items-start justify-between gap-3 text-xs">
+                            <div className="min-w-0">
+                              <p className="font-bold text-[#1B2537]">
+                                <span className="tabular-nums">{item.quantity}x</span> {item.product_name}
+                              </p>
+                              {item.selectedVariation && (
+                                <p className="text-[11px] text-[#0F2C59]/80">{item.selectedVariation}</p>
+                              )}
+                              {Array.isArray(item.selectedAddons) && item.selectedAddons.length > 0 && (
+                                <p className="text-[11px] text-[#A88334] mt-0.5">
+                                  Adicionais: {item.selectedAddons.map((a) => `${a.quantity}x ${a.name}`).join(", ")}
+                                </p>
+                              )}
+                            </div>
+                            <span className="font-bold text-[#0F2C59] tabular-nums shrink-0">
+                              R$ {(itemTotals.baseUnitPrice * itemTotals.itemQty).toFixed(2).replace(".", ",")}
+                            </span>
+                          </div>
+                        );
+                      })}
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={() => handleProcessedPayment("signal")}
-                      disabled={isPaying}
-                      className="w-full min-h-[48px] py-3.5 px-5 bg-[#0F2C59] hover:bg-[#163B75] disabled:opacity-50 text-white font-bold text-xs uppercase tracking-wider rounded-xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      {isPaying && paymentModality === "signal"
-                        ? "Conectando ao Mercado Pago..."
-                        : `Pagar Sinal (R$ ${signalBreakdown.signalValue.toFixed(2).replace(".", ",")})`}
-                    </button>
                   </div>
 
-                  {/* MODALIDADE B — PAGAMENTO COMPLETO */}
-                  <div className="p-5 sm:p-6 rounded-2xl border border-[#D4AF37]/35 bg-white flex flex-col justify-between space-y-5">
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#A88334]">
-                          Modalidade B
-                        </span>
-                        <span className="px-2.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 text-[10px] font-bold uppercase">
-                          Quitação Total
-                        </span>
-                      </div>
-                      <h3 className="text-base font-bold text-[#0F2C59]">
-                        Pagamento Completo
-                      </h3>
-                      <div className="bg-[#FAF8F5] rounded-xl p-3.5 border border-[#D4AF37]/20 space-y-1.5 text-xs">
-                        <div className="flex justify-between text-[#0F2C59] font-bold">
-                          <span>Valor Total a Pagar</span>
-                          <span className="text-base tabular-nums">
-                            R$ {total.toFixed(2).replace(".", ",")}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-[#1B2537]/70">
-                          Ao concluir a produção, o pedido segue diretamente para envio/entrega.
-                        </p>
-                      </div>
-
-                      <div className="p-3.5 rounded-xl bg-amber-50/80 border border-amber-200 text-xs text-amber-950 font-semibold leading-relaxed">
-                        O pedido somente será entregue após o pagamento total do produto.
-                      </div>
-
-                      <label className="flex items-start gap-2.5 p-3 rounded-xl border border-[#D4AF37]/25 bg-[#FAF8F5] cursor-pointer text-xs text-[#1B2537]">
-                        <input
-                          type="checkbox"
-                          checked={fullPaymentConditionAccepted}
-                          onChange={(e) => handleFullPaymentConditionChange(e.target.checked)}
-                          className="mt-0.5 w-4 h-4 accent-[#0F2C59] shrink-0"
-                        />
-                        <span className="font-medium leading-snug">
-                          Li e concordo que o pedido somente será entregue após o pagamento total do produto.
-                        </span>
-                      </label>
+                  {/* Detalhamento financeiro */}
+                  <div className="bg-white rounded-xl border border-[#D4AF37]/20 p-4 space-y-2.5 text-xs">
+                    <div className="flex justify-between text-[#1B2537]/80">
+                      <span>Subtotal dos produtos</span>
+                      <span className="font-bold text-[#1B2537] tabular-nums">
+                        R$ {productsOnlySubtotal.toFixed(2).replace(".", ",")}
+                      </span>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => handleProcessedPayment("full")}
-                      disabled={isPaying || !fullPaymentConditionAccepted}
-                      className="w-full min-h-[48px] py-3.5 px-5 bg-[#0F2C59] hover:bg-[#163B75] disabled:opacity-45 disabled:cursor-not-allowed text-white font-bold text-xs uppercase tracking-wider rounded-xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      {isPaying && paymentModality === "full"
-                        ? "Conectando ao Mercado Pago..."
-                        : "PAGAR O VALOR TOTAL"}
-                    </button>
+                    {totalAddonsAmount > 0 && (
+                      <div className="flex justify-between text-[#1B2537]/80">
+                        <span>Adicionais selecionados</span>
+                        <span className="font-bold text-[#1B2537] tabular-nums">
+                          + R$ {totalAddonsAmount.toFixed(2).replace(".", ",")}
+                        </span>
+                      </div>
+                    )}
+
+                    {discount > 0 && (
+                      <div className="flex justify-between text-emerald-700 font-semibold">
+                        <span>Descontos</span>
+                        <span className="tabular-nums">
+                          - R$ {discount.toFixed(2).replace(".", ",")}
+                        </span>
+                      </div>
+                    )}
+
+                    {isPickupSelected ? (
+                      <div className="flex justify-between text-[#1B2537]/80">
+                        <span>
+                          {pickupFee > 0
+                            ? `Taxa de retirada${pickupEvaluation.holidayName ? ` (${pickupEvaluation.holidayName})` : " (fim de semana/feriado)"}`
+                            : "Retirada no ateliê (Seg a Sex)"}
+                        </span>
+                        <span className={`font-bold tabular-nums ${pickupFee > 0 ? "text-amber-700" : "text-emerald-700"}`}>
+                          {pickupFee > 0 ? `+ R$ ${pickupFee.toFixed(2).replace(".", ",")}` : "Grátis"}
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="flex justify-between text-[#1B2537]/80">
+                        <span>Frete / Entrega local</span>
+                        <span className="font-bold text-[#1B2537] tabular-nums">
+                          {effectiveFreight > 0 ? `+ R$ ${effectiveFreight.toFixed(2).replace(".", ",")}` : "Grátis"}
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="border-t border-[#D4AF37]/25 pt-3 flex items-center justify-between">
+                      <span className="text-sm font-bold text-[#0F2C59]">Valor total a pagar</span>
+                      <span className="text-xl font-black text-[#0F2C59] tabular-nums">
+                        R$ {total.toFixed(2).replace(".", ",")}
+                      </span>
+                    </div>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleProcessedPayment(false)}
+                    disabled={isPaying}
+                    className="w-full min-h-[52px] py-3.5 px-6 bg-[#0F2C59] hover:bg-[#163B75] disabled:opacity-50 text-white font-bold text-xs sm:text-sm uppercase tracking-wider rounded-xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Lock size={16} />
+                    <span>
+                      {isPaying
+                        ? "Conectando ao Mercado Pago..."
+                        : `Realizar pagamento (R$ ${total.toFixed(2).replace(".", ",")})`}
+                    </span>
+                  </button>
+
+                  <p className="text-[11px] text-center text-[#1B2537]/65 leading-relaxed">
+                    Ambiente seguro Mercado Pago (Pix ou cartão). O valor cobrado é validado automaticamente pelo nosso servidor.
+                  </p>
                 </div>
               </section>
 
@@ -3076,7 +3239,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
         )}
 
         {step === 4 && (
-          paymentRedirectStatus === "failure" ? (
+          paymentRedirectStatus === "failure" && order?.paymentStatus !== "paid" ? (
             <div className="max-w-3xl mx-auto bg-white rounded-3xl border border-red-200 p-6 sm:p-10 text-center space-y-6 shadow-sm animate-in fade-in duration-300">
               <div className="w-16 h-16 bg-red-50 rounded-full flex items-center justify-center text-red-600 mx-auto">
                 <AlertCircle size={36} />
@@ -3085,11 +3248,13 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                 <p className="text-xs font-bold uppercase tracking-widest text-red-600">
                   Pagamento Não Aprovado
                 </p>
-                <h2 className="whitespace-nowrap text-[clamp(1.1rem,2.6vw,1.5rem)] font-bold text-[#0F2C59] tracking-tight">
+                <h2 className="whitespace-nowrap text-[clamp(1.05rem,2.6vw,1.5rem)] font-bold text-[#0F2C59] tracking-tight">
                   Não foi possível concluir o pagamento
                 </h2>
                 <p className="text-xs sm:text-sm text-[#1B2537]/75 max-w-md mx-auto leading-relaxed">
-                  A transação para o pedido <strong>#{order?.code || ""}</strong> não foi autorizada. Você pode tentar novamente no Mercado Pago.
+                  {paymentMismatchError
+                    ? paymentMismatchError
+                    : <>A transação para o pedido <strong>#{order?.code || ""}</strong> não foi autorizada. Você pode tentar novamente usando o mesmo pedido, sem criar duplicidade.</>}
                 </p>
               </div>
               <div className="pt-2 flex flex-col sm:flex-row gap-3 justify-center">
@@ -3097,12 +3262,13 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                   type="button"
                   onClick={() => {
                     setPaymentRedirectStatus(null);
+                    setPaymentMismatchError(null);
                     setIsPaid(false);
                     setStep(3);
                   }}
                   className="bg-[#0F2C59] hover:bg-[#163B75] text-white font-bold text-xs uppercase tracking-wider py-3.5 px-7 rounded-xl transition-all shadow-sm cursor-pointer"
                 >
-                  Tentar Pagamento Novamente
+                  Tentar pagamento novamente
                 </button>
                 <button
                   type="button"
@@ -3117,31 +3283,35 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
             <div className="max-w-4xl mx-auto bg-white rounded-3xl border border-[#D4AF37]/30 p-5 sm:p-10 space-y-7 shadow-sm animate-in fade-in duration-300">
               <div className="text-center space-y-3">
                 <div className={`w-16 h-16 rounded-full flex items-center justify-center mx-auto ${
-                  paymentRedirectStatus === "pending"
-                    ? "bg-amber-50 text-amber-600 border border-amber-200"
-                    : "bg-[#F3ECDF] text-[#0F2C59] border border-[#D4AF37]/40"
+                  order?.paymentStatus === "paid" || (isLegacySignalOrder(order) && order?.paymentStatus === "partial")
+                    ? "bg-[#F3ECDF] text-[#0F2C59] border border-[#D4AF37]/40"
+                    : "bg-amber-50 text-amber-600 border border-amber-200"
                 }`}>
-                  {paymentRedirectStatus === "pending" ? <Clock size={34} /> : <CheckCircle2 size={34} className="text-emerald-600" />}
+                  {order?.paymentStatus === "paid" || (isLegacySignalOrder(order) && order?.paymentStatus === "partial")
+                    ? <CheckCircle2 size={34} className="text-emerald-600" />
+                    : <Clock size={34} />}
                 </div>
                 <p className="text-[11px] font-bold uppercase tracking-widest text-[#A88334]">
                   Etapa 4 · Finalização do Pedido
                 </p>
                 <h2 className="whitespace-nowrap text-[clamp(1.05rem,2.6vw,1.5rem)] font-bold text-[#0F2C59] tracking-tight">
                   {order?.paymentStatus === "paid"
-                    ? "Obrigado! Pagamento Integral Confirmado"
-                    : order?.paymentStatus === "partial" || isPaid
-                      ? "Obrigado! Sinal Confirmado para Produção"
-                      : paymentRedirectStatus === "pending"
-                        ? "Pedido Registrado · Pagamento em Análise"
-                        : "Pedido Registrado com Sucesso"}
+                    ? "Pagamento Confirmado! Pedido Liberado"
+                    : isLegacySignalOrder(order) && order?.paymentStatus === "partial"
+                      ? "Pedido Legado em Andamento"
+                      : "Aguardando Confirmação do Pagamento"}
                 </h2>
                 <p className="text-xs sm:text-sm text-[#1B2537]/75 max-w-xl mx-auto leading-relaxed">
-                  Agradecemos pela preferência! Confira o resumo do seu pedido <strong>#{order?.code || "NOVO"}</strong> e envie para o WhatsApp do madrinha.
+                  {order?.paymentStatus === "paid"
+                    ? <>Seu pagamento integral do pedido <strong>#{order?.code || "NOVO"}</strong> foi confirmado e ele já está liberado para produção. Envie o resumo para o WhatsApp oficial da Madrinha.</>
+                    : <>Seu pedido <strong>#{order?.code || "NOVO"}</strong> está aguardando a confirmação oficial do Mercado Pago. Assim que aprovado, será liberado automaticamente para produção.</>}
                 </p>
               </div>
 
               {/* Bloco de Cards Surpresa para compras acima de R$ 500 com pagamento confirmado */}
-              {total > SURPRISE_CARD_MIN_TOTAL && (order?.paymentStatus === "partial" || order?.paymentStatus === "paid") && (order?.roulettePrize || prizesPool.length > 0) && (
+              {total > SURPRISE_CARD_MIN_TOTAL &&
+                (order?.paymentStatus === "paid" || (isLegacySignalOrder(order) && order?.paymentStatus === "partial")) &&
+                (order?.roulettePrize || prizesPool.length > 0) && (
                 <div className="bg-[#F3ECDF] border border-[#D4AF37]/40 rounded-2xl p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
                   <div className="flex items-center gap-3.5 text-left">
                     <div className="w-12 h-12 rounded-2xl bg-white border border-[#D4AF37]/30 flex items-center justify-center text-[#A88334] shrink-0">
@@ -3268,7 +3438,13 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                 {order?.code && (
                   <button
                     type="button"
-                    onClick={() => navigate(`/rastreamento?code=${order.code}`)}
+                    onClick={() =>
+                      navigate(
+                        order.trackingToken
+                          ? `/acompanhar/${encodeURIComponent(order.code)}?t=${encodeURIComponent(order.trackingToken)}`
+                          : `/rastreamento?code=${encodeURIComponent(order.code)}`
+                      )
+                    }
                     className="min-h-[48px] bg-[#0F2C59] hover:bg-[#163B75] text-white font-bold text-xs uppercase tracking-wider py-3.5 px-6 rounded-xl transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <span>Acompanhar Pedido</span>

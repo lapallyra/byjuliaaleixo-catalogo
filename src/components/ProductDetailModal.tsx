@@ -17,6 +17,12 @@ import {
 } from '../utils/addons';
 import type { CheckoutAddon, SelectedOrderAddon } from '../types';
 import { hydrateProductGallery, isValidProductImageUrl } from '../utils/productPricing';
+import { WholesaleTiersTable } from './WholesaleTiersTable';
+import {
+  getProductMinPurchaseQty,
+  isWholesaleEnabledForProduct,
+  resolveProductUnitPriceForQty,
+} from '../utils/wholesalePricing';
 
 interface ProductDetailModalProps {
   product: Product;
@@ -95,6 +101,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
     }
     setImageIndex(0);
     setSelectedAddons([]);
+    setQuantity(getProductMinPurchaseQty(product));
   }, [product]);
 
   const handleShare = () => {
@@ -119,11 +126,13 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   
   const images = productImages.filter((img, index, self) => self.indexOf(img) === index); 
   
-  const wholesaleMinQty = product.wholesale_min_qty || 5;
-  const isWholesaleActive = product.isWholesaleEnabled && quantity >= wholesaleMinQty && product.wholesale_price > 0;
+  const hasWholesale = isWholesaleEnabledForProduct(product);
+  const minPurchaseQty = getProductMinPurchaseQty(product);
+  const resolvedPricing = resolveProductUnitPriceForQty(product, quantity);
+  const isWholesaleActive = resolvedPricing.isWholesaleTierApplied;
   
-  // Base price
-  let currentPrice = isWholesaleActive ? (product.wholesale_price || product.retail_price || product.current_price || 0) : (product.retail_price || product.current_price || 0);
+  // Base price (progressive wholesale tier or retail)
+  let currentPrice = resolvedPricing.unitPrice;
   
   // Add variation price if selected
   Object.entries(selectedVariations).forEach(([varName, optName]) => {
@@ -227,6 +236,20 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                 ))}
               </div>
             )}
+
+            {/* Lista clicável de quantidades e preços de atacado */}
+            {hasWholesale && (
+              <div className="w-full max-w-[22rem] pt-1">
+                <WholesaleTiersTable
+                  product={product}
+                  quantity={quantity}
+                  variant="storefront"
+                  effectiveUnitPrice={baseUnitPrice}
+                  addonsTotal={addonsTotal}
+                  onSelectQuantity={(qty) => setQuantity(Math.max(minPurchaseQty, qty))}
+                />
+              </div>
+            )}
           </div>
 
           {/* Product details */}
@@ -253,13 +276,19 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
               {product.product_name}
             </h2>
             
-            <div className="flex items-baseline gap-3">
-              <span className="text-xl sm:text-2xl font-black text-[#D4AF37]">
+            <div className="flex flex-wrap items-baseline gap-2.5">
+              <span className="text-xl sm:text-2xl font-black text-[#D4AF37] tabular-nums">
                 {formatCurrency(currentPrice)}
+                <span className="text-xs font-semibold text-[#64748B] ml-1">/un.</span>
               </span>
               {oldPrice > currentPrice && (
-                <span className="text-xs sm:text-sm text-neutral-400 line-through font-bold">
+                <span className="text-xs sm:text-sm text-neutral-400 line-through font-bold tabular-nums">
                   {formatCurrency(oldPrice)}
+                </span>
+              )}
+              {isWholesaleActive && resolvedPricing.tierLabel && (
+                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  {resolvedPricing.tierLabel}
                 </span>
               )}
             </div>
@@ -494,25 +523,30 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
 
         {/* Sticky bottom actions */}
         <div className="p-4 sm:p-5 md:p-6 border-t border-[#E8E2D5] bg-white/95 backdrop-blur-md absolute bottom-0 left-0 right-0 z-50 space-y-3 sm:space-y-4 shadow-[0_-10px_30px_rgba(15,44,89,0.04)]">
-          {product.isWholesaleEnabled && product.wholesale_price > 0 && (
-            <div className="text-[10px] uppercase font-black tracking-wider text-amber-700 flex items-center gap-1.5 bg-amber-50 p-2 sm:p-2.5 rounded-xl border border-amber-500/20 justify-center">
-              {isWholesaleActive 
-                ? 'Atacado Ativado! Desconto Aplicado' 
-                : `Adicione ${wholesaleMinQty} un. para Preço de Atacado`}
+          {hasWholesale && (
+            <div className="text-[10px] uppercase font-bold tracking-wider text-[#0F2C59] flex items-center gap-1.5 bg-[#FCF9F3] p-2 sm:p-2.5 rounded-xl border border-[#D4AF37]/35 justify-center">
+              {isWholesaleActive
+                ? `Faixa ativa: ${resolvedPricing.tierLabel || 'Atacado'} (${formatCurrency(resolvedPricing.unitPrice)}/un.)`
+                : minPurchaseQty > 1
+                  ? `Compra mínima: ${minPurchaseQty} un.`
+                  : 'Descontos progressivos disponíveis por quantidade'}
             </div>
           )}
 
           {!product.isKit && (
             <div className="flex items-center justify-between">
-              <span className="text-[10px] font-black uppercase tracking-widest text-[#4A5568]">Quantidade</span>
+              <span className="text-[10px] font-black uppercase tracking-widest text-[#4A5568]">
+                Quantidade{minPurchaseQty > 1 ? ` (mín. ${minPurchaseQty})` : ''}
+              </span>
               <div className="flex items-center bg-[#FAF8F5] rounded-xl p-1 border border-[#E8E2D5]">
                 <button
-                  onClick={() => setQuantity(q => Math.max(1, q - 1))}
-                  className="w-8 h-8 flex items-center justify-center text-[#4A5568] hover:text-[#1B2537] transition-colors cursor-pointer"
+                  onClick={() => setQuantity(q => Math.max(minPurchaseQty, q - 1))}
+                  disabled={quantity <= minPurchaseQty}
+                  className="w-8 h-8 flex items-center justify-center text-[#4A5568] hover:text-[#1B2537] disabled:opacity-30 transition-colors cursor-pointer"
                 >
                   <Minus size={14} />
                 </button>
-                <span className="w-10 text-center font-bold text-sm text-[#1B2537]">{quantity}</span>
+                <span className="w-10 text-center font-bold text-sm text-[#1B2537] tabular-nums">{quantity}</span>
                 <button
                   onClick={() => setQuantity(q => q + 1)}
                   className="w-8 h-8 flex items-center justify-center text-[#4A5568] hover:text-[#1B2537] transition-colors cursor-pointer"
@@ -544,6 +578,10 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
 
             <button
               onClick={() => {
+                if (quantity < minPurchaseQty) {
+                  setUploadError(`A quantidade mínima de compra para este produto é ${minPurchaseQty} unidade(s).`);
+                  return;
+                }
                 // Validate required personalization fields
                 if (product.personalizationSettings) {
                   for (const field of product.personalizationSettings) {
@@ -569,6 +607,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                   baseUnitPrice?: number;
                   addonsTotal?: number;
                   totalItem?: number;
+                  appliedWholesaleTierLabel?: string;
                 } = {
                   ...product,
                   retail_price: baseUnitPrice,
@@ -578,7 +617,8 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                   totalItem: itemTotals.totalItem,
                   selectedVariation: selectedVariationString || undefined,
                   personalizationValues: Object.keys(personalizationValues).length > 0 ? personalizationValues : undefined,
-                  selectedAddons: itemTotals.selectedAddons.length > 0 ? itemTotals.selectedAddons : undefined
+                  selectedAddons: itemTotals.selectedAddons.length > 0 ? itemTotals.selectedAddons : undefined,
+                  appliedWholesaleTierLabel: resolvedPricing.tierLabel || undefined,
                 };
                 onAddToCart(packedProduct, quantity);
                 onClose();

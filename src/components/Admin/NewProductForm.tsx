@@ -23,7 +23,16 @@ import {
   ArrowRight,
   Info,
 } from "lucide-react";
-import { Product, Componente, CompanyId, ProductTaxonomy, CheckoutAddon, InsumoUnit } from "../../types";
+import {
+  Product,
+  Componente,
+  CompanyId,
+  ProductTaxonomy,
+  CheckoutAddon,
+  InsumoUnit,
+  ProductSaleMode,
+  WholesalePriceTier,
+} from "../../types";
 import { formatCurrency } from "../../lib/currencyUtils";
 import { calculateInsumoLineCost, calculateProductCost } from "../../lib/finance";
 import {
@@ -74,6 +83,14 @@ import {
   hydrateProductGallery,
   normalizeProductGalleryForSave,
 } from "../../utils/productPricing";
+import {
+  calculateWholesaleTierEconomics,
+  formatWholesaleTierLabel,
+  getEffectiveWholesaleTiers,
+  normalizeWholesaleTiers,
+  resolveProductSaleMode,
+  validateWholesaleTiers,
+} from "../../utils/wholesalePricing";
 
 interface NewProductFormProps {
   companyId?: CompanyId;
@@ -172,6 +189,19 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
         | "digital"
         | "servico") || "fabricado",
     availableAddonIds: asStringArray(editingProduct?.availableAddonIds),
+    saleMode: resolveProductSaleMode(editingProduct) as ProductSaleMode,
+    wholesaleMinQty: Math.max(1, Math.floor(asNumber(editingProduct?.wholesale_min_qty, 1))),
+    wholesaleTiers: getEffectiveWholesaleTiers(editingProduct).map((t, idx) => ({
+      ...t,
+      id: t.id || `tier-${Date.now()}-${idx}`,
+    })) as WholesalePriceTier[],
+    wholesalePersonalizationEnabled: Boolean(editingProduct?.wholesalePersonalizationEnabled),
+    wholesalePersonalizationRequired: Boolean(editingProduct?.wholesalePersonalizationRequired),
+    wholesalePersonalizationLabel: asString(editingProduct?.wholesalePersonalizationLabel),
+    wholesalePersonalizationCharLimit: Math.max(
+      0,
+      Math.floor(asNumber(editingProduct?.wholesalePersonalizationCharLimit, 0))
+    ),
     additionalCosts: Math.max(0, asNumber(editingProduct?.additionalCosts, 0)),
     laborCost: Math.max(0, asNumber(editingProduct?.laborCost, 0)),
     targetMargin: initialTargetMargin,
@@ -512,6 +542,21 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
       nextErrors.targetMargin = "A margem de lucro deve estar entre 0% e 99,99%.";
     }
 
+    // Validate wholesale progressive tiers (no overlapping intervals)
+    if (formData.saleMode === "atacado" || formData.saleMode === "ambos") {
+      if (formData.wholesaleMinQty < 1) {
+        nextErrors.wholesaleTiers = "A quantidade mínima de atacado deve ser pelo menos 1.";
+      } else {
+        const tierValidation = validateWholesaleTiers(
+          formData.wholesaleTiers,
+          formData.saleMode
+        );
+        if (!tierValidation.isValid) {
+          nextErrors.wholesaleTiers = tierValidation.errors[0];
+        }
+      }
+    }
+
     // Validate composition rows
     for (const row of formData.insumos) {
       const comp = componentMap.get(row.insumoId);
@@ -564,6 +609,21 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
       // Preserve existing SKU on edit; omit/blank on create so the server/Firestore transaction allocates PRD-0001+
       const preservedCode = isEditing ? asString(editingProduct?.code).trim() : "";
 
+      const isWholesaleActiveMode =
+        formData.saleMode === "atacado" || formData.saleMode === "ambos";
+      const normalizedTiers = isWholesaleActiveMode
+        ? normalizeWholesaleTiers(formData.wholesaleTiers)
+        : [];
+      const fallbackWholesalePrice =
+        normalizedTiers.length > 0
+          ? normalizedTiers[0].unitPrice
+          : isWholesaleActiveMode
+          ? pricing.salePrice
+          : 0;
+      const effectiveWholesaleMinQty = isWholesaleActiveMode
+        ? Math.max(1, Math.floor(formData.wholesaleMinQty || 1))
+        : 1;
+
       await onSave({
         ...editingProduct,
         product_name: formData.name.trim(),
@@ -579,6 +639,23 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
         isKit: formData.type === "kit" ? true : editingProduct?.isKit ?? false,
         ...galleryPayload,
         availableAddonIds: Array.from(new Set(formData.availableAddonIds.filter(Boolean))),
+        saleMode: formData.saleMode,
+        isWholesaleEnabled: isWholesaleActiveMode,
+        wholesale_min_qty: effectiveWholesaleMinQty,
+        wholesale_price: fallbackWholesalePrice,
+        wholesaleTiers: normalizedTiers,
+        wholesalePersonalizationEnabled: isWholesaleActiveMode
+          ? Boolean(formData.wholesalePersonalizationEnabled)
+          : false,
+        wholesalePersonalizationRequired:
+          isWholesaleActiveMode && formData.wholesalePersonalizationEnabled
+            ? Boolean(formData.wholesalePersonalizationRequired)
+            : false,
+        wholesalePersonalizationLabel: formData.wholesalePersonalizationLabel.trim(),
+        wholesalePersonalizationCharLimit: Math.max(
+          0,
+          Math.floor(asNumber(formData.wholesalePersonalizationCharLimit, 0))
+        ),
         manufacturingCost: pricing.manufacturingCost,
         additionalCosts: pricing.additionalCosts,
         laborCost: pricing.laborCost,
@@ -1239,6 +1316,372 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
               </span>
             </div>
           )}
+
+          {/* MODALIDADE DE VENDA & FAIXAS DE ATACADO */}
+          <div className="mt-5 pt-5 border-t border-slate-200/80 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div>
+                <span className="admin-form-label mb-0.5">Modalidade de venda</span>
+                <p className="text-[12px] text-[#64748B]">
+                  Defina se o produto é vendido apenas no varejo, apenas no atacado ou em ambas as modalidades.
+                </p>
+              </div>
+              <div className="inline-flex rounded-[12px] border border-slate-200 bg-slate-50/75 p-1 gap-1 self-start sm:self-auto">
+                {(
+                  [
+                    { id: "varejo", label: "Varejo" },
+                    { id: "atacado", label: "Atacado" },
+                    { id: "ambos", label: "Varejo e atacado" },
+                  ] as const
+                ).map((mode) => {
+                  const active = formData.saleMode === mode.id;
+                  return (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      onClick={() => {
+                        clearError("wholesaleTiers");
+                        setFormData((prev) => ({
+                          ...prev,
+                          saleMode: mode.id,
+                        }));
+                      }}
+                      className={`h-[34px] px-3.5 rounded-[9px] text-[12.5px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                        active
+                          ? "bg-[#0F2C59] text-white shadow-xs"
+                          : "text-[#475569] hover:text-[#0F2C59] hover:bg-white/70"
+                      }`}
+                    >
+                      {mode.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {(formData.saleMode === "atacado" || formData.saleMode === "ambos") && (
+              <div className="space-y-4 rounded-[14px] border border-slate-200/85 bg-slate-50/45 p-4">
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5 items-end">
+                  <div className="sm:col-span-4 lg:col-span-3">
+                    <label htmlFor="product-wholesale-min-qty" className="admin-form-label">
+                      Quantidade mínima de compra
+                    </label>
+                    <input
+                      id="product-wholesale-min-qty"
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={formData.wholesaleMinQty}
+                      onChange={(e) => {
+                        clearError("wholesaleTiers");
+                        setFormData((prev) => ({
+                          ...prev,
+                          wholesaleMinQty: Math.max(1, Math.floor(Number(e.target.value) || 1)),
+                        }));
+                      }}
+                      className="admin-form-input tabular-nums"
+                    />
+                  </div>
+                  <div className="sm:col-span-8 lg:col-span-9 flex flex-wrap items-center justify-between gap-2 pb-1">
+                    <p className="text-[12px] text-[#64748B]">
+                      {formData.saleMode === "atacado"
+                        ? "Na loja e no Checkout, compras abaixo desta quantidade serão bloqueadas."
+                        : "Abaixo da primeira faixa de atacado, será aplicado o preço de varejo."}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        clearError("wholesaleTiers");
+                        setFormData((prev) => {
+                          const last = prev.wholesaleTiers[prev.wholesaleTiers.length - 1];
+                          const nextMin = last
+                            ? (last.maxQty ? Number(last.maxQty) + 1 : Number(last.minQty) + 10)
+                            : Math.max(1, prev.wholesaleMinQty || 1);
+                          return {
+                            ...prev,
+                            wholesaleTiers: [
+                              ...prev.wholesaleTiers,
+                              {
+                                id: `tier-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                                minQty: nextMin,
+                                maxQty: null,
+                                unitPrice: pricing.salePrice || 0,
+                              },
+                            ],
+                          };
+                        });
+                      }}
+                      className="admin-btn-secondary h-[36px] px-3.5 rounded-[10px] text-[12.5px] font-semibold text-[#0F2C59] inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Plus size={14} /> Adicionar faixa
+                    </button>
+                  </div>
+                </div>
+
+                {errors.wholesaleTiers && (
+                  <div
+                    data-field-error="true"
+                    className="rounded-[10px] border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700 font-medium"
+                  >
+                    {errors.wholesaleTiers}
+                  </div>
+                )}
+
+                {formData.wholesaleTiers.length > 0 ? (
+                  <div className="w-full overflow-x-auto rounded-[12px] border border-slate-200/80 bg-white">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-slate-200/80 bg-slate-50/70">
+                          <th className="px-3 py-2 text-[11.5px] font-medium text-[#64748B] w-24">
+                            De (un.)
+                          </th>
+                          <th className="px-3 py-2 text-[11.5px] font-medium text-[#64748B] w-28">
+                            Até (un.)
+                          </th>
+                          <th className="px-3 py-2 text-[11.5px] font-medium text-[#64748B] w-36">
+                            Preço/un. (R$)
+                          </th>
+                          <th className="px-3 py-2 text-[11.5px] font-medium text-[#64748B] text-right">
+                            Faixa
+                          </th>
+                          <th className="px-3 py-2 text-[11.5px] font-medium text-[#64748B] text-right">
+                            Custo
+                          </th>
+                          <th className="px-3 py-2 text-[11.5px] font-medium text-[#64748B] text-right">
+                            Lucro/un.
+                          </th>
+                          <th className="px-3 py-2 text-[11.5px] font-medium text-[#64748B] text-right">
+                            Margem
+                          </th>
+                          <th className="px-3 py-2 text-[11.5px] font-medium text-[#64748B] w-12 text-right">
+                            Ação
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {formData.wholesaleTiers.map((tier, idx) => {
+                          const econ = calculateWholesaleTierEconomics(
+                            tier.unitPrice,
+                            pricing.totalCost
+                          );
+                          return (
+                            <tr key={tier.id || idx} className="hover:bg-slate-50/50">
+                              <td className="px-3 py-2">
+                                <input
+                                  type="number"
+                                  min="1"
+                                  step="1"
+                                  value={tier.minQty}
+                                  onChange={(e) => {
+                                    clearError("wholesaleTiers");
+                                    const val = Math.max(1, Math.floor(Number(e.target.value) || 1));
+                                    setFormData((prev) => ({
+                                      ...prev,
+                                      wholesaleTiers: prev.wholesaleTiers.map((t, i) =>
+                                        i === idx ? { ...t, minQty: val } : t
+                                      ),
+                                    }));
+                                  }}
+                                  className="admin-form-input h-[36px] text-center tabular-nums"
+                                />
+                              </td>
+                              <td className="px-3 py-2">
+                                <input
+                                  type="number"
+                                  min="1"
+                                  step="1"
+                                  placeholder="Em diante"
+                                  value={tier.maxQty ?? ""}
+                                  onChange={(e) => {
+                                    clearError("wholesaleTiers");
+                                    const raw = e.target.value.trim();
+                                    const val =
+                                      raw === "" ? null : Math.max(1, Math.floor(Number(raw) || 1));
+                                    setFormData((prev) => ({
+                                      ...prev,
+                                      wholesaleTiers: prev.wholesaleTiers.map((t, i) =>
+                                        i === idx ? { ...t, maxQty: val } : t
+                                      ),
+                                    }));
+                                  }}
+                                  className="admin-form-input h-[36px] text-center tabular-nums"
+                                />
+                              </td>
+                              <td className="px-3 py-2">
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="0.01"
+                                  value={tier.unitPrice}
+                                  onChange={(e) => {
+                                    clearError("wholesaleTiers");
+                                    const val = Math.max(0, Number(e.target.value) || 0);
+                                    setFormData((prev) => ({
+                                      ...prev,
+                                      wholesaleTiers: prev.wholesaleTiers.map((t, i) =>
+                                        i === idx ? { ...t, unitPrice: val } : t
+                                      ),
+                                    }));
+                                  }}
+                                  className="admin-form-input h-[36px] text-right font-semibold text-[#0F2C59] tabular-nums"
+                                />
+                              </td>
+                              <td className="px-3 py-2 text-right text-[12px] text-[#475569] whitespace-nowrap">
+                                {formatWholesaleTierLabel(tier)}
+                              </td>
+                              <td className="px-3 py-2 text-right text-[12.5px] text-[#64748B] tabular-nums whitespace-nowrap">
+                                {formatCurrency(econ.totalCost)}
+                              </td>
+                              <td
+                                className={`px-3 py-2 text-right text-[12.5px] font-semibold tabular-nums whitespace-nowrap ${
+                                  econ.profit >= 0 ? "text-emerald-600" : "text-rose-600"
+                                }`}
+                              >
+                                {formatCurrency(econ.profit)}
+                              </td>
+                              <td
+                                className={`px-3 py-2 text-right text-[12.5px] font-semibold tabular-nums whitespace-nowrap ${
+                                  econ.marginPercent > 30
+                                    ? "text-emerald-600"
+                                    : econ.marginPercent >= 0
+                                    ? "text-amber-600"
+                                    : "text-rose-600"
+                                }`}
+                              >
+                                {econ.marginPercent.toFixed(1).replace(".", ",")}%
+                              </td>
+                              <td className="px-3 py-2 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    clearError("wholesaleTiers");
+                                    setFormData((prev) => ({
+                                      ...prev,
+                                      wholesaleTiers: prev.wholesaleTiers.filter((_, i) => i !== idx),
+                                    }));
+                                  }}
+                                  aria-label={`Remover faixa ${idx + 1}`}
+                                  className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-[#64748B] hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p className="text-[12.5px] text-[#64748B] py-3 px-3.5 rounded-[10px] border border-dashed border-slate-200 bg-white">
+                    Nenhuma faixa progressiva cadastrada. Clique em <strong>Adicionar faixa</strong> para definir preços livres por quantidade (ex: 1 a 9, 10 a 29, 30 em diante).
+                  </p>
+                )}
+
+                {/* Personalização individual por unidade no atacado */}
+                <div className="pt-3 border-t border-slate-200/75 space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <span className="text-[13px] font-semibold text-[#1E293B]">
+                        Personalização individual por unidade (atacado)
+                      </span>
+                      <p className="text-[11.5px] text-[#64748B]">
+                        Exibe uma lista numerada (ex: nomes dos chaveiros) no Checkout e nos pedidos manuais do Admin.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          wholesalePersonalizationEnabled: !prev.wholesalePersonalizationEnabled,
+                        }))
+                      }
+                      className="inline-flex items-center gap-2.5 h-[36px] px-3 rounded-[10px] border border-slate-200 bg-white cursor-pointer shrink-0 self-start sm:self-auto"
+                    >
+                      <span className="text-[12px] font-medium text-[#1E293B]">
+                        {formData.wholesalePersonalizationEnabled ? "Ativada" : "Desativada"}
+                      </span>
+                      <span
+                        className={`w-9 h-5 rounded-full relative transition-colors ${
+                          formData.wholesalePersonalizationEnabled ? "bg-emerald-500" : "bg-slate-300"
+                        }`}
+                      >
+                        <span
+                          className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow-xs transition-all ${
+                            formData.wholesalePersonalizationEnabled ? "left-4.5" : "left-0.5"
+                          }`}
+                        />
+                      </span>
+                    </button>
+                  </div>
+
+                  {formData.wholesalePersonalizationEnabled && (
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                      <div className="sm:col-span-6">
+                        <label htmlFor="product-wp-label" className="admin-form-label">
+                          Rótulo do campo de texto
+                        </label>
+                        <input
+                          id="product-wp-label"
+                          type="text"
+                          value={formData.wholesalePersonalizationLabel}
+                          onChange={(e) =>
+                            setFormData((prev) => ({
+                              ...prev,
+                              wholesalePersonalizationLabel: e.target.value,
+                            }))
+                          }
+                          placeholder="Ex: Nome para gravar em cada unidade"
+                          className="admin-form-input"
+                        />
+                      </div>
+                      <div className="sm:col-span-3">
+                        <label htmlFor="product-wp-charlimit" className="admin-form-label">
+                          Máx. caracteres (0 = livre)
+                        </label>
+                        <input
+                          id="product-wp-charlimit"
+                          type="number"
+                          min="0"
+                          step="1"
+                          value={formData.wholesalePersonalizationCharLimit}
+                          onChange={(e) =>
+                            setFormData((prev) => ({
+                              ...prev,
+                              wholesalePersonalizationCharLimit: Math.max(
+                                0,
+                                Math.floor(Number(e.target.value) || 0)
+                              ),
+                            }))
+                          }
+                          className="admin-form-input tabular-nums"
+                        />
+                      </div>
+                      <div className="sm:col-span-3">
+                        <label className="flex items-center gap-2 h-[42px] px-3 rounded-[12px] border border-slate-200 bg-white cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={formData.wholesalePersonalizationRequired}
+                            onChange={(e) =>
+                              setFormData((prev) => ({
+                                ...prev,
+                                wholesalePersonalizationRequired: e.target.checked,
+                              }))
+                            }
+                            className="w-4 h-4 rounded accent-[#0F2C59]"
+                          />
+                          <span className="text-[12.5px] font-medium text-[#1E293B]">
+                            Obrigatório p/ todas un.
+                          </span>
+                        </label>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
         </AdminFormSection>
 
         {/* 5. COMPOSIÇÃO */}

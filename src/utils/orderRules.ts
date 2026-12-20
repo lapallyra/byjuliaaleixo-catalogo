@@ -42,10 +42,8 @@ export interface SignalBreakdown {
 }
 
 /**
- * Signal rule:
- * Calculated strictly on productsTotal (before freight and discounts):
- * - productsTotal <= 200 => R$ 50,00
- * - productsTotal > 200  => 50% of productsTotal
+ * @deprecated Legacy signal rule preserved solely for reading/migrating historical orders
+ * created before the 100% full-payment policy. New orders MUST NOT use signal payments.
  */
 export function calculateSignalBreakdown(
   productsTotal: number,
@@ -75,8 +73,8 @@ export function calculateSignalBreakdown(
     remainingValue,
     ruleLabel:
       safeProductsTotal <= 200
-        ? "Sinal fixo de R$ 50,00 (produtos até R$ 200,00)"
-        : "Sinal de 50% sobre os produtos (acima de R$ 200,00)",
+        ? "Sinal fixo de R$ 50,00 (legado — produtos até R$ 200,00)"
+        : "Sinal de 50% sobre os produtos (legado — acima de R$ 200,00)",
   };
 }
 
@@ -125,11 +123,27 @@ export function resolveOrderRemainingAmount(order: any): number {
   return Math.max(0, Number((total - paid).toFixed(2)));
 }
 
+export function isLegacySignalOrder(order: any): boolean {
+  if (!order) return false;
+  if (order.hasSignal === true || order.paymentModality === "signal") {
+    return true;
+  }
+  if (order.paymentModality === "full" && order.hasSignal !== true) {
+    return false;
+  }
+  return Boolean(
+    order.paymentStatus === "partial" ||
+      order.status === "waiting_deposit" ||
+      order.status === "waiting_delivery_release"
+  );
+}
+
 export function isOrderEligibleForSurpriseCards(order: any): boolean {
   if (!order) return false;
   const orderTotal = Number(order.total || 0);
   const paymentApproved =
-    order.paymentStatus === "partial" || order.paymentStatus === "paid";
+    order.paymentStatus === "paid" ||
+    (isLegacySignalOrder(order) && order.paymentStatus === "partial");
   const alreadyRedeemed = Boolean(order.roulettePlayed || order.roulettePrize);
   return orderTotal > SURPRISE_CARD_MIN_TOTAL && paymentApproved && !alreadyRedeemed;
 }

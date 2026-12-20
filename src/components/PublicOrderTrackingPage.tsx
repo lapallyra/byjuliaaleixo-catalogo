@@ -1,0 +1,442 @@
+import React, { useCallback, useEffect, useState } from "react";
+import { useParams, useSearchParams } from "react-router-dom";
+import { Calendar, Check, RefreshCw, AlertCircle, PackageCheck, Clock } from "lucide-react";
+import { orderTrackingService, OrderTrackingApiError } from "../services/orderTrackingService";
+import type { PublicOrderTrackingView, PublicTrackingStage } from "../utils/orderTracking";
+
+const RING_SIZE = 78;
+const RING_STROKE = 6;
+const RING_RADIUS = (RING_SIZE - RING_STROKE) / 2;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+
+function getStageVisuals(stage: PublicTrackingStage) {
+  switch (stage.status) {
+    case "completed":
+      return {
+        circleClass: "bg-emerald-500 text-white border-emerald-500",
+        stripClass: "bg-emerald-500",
+        cardClass:
+          "bg-white/90 border-slate-200/75 shadow-[0_4px_20px_rgba(15,44,89,0.04)]",
+        badgeClass: "bg-emerald-50 text-emerald-700 border border-emerald-200/70",
+        titleClass: "text-[#0F2C59] font-semibold",
+        descClass: "text-slate-600",
+        metaClass: "text-slate-500",
+      };
+    case "current":
+      return {
+        circleClass:
+          "bg-[#D4AF37] text-white border-[#D4AF37] shadow-[0_0_0_5px_rgba(212,175,55,0.18)]",
+        stripClass: "bg-[#D4AF37]",
+        cardClass:
+          "bg-white border-[#D4AF37]/45 shadow-[0_10px_28px_rgba(212,175,55,0.12)]",
+        badgeClass: "bg-[#D4AF37]/12 text-[#8C6D1F] border border-[#D4AF37]/35",
+        titleClass: "text-[#0F2C59] font-semibold",
+        descClass: "text-slate-700",
+        metaClass: "text-[#8C6D1F]",
+      };
+    case "delayed":
+      return {
+        circleClass:
+          "bg-rose-500 text-white border-rose-500 shadow-[0_0_0_5px_rgba(244,63,94,0.14)]",
+        stripClass: "bg-rose-500",
+        cardClass:
+          "bg-white border-rose-200 shadow-[0_8px_24px_rgba(225,29,72,0.08)]",
+        badgeClass: "bg-rose-50 text-rose-700 border border-rose-200/80",
+        titleClass: "text-[#0F2C59] font-semibold",
+        descClass: "text-slate-700",
+        metaClass: "text-rose-600",
+      };
+    case "future":
+    default:
+      return {
+        circleClass: "bg-slate-100 text-slate-400 border-slate-200",
+        stripClass: "bg-slate-200",
+        cardClass:
+          "bg-white/70 border-slate-200/60 shadow-[0_2px_10px_rgba(15,44,89,0.025)] opacity-75",
+        badgeClass: "bg-slate-100/90 text-slate-500 border border-slate-200/70",
+        titleClass: "text-slate-500 font-medium",
+        descClass: "text-slate-400",
+        metaClass: "text-slate-400",
+      };
+  }
+}
+
+export const PublicOrderTrackingPage: React.FC = () => {
+  const { code = "" } = useParams<{ code: string }>();
+  const [searchParams] = useSearchParams();
+  const token = searchParams.get("t") || "";
+
+  const [tracking, setTracking] = useState<PublicOrderTrackingView | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [logoFailed, setLogoFailed] = useState(false);
+
+  const loadTracking = useCallback(
+    async (isManualRefresh = false) => {
+      const cleanCode = code.trim();
+      const cleanToken = token.trim();
+      if (!cleanCode || !cleanToken) {
+        setTracking(null);
+        setErrorMsg("Link de acompanhamento inválido ou incompleto. Solicite um novo link à loja.");
+        setLoading(false);
+        return;
+      }
+
+      if (isManualRefresh) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
+      setErrorMsg(null);
+
+      try {
+        const data = await orderTrackingService.fetchPublicTracking(cleanCode, cleanToken);
+        setTracking(data);
+        setLogoFailed(false);
+      } catch (err) {
+        if (err instanceof OrderTrackingApiError) {
+          setErrorMsg(err.message);
+        } else {
+          setErrorMsg("Não foi possível carregar o acompanhamento agora. Tente novamente.");
+        }
+        if (!isManualRefresh) {
+          setTracking(null);
+        }
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [code, token]
+  );
+
+  useEffect(() => {
+    loadTracking(false);
+  }, [loadTracking]);
+
+  useEffect(() => {
+    const prevOverflowY = document.documentElement.style.overflowY;
+    document.documentElement.classList.add("tracking-subtle-scroll");
+    if (tracking?.code) {
+      document.title = `Pedido ${tracking.code} | Acompanhe seu pedido`;
+    } else {
+      document.title = "Acompanhe seu pedido";
+    }
+    return () => {
+      document.documentElement.classList.remove("tracking-subtle-scroll");
+      document.documentElement.style.overflowY = prevOverflowY;
+    };
+  }, [tracking?.code]);
+
+  const progressOffset = tracking
+    ? RING_CIRCUMFERENCE - (tracking.progressPercent / 100) * RING_CIRCUMFERENCE
+    : RING_CIRCUMFERENCE;
+
+  const progressAccentColor = tracking?.isCancelled
+    ? "#94A3B8"
+    : tracking?.isCompleted
+      ? "#10B981"
+      : tracking?.isDelayed
+        ? "#E11D48"
+        : "#D4AF37";
+
+  const productSummaryLine = tracking
+    ? tracking.itemsSummary.length > 0
+      ? tracking.itemsSummary
+          .map((item) => `${item.quantity}× ${item.name}${item.variation ? ` (${item.variation})` : ""}`)
+          .join(" · ")
+      : `${tracking.totalItemsCount || 1} item(ns)`
+    : "";
+
+  return (
+    <div className="min-h-screen w-full bg-white text-[#1B2537] font-['Poppins',sans-serif] overflow-y-auto [scrollbar-width:thin] [scrollbar-color:rgba(15,44,89,0.12)_transparent] [&::-webkit-scrollbar]:w-[4px] [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-[#0F2C59]/10 [&::-webkit-scrollbar-thumb]:rounded-full">
+      <style>{`
+        html.tracking-subtle-scroll::-webkit-scrollbar { width: 4px; }
+        html.tracking-subtle-scroll::-webkit-scrollbar-track { background: transparent; }
+        html.tracking-subtle-scroll::-webkit-scrollbar-thumb { background: rgba(15, 44, 89, 0.12); border-radius: 9999px; }
+        html.tracking-subtle-scroll { scrollbar-width: thin; scrollbar-color: rgba(15, 44, 89, 0.12) transparent; }
+      `}</style>
+
+      <main className="w-full max-w-[760px] mx-auto px-4 py-6 sm:py-10">
+        {loading ? (
+          <div className="space-y-5 animate-pulse">
+            <div className="space-y-2.5">
+              <div className="w-10 h-10 rounded-full bg-slate-100" />
+              <div className="h-3 w-24 rounded bg-slate-100" />
+              <div className="h-7 w-64 rounded bg-slate-100" />
+              <div className="h-3.5 w-48 rounded bg-slate-100" />
+            </div>
+            <div className="h-28 w-full rounded-2xl bg-slate-50 border border-slate-100" />
+            <div className="space-y-3">
+              {[1, 2, 3, 4].map((n) => (
+                <div key={n} className="flex items-start gap-3">
+                  <div className="w-7 h-7 rounded-full bg-slate-100 shrink-0 mt-3" />
+                  <div className="h-24 flex-1 rounded-[14px] bg-slate-50 border border-slate-100" />
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : errorMsg || !tracking ? (
+          <section className="pt-10 pb-12 text-center">
+            <div className="w-12 h-12 rounded-full bg-[#FAF8F5] border border-[#D4AF37]/30 flex items-center justify-center mx-auto mb-4">
+              <AlertCircle size={22} className="text-[#A88334]" />
+            </div>
+            <h1 className="whitespace-nowrap text-[clamp(1.25rem,4.5vw,1.6rem)] font-semibold text-[#0F2C59] tracking-tight">
+              Link indisponível
+            </h1>
+            <p className="mt-2.5 text-sm text-slate-600 max-w-md mx-auto leading-relaxed">
+              {errorMsg || "Não foi possível localizar o acompanhamento deste pedido."}
+            </p>
+            {code && token && (
+              <button
+                type="button"
+                onClick={() => loadTracking(false)}
+                className="mt-6 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0F2C59] text-white text-xs font-medium hover:bg-[#163B75] transition-colors cursor-pointer"
+              >
+                <RefreshCw size={14} />
+                Tentar novamente
+              </button>
+            )}
+          </section>
+        ) : (
+          <div className="space-y-6">
+            {/* CABEÇALHO ALINHADO À ESQUERDA */}
+            <header className="text-left space-y-2">
+              <div className="flex items-center gap-2.5 mb-1">
+                {tracking.storeLogo && !logoFailed ? (
+                  <img
+                    src={tracking.storeLogo}
+                    alt={tracking.storeName}
+                    referrerPolicy="no-referrer"
+                    onError={() => setLogoFailed(true)}
+                    className="h-8 w-auto max-w-[120px] object-contain"
+                  />
+                ) : (
+                  <div className="w-8 h-8 rounded-lg bg-[#0F2C59] text-[#D4AF37] flex items-center justify-center text-xs font-semibold tracking-wide shrink-0">
+                    MP
+                  </div>
+                )}
+                <span className="text-[11px] font-medium text-slate-400 tracking-wide truncate">
+                  {tracking.storeName}
+                </span>
+              </div>
+
+              <p className="text-xs font-semibold tracking-[0.12em] text-[#A88334] uppercase tabular-nums">
+                {tracking.code}
+              </p>
+
+              <h1 className="whitespace-nowrap text-[clamp(1.3rem,5vw,1.8rem)] font-semibold text-[#0F2C59] tracking-tight leading-tight">
+                Acompanhe seu pedido
+              </h1>
+
+              <p className="text-xs sm:text-[13px] text-slate-600 leading-relaxed pt-0.5">
+                {productSummaryLine}
+              </p>
+
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-1 text-xs text-slate-500">
+                <span className="inline-flex items-center gap-1.5">
+                  <Calendar size={13} className="text-[#A88334] shrink-0" />
+                  <span>
+                    {tracking.deliveryType === "retirada"
+                      ? `Previsão de retirada: ${tracking.estimatedDateLabel}${tracking.retiradaTime ? ` às ${tracking.retiradaTime}` : ""}`
+                      : `Previsão de entrega: ${tracking.estimatedDateLabel}`}
+                  </span>
+                </span>
+                <span className="inline-flex items-center gap-1.5 text-slate-400">
+                  <Clock size={13} className="shrink-0" />
+                  <span>{tracking.deliveryTypeLabel}</span>
+                </span>
+              </div>
+            </header>
+
+            {/* CARD DE PROGRESSO GERAL */}
+            <section
+              aria-label="Progresso do pedido"
+              className="w-full rounded-[16px] bg-white/90 backdrop-blur-md border border-slate-200/75 shadow-[0_8px_30px_rgba(15,44,89,0.05)] p-4 sm:p-5"
+            >
+              <div className="flex items-center gap-4 sm:gap-5">
+                {/* Indicador Circular */}
+                <div className="relative shrink-0" style={{ width: RING_SIZE, height: RING_SIZE }}>
+                  <svg width={RING_SIZE} height={RING_SIZE} className="-rotate-90">
+                    <circle
+                      cx={RING_SIZE / 2}
+                      cy={RING_SIZE / 2}
+                      r={RING_RADIUS}
+                      fill="none"
+                      stroke="#EEF2F6"
+                      strokeWidth={RING_STROKE}
+                    />
+                    <circle
+                      cx={RING_SIZE / 2}
+                      cy={RING_SIZE / 2}
+                      r={RING_RADIUS}
+                      fill="none"
+                      stroke={progressAccentColor}
+                      strokeWidth={RING_STROKE}
+                      strokeLinecap="round"
+                      strokeDasharray={RING_CIRCUMFERENCE}
+                      strokeDashoffset={progressOffset}
+                      className="transition-all duration-700 ease-out"
+                    />
+                  </svg>
+                  <div className="absolute inset-0 flex items-center justify-center">
+                    <span className="text-[15px] font-semibold text-[#0F2C59] tabular-nums">
+                      {tracking.progressPercent}%
+                    </span>
+                  </div>
+                </div>
+
+                {/* Lado direito */}
+                <div className="flex-1 min-w-0 space-y-1.5">
+                  <p className="text-[11px] font-medium text-slate-400 uppercase tracking-[0.08em]">
+                    Progresso do pedido
+                  </p>
+                  <p className="text-[15px] sm:text-base font-semibold text-[#0F2C59] leading-snug truncate">
+                    {tracking.currentStageTitle}
+                  </p>
+
+                  {/* Barra horizontal */}
+                  <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden mt-1">
+                    <div
+                      className="h-full rounded-full transition-all duration-700 ease-out"
+                      style={{
+                        width: `${tracking.progressPercent}%`,
+                        backgroundColor: progressAccentColor,
+                      }}
+                    />
+                  </div>
+
+                  <p className="text-[11px] text-slate-500 pt-0.5 tabular-nums">
+                    {tracking.isCancelled
+                      ? `Pedido cancelado · ${tracking.completedCount} de ${tracking.totalStages} etapa(s) realizada(s)`
+                      : tracking.isCompleted
+                        ? `Todas as ${tracking.totalStages} etapas concluídas`
+                        : `${tracking.completedCount} de ${tracking.totalStages} etapas concluídas · ${tracking.remainingCount} restante${tracking.remainingCount === 1 ? "" : "s"}`}
+                  </p>
+                </div>
+              </div>
+
+              {tracking.isDelayed && (
+                <div className="mt-3.5 pt-3 border-t border-rose-100 flex items-center gap-2 text-xs text-rose-700">
+                  <AlertCircle size={14} className="shrink-0" />
+                  <span>
+                    Prazo previsto ({tracking.estimatedDateLabel}) ultrapassado. Estamos priorizando seu pedido.
+                  </span>
+                </div>
+              )}
+
+              {tracking.isCompleted && (
+                <div className="mt-3.5 pt-3 border-t border-emerald-100 flex items-center gap-2 text-xs text-emerald-700">
+                  <PackageCheck size={14} className="shrink-0" />
+                  <span>Pedido finalizado e entregue. Obrigado por confiar no nosso trabalho!</span>
+                </div>
+              )}
+            </section>
+
+            {/* Barra discreta de atualização */}
+            <div className="flex items-center justify-between gap-2 px-0.5">
+              <span className="text-[11px] text-slate-400">
+                {tracking.lastUpdatedLabel
+                  ? `Atualizado em ${tracking.lastUpdatedLabel}`
+                  : "Linha do tempo em tempo real"}
+              </span>
+              <button
+                type="button"
+                onClick={() => loadTracking(true)}
+                disabled={refreshing}
+                className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#0F2C59] hover:text-[#A88334] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw size={12} className={refreshing ? "animate-spin" : ""} />
+                <span>{refreshing ? "Atualizando..." : "Atualizar"}</span>
+              </button>
+            </div>
+
+            {/* LINHA DO TEMPO VERTICAL */}
+            <section aria-label="Etapas do pedido" className="relative">
+              <div className="flex flex-col gap-3">
+                {tracking.stages.map((stage, idx) => {
+                  const visuals = getStageVisuals(stage);
+                  const isLast = idx === tracking.stages.length - 1;
+                  const connectorFilled = stage.status === "completed";
+
+                  return (
+                    <div key={stage.key} className="relative flex items-stretch gap-3 sm:gap-3.5">
+                      {/* Coluna esquerda: indicador ~28px + linha vertical */}
+                      <div className="relative flex flex-col items-center shrink-0 w-7">
+                        <div
+                          className={`relative z-10 w-7 h-7 rounded-full border flex items-center justify-center text-[11px] font-semibold mt-3.5 transition-all ${visuals.circleClass}`}
+                        >
+                          {stage.status === "completed" ? (
+                            <Check size={14} strokeWidth={2.6} />
+                          ) : (
+                            <span className="tabular-nums">{stage.order}</span>
+                          )}
+                        </div>
+                        {!isLast && (
+                          <div
+                            className={`absolute top-10 -bottom-4 w-[1.5px] transition-colors ${
+                              connectorFilled ? "bg-emerald-300" : "bg-slate-200"
+                            }`}
+                          />
+                        )}
+                      </div>
+
+                      {/* Card Liquid Glass à direita com faixa fina colorida na borda esquerda */}
+                      <article
+                        className={`relative flex-1 min-w-0 rounded-[14px] border backdrop-blur-md p-4 overflow-hidden transition-all ${visuals.cardClass}`}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`absolute left-0 top-0 bottom-0 w-[3px] ${visuals.stripClass}`}
+                        />
+
+                        <div className="pl-1">
+                          <div className="flex items-start justify-between gap-2.5">
+                            <h2 className={`text-[13.5px] sm:text-sm leading-snug ${visuals.titleClass}`}>
+                              {stage.title}
+                            </h2>
+                            <span
+                              className={`shrink-0 text-[10px] font-medium px-2 py-0.5 rounded-full whitespace-nowrap ${visuals.badgeClass}`}
+                            >
+                              {stage.badgeLabel}
+                            </span>
+                          </div>
+
+                          <div className={`mt-1.5 flex items-center gap-1.5 text-[11px] ${visuals.metaClass}`}>
+                            <Calendar size={12} className="shrink-0 opacity-80" />
+                            <span className="tabular-nums">
+                              {stage.dateLabel
+                                ? stage.timeLabel
+                                  ? `${stage.dateLabel} às ${stage.timeLabel}`
+                                  : stage.dateLabel
+                                : stage.status === "future"
+                                  ? "Aguardando etapa"
+                                  : "Data em atualização"}
+                            </span>
+                          </div>
+
+                          <p className={`mt-2 text-xs leading-relaxed ${visuals.descClass}`}>
+                            {stage.description}
+                          </p>
+                        </div>
+                      </article>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* Rodapé minimalista */}
+            <footer className="pt-4 pb-6 text-center">
+              <p className="text-[11px] text-slate-400">
+                {tracking.storeName} · Acompanhamento exclusivo do pedido{" "}
+                <span className="font-medium text-[#A88334] tabular-nums">{tracking.code}</span>
+              </p>
+            </footer>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+};

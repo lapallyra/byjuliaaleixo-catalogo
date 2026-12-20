@@ -767,9 +767,14 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
 
                       {/* Quantity */}
                       <td className="p-5 text-center">
-                        <span className="font-mono text-xs font-black text-slate-800">
+                        <span className="font-mono text-xs font-black text-slate-800 block">
                           {formatMeasureQuantity(item.quantity)} <span className="text-[10px] text-slate-400 font-semibold">{unitShort}</span>
                         </span>
+                        {asNumber(item.reservedQuantity, 0) > 0 && (
+                          <span className="inline-block mt-0.5 text-[9px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 font-mono">
+                            Res: {formatMeasureQuantity(asNumber(item.reservedQuantity, 0))} • Livre: {formatMeasureQuantity(Math.max(0, asNumber(item.quantity, 0) - asNumber(item.reservedQuantity, 0)))}
+                          </span>
+                        )}
                       </td>
 
                       {/* Min Quantity */}

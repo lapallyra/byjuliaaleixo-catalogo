@@ -5,11 +5,90 @@ import { dbAdmin } from "../config/firebaseAdmin.js";
 import type { Order } from "../../types.js";
 import {
   calculateSignalBreakdown,
+  isLegacySignalOrder,
   resolveOrderPaidAmount,
   resolveOrderRemainingAmount,
 } from "../../utils/orderRules.js";
+import { reserveOrderStockTx } from "../services/orderStockService.js";
 
 import { OFFICIAL_COMPANY_ID } from "../../config/company.js";
+
+export class PaymentValidationError extends Error {
+  statusCode: number;
+  code: string;
+  constructor(message: string, code = "payment_validation_error", statusCode = 400) {
+    super(message);
+    this.name = "PaymentValidationError";
+    this.code = code;
+    this.statusCode = statusCode;
+  }
+}
+
+export function validateMercadoPagoPaymentMatch({
+  orderDocId,
+  orderCode,
+  expectedAmount,
+  paymentDetails,
+}: {
+  orderDocId: string;
+  orderCode: string;
+  expectedAmount: number;
+  paymentDetails: any;
+}): {
+  valid: boolean;
+  reason?: string;
+  code?: "reference_mismatch" | "currency_mismatch" | "amount_mismatch" | "invalid_status";
+} {
+  const extRefClean = String(paymentDetails?.external_reference || "")
+    .replace(/__remaining$/i, "")
+    .trim()
+    .toUpperCase();
+  const normalizedOrderCode = String(orderCode || orderDocId).trim().toUpperCase();
+  const metaOrderId = String(
+    paymentDetails?.metadata?.orderId || paymentDetails?.metadata?.order_id || ""
+  ).trim();
+
+  const refMatches =
+    (extRefClean && (extRefClean === normalizedOrderCode || extRefClean === orderDocId.toUpperCase())) ||
+    (metaOrderId && metaOrderId === orderDocId);
+
+  if (!refMatches) {
+    return {
+      valid: false,
+      code: "reference_mismatch",
+      reason: `Referência externa do pagamento (${extRefClean || metaOrderId || "vazia"}) não corresponde ao pedido ${normalizedOrderCode}.`,
+    };
+  }
+
+  const currencyId = String(paymentDetails?.currency_id || "").trim().toUpperCase();
+  if (currencyId && currencyId !== "BRL") {
+    return {
+      valid: false,
+      code: "currency_mismatch",
+      reason: `Moeda do pagamento (${currencyId}) inválida; esperado BRL.`,
+    };
+  }
+
+  const mpAmount = Number(paymentDetails?.transaction_amount || 0);
+  const safeExpected = Number(Math.max(0, expectedAmount).toFixed(2));
+  if (safeExpected > 0 && (!Number.isFinite(mpAmount) || mpAmount + 0.05 < safeExpected)) {
+    return {
+      valid: false,
+      code: "amount_mismatch",
+      reason: `Valor aprovado no Mercado Pago (R$ ${mpAmount.toFixed(2)}) é menor que o total validado do pedido (R$ ${safeExpected.toFixed(2)}).`,
+    };
+  }
+
+  if (String(paymentDetails?.status || "").toLowerCase() !== "approved") {
+    return {
+      valid: false,
+      code: "invalid_status",
+      reason: `Status do pagamento no Mercado Pago não está aprovado (${paymentDetails?.status || "desconhecido"}).`,
+    };
+  }
+
+  return { valid: true };
+}
 
 async function resolveMpAccessToken(companyId?: string): Promise<string> {
   let accessToken = process.env.MP_ACCESS_TOKEN || process.env.MERCADOPAGO_ACCESS_TOKEN;
@@ -161,15 +240,19 @@ export async function applyApprovedMercadoPagoPayment({
     const total = Math.max(0, Number(current.total || 0));
     const productsTotal = getOrderProductsSubtotal(current);
     const signalBreakdown = calculateSignalBreakdown(productsTotal, total);
+    const isLegacyOrder = isLegacySignalOrder(current);
 
     const isRemainingPhase =
-      metaPhase === "remaining" ||
-      extRef.endsWith("__remaining") ||
-      current.paymentStatus === "partial" ||
-      current.status === "waiting_delivery_release";
+      isLegacyOrder &&
+      (metaPhase === "remaining" ||
+        extRef.endsWith("__remaining") ||
+        current.paymentStatus === "partial" ||
+        current.status === "waiting_delivery_release");
 
+    // Signal phase is strictly restricted to pre-existing legacy signal orders.
     const isSignalPhase =
       !isRemainingPhase &&
+      isLegacyOrder &&
       (metaPhase === "signal" ||
         metaModality === "signal" ||
         current.paymentModality === "signal");
@@ -181,10 +264,33 @@ export async function applyApprovedMercadoPagoPayment({
         : "full";
     outcomePhase = phase;
 
-    if (phase === "remaining" && current.paymentStatus === "paid") {
+    if ((phase === "remaining" || phase === "full") && current.paymentStatus === "paid") {
       outcomeAlreadyProcessed = true;
       outcomeOrder = { id: snap.id, ...current };
       return;
+    }
+
+    // Strict server-side validation: reference, currency, exact expected amount, and approved status
+    const expectedAmount =
+      phase === "remaining"
+        ? resolveOrderRemainingAmount(current)
+        : phase === "signal"
+          ? signalBreakdown.signalValue
+          : Number(total.toFixed(2));
+
+    const matchCheck = validateMercadoPagoPaymentMatch({
+      orderDocId,
+      orderCode: current.code || orderDocId,
+      expectedAmount,
+      paymentDetails,
+    });
+
+    if (!matchCheck.valid) {
+      throw new PaymentValidationError(
+        matchCheck.reason || "Pagamento não passou na validação de integridade do pedido.",
+        matchCheck.code || "payment_validation_error",
+        400
+      );
     }
 
     const now = new Date();
@@ -287,18 +393,54 @@ export async function applyApprovedMercadoPagoPayment({
       notes: timelineDesc,
     });
 
+    const existingProdHistory = Array.isArray(current.productionStatusHistory)
+      ? [...current.productionStatusHistory]
+      : [];
+    const shouldReleaseProduction = nextStatus === "waiting_production";
+    if (shouldReleaseProduction) {
+      existingProdHistory.push({
+        stage: "aguardando_producao",
+        timestamp: now.toISOString(),
+        userId: "Mercado Pago",
+        note: timelineDesc,
+      });
+    }
+
     const updatePayload: Record<string, any> = {
       paymentStatus: nextPaymentStatus,
-      paymentModality: phase === "remaining" ? current.paymentModality || "signal" : phase,
-      paymentMode: phase === "signal" || current.paymentModality === "signal" ? "planned" : "full",
-      hasSignal: phase === "signal" || Boolean(current.hasSignal),
-      signalValue: phase === "signal" ? nextPaidAmount : Number(current.signalValue || 0),
+      paymentModality:
+        phase === "remaining"
+          ? current.paymentModality || "signal"
+          : phase === "signal"
+            ? "signal"
+            : "full",
+      paymentMode:
+        phase === "signal" || (phase === "remaining" && current.paymentModality === "signal")
+          ? "planned"
+          : "full",
+      hasSignal: phase === "full" ? false : phase === "signal" || Boolean(current.hasSignal),
+      signalValue:
+        phase === "full"
+          ? 0
+          : phase === "signal"
+            ? nextPaidAmount
+            : Number(current.signalValue || 0),
       productsTotal,
       paidAmount: nextPaidAmount,
       remainingValue: nextRemainingValue,
       remainingAmount: nextRemainingValue,
       status: nextStatus,
+      ...(shouldReleaseProduction
+        ? {
+            productionStage: "aguardando_producao",
+            productionStatusUpdatedAt: now.toISOString(),
+            productionStatusHistory: existingProdHistory,
+            deliveryStatus: current.deliveryStatus || "pendente",
+          }
+        : {}),
       mpPaymentId: phase === "remaining" ? current.mpPaymentId || paymentId : paymentId,
+      mpLastPaymentStatus: "approved",
+      mpLastPaymentDetail: statusDetail,
       ...(phase === "remaining" ? { mpRemainingPaymentId: paymentId } : {}),
       payments: existingPayments,
       timeline: existingTimeline,
@@ -315,45 +457,6 @@ export async function applyApprovedMercadoPagoPayment({
         source: sourceLabel,
       }),
     };
-
-    // Deduct stock if entering production and not yet deducted
-    const shouldDeduct = ["waiting_production", "production", "delivery", "delivered"].includes(
-      nextStatus
-    );
-    if (shouldDeduct && current.insumosDeducted !== true) {
-      const items = Array.isArray(current.items) ? current.items : [];
-      for (const item of items) {
-        if (item.productId && !item.isKit) {
-          const pRef = dbAdmin.collection("products").doc(item.productId);
-          const pSnap = await transaction.get(pRef);
-          if (pSnap.exists) {
-            const pData = pSnap.data() as any;
-            const newStock = Math.max(0, (pData.stock || 0) - (item.quantity || 1));
-            transaction.update(pRef, { stock: newStock, updatedAt: FieldValue.serverTimestamp() });
-          }
-        }
-        if (Array.isArray(item.insumos) && item.insumos.length > 0) {
-          for (const reqInsumo of item.insumos) {
-            const iRef = dbAdmin.collection("insumos").doc(reqInsumo.insumoId);
-            const iSnap = await transaction.get(iRef);
-            if (iSnap.exists) {
-              const iData = iSnap.data() as any;
-              const reduction = reqInsumo.quantity * (item.quantity || 1);
-              const newQty = Math.max(0, (iData.quantity || 0) - reduction);
-              transaction.update(iRef, { quantity: newQty, updatedAt: FieldValue.serverTimestamp() });
-
-              const cRef = dbAdmin.collection("componentes").doc(reqInsumo.insumoId);
-              transaction.set(
-                cRef,
-                { quantity: newQty, updatedAt: FieldValue.serverTimestamp() },
-                { merge: true }
-              );
-            }
-          }
-        }
-      }
-      updatePayload.insumosDeducted = true;
-    }
 
     transaction.update(orderRef, updatePayload);
 
@@ -375,6 +478,35 @@ export async function applyApprovedMercadoPagoPayment({
   });
 
   if (!outcomeAlreadyProcessed && financeToInsert) {
+    // Centralized stock reservation integration (idempotent — prevents double reservations/deductions)
+    if (["waiting_production", "production"].includes(String(outcomeOrder.status || ""))) {
+      try {
+        const stockOutcome = await reserveOrderStockTx(orderDocId, {
+          userId: "Mercado Pago",
+          fallbackOrderData: outcomeOrder,
+        });
+        if (stockOutcome?.lowStockAlerts?.length) {
+          console.warn(
+            `[paymentController] Stock shortage alerts after MP approval for order ${orderDocId}:`,
+            stockOutcome.lowStockAlerts
+          );
+        }
+      } catch (stockErr: any) {
+        console.error(
+          `[paymentController] Stock reservation error after MP approval for order ${orderDocId}:`,
+          stockErr?.message || stockErr
+        );
+        await dbAdmin.collection("audit_logs").add({
+          module: "Estoque",
+          action: "Alerta de Reserva Pós-Pagamento",
+          documentId: orderDocId,
+          description: `Pagamento aprovado (#${paymentId}), porém ocorreu erro ao reservar estoque automaticamente: ${stockErr?.message || "Erro desconhecido"}.`,
+          companyId: outcomeOrder.companyId || OFFICIAL_COMPANY_ID,
+          createdAt: new Date(),
+        });
+      }
+    }
+
     await dbAdmin.collection("finance").add(financeToInsert);
     await dbAdmin.collection("audit_logs").add({
       module: "Pedidos",
@@ -405,7 +537,7 @@ export const paymentController = {
         orderId,
         paymentModality: requestedModality,
         paymentPhase: requestedPhase,
-        fullPaymentConditionAccepted,
+        forceNewPreference = false,
       } = req.body;
 
       if (!orderId || typeof orderId !== "string") {
@@ -428,6 +560,14 @@ export const paymentController = {
       const { orderDocId, orderSnap } = located;
       const orderData = orderSnap.data() as Order & Record<string, any>;
 
+      if (orderData.paymentStatus === "paid") {
+        res.status(400).json({
+          success: false,
+          error: "Este pedido já está com o pagamento integral confirmado.",
+        });
+        return;
+      }
+
       if (!orderData.items || orderData.items.length === 0) {
         res.status(400).json({
           success: false,
@@ -445,12 +585,23 @@ export const paymentController = {
         return;
       }
 
+      const isLegacyOrder = isLegacySignalOrder(orderData);
       const isRemainingPhase =
-        requestedPhase === "remaining" ||
-        (orderData.paymentStatus === "partial" && requestedPhase !== "initial");
+        isLegacyOrder &&
+        (requestedPhase === "remaining" ||
+          (orderData.paymentStatus === "partial" && requestedPhase !== "initial"));
+
+      // Official rule: reject signal/deposit requests for ALL new orders
+      if (!isRemainingPhase && requestedModality === "signal") {
+        res.status(400).json({
+          success: false,
+          error:
+            "A opção de sinal não está mais disponível para novos pedidos. O pagamento corresponde a 100% do valor final.",
+        });
+        return;
+      }
 
       const productsTotal = getOrderProductsSubtotal(orderData);
-      const signalBreakdown = calculateSignalBreakdown(productsTotal, totalValue);
       const safeOrigin = resolveOrigin(req);
       const encodedOrderId = encodeURIComponent(orderDocId);
       const orderCode = orderData.code || orderDocId;
@@ -459,12 +610,12 @@ export const paymentController = {
       let preferenceItems: any[] = [];
       let externalReference = orderCode;
       let backUrls: { success: string; failure: string; pending: string };
-      let effectivePhase: "signal" | "full" | "remaining" = "full";
+      let effectivePhase: "full" | "remaining" = "full";
       let orderUpdatePatch: Record<string, any> = {};
 
       if (isRemainingPhase) {
         const remainingValue = resolveOrderRemainingAmount(orderData);
-        if (remainingValue <= 0 || orderData.paymentStatus === "paid") {
+        if (remainingValue <= 0) {
           res.status(400).json({
             success: false,
             error: "Este pedido já está com o pagamento integral quitado.",
@@ -473,7 +624,7 @@ export const paymentController = {
         }
 
         effectivePhase = "remaining";
-        chargeAmount = remainingValue;
+        chargeAmount = Number(remainingValue.toFixed(2));
         externalReference = `${orderCode}__remaining`;
         preferenceItems = [
           {
@@ -493,76 +644,58 @@ export const paymentController = {
           pending: `${safeOrigin}/pagamento-restante/${encodedSlug}?payment_status=pending&order_id=${encodedOrderId}`,
         };
       } else {
-        const modality: "signal" | "full" =
-          requestedModality === "signal" || requestedModality === "full"
-            ? requestedModality
-            : orderData.paymentModality === "signal"
-              ? "signal"
-              : "full";
-
-        if (modality === "full") {
-          const accepted =
-            fullPaymentConditionAccepted === true || orderData.fullPaymentConditionAccepted === true;
-          if (!accepted) {
-            res.status(400).json({
-              success: false,
-              error:
-                "Confirme a ciência da regra de entrega ('O pedido somente será entregue após o pagamento total do produto.') antes de pagar o valor total.",
-            });
-            return;
-          }
-          effectivePhase = "full";
-          chargeAmount = Number(totalValue.toFixed(2));
-          externalReference = orderCode;
-          preferenceItems = [
-            {
-              id: `${orderCode}_full`,
-              title: `Pedido #${orderCode} - Pagamento Total`,
-              quantity: 1,
-              unit_price: chargeAmount,
-              currency_id: "BRL",
-            },
-          ];
-          orderUpdatePatch = {
-            paymentModality: "full",
-            paymentMode: "full",
-            hasSignal: false,
-            signalValue: 0,
-            productsTotal,
-            fullPaymentConditionAccepted: true,
-            remainingValue: chargeAmount,
-            remainingAmount: chargeAmount,
-          };
-        } else {
-          effectivePhase = "signal";
-          chargeAmount = signalBreakdown.signalValue;
-          externalReference = orderCode;
-          preferenceItems = [
-            {
-              id: `${orderCode}_signal`,
-              title: `Sinal do Pedido #${orderCode}`,
-              quantity: 1,
-              unit_price: chargeAmount,
-              currency_id: "BRL",
-            },
-          ];
-          orderUpdatePatch = {
-            paymentModality: "signal",
-            paymentMode: "planned",
-            hasSignal: true,
-            signalValue: signalBreakdown.signalValue,
-            productsTotal,
-            paidAmount: Number(orderData.paidAmount || 0),
-            remainingValue: Number(orderData.remainingValue ?? totalValue),
-            remainingAmount: Number(orderData.remainingAmount ?? totalValue),
-          };
-        }
+        effectivePhase = "full";
+        chargeAmount = Number(totalValue.toFixed(2));
+        externalReference = orderCode;
+        preferenceItems = [
+          {
+            id: `${orderCode}_full`,
+            title: `Pedido #${orderCode} - Pagamento Integral`,
+            quantity: 1,
+            unit_price: chargeAmount,
+            currency_id: "BRL",
+          },
+        ];
+        orderUpdatePatch = {
+          paymentModality: "full",
+          paymentMode: "full",
+          hasSignal: false,
+          signalValue: 0,
+          productsTotal,
+          fullPaymentConditionAccepted: true,
+          remainingValue: chargeAmount,
+          remainingAmount: chargeAmount,
+        };
 
         backUrls = {
           success: `${safeOrigin}/checkout/${encodedOrderId}?payment_status=approved&order_id=${encodedOrderId}`,
-          failure: `${safeOrigin}/checkout/${encodedOrderId}?payment_status=failed&order_id=${encodedOrderId}`,
+          failure: `${safeOrigin}/checkout/${encodedOrderId}?payment_status=rejected&order_id=${encodedOrderId}`,
           pending: `${safeOrigin}/checkout/${encodedOrderId}?payment_status=pending&order_id=${encodedOrderId}`,
         };
+      }
+
+      // Reuse active Mercado Pago preference for the exact same order, phase, and amount
+      const canReusePreference =
+        !forceNewPreference &&
+        Boolean(orderData.mpPreferenceId) &&
+        Boolean(orderData.mpInitPoint) &&
+        orderData.mpPreferencePhase === effectivePhase &&
+        Math.abs(Number(orderData.mpPreferenceAmount || 0) - chargeAmount) < 0.01 &&
+        orderData.mpLastPaymentStatus !== "rejected" &&
+        orderData.mpLastPaymentStatus !== "cancelled";
+
+      if (canReusePreference) {
+        res.status(200).json({
+          success: true,
+          reused: true,
+          preferenceId: orderData.mpPreferenceId,
+          initPoint: orderData.mpInitPoint,
+          chargeAmount,
+          paymentPhase: effectivePhase,
+          externalReference,
+          message: "Preferência de pagamento existente recuperada com sucesso.",
+        });
+        return;
       }
 
       const accessToken = await resolveMpAccessToken(orderData.companyId || OFFICIAL_COMPANY_ID);
@@ -589,7 +722,7 @@ export const paymentController = {
             orderCode,
             companyId: orderData.companyId || OFFICIAL_COMPANY_ID,
             payment_phase: effectivePhase,
-            payment_modality: effectivePhase === "remaining" ? "signal" : effectivePhase,
+            payment_modality: effectivePhase === "remaining" ? "signal" : "full",
             charge_amount: chargeAmount,
           },
         },
@@ -610,12 +743,17 @@ export const paymentController = {
         .update({
           ...orderUpdatePatch,
           mpPreferenceId: result.id || "",
+          mpInitPoint: result.init_point,
+          mpPreferenceAmount: chargeAmount,
+          mpPreferencePhase: effectivePhase,
+          mpPreferenceCreatedAt: new Date().toISOString(),
           mpExternalReference: externalReference,
           updatedAt: new Date(),
         });
 
       res.status(200).json({
         success: true,
+        reused: false,
         preferenceId: result.id,
         initPoint: result.init_point,
         chargeAmount,
@@ -686,7 +824,10 @@ export const paymentController = {
       const { orderDocId, orderSnap } = located;
       let orderData = { id: orderSnap.id, ...(orderSnap.data() as any) };
       let verified = false;
+      let amountMismatch = false;
+      let mpStatus = String(orderData.mpLastPaymentStatus || "");
       let phaseApplied: "signal" | "full" | "remaining" | null = null;
+      let errorMessage = "";
 
       if (mpPaymentId && String(mpPaymentId) !== "null" && String(mpPaymentId) !== "undefined") {
         try {
@@ -695,22 +836,62 @@ export const paymentController = {
           const mpPayment = new Payment(client);
           const paymentDetails = await mpPayment.get({ id: String(mpPaymentId) });
 
-          const refMatches =
-            String(paymentDetails.external_reference || "")
-              .replace(/__remaining$/i, "")
-              .toUpperCase() === String(orderData.code || orderDocId).toUpperCase() ||
-            String(paymentDetails.metadata?.orderId || "") === orderDocId ||
-            String(paymentDetails.metadata?.order_id || "") === orderDocId;
+          mpStatus = String(paymentDetails.status || "").toLowerCase();
 
-          if (refMatches && paymentDetails.status === "approved") {
-            const outcome = await applyApprovedMercadoPagoPayment({
-              orderDocId,
-              paymentDetails,
-              sourceLabel: "Retorno",
+          if (mpStatus === "approved") {
+            try {
+              const outcome = await applyApprovedMercadoPagoPayment({
+                orderDocId,
+                paymentDetails,
+                sourceLabel: "Retorno",
+              });
+              verified = true;
+              phaseApplied = outcome.phase;
+              orderData = outcome.updatedOrder;
+            } catch (valErr: any) {
+              if (valErr instanceof PaymentValidationError) {
+                amountMismatch = valErr.code === "amount_mismatch";
+                errorMessage = valErr.message;
+                await dbAdmin.collection("orders").doc(orderDocId).update({
+                  webhookLogs: FieldValue.arrayUnion({
+                    paymentId: String(mpPaymentId),
+                    action: "validation_rejected",
+                    statusDetail: valErr.code,
+                    reason: valErr.message,
+                    amount: Number(paymentDetails.transaction_amount || 0),
+                    receivedAt: new Date().toISOString(),
+                    approved: false,
+                    source: "Retorno",
+                  }),
+                  updatedAt: new Date(),
+                });
+                await dbAdmin.collection("audit_logs").add({
+                  module: "Pedidos",
+                  action: "Validação de Pagamento Rejeitada",
+                  documentId: orderDocId,
+                  description: valErr.message,
+                  companyId: orderData.companyId || OFFICIAL_COMPANY_ID,
+                  createdAt: new Date(),
+                });
+              } else {
+                throw valErr;
+              }
+            }
+          } else {
+            await dbAdmin.collection("orders").doc(orderDocId).update({
+              mpLastPaymentStatus: mpStatus,
+              mpLastPaymentDetail: paymentDetails.status_detail || mpStatus,
+              webhookLogs: FieldValue.arrayUnion({
+                paymentId: String(mpPaymentId),
+                action: mpStatus || "unknown",
+                statusDetail: paymentDetails.status_detail || mpStatus,
+                amount: Number(paymentDetails.transaction_amount || 0),
+                receivedAt: new Date().toISOString(),
+                approved: false,
+                source: "Retorno",
+              }),
+              updatedAt: new Date(),
             });
-            verified = true;
-            phaseApplied = outcome.phase;
-            orderData = outcome.updatedOrder;
           }
         } catch (mpErr: any) {
           console.warn(
@@ -728,7 +909,10 @@ export const paymentController = {
 
       res.status(200).json({
         success: true,
-        verified,
+        verified: verified || orderData.paymentStatus === "paid",
+        mpStatus: orderData.paymentStatus === "paid" ? "approved" : mpStatus,
+        amountMismatch,
+        ...(errorMessage ? { error: errorMessage } : {}),
         phase: phaseApplied,
         order: orderData,
       });
@@ -811,36 +995,75 @@ export const paymentController = {
       const orderData = orderSnap.data() as any;
 
       if (paymentStatus === "approved") {
-        const outcome = await applyApprovedMercadoPagoPayment({
-          orderDocId,
-          paymentDetails,
-          sourceLabel: "Webhook",
-        });
+        try {
+          const outcome = await applyApprovedMercadoPagoPayment({
+            orderDocId,
+            paymentDetails,
+            sourceLabel: "Webhook",
+          });
 
-        res.status(200).json({
-          success: true,
-          alreadyProcessed: outcome.alreadyProcessed,
-          phase: outcome.phase,
-          message: outcome.alreadyProcessed
-            ? "Esta transação já foi processada anteriormente."
-            : `Pagamento (${outcome.phase}) confirmado e pedido atualizado.`,
-          paymentId,
-          status: paymentStatus,
-        });
-        return;
+          res.status(200).json({
+            success: true,
+            alreadyProcessed: outcome.alreadyProcessed,
+            phase: outcome.phase,
+            message: outcome.alreadyProcessed
+              ? "Esta transação já foi processada anteriormente."
+              : `Pagamento (${outcome.phase}) confirmado e pedido atualizado.`,
+            paymentId,
+            status: paymentStatus,
+          });
+          return;
+        } catch (valErr: any) {
+          if (valErr instanceof PaymentValidationError) {
+            await dbAdmin.collection("orders").doc(orderDocId).update({
+              webhookLogs: FieldValue.arrayUnion({
+                paymentId: String(paymentId),
+                action: "validation_rejected",
+                statusDetail: valErr.code,
+                reason: valErr.message,
+                amount: Number(paymentDetails.transaction_amount || 0),
+                receivedAt: new Date().toISOString(),
+                approved: false,
+                source: "Webhook",
+              }),
+              updatedAt: new Date(),
+            });
+            await dbAdmin.collection("audit_logs").add({
+              module: "Pedidos",
+              action: "Webhook Rejeitado (Divergência)",
+              documentId: orderDocId,
+              description: valErr.message,
+              companyId: orderData.companyId || OFFICIAL_COMPANY_ID,
+              createdAt: new Date(),
+            });
+            res.status(200).json({
+              success: false,
+              rejected: true,
+              code: valErr.code,
+              error: valErr.message,
+              paymentId,
+            });
+            return;
+          }
+          throw valErr;
+        }
       }
 
-      // Non-approved status notification
+      // Non-approved status notification (pending / in_process / rejected / cancelled)
       await dbAdmin
         .collection("orders")
         .doc(orderDocId)
         .update({
+          mpLastPaymentStatus: paymentStatus || "pending",
+          mpLastPaymentDetail: statusDetail || paymentStatus || "pending",
           webhookLogs: FieldValue.arrayUnion({
             paymentId: String(paymentId),
             action: paymentStatus,
             statusDetail: statusDetail || "pending_or_other",
+            amount: Number(paymentDetails.transaction_amount || 0),
             receivedAt: new Date().toISOString(),
             approved: false,
+            source: "Webhook",
           }),
           updatedAt: new Date(),
         });

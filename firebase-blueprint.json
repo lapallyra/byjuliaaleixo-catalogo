@@ -53,6 +53,24 @@
         },
         "shippingNotes": { "type": "string" },
         "internalNotes": { "type": "string" },
+        "saleMode": { "type": "string", "enum": ["varejo", "atacado", "ambos"] },
+        "isWholesaleEnabled": { "type": "boolean" },
+        "wholesaleTiers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "minQty": { "type": "number" },
+              "maxQty": { "type": "number" },
+              "unitPrice": { "type": "number" }
+            }
+          }
+        },
+        "wholesalePersonalizationEnabled": { "type": "boolean" },
+        "wholesalePersonalizationRequired": { "type": "boolean" },
+        "wholesalePersonalizationLabel": { "type": "string" },
+        "wholesalePersonalizationCharLimit": { "type": "number" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["company", "product_name", "retail_price"]

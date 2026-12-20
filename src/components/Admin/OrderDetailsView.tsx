@@ -7,7 +7,8 @@ import { formatPhone, formatCPFOrCNPJ } from "../../utils/masks";
 import { 
   ArrowLeft, Edit, FileText, MoreVertical, MessageSquare, History, 
   Plus, Trash2, Paperclip, Upload, File as FileIcon, CreditCard, 
-  Package, Calendar, Check, X, Clock, MapPin, User, ChevronRight, Save, Eye, Download, Activity, FilePlus, Copy
+  Package, Calendar, Check, X, Clock, MapPin, User, ChevronRight, Save, Eye, Download, Activity, FilePlus, Copy,
+  Link2, ExternalLink, Loader2
 } from "lucide-react";
 import { OrderPrintA6Modal } from "./OrderPrintA6Modal";
 
@@ -22,6 +23,8 @@ import {
   computeOrderSubtotalFromItems,
   getAddonChargeModeLabel,
 } from "../../utils/addons";
+import { OrderProductionSheet } from "./OrderProductionSheet";
+import { orderTrackingService } from "../../services/orderTrackingService";
 
 interface OrderDetailsViewProps {
   order: Order;
@@ -50,6 +53,9 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isLabelModalOpen, setIsLabelModalOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"geral" | "cliente" | "produtos" | "financeiro" | "producao" | "arquivos" | "historico">(initialTab || "geral");
+  const [livePatch, setLivePatch] = useState<Partial<Order>>({});
+  useEffect(() => { setLivePatch({}); }, [order.id]);
+  const effectiveOrder = useMemo(() => ({ ...order, ...livePatch }), [order, livePatch]);
 
   useEffect(() => {
     if (initialTab) {
@@ -163,6 +169,106 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
   const [paymentDate, setPaymentDate] = useState(new Date().toISOString().split('T')[0]);
   const [paymentNotes, setPaymentNotes] = useState("");
   const [selectedInstallments, setSelectedInstallments] = useState<number[]>([]);
+  const [isGeneratingMpLink, setIsGeneratingMpLink] = useState(false);
+  const [generatedMpLink, setGeneratedMpLink] = useState<string>(
+    () => (order as any)?.mpInitPoint || ""
+  );
+  const [isGeneratingTrackingLink, setIsGeneratingTrackingLink] = useState(false);
+  const [trackingLinkCopied, setTrackingLinkCopied] = useState(false);
+
+  const activeTrackingToken = String(effectiveOrder.trackingToken || "").trim();
+  const trackingLinks = useMemo(() => {
+    if (!activeTrackingToken || !(effectiveOrder.code || effectiveOrder.id)) return null;
+    return orderTrackingService.buildLocalLinksFromOrder(
+      effectiveOrder.code || effectiveOrder.id,
+      activeTrackingToken,
+      effectiveOrder.contact
+    );
+  }, [activeTrackingToken, effectiveOrder.code, effectiveOrder.id, effectiveOrder.contact]);
+
+  const handleEnsureAndCopyTrackingLink = async () => {
+    if (isGeneratingTrackingLink) return;
+    if (trackingLinks?.trackingUrl) {
+      try {
+        await navigator.clipboard.writeText(trackingLinks.trackingUrl);
+        setTrackingLinkCopied(true);
+        setTimeout(() => setTrackingLinkCopied(false), 2200);
+        appToast("Link de acompanhamento copiado!", "success");
+      } catch {
+        appToast("Não foi possível copiar automaticamente. Selecione o link exibido.", "error");
+      }
+      return;
+    }
+
+    setIsGeneratingTrackingLink(true);
+    try {
+      const result = await orderTrackingService.ensureAdminTrackingLink(
+        effectiveOrder.id || effectiveOrder.code,
+        effectiveOrder.contact
+      );
+      setLivePatch((prev) => ({ ...prev, trackingToken: result.trackingToken }));
+      try {
+        await navigator.clipboard.writeText(result.trackingUrl);
+        setTrackingLinkCopied(true);
+        setTimeout(() => setTrackingLinkCopied(false), 2200);
+        appToast("Link exclusivo gerado e copiado!", "success");
+      } catch {
+        appToast("Link exclusivo de acompanhamento gerado!", "success");
+      }
+    } catch (err: any) {
+      appToast(err?.message || "Erro ao gerar link de acompanhamento.", "error");
+    } finally {
+      setIsGeneratingTrackingLink(false);
+    }
+  };
+
+  const handleGenerateFullMpLink = async () => {
+    if (!order?.id || isGeneratingMpLink) return;
+    setIsGeneratingMpLink(true);
+    try {
+      const response = await fetch("/api/payment/create-preference", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          orderId: order.id,
+          paymentPhase: "initial",
+          paymentModality: "full",
+          forceNewPreference: false,
+        }),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data?.success || !data?.initPoint) {
+        throw new Error(data?.error || "Não foi possível gerar o link de pagamento integral.");
+      }
+      setGeneratedMpLink(data.initPoint);
+      try {
+        await navigator.clipboard.writeText(data.initPoint);
+      } catch {
+        // ignore clipboard permission errors
+      }
+      orchestrator.dispatchEvent({
+        type: "FEEDBACK",
+        message: "Link de pagamento integral (Mercado Pago) gerado e copiado!",
+        priority: "HIGH",
+        customerName: "",
+        productName: "",
+        companyId: (order.companyId || "madrinha") as any,
+        data: { success: true, title: "Link Gerado" },
+      });
+    } catch (err: any) {
+      orchestrator.dispatchEvent({
+        type: "FEEDBACK",
+        message: err?.message || "Erro ao gerar link do Mercado Pago.",
+        priority: "HIGH",
+        customerName: "",
+        productName: "",
+        companyId: (order.companyId || "madrinha") as any,
+        data: { success: false, title: "Erro ao Gerar Link" },
+      });
+    } finally {
+      setIsGeneratingMpLink(false);
+    }
+  };
 
   const barterPaid = useMemo(() => {
     return paymentsList
@@ -622,10 +728,78 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                         <span className="font-bold text-amber-950">{order.roulettePrize || order.giftInfo}</span>
                       </div>
                     )}
+                    <div className="col-span-2 bg-white border border-slate-200/80 rounded-xl p-3 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#0F2C59] flex items-center gap-1.5">
+                          <Link2 size={12} className="text-[#A88334]" />
+                          Acompanhamento Público do Pedido
+                        </span>
+                        <span className="text-[10px] font-semibold text-[#A88334] font-mono">
+                          {effectiveOrder.code || effectiveOrder.id}
+                        </span>
+                      </div>
+
+                      {trackingLinks ? (
+                        <>
+                          <code className="block text-[11px] font-mono text-slate-600 bg-slate-50 border border-slate-200/70 rounded-lg px-2.5 py-1.5 truncate">
+                            {trackingLinks.trackingUrl}
+                          </code>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={handleEnsureAndCopyTrackingLink}
+                              className="px-3 py-1.5 rounded-lg bg-[#0F2C59] hover:bg-[#163B75] text-white text-[11px] font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                            >
+                              {trackingLinkCopied ? <Check size={12} /> : <Copy size={12} />}
+                              <span>{trackingLinkCopied ? "Link copiado!" : "Copiar link"}</span>
+                            </button>
+                            <a
+                              href={trackingLinks.whatsappUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1.5 transition-colors"
+                            >
+                              <MessageSquare size={12} />
+                              <span>Compartilhar pelo WhatsApp</span>
+                            </a>
+                            <a
+                              href={trackingLinks.trackingUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="px-3 py-1.5 rounded-lg bg-[#FAF8F5] hover:bg-[#F3ECDF] border border-[#D4AF37]/40 text-[#0F2C59] text-[11px] font-bold flex items-center gap-1.5 transition-colors"
+                            >
+                              <ExternalLink size={12} className="text-[#A88334]" />
+                              <span>Visualizar acompanhamento</span>
+                            </a>
+                          </div>
+                        </>
+                      ) : (
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] text-slate-500">
+                            Pedido anterior sem link seguro gerado.
+                          </span>
+                          <button
+                            type="button"
+                            onClick={handleEnsureAndCopyTrackingLink}
+                            disabled={isGeneratingTrackingLink}
+                            className="px-3 py-1.5 rounded-lg bg-[#0F2C59] hover:bg-[#163B75] text-white text-[11px] font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+                          >
+                            {isGeneratingTrackingLink ? (
+                              <Loader2 size={12} className="animate-spin" />
+                            ) : (
+                              <Link2 size={12} />
+                            )}
+                            <span>
+                              {isGeneratingTrackingLink ? "Gerando..." : "Gerar e copiar link"}
+                            </span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
                     {order.remainingPaymentUrl && remaining > 0 && (
                       <div className="col-span-2 bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1.5">
                         <span className="text-[10px] font-bold uppercase text-amber-700 block">
-                          Link Público de Pagamento Restante ({formatCurrency(remaining)})
+                          Link Público de Pagamento Restante — Legado ({formatCurrency(remaining)})
                         </span>
                         <div className="flex items-center justify-between gap-2">
                           <code className="text-[11px] font-mono text-slate-700 truncate">
@@ -650,6 +824,48 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                             <Copy size={11} /> Copiar
                           </button>
                         </div>
+                      </div>
+                    )}
+                    {!order.remainingPaymentUrl && remaining > 0 && order.paymentStatus !== "paid" && (
+                      <div className="col-span-2 bg-[#FAF8F5] border border-[#D4AF37]/30 rounded-xl p-3 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[10px] font-bold uppercase text-[#0F2C59]">
+                            Pagamento Integral Mercado Pago ({formatCurrency(remaining)})
+                          </span>
+                          <button
+                            type="button"
+                            onClick={handleGenerateFullMpLink}
+                            disabled={isGeneratingMpLink}
+                            className="px-3 py-1.5 bg-[#0F2C59] hover:bg-[#163B75] disabled:opacity-50 text-white rounded-lg text-[10px] font-bold uppercase tracking-wider shrink-0 cursor-pointer"
+                          >
+                            {isGeneratingMpLink ? "Gerando..." : generatedMpLink ? "Copiar / Atualizar Link" : "Gerar Link Integral"}
+                          </button>
+                        </div>
+                        {generatedMpLink && (
+                          <div className="flex items-center justify-between gap-2 bg-white border border-[#D4AF37]/25 rounded-lg px-2.5 py-1.5">
+                            <code className="text-[11px] font-mono text-[#1B2537] truncate">
+                              {generatedMpLink}
+                            </code>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard.writeText(generatedMpLink);
+                                orchestrator.dispatchEvent({
+                                  type: 'FEEDBACK',
+                                  message: "Link de pagamento integral copiado!",
+                                  priority: 'HIGH',
+                                  customerName: '',
+                                  productName: '',
+                                  companyId: (order.companyId || 'madrinha') as any,
+                                  data: { success: true, title: 'Link Copiado' }
+                                });
+                              }}
+                              className="px-2 py-1 bg-[#F3ECDF] rounded-md text-[10px] font-bold text-[#0F2C59] hover:bg-[#EAE0CC] shrink-0 flex items-center gap-1 cursor-pointer"
+                            >
+                              <Copy size={11} /> Copiar
+                            </button>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -841,6 +1057,11 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                               </div>
                               <div className="min-w-0">
                                 <p className="font-bold text-gray-700">{item.product_name}</p>
+                                {item.appliedWholesaleTierLabel && (
+                                  <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[9px] font-bold uppercase tracking-wider">
+                                    Faixa: {item.appliedWholesaleTierLabel}
+                                  </span>
+                                )}
                                 {item.selectedVariation && <p className="text-[10px] text-gray-400 mt-0.5">{item.selectedVariation}</p>}
                                 {totals.selectedAddons.length > 0 && (
                                   <div className="mt-1 space-y-0.5">
@@ -857,6 +1078,18 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                                         </span>
                                       </p>
                                     ))}
+                                  </div>
+                                )}
+                                {Array.isArray(item.personalizationList) && item.personalizationList.length > 0 && (
+                                  <div className="mt-1.5 p-2 rounded-lg bg-[#FCF9F3] border border-[#D4AF37]/30 space-y-0.5">
+                                    <p className="text-[9px] font-bold uppercase tracking-wider text-[#0F2C59]">
+                                      Personalizações ({item.personalizationList.length} / {qty})
+                                    </p>
+                                    <ol className="text-[10px] text-[#1B2537] pl-4 list-decimal space-y-0.5">
+                                      {item.personalizationList.map((entry: string, pIdx: number) => (
+                                        <li key={pIdx} className="break-words">{entry}</li>
+                                      ))}
+                                    </ol>
                                   </div>
                                 )}
                                 {item.observations && <p className="text-[10px] text-amber-600 italic mt-0.5">Obs: {item.observations}</p>}
@@ -1110,47 +1343,16 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
 
           {/* TAB: PRODUÇÃO */}
           {activeTab === "producao" && (
-            <div className="bg-white/75 backdrop-blur-md border border-white/80 rounded-[22px] p-6 shadow-sm space-y-4 animate-in fade-in duration-150 text-xs">
-              <div className="border-b border-white pb-2">
-                <h3 className="text-xs font-bold text-gray-400 uppercase tracking-widest block">Centro de Operações e Produção</h3>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-3">
-                  <div>
-                    <span className="text-gray-400 block mb-0.5">Status de Produção</span>
-                    <span className="inline-block px-2.5 py-1 bg-pink-100/50 text-pink-600 border border-pink-200/30 rounded-xl font-bold">
-                      {currentStatusInfo.label}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-gray-400 block mb-0.5">Responsável Designado</span>
-                    <p className="font-bold text-gray-700">{order.responsible || order.assignee || "Sem responsável atribuído"}</p>
-                  </div>
-                  <div>
-                    <span className="text-gray-400 block mb-0.5">Prioridade Operacional</span>
-                    <span className={`inline-block font-bold capitalize ${
-                      (order.priority || order.productionPriority) === 'urgente' ? 'text-rose-600' : 
-                      (order.priority || order.productionPriority) === 'alta' ? 'text-amber-500' : 
-                      (order.priority || order.productionPriority) === 'baixa' ? 'text-slate-400 font-medium' :
-                      'text-gray-700'
-                    }`}>
-                      {order.priority || order.productionPriority || "Normal"}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="space-y-3">
-                  <div>
-                    <span className="text-gray-400 block mb-0.5">Data de Início da Produção</span>
-                    <p className="font-semibold text-gray-700">{order.productionDate ? safeFormatISO(order.productionDate, "dd/MM/yyyy") : "Pendente de início"}</p>
-                  </div>
-                  <div>
-                    <span className="text-gray-400 block mb-0.5">Data Limite de Produção</span>
-                    <p className="font-semibold text-gray-700">{order.deliveryDate ? safeFormatISO(order.deliveryDate, "dd/MM/yyyy") : "Pendente"}</p>
-                  </div>
-                </div>
-              </div>
+            <div className="w-full animate-in fade-in duration-150">
+              <OrderProductionSheet
+                order={effectiveOrder}
+                products={safeProducts}
+                insumos={safeInsumos}
+                currentUserLabel={user?.email || user?.displayName || "Membro da Equipe"}
+                onOrderUpdated={(patch) => {
+                  setLivePatch((prev) => ({ ...prev, ...patch }));
+                }}
+              />
             </div>
           )}
 
@@ -1375,7 +1577,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                 <label className="text-[11px] font-bold text-gray-400 block">Observação (opcional)</label>
                 <input 
                   type="text" 
-                  placeholder="Ex: Adiantamento do sinal..."
+                  placeholder="Ex: Pagamento integral via Pix..."
                   value={paymentNotes}
                   onChange={(e) => setPaymentNotes(e.target.value)}
                   className="w-full bg-white/60 border border-pink-100/85 rounded-xl px-3.5 py-2.5 text-xs font-semibold outline-none focus:bg-white focus:border-pink-300 transition-all text-gray-700"

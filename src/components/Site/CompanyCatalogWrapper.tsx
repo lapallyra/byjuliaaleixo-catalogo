@@ -5,6 +5,11 @@ import { CatalogView } from '../CatalogView';
 import { SuccessOverlay } from '../SuccessOverlay';
 import { checkIsAdminDomain } from '../../lib/utils';
 import { buildCartAddonKey } from '../../utils/addons';
+import {
+  buildCartPersonalizationListKey,
+  getProductMinPurchaseQty,
+  resolveProductUnitPriceForQty,
+} from '../../utils/wholesalePricing';
 
 export function CompanyCatalogWrapper({ 
   companyId, 
@@ -57,16 +62,33 @@ export function CompanyCatalogWrapper({
       ? Object.entries((product as any).personalizationValues).map(([k, v]) => `${k}:${v}`).join(',')
       : "";
     const addonKey = buildCartAddonKey((product as any).selectedAddons);
+    const personalizationListKey = buildCartPersonalizationListKey((product as any).personalizationList);
     
     // Create unique cart item ID
-    const cartItemId = [product.id, variationKey, personalizationKey, addonKey]
+    const cartItemId = [product.id, variationKey, personalizationKey, addonKey, personalizationListKey]
       .filter(Boolean)
       .join('_');
 
     setCart((prev: CartItem[]) => {
       const existingIdx = prev.findIndex(item => item.id === cartItemId);
       if (existingIdx > -1) {
-        return prev.map((item, idx) => idx === existingIdx ? { ...item, quantity: item.quantity + quantity } : item);
+        return prev.map((item, idx) => {
+          if (idx !== existingIdx) return item;
+          const nextQty = item.quantity + quantity;
+          const sourceProd = allProducts.find(p => p.id === (item.productId || product.id)) || item;
+          const prevBase = resolveProductUnitPriceForQty(sourceProd, item.quantity).unitPrice;
+          const nextResolved = resolveProductUnitPriceForQty(sourceProd, nextQty);
+          const extra = Math.max(0, (item.baseUnitPrice ?? item.retail_price ?? prevBase) - prevBase);
+          const nextBaseUnit = Number((nextResolved.unitPrice + extra).toFixed(2));
+          return {
+            ...item,
+            quantity: nextQty,
+            retail_price: nextBaseUnit,
+            current_price: nextBaseUnit,
+            baseUnitPrice: nextBaseUnit,
+            appliedWholesaleTierLabel: nextResolved.tierLabel || undefined,
+          };
+        });
       }
       return [...prev, { ...product, id: cartItemId, productId: product.id, quantity }];
     });
@@ -76,12 +98,34 @@ export function CompanyCatalogWrapper({
     setCart((prev: CartItem[]) => prev.filter(item => item.id !== productId));
   };
 
+  const applyCartQuantityUpdate = (item: CartItem, nextRawQty: number): CartItem => {
+    const sourceProd = allProducts.find(p => p.id === (item.productId || item.id)) || item;
+    const minQty = getProductMinPurchaseQty(sourceProd);
+    const nextQty = nextRawQty <= 0 ? 0 : Math.max(minQty, nextRawQty);
+    if (nextQty === 0) return { ...item, quantity: 0 };
+    const prevBase = resolveProductUnitPriceForQty(sourceProd, item.quantity).unitPrice;
+    const nextResolved = resolveProductUnitPriceForQty(sourceProd, nextQty);
+    const extra = Math.max(0, (item.baseUnitPrice ?? item.retail_price ?? prevBase) - prevBase);
+    const nextBaseUnit = Number((nextResolved.unitPrice + extra).toFixed(2));
+    return {
+      ...item,
+      quantity: nextQty,
+      retail_price: nextBaseUnit,
+      current_price: nextBaseUnit,
+      baseUnitPrice: nextBaseUnit,
+      appliedWholesaleTierLabel: nextResolved.tierLabel || undefined,
+    };
+  };
+
   const handleUpdateQuantity = (productId: string, delta: number) => {
     setCart((prev: CartItem[]) => {
       return prev.map(item => {
         if (item.id === productId) {
-          const newQty = Math.max(0, item.quantity + delta);
-          return { ...item, quantity: newQty };
+          const sourceProd = allProducts.find(p => p.id === (item.productId || item.id)) || item;
+          const minQty = getProductMinPurchaseQty(sourceProd);
+          const candidate = item.quantity + delta;
+          const nextQty = delta < 0 && item.quantity <= minQty ? minQty : candidate;
+          return applyCartQuantityUpdate(item, nextQty);
         }
         return item;
       }).filter(item => item.quantity > 0);
@@ -92,7 +136,7 @@ export function CompanyCatalogWrapper({
     setCart((prev: CartItem[]) => {
       return prev.map(item => {
         if (item.id === productId) {
-          return { ...item, quantity: Math.max(0, quantity) };
+          return applyCartQuantityUpdate(item, Math.max(0, quantity));
         }
         return item;
       }).filter(item => item.quantity > 0);

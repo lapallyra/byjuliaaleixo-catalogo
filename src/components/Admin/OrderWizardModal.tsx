@@ -38,6 +38,17 @@ import {
   getLinkedAddonsForProduct,
   normalizeSelectedAddonsForItem,
 } from "../../utils/addons";
+import { WholesaleTiersTable } from "../WholesaleTiersTable";
+import { WholesalePersonalizationListEditor } from "../WholesalePersonalizationListEditor";
+import {
+  getProductMinPurchaseQty,
+  getWholesalePersonalizationConfig,
+  isWholesaleEnabledForProduct,
+  normalizePersonalizationList,
+  resolveProductUnitPriceForQty,
+  shouldShowWholesalePersonalization,
+  validateItemPersonalizationList,
+} from "../../utils/wholesalePricing";
 import { safeFormatISO, safeToISOString, addBusinessDays } from "../../lib/dateUtils";
 import { formatCurrency } from "../../lib/currencyUtils";
 import { formatPhone } from "../../utils/masks";
@@ -385,28 +396,56 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
   }, []);
 
   const handleAddProduct = (product: Product) => {
+    const minQty = getProductMinPurchaseQty(product);
     setItems((prev) => {
       const existing = prev.find((i) => i.id === product.id);
       if (existing) {
+        const nextQty = existing.quantity + 1;
+        const resolved = resolveProductUnitPriceForQty(product, nextQty);
+        const totals = computeOrderItemTotals({
+          ...existing,
+          quantity: nextQty,
+          current_price: resolved.unitPrice,
+          retail_price: resolved.unitPrice,
+          baseUnitPrice: resolved.unitPrice,
+        });
         return prev.map((i) =>
-          i.id === product.id ? { ...i, quantity: i.quantity + 1 } : i
+          i.id === product.id
+            ? {
+                ...i,
+                quantity: nextQty,
+                current_price: totals.baseUnitPrice,
+                retail_price: totals.baseUnitPrice,
+                baseUnitPrice: totals.baseUnitPrice,
+                addonsTotal: totals.addonsTotal,
+                totalItem: totals.totalItem,
+                appliedWholesaleTierLabel: resolved.tierLabel || undefined,
+              }
+            : i
         );
       }
-      const initialPrice = Number(
-        product.current_price ?? product.retail_price ?? product.price ?? 0
-      );
+      const resolved = resolveProductUnitPriceForQty(product, minQty);
+      const totals = computeOrderItemTotals({
+        ...product,
+        quantity: minQty,
+        current_price: resolved.unitPrice,
+        retail_price: resolved.unitPrice,
+        baseUnitPrice: resolved.unitPrice,
+        selectedAddons: [],
+      });
       return [
         ...prev,
         {
           ...product,
-          quantity: 1,
+          quantity: minQty,
           productId: product.id,
-          current_price: initialPrice,
-          retail_price: initialPrice,
-          baseUnitPrice: initialPrice,
-          addonsTotal: 0,
-          totalItem: initialPrice,
+          current_price: totals.baseUnitPrice,
+          retail_price: totals.baseUnitPrice,
+          baseUnitPrice: totals.baseUnitPrice,
+          addonsTotal: totals.addonsTotal,
+          totalItem: totals.totalItem,
           selectedAddons: [],
+          appliedWholesaleTierLabel: resolved.tierLabel || undefined,
         },
       ];
     });
@@ -414,23 +453,40 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
     setIsProductDropdownOpen(false);
   };
 
-  const handleUpdateItemQuantity = (id: string, delta: number) => {
+  const handleSetItemQuantity = (id: string, nextQtyRaw: number) => {
     setItems((prev) =>
       prev.map((i) => {
-        if (i.id === id) {
-          const newQ = Math.max(1, i.quantity + delta);
-          const totals = computeOrderItemTotals({ ...i, quantity: newQ });
-          return {
-            ...i,
-            quantity: newQ,
-            selectedAddons: totals.selectedAddons.length > 0 ? totals.selectedAddons : i.selectedAddons,
-            addonsTotal: totals.addonsTotal,
-            totalItem: totals.totalItem,
-          };
-        }
-        return i;
+        if (i.id !== id) return i;
+        const catalogProd = products.find((p) => p.id === (i.productId || i.id)) || i;
+        const minQty = getProductMinPurchaseQty(catalogProd);
+        const newQ = Math.max(minQty, Math.floor(Number.isFinite(nextQtyRaw) ? nextQtyRaw : minQty));
+        const resolved = resolveProductUnitPriceForQty(catalogProd, newQ);
+        const totals = computeOrderItemTotals({
+          ...i,
+          quantity: newQ,
+          current_price: resolved.unitPrice,
+          retail_price: resolved.unitPrice,
+          baseUnitPrice: resolved.unitPrice,
+        });
+        return {
+          ...i,
+          quantity: newQ,
+          current_price: totals.baseUnitPrice,
+          retail_price: totals.baseUnitPrice,
+          baseUnitPrice: totals.baseUnitPrice,
+          selectedAddons: totals.selectedAddons.length > 0 ? totals.selectedAddons : i.selectedAddons,
+          addonsTotal: totals.addonsTotal,
+          totalItem: totals.totalItem,
+          appliedWholesaleTierLabel: resolved.tierLabel || undefined,
+        };
       })
     );
+  };
+
+  const handleUpdateItemQuantity = (id: string, delta: number) => {
+    const target = items.find((i) => i.id === id);
+    if (!target) return;
+    handleSetItemQuantity(id, target.quantity + delta);
   };
 
   const handleUpdateItemPrice = (id: string, price: number) => {
@@ -723,6 +779,19 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
       }
     }
 
+    for (const item of items) {
+      const catalogProd = products.find((p) => p.id === (item.productId || item.id)) || item;
+      const listCheck = validateItemPersonalizationList(
+        catalogProd,
+        item.quantity || 1,
+        item.personalizationList
+      );
+      if (!listCheck.isValid && listCheck.error) {
+        setFormError(`${item.product_name}: ${listCheck.error}`);
+        return;
+      }
+    }
+
     setIsSaving(true);
     try {
       const subtotal = computeOrderSubtotalFromItems(items);
@@ -820,6 +889,8 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
         observations:
           description + (productionDate ? `\n[Previsão Produção]: ${productionDate}` : ""),
         items: items.map((item) => {
+          const catalogProd = products.find((p) => p.id === (item.productId || item.id)) || item;
+          const resolved = resolveProductUnitPriceForQty(catalogProd, item.quantity || 1);
           const totals = computeOrderItemTotals(item);
           return {
             ...item,
@@ -829,18 +900,25 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
             addonsTotal: totals.addonsTotal,
             totalItem: totals.totalItem,
             selectedAddons: totals.selectedAddons.length > 0 ? totals.selectedAddons : [],
+            personalizationList: normalizePersonalizationList(item.personalizationList),
+            appliedWholesaleTierLabel: item.appliedWholesaleTierLabel || resolved.tierLabel || "",
           };
         }),
         shippingCost: resolvedShipping,
         discount: discount,
         payments: finalPayments,
-        hasSignal: calculatedTotalPaid > 0,
-        signalValue: calculatedTotalPaid,
+        hasSignal: false,
+        signalValue: 0,
+        paymentModality: "full",
+        paymentMode: "full",
         paymentMethod: primaryMethod,
         paymentStatus: calculatedPaymentStatus,
         total: total,
         createdAt: safeToISOString(orderDate),
-        isWholesale: false,
+        isWholesale: items.some((item) => {
+          const catalogProd = products.find((p) => p.id === (item.productId || item.id)) || item;
+          return resolveProductUnitPriceForQty(catalogProd, item.quantity || 1).isWholesaleTierApplied || Boolean(item.appliedWholesaleTierLabel);
+        }),
         isEmergency: false,
         responsible: responsible || "",
         priority: priority || "normal",
@@ -1118,7 +1196,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                   >
                     <option value="quote">Orçamento</option>
                     <option value="pending">Aguardando pagamento</option>
-                    <option value="waiting_payment">Aguardando sinal</option>
+                    <option value="waiting_payment">Aguardando pagamento (link)</option>
                     <option value="paid">Confirmado / Pago</option>
                     <option value="production">Em produção</option>
                   </select>
@@ -1619,6 +1697,37 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                             }}
                           />
                         )}
+
+                        {isWholesaleEnabledForProduct(catalogProd || item) && (
+                          <WholesaleTiersTable
+                            product={catalogProd || item}
+                            quantity={item.quantity}
+                            variant="compact"
+                            onSelectQuantity={(qty) => handleSetItemQuantity(item.id, qty)}
+                          />
+                        )}
+
+                        {shouldShowWholesalePersonalization(catalogProd || item, item.personalizationList) && (() => {
+                          const config = getWholesalePersonalizationConfig(catalogProd || item);
+                          return (
+                            <WholesalePersonalizationListEditor
+                              items={item.personalizationList || []}
+                              targetQuantity={item.quantity}
+                              label={config.label}
+                              charLimit={config.charLimit}
+                              required={config.required}
+                              variant="admin"
+                              onChange={(nextList) => {
+                                setFormError(null);
+                                setItems((prev) =>
+                                  prev.map((curr, i) =>
+                                    i === idx ? { ...curr, personalizationList: nextList } : curr
+                                  )
+                                );
+                              }}
+                            />
+                          );
+                        })()}
                       </div>
                     );
                   })}

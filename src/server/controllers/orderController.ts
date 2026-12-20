@@ -4,7 +4,17 @@ import { FieldValue } from "firebase-admin/firestore";
 import { getStoreCheckoutConfig, resolveReadyStatusTransition } from "../utils/orderPaymentRules.js";
 import { resolveOrderPaidAmount, resolveOrderRemainingAmount } from "../../utils/orderRules.js";
 import { OFFICIAL_COMPANY_ID, isOfficialOperationRecord } from "../../config/company.js";
-import { expandAddonStockRequirements } from "../../utils/addons.js";
+import {
+  adjustOrderStockForEditTx,
+  cancelAndRecoverOrderStockTx,
+  deductOrderStockTx,
+  reserveOrderStockTx,
+} from "../services/orderStockService.js";
+import {
+  createProductionStatusEvent,
+  deriveDeliveryStatusForStage,
+  normalizeProductionStage,
+} from "../../utils/orderMaterials.js";
 
 export const orderController = {
   /**
@@ -213,148 +223,89 @@ export const orderController = {
           payload.timeline = existingTimeline;
         }
 
-        // Check if we need to deduct stock atomically
-        const activeDeducedStatuses = [
-          "approved",
-          "paid",
-          "fully_paid",
-          "waiting_production",
-          "production",
-          "ready",
-          "waiting_delivery_release",
-          "delivery",
-          "delivered",
-        ];
-        const shouldDeduct = activeDeducedStatuses.includes(newStatus);
-        const wasDeducted = currentOrder.insumosDeducted === true;
-
-        if (shouldDeduct && !wasDeducted) {
-          const items = currentOrder.items || updateData.items || [];
-          const catalogSnap = await transaction.get(dbAdmin.collection("insumos"));
-          const catalogItems = catalogSnap.docs.map((d) => ({ id: d.id, ...d.data() })) as any[];
-          const addonStockReqs = expandAddonStockRequirements(items, catalogItems);
-
-          // Pre-read all product, item insumo, and physical addon docs before any writes
-          const prodSnaps = new Map<string, any>();
-          const insumoSnaps = new Map<string, any>();
-
-          for (const item of items) {
-            if (item.productId && !item.isKit && !prodSnaps.has(item.productId)) {
-              prodSnaps.set(item.productId, await transaction.get(dbAdmin.collection("products").doc(item.productId)));
-            }
-            if (item.insumos && item.insumos.length > 0) {
-              for (const reqInsumo of item.insumos) {
-                if (reqInsumo.insumoId && !insumoSnaps.has(reqInsumo.insumoId)) {
-                  insumoSnaps.set(reqInsumo.insumoId, await transaction.get(dbAdmin.collection("insumos").doc(reqInsumo.insumoId)));
-                }
-              }
-            }
+        // Synchronize productionStage + deliveryStatus with automatic timestamp without touching paymentStatus
+        if (updateData.status && updateData.status !== oldStatus) {
+          const derivedStage = normalizeProductionStage(updateData.productionStage, newStatus);
+          const now = new Date();
+          const event = createProductionStatusEvent(
+            derivedStage,
+            updateData.updatedBy || "Sistema",
+            undefined,
+            now
+          );
+          const existingProdHistory = Array.isArray(currentOrder.productionStatusHistory)
+            ? [...currentOrder.productionStatusHistory]
+            : [];
+          if (
+            ["waiting_production", "production", "assembly", "conferencing", "packaging", "ready", "waiting_delivery_release", "delivery", "delivered"].includes(
+              String(newStatus)
+            )
+          ) {
+            payload.productionStage = derivedStage;
+            payload.productionStatusUpdatedAt = event.isoTimestamp;
+            existingProdHistory.push(event);
+            payload.productionStatusHistory = existingProdHistory;
+            payload.deliveryStatus =
+              newStatus === "delivery"
+                ? "em_transito"
+                : deriveDeliveryStatusForStage(derivedStage, updateData.deliveryType || currentOrder.deliveryType);
+          } else if (newStatus === "cancelled") {
+            payload.deliveryStatus = "cancelado";
           }
-          for (const addonReq of addonStockReqs) {
-            if (!insumoSnaps.has(addonReq.insumoId)) {
-              insumoSnaps.set(addonReq.insumoId, await transaction.get(dbAdmin.collection("insumos").doc(addonReq.insumoId)));
-            }
-          }
-
-          // Now perform writes safely
-          for (const item of items) {
-            if (item.productId && !item.isKit) {
-              const pSnap = prodSnaps.get(item.productId);
-              if (pSnap?.exists) {
-                const pData = pSnap.data() as any;
-                const newStock = Math.max(0, (pData.stock || 0) - (item.quantity || 1));
-                transaction.update(dbAdmin.collection("products").doc(item.productId), { stock: newStock, updatedAt: FieldValue.serverTimestamp() });
-              }
-            }
-            if (item.insumos && item.insumos.length > 0) {
-              for (const reqInsumo of item.insumos) {
-                const iSnap = insumoSnaps.get(reqInsumo.insumoId);
-                if (iSnap?.exists) {
-                  const iData = iSnap.data() as any;
-                  const reduction = reqInsumo.quantity * (item.quantity || 1);
-                  const newQty = Math.max(0, (iData.quantity || 0) - reduction);
-                  transaction.update(dbAdmin.collection("insumos").doc(reqInsumo.insumoId), { quantity: newQty, updatedAt: FieldValue.serverTimestamp() });
-                  transaction.set(dbAdmin.collection("componentes").doc(reqInsumo.insumoId), { quantity: newQty, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-                }
-              }
-            }
-          }
-
-          for (const addonReq of addonStockReqs) {
-            const iSnap = insumoSnaps.get(addonReq.insumoId);
-            if (iSnap?.exists) {
-              const iData = iSnap.data() as any;
-              const newQty = Math.max(0, (iData.quantity || 0) - addonReq.quantity);
-              transaction.update(dbAdmin.collection("insumos").doc(addonReq.insumoId), { quantity: newQty, updatedAt: FieldValue.serverTimestamp() });
-              transaction.set(dbAdmin.collection("componentes").doc(addonReq.insumoId), { quantity: newQty, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-            }
-          }
-          payload.insumosDeducted = true;
-        } else if (!shouldDeduct && wasDeducted && (newStatus === "cancelled" || newStatus === "novo pedido")) {
-          const items = currentOrder.items || [];
-          const catalogSnap = await transaction.get(dbAdmin.collection("insumos"));
-          const catalogItems = catalogSnap.docs.map((d) => ({ id: d.id, ...d.data() })) as any[];
-          const addonRestoreReqs = expandAddonStockRequirements(items, catalogItems);
-
-          const prodSnaps = new Map<string, any>();
-          const insumoSnaps = new Map<string, any>();
-
-          for (const item of items) {
-            if (item.productId && !item.isKit && !prodSnaps.has(item.productId)) {
-              prodSnaps.set(item.productId, await transaction.get(dbAdmin.collection("products").doc(item.productId)));
-            }
-            if (item.insumos && item.insumos.length > 0) {
-              for (const reqInsumo of item.insumos) {
-                if (reqInsumo.insumoId && !insumoSnaps.has(reqInsumo.insumoId)) {
-                  insumoSnaps.set(reqInsumo.insumoId, await transaction.get(dbAdmin.collection("insumos").doc(reqInsumo.insumoId)));
-                }
-              }
-            }
-          }
-          for (const addonReq of addonRestoreReqs) {
-            if (!insumoSnaps.has(addonReq.insumoId)) {
-              insumoSnaps.set(addonReq.insumoId, await transaction.get(dbAdmin.collection("insumos").doc(addonReq.insumoId)));
-            }
-          }
-
-          for (const item of items) {
-            if (item.productId && !item.isKit) {
-              const pSnap = prodSnaps.get(item.productId);
-              if (pSnap?.exists) {
-                const pData = pSnap.data() as any;
-                const restoredStock = (pData.stock || 0) + (item.quantity || 1);
-                transaction.update(dbAdmin.collection("products").doc(item.productId), { stock: restoredStock, updatedAt: FieldValue.serverTimestamp() });
-              }
-            }
-            if (item.insumos && item.insumos.length > 0) {
-              for (const reqInsumo of item.insumos) {
-                const iSnap = insumoSnaps.get(reqInsumo.insumoId);
-                if (iSnap?.exists) {
-                  const iData = iSnap.data() as any;
-                  const restoration = reqInsumo.quantity * (item.quantity || 1);
-                  const restoredQty = (iData.quantity || 0) + restoration;
-                  transaction.update(dbAdmin.collection("insumos").doc(reqInsumo.insumoId), { quantity: restoredQty, updatedAt: FieldValue.serverTimestamp() });
-                  transaction.set(dbAdmin.collection("componentes").doc(reqInsumo.insumoId), { quantity: restoredQty, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-                }
-              }
-            }
-          }
-
-          for (const addonReq of addonRestoreReqs) {
-            const iSnap = insumoSnaps.get(addonReq.insumoId);
-            if (iSnap?.exists) {
-              const iData = iSnap.data() as any;
-              const restoredQty = (iData.quantity || 0) + addonReq.quantity;
-              transaction.update(dbAdmin.collection("insumos").doc(addonReq.insumoId), { quantity: restoredQty, updatedAt: FieldValue.serverTimestamp() });
-              transaction.set(dbAdmin.collection("componentes").doc(addonReq.insumoId), { quantity: restoredQty, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-            }
-          }
-          payload.insumosDeducted = false;
         }
 
+        // Prevent clients from accidentally overwriting server-authoritative stock flags
+        delete payload.insumosDeducted;
+        delete payload.stockControl;
+
         transaction.update(orderRef, payload);
-        updatedSnapshotData = { id, ...currentOrder, ...payload };
+        updatedSnapshotData = { id, ...currentOrder, ...payload, _prevStatus: oldStatus, _newStatus: newStatus, _hadItemsUpdate: Array.isArray(updateData.items) };
       });
+
+      const oldStatus = updatedSnapshotData?._prevStatus;
+      const newStatus = updatedSnapshotData?._newStatus;
+      const hadItemsUpdate = updatedSnapshotData?._hadItemsUpdate === true;
+      delete updatedSnapshotData._prevStatus;
+      delete updatedSnapshotData._newStatus;
+      delete updatedSnapshotData._hadItemsUpdate;
+
+      // Delegate ALL stock movements to centralized orderStockService (prevents duplicate or divergent deductions)
+      const reserveStatuses = ["approved", "paid", "fully_paid", "waiting_production"];
+      const consumeStatuses = ["production", "assembly", "conferencing", "packaging", "ready", "waiting_delivery_release", "delivery", "delivered"];
+      const actor = updateData.updatedBy || "Sistema";
+
+      try {
+        if (newStatus === "cancelled" && oldStatus !== "cancelled") {
+          const cancelRes = await cancelAndRecoverOrderStockTx(id, {
+            userId: actor,
+            recoveredItems: Array.isArray(updateData.recoveredItems) ? updateData.recoveredItems : [],
+          });
+          updatedSnapshotData.stockControl = cancelRes.stockControl;
+          updatedSnapshotData.insumosDeducted = cancelRes.state === "deducted" || cancelRes.state === "partially_recovered";
+        } else if (consumeStatuses.includes(newStatus)) {
+          if (updatedSnapshotData.insumosDeducted !== true) {
+            const deductRes = await deductOrderStockTx(id, {
+              userId: actor,
+              allowPartialStock: true,
+            });
+            updatedSnapshotData.stockControl = deductRes.stockControl;
+            updatedSnapshotData.insumosDeducted = true;
+          } else if (hadItemsUpdate) {
+            const adjRes = await adjustOrderStockForEditTx(id, updateData.items, { userId: actor });
+            updatedSnapshotData.stockControl = adjRes.stockControl;
+          }
+        } else if (reserveStatuses.includes(newStatus)) {
+          if (updatedSnapshotData.stockControl?.state !== "reserved" && updatedSnapshotData.insumosDeducted !== true) {
+            const resOutcome = await reserveOrderStockTx(id, { userId: actor });
+            updatedSnapshotData.stockControl = resOutcome.stockControl;
+          } else if (hadItemsUpdate) {
+            const adjRes = await adjustOrderStockForEditTx(id, updateData.items, { userId: actor });
+            updatedSnapshotData.stockControl = adjRes.stockControl;
+          }
+        }
+      } catch (stockErr: any) {
+        console.warn("[orderController.updateOrder] Non-fatal stock sync warning:", stockErr?.message || stockErr);
+      }
 
       res.status(200).json({
         success: true,

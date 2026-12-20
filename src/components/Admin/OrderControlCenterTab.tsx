@@ -41,25 +41,27 @@ interface OrderControlCenterTabProps {
   onViewProductionPlan?: () => void;
 }
 
-// Map requested statuses to actual order statuses
+// Map order statuses to canonical production stages
 const STAGES = [
-  { id: 'payment', label: 'Pagamento', statuses: ['waiting_payment', 'novo pedido'], color: 'slate' },
-  { id: 'pending_prod', label: 'Aguard. Produção', statuses: ['pending', 'approval', 'waiting_production'], color: 'orange' },
-  { id: 'in_production', label: 'Em Produção', statuses: ['production', 'assembly'], color: 'blue' },
-  { id: 'quality', label: 'Conferência / Pronto', statuses: ['ready', 'conferencing'], color: 'indigo' },
-  { id: 'shipping', label: 'Em Entrega', statuses: ['packaging', 'delivery'], color: 'emerald' }
+  { id: 'pending_prod', label: 'Aguardando produção', statuses: ['waiting_payment', 'novo pedido', 'pending', 'approval', 'waiting_production'], color: 'orange' },
+  { id: 'in_production', label: 'Em produção', statuses: ['production'], color: 'blue' },
+  { id: 'finishing', label: 'Em acabamento', statuses: ['assembly', 'conferencing', 'packaging'], color: 'indigo' },
+  { id: 'ready', label: 'Pronto', statuses: ['ready'], color: 'amber' },
+  { id: 'waiting_delivery', label: 'Aguardando retirada / envio', statuses: ['waiting_delivery_release', 'delivery'], color: 'emerald' }
 ];
 
 const STATUS_FLOW: Record<string, string> = {
-  'waiting_payment': 'pending',
-  'novo pedido': 'pending',
+  'waiting_payment': 'waiting_production',
+  'novo pedido': 'waiting_production',
   'pending': 'waiting_production',
   'approval': 'waiting_production',
   'waiting_production': 'production',
   'production': 'assembly',
   'assembly': 'ready',
-  'ready': 'packaging',
-  'packaging': 'delivery',
+  'conferencing': 'ready',
+  'packaging': 'ready',
+  'ready': 'waiting_delivery_release',
+  'waiting_delivery_release': 'delivery',
   'delivery': 'delivered'
 };
 

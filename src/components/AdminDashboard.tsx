@@ -852,23 +852,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
       {/* Main Content Area */}
       <main className="flex-1 flex flex-col h-screen min-w-0 overflow-hidden relative z-10 bg-white admin-main-stage">
         {/* Compact Glass Top Bar */}
-        <header className="admin-topbar-glass h-14 sm:h-16 px-2 sm:px-3 lg:px-4 flex items-center justify-between gap-3 z-40 flex-shrink-0">
-          {/* Left: Mobile drawer button + Active Module Title + Preserved Dashboard Quick Actions */}
+        <header
+          className={`px-3 sm:px-4 lg:px-5 flex items-center justify-between gap-3 z-40 flex-shrink-0 ${
+            activeTab === "dashboard"
+              ? "h-12 bg-white border-b border-transparent"
+              : "admin-topbar-glass h-14 sm:h-16"
+          }`}
+        >
+          {/* Left: Mobile drawer button + Active Module Title (hidden on Dashboard to avoid redundancy) */}
           <div className="flex items-center gap-3 min-w-0">
             {!isFormFocusMode && (
               <button
                 type="button"
                 onClick={() => setIsMobileMenuOpen(true)}
                 aria-label="Abrir menu lateral"
-                className="admin-btn-compact lg:hidden w-10 h-10 rounded-[12px] flex items-center justify-center text-[#1E293B] shrink-0 cursor-pointer"
+                className="admin-btn-compact lg:hidden w-9 h-9 rounded-[11px] flex items-center justify-center text-[#1E293B] shrink-0 cursor-pointer"
               >
-                <Menu size={19} strokeWidth={1.7} />
+                <Menu size={18} strokeWidth={1.6} />
               </button>
             )}
 
-            <span className="text-[16px] font-semibold text-[#1E293B] whitespace-nowrap truncate">
-              {activeTabTitle}
-            </span>
+            {activeTab !== "dashboard" && (
+              <span className="text-[16px] font-semibold text-[#1E293B] whitespace-nowrap truncate">
+                {activeTabTitle}
+              </span>
+            )}
 
             {activeTab !== "dashboard" && !isFormFocusMode && (
               <div className="hidden xl:flex items-center gap-2 pl-3 ml-1 border-l border-slate-200/80">

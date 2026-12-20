@@ -1,40 +1,24 @@
 import React, { useState, useMemo, useEffect } from "react";
 import {
   ShoppingBag,
-  Calendar,
+  Sparkles,
   CheckCircle2,
   Check,
   ChevronRight,
+  ChevronLeft,
   Plus,
   Trash2,
-  Zap,
+  Eye,
   Target,
+  Wallet,
 } from "lucide-react";
-import { AdminFormPageShell } from "./AdminFormPageShell";
-import {
-  format,
-  subDays,
-  startOfMonth,
-  endOfMonth,
-  isWithinInterval,
-  addDays,
-  isAfter,
-  isBefore,
-} from "date-fns";
-import { ptBR } from "date-fns/locale";
-import {
-  Order,
-  Product,
-  Customer,
-  CompanyId,
-  Campaign,
-} from "../../types";
+import { startOfMonth, endOfMonth, isWithinInterval } from "date-fns";
+import { Order, Product, Customer, CompanyId } from "../../types";
 import { formatCurrency } from "../../lib/currencyUtils";
 import { db, auth } from "../../lib/firebase";
 import {
   collection,
   query,
-  where,
   onSnapshot,
   addDoc,
   deleteDoc,
@@ -44,22 +28,8 @@ import {
   limit,
 } from "firebase/firestore";
 import { motion, AnimatePresence } from "framer-motion";
-import { commemorativeDateService } from "../../services/commemorativeDateService";
-import {
-  subscribeToCampaigns,
-  handleFirestoreError,
-  OperationType,
-} from "../../services/firebaseService";
-import { eventBus } from "../../services/eventBus";
+import { handleFirestoreError, OperationType } from "../../services/firebaseService";
 import { OFFICIAL_COMPANY_ID, isOfficialOperationRecord } from "../../config/company";
-import {
-  AdminCard,
-  AdminButton,
-  AdminInput,
-  AdminSelect,
-  AdminBadge,
-  type AdminBadgeTone,
-} from "./ui";
 import { DashboardQuickActions } from "./DashboardQuickActions";
 
 interface DashboardTabProps {
@@ -79,51 +49,131 @@ interface ChecklistItem {
   companyId: string;
 }
 
-interface EventItem {
-  id: string;
-  title: string;
-  date: Date;
-  category: "global" | "nacional" | "regional" | "personalizado";
+const ORDERS_PAGE_SIZE = 7;
+const DEFAULT_MONTHLY_GOAL = 2500;
+
+function toValidDate(value: any): Date | null {
+  if (!value) return null;
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  if (typeof value?.toDate === "function") {
+    try {
+      const d = value.toDate();
+      return d instanceof Date && !Number.isNaN(d.getTime()) ? d : null;
+    } catch {
+      return null;
+    }
+  }
+  if (typeof value?.seconds === "number") {
+    return new Date(value.seconds * 1000);
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+      const d = new Date(`${trimmed}T12:00:00`);
+      return Number.isNaN(d.getTime()) ? null : d;
+    }
+    const d = new Date(trimmed);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return new Date(value);
+  }
+  return null;
 }
 
-function getOrderStatusPresentation(status?: string): {
-  label: string;
-  tone: AdminBadgeTone;
-} {
-  const normalized = (status || "").toLowerCase();
-  if (["novo pedido", "new"].includes(normalized)) {
-    return { label: "Novo pedido", tone: "rose" };
+function formatDeadline(order: Order): { label: string; isOverdue: boolean } {
+  const raw =
+    order.deliveryType === "retirada" && order.retiradaDate
+      ? order.retiradaDate
+      : order.deliveryDate || (order as any).estimatedDelivery;
+  const date = toValidDate(raw);
+  if (!date) return { label: "—", isOverdue: false };
+
+  const day = String(date.getDate()).padStart(2, "0");
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const target = new Date(date);
+  target.setHours(0, 0, 0, 0);
+
+  return {
+    label: `${day}/${month}`,
+    isOverdue: target.getTime() < today.getTime(),
+  };
+}
+
+function getOrderProductSummary(order: Order): string {
+  const items = Array.isArray(order.items) ? order.items : [];
+  if (items.length === 0) return "—";
+  const first = items[0] as any;
+  const baseName = String(first?.product_name || first?.title || first?.name || "Produto").trim();
+  if (items.length > 1) {
+    return `${baseName} (+${items.length - 1})`;
   }
-  if (["approval", "aprovacao", "aprovação"].includes(normalized)) {
-    return { label: "Aprovação", tone: "lilac" };
+  return baseName;
+}
+
+function getOrderStatusPresentation(order: Order): {
+  label: string;
+  dotColor: string;
+  textColor: string;
+} {
+  const status = String(order.status || "").toLowerCase().trim();
+  const prodStage = String(order.productionStage || "").toLowerCase().trim();
+
+  if (["delivered", "entregue", "concluido", "finalizado"].includes(status) || prodStage === "entregue") {
+    return { label: "Entregue", dotColor: "bg-emerald-500", textColor: "text-emerald-700" };
   }
   if (
-    ["aguardando sinal", "waiting_payment", "waiting_deposit", "pending"].includes(
-      normalized
-    )
+    ["ready", "pronto", "waiting_delivery_release", "delivery", "enviado", "a caminho"].includes(status) ||
+    ["pronto", "aguardando_retirada_envio"].includes(prodStage)
   ) {
-    return { label: "Aguardando sinal", tone: "sky" };
+    return { label: "Pronto / Envio", dotColor: "bg-sky-500", textColor: "text-sky-700" };
   }
-  if (["em produção", "production", "in_production"].includes(normalized)) {
-    return { label: "Em produção", tone: "warning" };
+  if (
+    ["conferencing", "packaging", "embalagem", "em acabamento", "em_acabamento"].includes(status) ||
+    prodStage === "em_acabamento"
+  ) {
+    return { label: "Em acabamento", dotColor: "bg-violet-500", textColor: "text-violet-700" };
   }
-  if (["montagem", "assembly"].includes(normalized)) {
-    return { label: "Montagem", tone: "lilac" };
+  if (
+    ["production", "in_production", "em produção", "em_producao", "assembly", "montagem"].includes(status) ||
+    prodStage === "em_producao"
+  ) {
+    return { label: "Em produção", dotColor: "bg-amber-500", textColor: "text-amber-700" };
   }
-  if (["packaging", "embalagem"].includes(normalized)) {
-    return { label: "Embalagem", tone: "neutral" };
+  if (
+    ["waiting_payment", "waiting_deposit", "aguardando sinal", "pending"].includes(status)
+  ) {
+    return { label: "Aguard. pagto", dotColor: "bg-rose-400", textColor: "text-rose-700" };
   }
-  if (["enviado", "delivery"].includes(normalized)) {
-    return { label: "Entrega", tone: "success" };
+  if (["paid", "pago", "waiting_production", "aguardando_producao"].includes(status)) {
+    return { label: "Aguard. produção", dotColor: "bg-pink-500", textColor: "text-pink-700" };
   }
-  return { label: status || "Em andamento", tone: "neutral" };
+  if (["approval", "aprovacao", "aprovação"].includes(status)) {
+    return { label: "Aprovação", dotColor: "bg-purple-500", textColor: "text-purple-700" };
+  }
+  if (["novo pedido", "new"].includes(status)) {
+    return { label: "Novo pedido", dotColor: "bg-pink-500", textColor: "text-pink-700" };
+  }
+  return { label: order.status || "Ativo", dotColor: "bg-slate-400", textColor: "text-slate-600" };
+}
+
+function readConfiguredMonthlyGoal(): number {
+  try {
+    const saved = localStorage.getItem("finance_monthly_goal");
+    if (!saved) return DEFAULT_MONTHLY_GOAL;
+    const parsed = parseFloat(saved);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  } catch {
+    // ignore storage errors
+  }
+  return DEFAULT_MONTHLY_GOAL;
 }
 
 export const DashboardTab: React.FC<DashboardTabProps> = ({
   orders = [],
-  products = [],
-  customers = [],
-  companyId,
   userName,
   onAction,
   onOpenOrder,
@@ -132,41 +182,28 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     () => orders.filter((o) => isOfficialOperationRecord(o)),
     [orders]
   );
-  const filteredProducts = useMemo(
-    () => products.filter((p) => isOfficialOperationRecord(p)),
-    [products]
-  );
-  const filteredCustomers = useMemo(
-    () => customers.filter((c) => isOfficialOperationRecord(c)),
-    [customers]
-  );
-
-  // Keep references to scoped collections preserved for future/child continuity
-  void filteredProducts;
-  void filteredCustomers;
 
   const [checklist, setChecklist] = useState<ChecklistItem[]>([]);
-  const [events, setEvents] = useState<EventItem[]>([]);
-  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [newChecklistItem, setNewChecklistItem] = useState("");
   const [user, setUser] = useState(auth.currentUser);
-  const [isEventModalOpen, setIsEventModalOpen] = useState(false);
-  const [newEvent, setNewEvent] = useState({
-    title: "",
-    date: "",
-    category: "personalizado" as
-      | "global"
-      | "nacional"
-      | "regional"
-      | "personalizado",
-  });
-  const [liveEvents, setLiveEvents] = useState<any[]>([]);
+  const [configuredGoal, setConfiguredGoal] = useState<number>(() => readConfiguredMonthlyGoal());
+  const [currentPage, setCurrentPage] = useState(1);
 
   useEffect(() => {
     const unsubAuth = auth.onAuthStateChanged((currentUser) => {
       setUser(currentUser);
     });
     return () => unsubAuth();
+  }, []);
+
+  useEffect(() => {
+    const syncGoal = () => setConfiguredGoal(readConfiguredMonthlyGoal());
+    window.addEventListener("storage", syncGoal);
+    window.addEventListener("focus", syncGoal);
+    return () => {
+      window.removeEventListener("storage", syncGoal);
+      window.removeEventListener("focus", syncGoal);
+    };
   }, []);
 
   const firstName = useMemo(() => {
@@ -178,122 +215,13 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     ).trim();
     const firstPart = rawName.split(/\s+/)[0] || rawName;
     if (!firstPart) return "Júlia";
+    if (firstPart.toLowerCase() === "julia" || firstPart.toLowerCase() === "juualleixo") {
+      return "Júlia";
+    }
     return firstPart.charAt(0).toUpperCase() + firstPart.slice(1);
   }, [userName, user]);
 
-  // Pre-populate with recent filteredOrders when filteredOrders load
-  useEffect(() => {
-    if (filteredOrders.length > 0 && liveEvents.length === 0) {
-      const initial = filteredOrders.slice(0, 10).map((order) => ({
-        id: `initial-ev-${order.id}`,
-        type:
-          order.status === "paid" || order.status === "fully_paid"
-            ? "ORDER_PAID"
-            : "ORDER_CREATED",
-        message:
-          order.status === "paid" || order.status === "fully_paid"
-            ? `Pedido #${order.code || ""} de ${order.customerName} confirmado como pago`
-            : `Pedido #${order.code || ""} criado por ${order.customerName} - ${formatCurrency(order.total)}`,
-        color:
-          order.status === "paid" || order.status === "fully_paid"
-            ? "#10B981"
-            : "#3B82F6",
-        badge:
-          order.status === "paid" || order.status === "fully_paid"
-            ? "Pago"
-            : "Novo pedido",
-        timestamp: order.createdAt?.toDate
-          ? order.createdAt.toDate()
-          : order.createdAt?.seconds
-            ? new Date(order.createdAt.seconds * 1000)
-            : new Date(),
-        rawData: order,
-      }));
-      setLiveEvents(initial);
-    }
-  }, [filteredOrders]);
-
-  // Subscribe to real-time eventBus events
-  useEffect(() => {
-    const addLiveEvent = (
-      type: string,
-      message: string,
-      color: string,
-      badge: string,
-      rawData: any
-    ) => {
-      const newEv = {
-        id: `live-ev-${Math.random().toString(36).substr(2, 9)}`,
-        type,
-        message,
-        color,
-        badge,
-        timestamp: new Date(),
-        rawData,
-      };
-      setLiveEvents((prev) => [newEv, ...prev].slice(0, 20));
-    };
-
-    const unsubCreated = eventBus.on("ORDER_CREATED", ({ order }) => {
-      addLiveEvent(
-        "ORDER_CREATED",
-        `Pedido #${order.code || ""} criado por ${order.customerName} - ${formatCurrency(order.total)}`,
-        "#10B981",
-        "Novo pedido",
-        order
-      );
-    });
-
-    const unsubPaid = eventBus.on("ORDER_PAID", ({ order }) => {
-      addLiveEvent(
-        "ORDER_PAID",
-        `Pedido #${order.code || ""} de ${order.customerName} confirmado como pago`,
-        "#10B981",
-        "Pago",
-        order
-      );
-    });
-
-    const unsubUpdated = eventBus.on("ORDER_UPDATED", ({ order }) => {
-      addLiveEvent(
-        "ORDER_UPDATED",
-        `Status do pedido #${order.code || ""} alterado para "${order.status}"`,
-        "#3B82F6",
-        "Atualizado",
-        order
-      );
-    });
-
-    const unsubStock = eventBus.on("STOCK_LOW", ({ product, currentStock }) => {
-      addLiveEvent(
-        "STOCK_LOW",
-        `Estoque de "${product.product_name}" caiu para ${currentStock}`,
-        "#F59E0B",
-        "Estoque crítico",
-        product
-      );
-    });
-
-    const unsubClient = eventBus.on("CLIENT_CREATED", ({ customer }) => {
-      addLiveEvent(
-        "CLIENT_CREATED",
-        `Novo cliente "${customer.name}" registrado no sistema`,
-        "#8B5CF6",
-        "Novo cliente",
-        customer
-      );
-    });
-
-    return () => {
-      unsubCreated();
-      unsubPaid();
-      unsubUpdated();
-      unsubStock();
-      unsubClient();
-    };
-  }, []);
-
-  // Fetch Checklist
+  // Real-time Checklist subscription (exact existing Firestore integration)
   useEffect(() => {
     if (!auth.currentUser) return;
     const q = query(collection(db, "checklist"), limit(100));
@@ -313,207 +241,97 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     return () => unsub();
   }, []);
 
-  // Fetch Campaigns
-  useEffect(() => {
-    const unsub = subscribeToCampaigns(setCampaigns);
-    return () => unsub();
-  }, []);
-
-  // Fetch Events (Base + custom from Firestore + commemorative dates)
-  useEffect(() => {
-    let systemCommemorativeDates: any[] = [];
-    let customEvents: EventItem[] = [];
-
-    function updateEvents() {
-      const currentYear = new Date().getFullYear();
-
-      const mapCommemorativeDates = (year: number) => {
-        return systemCommemorativeDates.map((c) => {
-          const month = c.month.toString().padStart(2, "0");
-          const day = c.day.toString().padStart(2, "0");
-          return {
-            id: `commemorative-${c.id}-${year}`,
-            title: c.name,
-            date: new Date(`${year}-${month}-${day}T00:00:00`),
-            category:
-              c.categoryId === "global"
-                ? "global"
-                : c.categoryId === "national"
-                  ? "nacional"
-                  : "regional",
-          };
-        });
-      };
-
-      const generateBaseEvents = (year: number): EventItem[] => [
-        // Globais
-        { id: `c-anonovo-${year}`, title: "Confraternização Universal (Ano Novo)", date: new Date(`${year}-01-01`), category: "global" },
-        { id: `c-diamulher-${year}`, title: "Dia Internacional da Mulher", date: new Date(`${year}-03-08`), category: "global" },
-        { id: `c-consumidor-${year}`, title: "Dia do Consumidor", date: new Date(`${year}-03-15`), category: "global" },
-        { id: `c-trabalhador-${year}`, title: "Dia do Trabalhador", date: new Date(`${year}-05-01`), category: "global" },
-        { id: `c-amigo-${year}`, title: "Dia do Amigo", date: new Date(`${year}-07-20`), category: "global" },
-        { id: `c-halloween-${year}`, title: "Halloween", date: new Date(`${year}-10-31`), category: "global" },
-        { id: `c-natal-${year}`, title: "Natal", date: new Date(`${year}-12-25`), category: "global" },
-        { id: `c-reveillon-${year}`, title: "Véspera de Ano Novo", date: new Date(`${year}-12-31`), category: "global" },
-
-        // Nacionais
-        { id: `c-indio-${year}`, title: "Dia dos Povos Indígenas", date: new Date(`${year}-04-19`), category: "nacional" },
-        { id: `c-tiradentes-${year}`, title: "Tiradentes", date: new Date(`${year}-04-21`), category: "nacional" },
-        { id: `c-descobrimento-${year}`, title: "Descobrimento do Brasil", date: new Date(`${year}-04-22`), category: "nacional" },
-        { id: `c-maes-${year}`, title: "Dia das Mães", date: new Date(`${year}-05-10`), category: "nacional" },
-        { id: `c-namorados-${year}`, title: "Dia dos Namorados", date: new Date(`${year}-06-12`), category: "nacional" },
-        { id: `c-saojoao-${year}`, title: "Dia de São João", date: new Date(`${year}-06-24`), category: "nacional" },
-        { id: `c-avos-${year}`, title: "Dia dos Avós", date: new Date(`${year}-07-26`), category: "nacional" },
-        { id: `c-pais-${year}`, title: "Dia dos Pais", date: new Date(`${year}-08-09`), category: "nacional" },
-        { id: `c-independencia-${year}`, title: "Independência do Brasil", date: new Date(`${year}-09-07`), category: "nacional" },
-        { id: `c-cliente-${year}`, title: "Dia do Cliente", date: new Date(`${year}-09-15`), category: "nacional" },
-        { id: `c-arvore-${year}`, title: "Dia da Árvore", date: new Date(`${year}-09-21`), category: "nacional" },
-        { id: `c-criancas-${year}`, title: "Nossa Senhora Aparecida / Crianças", date: new Date(`${year}-10-12`), category: "nacional" },
-        { id: `c-professores-${year}`, title: "Dia do Professor", date: new Date(`${year}-10-15`), category: "nacional" },
-        { id: `c-finados-${year}`, title: "Finados", date: new Date(`${year}-11-02`), category: "nacional" },
-        { id: `c-republica-${year}`, title: "Proclamação da República", date: new Date(`${year}-11-15`), category: "nacional" },
-        { id: `c-bandeira-${year}`, title: "Dia da Bandeira", date: new Date(`${year}-11-19`), category: "nacional" },
-        { id: `c-consciencia-${year}`, title: "Dia da Consciência Negra", date: new Date(`${year}-11-20`), category: "nacional" },
-      ];
-
-      const baseEvents = [
-        ...generateBaseEvents(currentYear),
-        ...generateBaseEvents(currentYear + 1),
-        ...mapCommemorativeDates(currentYear),
-        ...mapCommemorativeDates(currentYear + 1),
-      ];
-
-      const allPossibleEvents = [...baseEvents, ...customEvents];
-      allPossibleEvents.sort((a, b) => a.date.getTime() - b.date.getTime());
-
-      const uniqueEventsMap = new Map();
-      allPossibleEvents.forEach((e) => {
-        if (!uniqueEventsMap.has(e.title)) {
-          uniqueEventsMap.set(e.title, e);
+  const activeOrders = useMemo(() => {
+    return filteredOrders
+      .filter((o) => {
+        const status = String(o.status || "").toLowerCase().trim();
+        const prodStage = String(o.productionStage || "").toLowerCase().trim();
+        if (["cancelled", "cancelado", "delivered", "entregue", "concluido", "finalizado"].includes(status)) {
+          return false;
         }
+        if (prodStage === "entregue" || prodStage === "cancelado") return false;
+        return true;
+      })
+      .sort((a, b) => {
+        const dateA = toValidDate(a.createdAt)?.getTime() || 0;
+        const dateB = toValidDate(b.createdAt)?.getTime() || 0;
+        return dateB - dateA;
       });
+  }, [filteredOrders]);
 
-      const allEvents = Array.from(uniqueEventsMap.values())
-        .filter((e) => {
-          const sixtyDaysFromNow = addDays(new Date(), 60);
-          return (
-            isAfter(e.date, subDays(new Date(), 1)) &&
-            isBefore(e.date, sixtyDaysFromNow)
-          );
-        })
-        .sort((a, b) => a.date.getTime() - b.date.getTime());
-
-      setEvents(allEvents);
-    }
-
-    const unsubCommemorative = commemorativeDateService.subscribe((dates) => {
-      systemCommemorativeDates = dates;
-      updateEvents();
-    });
-
-    let unsubEvents = () => {};
-    if (auth.currentUser) {
-      const q = query(collection(db, "events"), limit(100));
-      unsubEvents = onSnapshot(
-        q,
-        (snap) => {
-          customEvents = snap.docs
-            .map(
-              (docSnap) =>
-                ({
-                  id: docSnap.id,
-                  ...docSnap.data(),
-                  date: docSnap.data().date?.toDate()
-                    ? docSnap.data().date.toDate()
-                    : new Date(docSnap.data().date),
-                } as EventItem)
-            )
-            .filter((item) => isOfficialOperationRecord(item));
-          updateEvents();
-        },
-        (error) => {
-          handleFirestoreError(error, OperationType.LIST, "events", false);
-        }
+  const inProductionCount = useMemo(() => {
+    return activeOrders.filter((o) => {
+      const status = String(o.status || "").toLowerCase().trim();
+      const prodStage = String(o.productionStage || "").toLowerCase().trim();
+      return (
+        ["production", "in_production", "em produção", "em_producao", "assembly", "montagem", "conferencing", "packaging", "em acabamento", "em_acabamento"].includes(status) ||
+        ["em_producao", "em_acabamento"].includes(prodStage)
       );
-    }
+    }).length;
+  }, [activeOrders]);
 
-    return () => {
-      unsubCommemorative();
-      unsubEvents();
-    };
-  }, []);
-
-  // Metrics: Monthly Goal (R$ 2.500,00)
   const monthlyMetrics = useMemo(() => {
     const start = startOfMonth(new Date());
     const end = endOfMonth(new Date());
 
     const monthOrders = filteredOrders.filter((o) => {
-      const date = o.createdAt?.toDate
-        ? o.createdAt.toDate()
-        : new Date(o.createdAt);
-      return isWithinInterval(date, { start, end }) && o.status !== "cancelled";
+      const date = toValidDate(o.createdAt);
+      if (!date) return false;
+      const status = String(o.status || "").toLowerCase().trim();
+      return isWithinInterval(date, { start, end }) && status !== "cancelled" && status !== "cancelado";
     });
 
-    const reached = monthOrders.reduce(
-      (sum, o) => sum + (Number(o.total) || 0),
-      0
-    );
-    const goal = 2500;
+    const completedThisMonth = filteredOrders.filter((o) => {
+      const status = String(o.status || "").toLowerCase().trim();
+      const prodStage = String(o.productionStage || "").toLowerCase().trim();
+      const deliveryStatus = String(o.deliveryStatus || "").toLowerCase().trim();
+      const isDone =
+        ["delivered", "entregue", "concluido", "finalizado"].includes(status) ||
+        prodStage === "entregue" ||
+        deliveryStatus === "entregue";
+      if (!isDone) return false;
+      const refDate =
+        toValidDate((o as any).productionStatusUpdatedAt) ||
+        toValidDate(o.updatedAt) ||
+        toValidDate(o.createdAt);
+      if (!refDate) return false;
+      return isWithinInterval(refDate, { start, end });
+    }).length;
+
+    const reached = monthOrders.reduce((sum, o) => sum + (Number(o.total) || 0), 0);
+    const goal = configuredGoal > 0 ? configuredGoal : DEFAULT_MONTHLY_GOAL;
     const percent = Math.min(100, (reached / goal) * 100);
     const remaining = Math.max(0, goal - reached);
 
-    return { reached, goal, percent, remaining };
-  }, [filteredOrders]);
+    return { reached, goal, percent, remaining, completedThisMonth };
+  }, [filteredOrders, configuredGoal]);
 
-  // Total Sales and Faturamento
-  const totalMetrics = useMemo(() => {
-    const completedOrders = filteredOrders.filter(
-      (o) => !["cancelled", "pending"].includes(o.status)
-    );
-    const count = completedOrders.length;
-    const revenue = completedOrders.reduce(
-      (sum, o) => sum + (Number(o.total) || 0),
-      0
-    );
-    return { count, revenue };
-  }, [filteredOrders]);
+  const totalPages = Math.max(1, Math.ceil(activeOrders.length / ORDERS_PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
 
-  const activeOrders = useMemo(() => {
-    return filteredOrders
-      .filter((o) =>
-        [
-          "novo pedido",
-          "approval",
-          "waiting_payment",
-          "production",
-          "in_production",
-          "assembly",
-          "packaging",
-          "delivery",
-        ].includes(o.status)
-      )
-      .sort((a, b) => {
-        const dateA = a.createdAt?.toDate
-          ? a.createdAt.toDate()
-          : new Date(a.createdAt);
-        const dateB = b.createdAt?.toDate
-          ? b.createdAt.toDate()
-          : new Date(b.createdAt);
-        return dateB.getTime() - dateA.getTime();
-      });
-  }, [filteredOrders]);
+  useEffect(() => {
+    if (currentPage > totalPages) setCurrentPage(totalPages);
+  }, [currentPage, totalPages]);
+
+  const paginatedOrders = useMemo(() => {
+    const startIdx = (safePage - 1) * ORDERS_PAGE_SIZE;
+    return activeOrders.slice(startIdx, startIdx + ORDERS_PAGE_SIZE);
+  }, [activeOrders, safePage]);
 
   const sortedChecklist = useMemo(() => {
-    return [...checklist].sort(
-      (a, b) => Number(a.completed) - Number(b.completed)
-    );
+    return [...checklist].sort((a, b) => Number(a.completed) - Number(b.completed));
   }, [checklist]);
 
+  const completedChecklistCount = useMemo(
+    () => checklist.filter((i) => i.completed).length,
+    [checklist]
+  );
+
   const handleAddChecklistItem = async () => {
-    if (!newChecklistItem.trim()) return;
+    const text = newChecklistItem.trim();
+    if (!text) return;
     await addDoc(collection(db, "checklist"), {
-      text: newChecklistItem.trim(),
+      text,
       completed: false,
       companyId: OFFICIAL_COMPANY_ID,
       createdAt: serverTimestamp(),
@@ -531,535 +349,439 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     await deleteDoc(doc(db, "checklist", id));
   };
 
-  const handleCreateEvent = async () => {
-    if (!newEvent.title || !newEvent.date) return;
-    await addDoc(collection(db, "events"), {
-      title: newEvent.title,
-      date: new Date(newEvent.date),
-      category: newEvent.category,
-      companyId: OFFICIAL_COMPANY_ID,
-      createdAt: serverTimestamp(),
-    });
-    setNewEvent({ title: "", date: "", category: "personalizado" });
-    setIsEventModalOpen(false);
-  };
+  const kpiCards = [
+    {
+      id: "active",
+      title: "Pedidos ativos",
+      value: String(activeOrders.length),
+      icon: ShoppingBag,
+      iconBg: "bg-pink-50 text-[#DB2777]",
+      cardClass: "dashboard-kpi-rose",
+      onClick: () => onAction("orders"),
+    },
+    {
+      id: "production",
+      title: "Em produção",
+      value: String(inProductionCount),
+      icon: Sparkles,
+      iconBg: "bg-violet-50 text-[#7C3AED]",
+      cardClass: "dashboard-kpi-lilac",
+      onClick: () => onAction("orders"),
+    },
+    {
+      id: "completed",
+      title: "Concluídos no mês",
+      value: String(monthlyMetrics.completedThisMonth),
+      icon: CheckCircle2,
+      iconBg: "bg-sky-50 text-[#0284C7]",
+      cardClass: "dashboard-kpi-sky",
+      onClick: () => onAction("orders"),
+    },
+    {
+      id: "revenue",
+      title: "Faturamento mensal",
+      value: formatCurrency(monthlyMetrics.reached),
+      icon: Wallet,
+      iconBg: "bg-fuchsia-50 text-[#C026D3]",
+      cardClass: "dashboard-kpi-pink",
+      onClick: () => onAction("finance"),
+    },
+  ];
 
-  if (isEventModalOpen) {
-    return (
-      <AdminFormPageShell
-        title="Novo evento"
-        subtitle="Cadastre uma data ou marco no calendário do ateliê"
-        breadcrumb="Dashboard / Novo evento"
-        onBack={() => setIsEventModalOpen(false)}
-      >
-        <div className="p-5 sm:p-6 space-y-5">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="md:col-span-3">
-              <AdminInput
-                label="Título"
-                type="text"
-                value={newEvent.title}
-                onChange={(e) =>
-                  setNewEvent({ ...newEvent, title: e.target.value })
-                }
-                placeholder="Ex: Lançamento de inverno"
-              />
-            </div>
-            <div>
-              <AdminInput
-                label="Data"
-                type="date"
-                value={newEvent.date}
-                onChange={(e) =>
-                  setNewEvent({ ...newEvent, date: e.target.value })
-                }
-              />
-            </div>
-            <div className="md:col-span-2">
-              <AdminSelect
-                label="Categoria"
-                value={newEvent.category}
-                onChange={(e) =>
-                  setNewEvent({
-                    ...newEvent,
-                    category: e.target.value as EventItem["category"],
-                  })
-                }
-                options={[
-                  { value: "personalizado", label: "Personalizado" },
-                  { value: "global", label: "Global" },
-                  { value: "nacional", label: "Nacional" },
-                  { value: "regional", label: "Regional" },
-                ]}
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-col-reverse sm:flex-row justify-end gap-3 pt-4 border-t border-slate-200/75">
-            <AdminButton
-              variant="secondary"
-              onClick={() => setIsEventModalOpen(false)}
-            >
-              Cancelar
-            </AdminButton>
-            <AdminButton variant="primary" onClick={handleCreateEvent}>
-              Salvar evento
-            </AdminButton>
-          </div>
-        </div>
-      </AdminFormPageShell>
-    );
-  }
+  const pageStart = activeOrders.length === 0 ? 0 : (safePage - 1) * ORDERS_PAGE_SIZE + 1;
+  const pageEnd = Math.min(safePage * ORDERS_PAGE_SIZE, activeOrders.length);
 
   return (
-    <div className="space-y-5 pb-10 relative w-full overflow-x-clip">
-      {/* 1. SAUDAÇÃO */}
-      <header className="text-left space-y-0.5 pt-0.5">
-        <h1 className="whitespace-nowrap text-[clamp(1.375rem,2.6vw,1.625rem)] font-semibold text-[#1E293B] tracking-[-0.02em] leading-tight">
+    <div className="w-full space-y-4 pb-4 overflow-x-clip">
+      {/* 1. CABEÇALHO DO DASHBOARD */}
+      <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 w-full">
+        <h1 className="whitespace-nowrap text-[clamp(1.375rem,2.4vw,1.625rem)] font-semibold text-[#1E293B] tracking-[-0.02em] leading-tight">
           Olá, {firstName}!
         </h1>
-        <p className="text-[14px] font-normal text-[#64748B] leading-snug">
-          Resumo do seu ateliê
-        </p>
+        <DashboardQuickActions onSelect={(actionId) => onAction(actionId)} />
       </header>
 
-      {/* 2. MINI CARDS — AÇÕES RÁPIDAS (4 em linha no desktop, 2x2 no tablet/mobile) */}
-      <DashboardQuickActions onSelect={(actionId) => onAction(actionId)} />
-
-      {/* 3. META MENSAL — VERSÃO HORIZONTAL COMPACTA */}
-      <section aria-label="Meta mensal">
-        <AdminCard
-          tint="rose"
-          padded={false}
-          className="px-4 py-4 sm:px-5 sm:py-4.5 w-full"
-        >
-          <div className="flex flex-col gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <Target
-                size={16}
-                strokeWidth={1.75}
-                className="text-[#DB2777] shrink-0"
-              />
-              <h2 className="whitespace-nowrap text-[16px] font-semibold text-[#1E293B] tracking-[-0.01em] leading-snug">
-                Meta mensal
-              </h2>
-            </div>
-
-            <div className="flex items-baseline justify-between gap-3">
-              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
-                <span className="text-[20px] sm:text-[22px] font-semibold text-[#1E293B] tabular-nums tracking-[-0.02em]">
-                  {formatCurrency(monthlyMetrics.reached)}
-                </span>
-                <span className="text-[14px] font-normal text-[#64748B] tabular-nums">
-                  de {formatCurrency(monthlyMetrics.goal)}
-                </span>
+      {/* 2. QUATRO MINI CARDS DE INDICADORES */}
+      <section aria-label="Indicadores principais" className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-3.5 items-stretch w-full">
+        {kpiCards.map((card) => {
+          const Icon = card.icon;
+          return (
+            <button
+              key={card.id}
+              type="button"
+              onClick={card.onClick}
+              className={`dashboard-glass-card ${card.cardClass} h-full min-h-[82px] p-3.5 sm:p-4 rounded-[14px] flex items-center gap-3 text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-300/60`}
+            >
+              <div className={`w-9 h-9 rounded-[10px] flex items-center justify-center shrink-0 ${card.iconBg}`}>
+                <Icon size={17} strokeWidth={1.6} />
               </div>
-              <span className="text-[16px] sm:text-[18px] font-semibold text-[#DB2777] tabular-nums shrink-0">
+              <div className="min-w-0 flex-1">
+                <p className="text-[12px] font-medium text-[#64748B] truncate leading-snug">
+                  {card.title}
+                </p>
+                <p className="text-[20px] sm:text-[24px] font-semibold text-[#1E293B] tabular-nums tracking-[-0.02em] leading-tight truncate mt-0.5">
+                  {card.value}
+                </p>
+              </div>
+            </button>
+          );
+        })}
+      </section>
+
+      {/* 3. ORGANIZAÇÃO PRINCIPAL: 65% PEDIDOS ATIVOS | 35% META + CHECKLIST */}
+      <section className="grid grid-cols-1 lg:grid-cols-[minmax(0,65fr)_minmax(0,35fr)] gap-4 items-start w-full">
+        {/* COLUNA ESQUERDA — 65% — LISTA DE PEDIDOS ATIVOS */}
+        <div className="dashboard-glass-card rounded-[14px] w-full overflow-hidden">
+          <div className="flex items-center justify-between gap-2 px-4 py-3.5 border-b border-slate-100">
+            <div className="flex items-center gap-2 min-w-0">
+              <h2 className="whitespace-nowrap text-[15px] font-semibold text-[#1E293B] tracking-[-0.01em]">
+                Pedidos ativos
+              </h2>
+              <span className="text-[12px] font-medium text-[#94A3B8] tabular-nums">
+                · {activeOrders.length}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => onAction("orders")}
+              className="admin-btn-compact inline-flex items-center gap-1 text-[12px] font-medium text-[#64748B] hover:text-[#DB2777] transition-colors cursor-pointer whitespace-nowrap px-2 py-1 rounded-lg bg-transparent border-0 shadow-none"
+            >
+              <span>Ver todos</span>
+              <ChevronRight size={14} strokeWidth={1.6} />
+            </button>
+          </div>
+
+          {activeOrders.length === 0 ? (
+            <div className="py-10 px-4 text-center space-y-2.5">
+              <p className="text-[13px] font-medium text-[#64748B]">
+                Nenhum pedido ativo no momento
+              </p>
+              <button
+                type="button"
+                onClick={() => onAction("new_order")}
+                className="dashboard-action-btn dashboard-action-rose h-[34px] px-3.5 rounded-[10px] inline-flex items-center gap-1.5 text-[12px] font-medium text-[#1E293B] cursor-pointer"
+              >
+                <Plus size={13} strokeWidth={2} className="text-[#DB2777]" />
+                <span>Criar primeiro pedido</span>
+              </button>
+            </div>
+          ) : (
+            <>
+              {/* Tabela compacta — Desktop/Tablet */}
+              <div className="hidden md:block w-full">
+                <table className="w-full table-fixed border-collapse text-left">
+                  <thead>
+                    <tr className="border-b border-slate-100 text-[11px] font-medium text-[#94A3B8]">
+                      <th className="py-2.5 pl-4 pr-2 w-[15%]">Código</th>
+                      <th className="py-2.5 px-2 w-[22%]">Cliente</th>
+                      <th className="py-2.5 px-2 w-[25%]">Produto</th>
+                      <th className="py-2.5 px-2 w-[11%]">Prazo</th>
+                      <th className="py-2.5 px-2 w-[19%]">Status</th>
+                      <th className="py-2.5 pl-2 pr-4 w-[8%] text-right">Ação</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {paginatedOrders.map((order) => {
+                      const status = getOrderStatusPresentation(order);
+                      const deadline = formatDeadline(order);
+                      const productSummary = getOrderProductSummary(order);
+                      return (
+                        <tr
+                          key={order.id}
+                          onClick={() => onOpenOrder(order)}
+                          className="border-b border-slate-100/80 last:border-b-0 hover:bg-pink-50/25 transition-colors cursor-pointer group"
+                        >
+                          <td className="py-2.5 pl-4 pr-2 text-[12px] font-mono text-[#64748B] tabular-nums truncate">
+                            {order.code || order.id}
+                          </td>
+                          <td className="py-2.5 px-2 text-[13px] font-medium text-[#1E293B] truncate">
+                            {order.customerName || "Cliente"}
+                          </td>
+                          <td
+                            className="py-2.5 px-2 text-[12.5px] text-[#475569] truncate"
+                            title={productSummary}
+                          >
+                            {productSummary}
+                          </td>
+                          <td
+                            className={`py-2.5 px-2 text-[12px] tabular-nums whitespace-nowrap ${
+                              deadline.isOverdue
+                                ? "text-rose-600 font-semibold"
+                                : "text-[#64748B]"
+                            }`}
+                          >
+                            {deadline.label}
+                          </td>
+                          <td className="py-2.5 px-2">
+                            <span className={`inline-flex items-center gap-1.5 text-[12px] font-medium whitespace-nowrap ${status.textColor}`}>
+                              <span
+                                aria-hidden="true"
+                                className={`w-1.5 h-1.5 rounded-full shrink-0 ${status.dotColor}`}
+                              />
+                              <span className="truncate">{status.label}</span>
+                            </span>
+                          </td>
+                          <td className="py-2.5 pl-2 pr-4 text-right">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onOpenOrder(order);
+                              }}
+                              aria-label={`Visualizar pedido ${order.code || order.id}`}
+                              title="Visualizar pedido"
+                              className="admin-btn-compact w-7 h-7 rounded-[8px] inline-flex items-center justify-center text-[#94A3B8] hover:text-[#DB2777] hover:bg-pink-50 transition-colors cursor-pointer bg-transparent border-0 shadow-none"
+                            >
+                              <Eye size={14} strokeWidth={1.6} />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Lista compacta — Mobile (sem rolagem horizontal) */}
+              <div className="md:hidden divide-y divide-slate-100">
+                {paginatedOrders.map((order) => {
+                  const status = getOrderStatusPresentation(order);
+                  const deadline = formatDeadline(order);
+                  const productSummary = getOrderProductSummary(order);
+                  return (
+                    <div
+                      key={order.id}
+                      onClick={() => onOpenOrder(order)}
+                      className="px-4 py-3 flex items-center justify-between gap-3 active:bg-pink-50/30 transition-colors cursor-pointer"
+                    >
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex items-center gap-2 text-[11px]">
+                          <span className="font-mono text-[#64748B] tabular-nums">
+                            {order.code || order.id}
+                          </span>
+                          <span className="text-slate-300">·</span>
+                          <span className={`inline-flex items-center gap-1 font-medium ${status.textColor}`}>
+                            <span
+                              aria-hidden="true"
+                              className={`w-1.5 h-1.5 rounded-full ${status.dotColor}`}
+                            />
+                            {status.label}
+                          </span>
+                        </div>
+                        <p className="text-[13px] font-medium text-[#1E293B] truncate">
+                          {order.customerName || "Cliente"}
+                        </p>
+                        <p className="text-[12px] text-[#64748B] truncate">
+                          {productSummary}
+                          {deadline.label !== "—" && (
+                            <span className={deadline.isOverdue ? " text-rose-600 font-medium" : ""}>
+                              {" "}· {deadline.label}
+                            </span>
+                          )}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenOrder(order);
+                        }}
+                        aria-label={`Visualizar pedido ${order.code || order.id}`}
+                        className="admin-btn-compact w-8 h-8 rounded-[9px] flex items-center justify-center text-[#94A3B8] hover:text-[#DB2777] shrink-0 bg-slate-50 border border-slate-200/70"
+                      >
+                        <Eye size={14} strokeWidth={1.6} />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Paginação discreta */}
+              {totalPages > 1 && (
+                <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-t border-slate-100 text-[12px] text-[#64748B]">
+                  <span className="tabular-nums">
+                    {pageStart}–{pageEnd} de {activeOrders.length}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                      disabled={safePage <= 1}
+                      aria-label="Página anterior"
+                      className="admin-btn-compact w-7 h-7 rounded-[8px] border border-slate-200/80 bg-white flex items-center justify-center text-[#64748B] hover:border-pink-200 hover:text-[#DB2777] disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
+                    >
+                      <ChevronLeft size={14} strokeWidth={1.6} />
+                    </button>
+                    <span className="px-1.5 text-[12px] font-medium text-[#1E293B] tabular-nums">
+                      {safePage}/{totalPages}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                      disabled={safePage >= totalPages}
+                      aria-label="Próxima página"
+                      className="admin-btn-compact w-7 h-7 rounded-[8px] border border-slate-200/80 bg-white flex items-center justify-center text-[#64748B] hover:border-pink-200 hover:text-[#DB2777] disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
+                    >
+                      <ChevronRight size={14} strokeWidth={1.6} />
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
+        {/* COLUNA DIREITA — 35% — META MENSAL + CHECKLIST TODAY */}
+        <div className="space-y-4 w-full min-w-0">
+          {/* CARD SUPERIOR — META MENSAL */}
+          <div className="dashboard-glass-card dashboard-goal-card rounded-[14px] p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-7 h-7 rounded-[9px] bg-gradient-to-br from-pink-50 to-violet-50 text-[#C026D3] flex items-center justify-center shrink-0">
+                  <Target size={15} strokeWidth={1.6} />
+                </div>
+                <h2 className="whitespace-nowrap text-[15px] font-semibold text-[#1E293B] tracking-[-0.01em]">
+                  Meta mensal
+                </h2>
+              </div>
+              <span className="text-[14px] font-semibold text-[#DB2777] tabular-nums shrink-0">
                 {monthlyMetrics.percent.toFixed(0)}%
               </span>
             </div>
 
-            <div className="w-full h-2.5 bg-slate-100/90 rounded-full border border-slate-200/70 overflow-hidden">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-[22px] font-semibold text-[#1E293B] tabular-nums tracking-[-0.02em] leading-none">
+                {formatCurrency(monthlyMetrics.reached)}
+              </span>
+              <span className="text-[12px] text-[#64748B] tabular-nums whitespace-nowrap">
+                de {formatCurrency(monthlyMetrics.goal)}
+              </span>
+            </div>
+
+            <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
               <motion.div
                 initial={{ width: 0 }}
                 animate={{ width: `${monthlyMetrics.percent}%` }}
-                transition={{ duration: 0.75, ease: "easeOut" }}
-                className="h-full rounded-full bg-gradient-to-r from-[#F472B6] via-[#EC4899] to-[#C084FC]"
+                transition={{ duration: 0.65, ease: "easeOut" }}
+                className="h-full rounded-full bg-gradient-to-r from-[#F472B6] via-[#EC4899] to-[#A78BFA]"
               />
             </div>
 
             <p className="text-[12px] text-[#64748B] tabular-nums">
               {monthlyMetrics.remaining > 0 ? (
-                <>Faltam {formatCurrency(monthlyMetrics.remaining)}</>
+                <>Restam <span className="font-medium text-[#1E293B]">{formatCurrency(monthlyMetrics.remaining)}</span></>
               ) : (
-                <span className="font-medium text-emerald-600">
-                  Meta mensal atingida
-                </span>
+                <span className="font-medium text-emerald-600">Meta mensal atingida</span>
               )}
             </p>
           </div>
-        </AdminCard>
-      </section>
 
-      {/* 4. PEDIDOS ATIVOS (60%) E CHECKLIST DIÁRIO (40%) LADO A LADO */}
-      <section className="grid grid-cols-1 lg:grid-cols-10 gap-4 items-start w-full">
-        {/* PEDIDOS ATIVOS — 60% no desktop */}
-        <AdminCard
-          tint="neutral"
-          padded={false}
-          className="lg:col-span-6 p-4 sm:p-5 w-full"
-        >
-          <div className="flex items-center justify-between gap-3 mb-3.5">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="admin-icon-orb w-8 h-8 rounded-[10px] flex items-center justify-center text-[#DB2777] shrink-0">
-                <ShoppingBag size={16} strokeWidth={1.7} />
+          {/* CARD INFERIOR — CHECKLIST TODAY */}
+          <div className="dashboard-glass-card dashboard-checklist-card rounded-[14px] p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-7 h-7 rounded-[9px] bg-violet-50 text-[#7C3AED] flex items-center justify-center shrink-0">
+                  <CheckCircle2 size={15} strokeWidth={1.6} />
+                </div>
+                <h2 className="whitespace-nowrap text-[15px] font-semibold text-[#1E293B] tracking-[-0.01em]">
+                  Checklist Today
+                </h2>
               </div>
-              <h2 className="whitespace-nowrap text-[16px] font-semibold text-[#1E293B] tracking-[-0.01em] leading-snug">
-                Pedidos ativos
-              </h2>
-              <span className="text-[12px] font-medium text-[#64748B] tabular-nums bg-slate-100/80 border border-slate-200/80 rounded-[8px] px-2 py-0.5 shrink-0">
-                {activeOrders.length}
-              </span>
+              {checklist.length > 0 && (
+                <span className="text-[12px] font-medium text-[#94A3B8] tabular-nums shrink-0">
+                  {completedChecklistCount}/{checklist.length}
+                </span>
+              )}
             </div>
 
-            {activeOrders.length > 0 && (
+            {/* Campo compacto + botão + */}
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={newChecklistItem}
+                onChange={(e) => setNewChecklistItem(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleAddChecklistItem();
+                  }
+                }}
+                placeholder="Nova tarefa..."
+                aria-label="Adicionar tarefa ao Checklist Today"
+                className="flex-1 min-w-0 h-[36px] px-3 rounded-[10px] bg-white border border-slate-200/80 text-[13px] text-[#1E293B] placeholder:text-[#94A3B8] focus:outline-none focus:border-pink-300 focus:ring-2 focus:ring-pink-100/70 transition-all"
+              />
               <button
                 type="button"
-                onClick={() => onAction("orders")}
-                className="admin-btn-ghost admin-btn-compact h-[32px] px-2.5 rounded-[10px] text-[12px] font-medium text-[#64748B] hover:text-[#1E293B] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                onClick={handleAddChecklistItem}
+                aria-label="Adicionar tarefa"
+                title="Adicionar tarefa"
+                className="admin-btn-pink-glass w-[36px] h-[36px] rounded-[10px] flex items-center justify-center shrink-0 cursor-pointer"
               >
-                <span>Ver todos</span>
-                <ChevronRight size={14} strokeWidth={1.75} />
+                <Plus size={16} strokeWidth={2} />
               </button>
-            )}
-          </div>
-
-          {activeOrders.length === 0 ? (
-            <div className="py-7 px-4 flex flex-col items-center justify-center text-center gap-2.5 rounded-[12px] bg-slate-50/55 border border-dashed border-slate-200/85">
-              <div className="admin-icon-orb w-10 h-10 rounded-[12px] flex items-center justify-center text-[#94A3B8]">
-                <ShoppingBag size={19} strokeWidth={1.5} />
-              </div>
-              <p className="text-[14px] font-medium text-[#64748B]">
-                Nenhum pedido ativo
-              </p>
             </div>
-          ) : (
-            <div className="space-y-2 max-h-[420px] overflow-y-auto pr-0.5">
-              <AnimatePresence mode="popLayout">
-                {activeOrders.slice(0, 20).map((order) => {
-                  const statusInfo = getOrderStatusPresentation(order.status);
-                  return (
-                    <motion.button
-                      layout
-                      type="button"
-                      key={order.id}
-                      initial={{ opacity: 0, y: 6 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -6 }}
-                      onClick={() => onOpenOrder(order)}
-                      className="admin-order-row w-full px-3.5 py-2.5 flex items-center justify-between gap-3 text-left cursor-pointer group"
-                    >
-                      <div className="min-w-0 flex-1 space-y-0.5">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-[12px] font-medium text-[#64748B] font-mono tabular-nums">
-                            #{order.code}
-                          </span>
-                          <AdminBadge tone={statusInfo.tone}>
-                            {statusInfo.label}
-                          </AdminBadge>
-                        </div>
-                        <p className="text-[14px] font-medium text-[#1E293B] truncate">
-                          {order.customerName}
-                        </p>
-                      </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className="text-[14px] font-semibold text-[#1E293B] tabular-nums">
-                          {formatCurrency(order.total)}
-                        </span>
-                        <ChevronRight
-                          size={15}
-                          strokeWidth={1.75}
-                          className="text-[#94A3B8] group-hover:text-[#DB2777] transition-colors"
-                        />
-                      </div>
-                    </motion.button>
-                  );
-                })}
-              </AnimatePresence>
-            </div>
-          )}
-        </AdminCard>
-
-        {/* CHECKLIST DIÁRIO — 40% no desktop */}
-        <AdminCard
-          tint="lilac"
-          padded={false}
-          className="lg:col-span-4 p-4 sm:p-5 w-full"
-        >
-          <div className="flex items-center justify-between gap-2 mb-3.5">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="admin-icon-orb w-8 h-8 rounded-[10px] flex items-center justify-center text-[#8B5CF6] shrink-0">
-                <CheckCircle2 size={16} strokeWidth={1.7} />
-              </div>
-              <h2 className="whitespace-nowrap text-[16px] font-semibold text-[#1E293B] tracking-[-0.01em] leading-snug">
-                Checklist diário
-              </h2>
-            </div>
-            {checklist.length > 0 && (
-              <span className="text-[12px] font-medium text-[#64748B] tabular-nums">
-                {checklist.filter((i) => i.completed).length}/{checklist.length}
-              </span>
-            )}
-          </div>
-
-          {/* Campo adicionar tarefa logo abaixo do título */}
-          <div className="flex items-center gap-2 mb-3.5">
-            <input
-              type="text"
-              value={newChecklistItem}
-              onChange={(e) => setNewChecklistItem(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  handleAddChecklistItem();
-                }
-              }}
-              placeholder="Adicionar tarefa..."
-              aria-label="Adicionar tarefa ao checklist diário"
-              className="admin-field-control flex-1 h-[40px] px-3.5 rounded-[12px] text-[15px] text-[#1E293B] placeholder:text-[#94A3B8]"
-            />
-            <button
-              type="button"
-              onClick={handleAddChecklistItem}
-              aria-label="Adicionar tarefa"
-              title="Adicionar tarefa"
-              className="admin-btn-pink-glass w-[40px] h-[40px] rounded-[12px] flex items-center justify-center shrink-0 cursor-pointer"
-            >
-              <Plus size={18} strokeWidth={2} />
-            </button>
-          </div>
-
-          {/* Tarefas abaixo do campo */}
-          {sortedChecklist.length === 0 ? (
-            <div className="py-5 px-3 flex flex-col items-center justify-center text-center gap-2 rounded-[12px] bg-slate-50/55 border border-dashed border-slate-200/85">
-              <CheckCircle2
-                size={18}
-                strokeWidth={1.5}
-                className="text-[#94A3B8]"
-              />
-              <p className="text-[13px] font-medium text-[#64748B]">
+            {/* Tarefas */}
+            {sortedChecklist.length === 0 ? (
+              <p className="text-[12.5px] text-[#94A3B8] text-center py-2">
                 Nenhuma tarefa para hoje
               </p>
-            </div>
-          ) : (
-            <div className="space-y-2 max-h-[340px] overflow-y-auto pr-0.5">
-              <AnimatePresence mode="popLayout">
-                {sortedChecklist.map((item) => (
-                  <motion.div
-                    layout
-                    key={item.id}
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, x: 12 }}
-                    className="flex items-center gap-2.5 px-2.5 py-2 rounded-[10px] bg-white/80 border border-slate-200/70 hover:border-pink-200/70 transition-colors group"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => toggleChecklistItem(item)}
-                      aria-label={
-                        item.completed
-                          ? `Desmarcar tarefa ${item.text}`
-                          : `Concluir tarefa ${item.text}`
-                      }
-                      className={`admin-checklist-toggle flex items-center justify-center shrink-0 cursor-pointer transition-all ${
-                        item.completed
-                          ? "admin-checklist-toggle-checked"
-                          : "admin-checklist-toggle-idle"
-                      }`}
+            ) : (
+              <ul className="space-y-1.5">
+                <AnimatePresence initial={false} mode="popLayout">
+                  {sortedChecklist.map((item) => (
+                    <motion.li
+                      layout
+                      key={item.id}
+                      initial={{ opacity: 0, y: 4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, x: 8 }}
+                      className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-[10px] hover:bg-slate-50/80 transition-colors group"
                     >
-                      <Check size={13} strokeWidth={2.5} />
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleChecklistItem(item)}
+                        aria-label={
+                          item.completed
+                            ? `Desmarcar ${item.text}`
+                            : `Concluir ${item.text}`
+                        }
+                        className={`admin-checklist-toggle flex items-center justify-center shrink-0 cursor-pointer transition-all ${
+                          item.completed
+                            ? "admin-checklist-toggle-checked"
+                            : "admin-checklist-toggle-idle"
+                        }`}
+                      >
+                        <Check size={12} strokeWidth={2.5} />
+                      </button>
 
-                    <span
-                      className={`text-[14px] flex-1 min-w-0 break-words leading-snug ${
-                        item.completed
-                          ? "text-[#94A3B8] line-through"
-                          : "text-[#1E293B]"
-                      }`}
-                    >
-                      {item.text}
-                    </span>
+                      <span
+                        className={`text-[13px] flex-1 min-w-0 break-words leading-snug ${
+                          item.completed
+                            ? "text-[#94A3B8] line-through"
+                            : "text-[#1E293B]"
+                        }`}
+                      >
+                        {item.text}
+                      </span>
 
-                    <button
-                      type="button"
-                      onClick={() => deleteChecklistItem(item.id)}
-                      aria-label={`Remover tarefa ${item.text}`}
-                      className="admin-btn-ghost admin-btn-compact w-7 h-7 rounded-[8px] flex items-center justify-center text-[#94A3B8] hover:text-rose-600 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-opacity shrink-0 cursor-pointer"
-                    >
-                      <Trash2 size={14} strokeWidth={1.7} />
-                    </button>
-                  </motion.div>
-                ))}
-              </AnimatePresence>
-            </div>
-          )}
-        </AdminCard>
-      </section>
-
-      {/* 5. DEMAIS COMPONENTES EXISTENTES DO DASHBOARD (IDENTIDADE ETAPA 85) */}
-
-      {/* Campanhas */}
-      <section aria-label="Campanhas">
-        <AdminCard tint="sky" padded={false} className="p-4 sm:p-5 w-full">
-          <div className="flex items-center justify-between gap-3 mb-4">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="admin-icon-orb w-8 h-8 rounded-[10px] flex items-center justify-center text-[#0284C7] shrink-0">
-                <Zap size={16} strokeWidth={1.7} />
-              </div>
-              <h2 className="whitespace-nowrap text-[16px] font-semibold text-[#1E293B] tracking-[-0.01em]">
-                Campanhas
-              </h2>
-            </div>
-            <button
-              type="button"
-              onClick={() => onAction("campaigns")}
-              className="admin-btn-ghost admin-btn-compact h-[32px] px-2.5 rounded-[10px] text-[12px] font-medium text-[#64748B] hover:text-[#1E293B] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
-            >
-              <span>Gerenciar</span>
-              <ChevronRight size={14} strokeWidth={1.75} />
-            </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteChecklistItem(item.id)}
+                        aria-label={`Excluir ${item.text}`}
+                        title="Excluir tarefa"
+                        className="admin-btn-compact w-6 h-6 rounded-[7px] flex items-center justify-center text-[#94A3B8] hover:text-rose-500 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-opacity shrink-0 cursor-pointer bg-transparent border-0 shadow-none"
+                      >
+                        <Trash2 size={13} strokeWidth={1.6} />
+                      </button>
+                    </motion.li>
+                  ))}
+                </AnimatePresence>
+              </ul>
+            )}
           </div>
-
-          {campaigns.length > 0 ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              {campaigns.slice(0, 4).map((campaign) => (
-                <div
-                  key={campaign.id}
-                  className="p-3.5 bg-white/85 rounded-[12px] border border-slate-200/75 hover:border-sky-200/80 transition-colors flex flex-col gap-1.5"
-                >
-                  <div>
-                    <AdminBadge tone={campaign.active ? "success" : "warning"}>
-                      {campaign.active ? "Ativa" : "Programada"}
-                    </AdminBadge>
-                  </div>
-                  <h3 className="text-[14px] font-semibold text-[#1E293B] truncate">
-                    {campaign.title}
-                  </h3>
-                  <p className="text-[12px] text-[#64748B] truncate">
-                    {campaign.type}
-                  </p>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="py-5 px-4 rounded-[12px] bg-slate-50/55 border border-dashed border-slate-200/85 text-center">
-              <p className="text-[13px] text-[#64748B]">
-                Nenhuma campanha cadastrada no momento
-              </p>
-            </div>
-          )}
-        </AdminCard>
-      </section>
-
-      {/* Eventos próximos */}
-      <section aria-label="Eventos próximos">
-        <AdminCard tint="neutral" padded={false} className="p-4 sm:p-5 w-full">
-          <div className="flex items-center justify-between gap-3 mb-4">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="admin-icon-orb w-8 h-8 rounded-[10px] flex items-center justify-center text-[#DB2777] shrink-0">
-                <Calendar size={16} strokeWidth={1.7} />
-              </div>
-              <h2 className="whitespace-nowrap text-[16px] font-semibold text-[#1E293B] tracking-[-0.01em]">
-                Eventos próximos
-              </h2>
-            </div>
-
-            <AdminButton
-              variant="secondary"
-              size="sm"
-              leftIcon={<Plus size={15} strokeWidth={1.8} />}
-              onClick={() => setIsEventModalOpen(true)}
-            >
-              Novo evento
-            </AdminButton>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-            {events.slice(0, 6).map((event) => (
-              <div
-                key={event.id}
-                className="p-3.5 bg-white/88 border border-slate-200/80 rounded-[12px] hover:border-pink-200/80 transition-colors flex flex-col justify-between gap-2"
-              >
-                <h3
-                  className="text-[13px] font-medium text-[#1E293B] line-clamp-2 leading-snug"
-                  title={event.title}
-                >
-                  {event.title}
-                </h3>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[12px] font-medium text-[#DB2777] capitalize tabular-nums">
-                    {format(event.date, "dd MMM", { locale: ptBR })}
-                  </span>
-                  <span className="text-[11px] text-[#64748B] capitalize truncate">
-                    {event.category}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </AdminCard>
-      </section>
-
-      {/* Faturamento total e Pedidos concluídos */}
-      <section className="grid grid-cols-1 lg:grid-cols-2 gap-4 w-full">
-        <AdminCard
-          tint="rose"
-          padded={false}
-          className="p-5 flex flex-col items-center justify-center gap-4"
-        >
-          <h2 className="whitespace-nowrap text-[14px] font-semibold text-[#64748B]">
-            Faturamento total
-          </h2>
-          <div className="flex items-center justify-center gap-1.5 sm:gap-2 flex-wrap">
-            <span className="text-[20px] sm:text-[24px] font-semibold text-[#94A3B8] mr-1">
-              R$
-            </span>
-            {Math.floor(totalMetrics.revenue)
-              .toString()
-              .padStart(6, "0")
-              .split("")
-              .map((digit, i) => (
-                <FlipDigit key={i} digit={digit} color="emerald" />
-              ))}
-          </div>
-        </AdminCard>
-
-        <AdminCard
-          tint="lilac"
-          padded={false}
-          className="p-5 flex flex-col items-center justify-center gap-4"
-        >
-          <h2 className="whitespace-nowrap text-[14px] font-semibold text-[#64748B]">
-            Pedidos concluídos
-          </h2>
-          <div className="flex items-center justify-center gap-1.5 sm:gap-2">
-            {totalMetrics.count
-              .toString()
-              .padStart(4, "0")
-              .split("")
-              .map((digit, i) => (
-                <FlipDigit key={i} digit={digit} color="pink" />
-              ))}
-          </div>
-        </AdminCard>
+        </div>
       </section>
     </div>
   );
 };
-
-// COMPONENTE AUXILIAR (Liquid Glass FlipDigit)
-const FlipDigit = ({
-  digit,
-  color = "pink",
-}: {
-  digit: string;
-  color?: "indigo" | "emerald" | "slate" | "pink";
-}) => {
-  return (
-    <motion.div
-      initial={{ y: 8, opacity: 0 }}
-      animate={{ y: 0, opacity: 1 }}
-      className={`w-10 h-14 sm:w-12 sm:h-16 rounded-[12px] flex items-center justify-center text-[24px] sm:text-[28px] font-semibold tabular-nums border border-slate-200/85 bg-white/92 backdrop-blur-md shadow-[0_6px_16px_-8px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,1)] ${
-        color === "pink"
-          ? "text-[#DB2777]"
-          : color === "emerald"
-            ? "text-emerald-600"
-            : "text-[#1E293B]"
-      }`}
-    >
-      {digit}
-    </motion.div>
-  );
-};
-

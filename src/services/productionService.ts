@@ -1,8 +1,8 @@
-import { Product } from "../types";
+import type { CanonicalProductionStage, Product } from "../types";
 
 export const startProductProduction = async (
   orderId: string,
-  product: Product,
+  _product: Product,
   userId: string
 ) => {
   try {
@@ -26,7 +26,12 @@ export const startProductProduction = async (
   }
 };
 
-export const startProductionAPI = async (payload: { orderId?: string; batchId?: string; userId: string }) => {
+export const startProductionAPI = async (payload: {
+  orderId?: string;
+  batchId?: string;
+  userId: string;
+  allowPartialStock?: boolean;
+}) => {
   try {
     const res = await fetch('/api/production/start', {
       method: 'POST',
@@ -46,7 +51,13 @@ export const startProductionAPI = async (payload: { orderId?: string; batchId?: 
   }
 };
 
-export const cancelProductionAPI = async (payload: { orderId?: string; batchId?: string; userId: string }) => {
+export const cancelProductionAPI = async (payload: {
+  orderId?: string;
+  batchId?: string;
+  userId: string;
+  recoveredItems?: Array<{ insumoId: string; quantity: number }>;
+  notes?: string;
+}) => {
   try {
     const res = await fetch('/api/production/cancel', {
       method: 'POST',
@@ -64,4 +75,80 @@ export const cancelProductionAPI = async (payload: { orderId?: string; batchId?:
     console.error("Error in cancelProductionAPI:", error);
     throw error;
   }
+};
+
+export const updateProductionStageAPI = async (payload: {
+  orderId: string;
+  stage: CanonicalProductionStage;
+  userId: string;
+  notes?: string;
+}) => {
+  const res = await fetch('/api/production/stage', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const result = await res.json();
+  if (!res.ok || !result.success) {
+    throw new Error(result.error || "Erro ao atualizar etapa de produção.");
+  }
+  return result;
+};
+
+export const reserveOrderStockAPI = async (payload: {
+  orderId: string;
+  orderData?: any;
+  userId: string;
+}) => {
+  const res = await fetch('/api/inventory/reserve-order', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const result = await res.json();
+  if (!res.ok || !result.success) {
+    throw new Error(result.error || "Erro ao reservar materiais do pedido.");
+  }
+  return result;
+};
+
+export const deductOrderStockAPI = async (payload: {
+  orderId: string;
+  orderData?: any;
+  userId: string;
+  allowPartialStock?: boolean;
+}) => {
+  const res = await fetch('/api/inventory/deduct-order', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const result = await res.json();
+  if (!res.ok || !result.success) {
+    const err = new Error(result.error || "Erro ao dar baixa no estoque do pedido.") as any;
+    err.warnings = result.warnings || [];
+    throw err;
+  }
+  return result;
+};
+
+export const cancelAndRecoverOrderAPI = async (payload: {
+  orderId: string;
+  recoveredItems: Array<{ insumoId: string; quantity: number }>;
+  userId: string;
+  notes?: string;
+  restoreProducts?: boolean;
+  restoreAddons?: boolean;
+  markOrderCancelled?: boolean;
+}) => {
+  const res = await fetch('/api/inventory/cancel-recover-order', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const result = await res.json();
+  if (!res.ok || !result.success) {
+    throw new Error(result.error || "Erro ao processar cancelamento e recuperação.");
+  }
+  return result;
 };

@@ -33,7 +33,7 @@ export const HomeFAQSection: React.FC = () => {
     {
       question: 'Quais são as formas de pagamento aceitas?',
       answer:
-        'Aceitamos Pix com desconto e aprovação imediata, cartão de crédito em até 12x via Mercado Pago e também a opção de Sinal de 50% para início da produção com quitação do saldo antes do envio.',
+        'Aceitamos pagamento integral (100%) via Pix com aprovação imediata ou cartão de crédito em até 12x pelo ambiente seguro do Mercado Pago. Assim que aprovado, seu pedido é liberado para produção.',
     },
     {
       question: 'É possível enviar diretamente para a pessoa presenteada com dedicatória?',

@@ -47,8 +47,16 @@ import {
 } from '../utils/insumoPricing';
 import {
   buildStockAddonPayloadFromInsumo,
+  computeOrderItemTotals,
   getStockAddonDocId,
 } from '../utils/addons';
+import {
+  getProductMinPurchaseQty,
+  getWholesalePersonalizationConfig,
+  normalizePersonalizationList,
+  resolveProductUnitPriceForQty,
+  validateItemPersonalizationList,
+} from '../utils/wholesalePricing';
 
 const syncStockAddonDocClient = async (
   insumoId: string,
@@ -1490,130 +1498,83 @@ function getStockRequirements(items: CartItem[]): StockRequirement {
   return reqs;
 }
 
-export const adjustStockForOrderItems = async (orderId: string, orderCode: string, oldItems: CartItem[], newItems: CartItem[]) => {
-  const oldReqs = getStockRequirements(oldItems);
-  const newReqs = getStockRequirements(newItems);
-
-  const allProductIds = new Set([...Object.keys(oldReqs.products), ...Object.keys(newReqs.products)]);
-  const allInsumoIds = new Set([...Object.keys(oldReqs.insumos), ...Object.keys(newReqs.insumos)]);
-  const allAddonIds = new Set([...Object.keys(oldReqs.addons), ...Object.keys(newReqs.addons)]);
-
-  if (allProductIds.size === 0 && allInsumoIds.size === 0 && allAddonIds.size === 0) return;
-
+export const adjustStockForOrderItems = async (
+  orderId: string,
+  _orderCode: string,
+  _oldItems: CartItem[],
+  newItems: CartItem[],
+  userId?: string
+) => {
   try {
-    await runTransaction(db, async (transaction) => {
-      const refsToRead = [];
-      const refMap = new Map();
-
-      const addRef = (colName, id) => {
-        const path = `${colName}/${id}`;
-        if (!refMap.has(path)) {
-          const r = doc(db, colName, id);
-          refMap.set(path, r);
-          refsToRead.push(r);
-        }
-      };
-
-      allProductIds.forEach(id => addRef('products', id));
-      allInsumoIds.forEach(id => { addRef('insumos', id); addRef('componentes', id); });
-      allAddonIds.forEach(id => addRef('addons', id));
-
-      const snapsMap = new Map();
-      for (const r of refsToRead) {
-         const snap = await transaction.get(r);
-         snapsMap.set(`${r.parent.id}/${r.id}`, snap);
-      }
-
-      // 1. Adjust Products
-      for (const prodId of allProductIds) {
-        const oldQty = oldReqs.products[prodId] || 0;
-        const newQty = newReqs.products[prodId] || 0;
-        const delta = newQty - oldQty;
-        if (delta !== 0) {
-          const snap = snapsMap.get(`products/${prodId}`);
-          if (snap && snap.exists()) {
-            const stock = snap.data().stock || 0;
-            transaction.update(refMap.get(`products/${prodId}`), { stock: Math.max(0, stock - delta) });
-          }
-        }
-      }
-
-      // 2. Adjust Insumos
-      for (const insumoId of allInsumoIds) {
-        const oldQty = oldReqs.insumos[insumoId] || 0;
-        const newQty = newReqs.insumos[insumoId] || 0;
-        const delta = newQty - oldQty;
-        if (delta !== 0) {
-          const snap = snapsMap.get(`insumos/${insumoId}`);
-          if (snap && snap.exists()) {
-            const qty = snap.data().quantity || 0;
-            const newQuantity = Math.max(0, qty - delta);
-            transaction.update(refMap.get(`insumos/${insumoId}`), { quantity: newQuantity });
-            
-            const compSnap = snapsMap.get(`componentes/${insumoId}`);
-            if (compSnap && compSnap.exists()) {
-               transaction.update(refMap.get(`componentes/${insumoId}`), { quantity: newQuantity });
-            }
-
-            // Log movement
-            const moveRef = doc(collection(db, 'insumo_movements'));
-            transaction.set(moveRef, sanitize({
-              insumoId: insumoId,
-              insumoName: snap.data()?.name || 'Material',
-              orderId: orderId,
-              orderCode: orderCode || orderId,
-              productName: 'Ajuste de Pedido',
-              quantityDeducted: Math.abs(delta),
-              timestamp: new Date().toISOString(),
-              type: delta > 0 ? 'out' : 'in'
-            }));
-          }
-        }
-      }
-
-      // 3. Adjust Addons
-      for (const addonId of allAddonIds) {
-        const oldQty = oldReqs.addons[addonId] || 0;
-        const newQty = newReqs.addons[addonId] || 0;
-        const delta = newQty - oldQty;
-        if (delta !== 0) {
-          const snap = snapsMap.get(`addons/${addonId}`);
-          if (snap && snap.exists()) {
-            const stock = snap.data().stock || 0;
-            transaction.update(refMap.get(`addons/${addonId}`), { stock: Math.max(0, stock - delta) });
-          }
-        }
-      }
+    const res = await fetch('/api/inventory/adjust-order', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderId, newItems, userId })
     });
+    const result = await res.json();
+    if (!result.success) {
+      throw new Error(result.error || 'Erro ao ajustar estoque do pedido.');
+    }
+    return result;
   } catch (err) {
-    console.error("Error in adjustStockForOrderItems transaction:", err);
+    console.error("Error in adjustStockForOrderItems:", err);
   }
 };
 
-export const deductStockForOrder = async (orderId: string, orderData: Order) => {
+export const reserveStockForOrder = async (orderId: string, orderData: Order, userId?: string) => {
+  try {
+    const res = await fetch('/api/inventory/reserve-order', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderId, orderData, userId })
+    });
+    const result = await res.json();
+    if (!result.success) throw new Error(result.error);
+    return result;
+  } catch (error: any) {
+    console.error("Error in reserveStockForOrder:", error);
+    throw error;
+  }
+};
+
+export const deductStockForOrder = async (orderId: string, orderData: Order, userId?: string) => {
   try {
     const res = await fetch('/api/inventory/deduct-order', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ orderId, orderData })
+      body: JSON.stringify({ orderId, orderData, userId, allowPartialStock: true })
     });
     const result = await res.json();
     if (!result.success) throw new Error(result.error);
+    return result;
   } catch (error: any) {
     console.error("Error in deductStockForOrder:", error);
     throw error;
   }
 };
 
-export const restoreStockForOrder = async (orderId: string, orderData: Order) => {
+export const restoreStockForOrder = async (
+  orderId: string,
+  orderData: Order,
+  recoveredItems?: Array<{ insumoId: string; quantity: number }>,
+  userId?: string,
+  notes?: string
+) => {
   try {
     const res = await fetch('/api/inventory/restore-order', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ orderId, orderData })
+      body: JSON.stringify({
+        orderId,
+        orderData,
+        recoveredItems: Array.isArray(recoveredItems) ? recoveredItems : [],
+        userId,
+        notes,
+      })
     });
     const result = await res.json();
     if (!result.success) throw new Error(result.error);
+    return result;
   } catch (error: any) {
     console.error("Error in restoreStockForOrder:", error);
     throw error;
@@ -1712,28 +1673,36 @@ export const updateOrder = async (orderId: string, data: Partial<Order>) => {
         }
       }
       
-      const newPaidTotal = currentPaid + payAmount;
-      const fullyCleared = newPaidTotal >= total;
-      
-      finalData.hasSignal = true;
-      finalData.signalValue = newPaidTotal;
+      const newPaidTotal = Number((currentPaid + payAmount).toFixed(2));
+      const fullyCleared = newPaidTotal >= total - 0.01;
+      const isLegacy = Boolean(dbOrderData?.hasSignal || dbOrderData?.paymentModality === 'signal');
+
+      finalData.hasSignal = isLegacy ? true : false;
+      finalData.signalValue = isLegacy ? newPaidTotal : 0;
+      finalData.paidAmount = newPaidTotal;
+      finalData.remainingValue = Math.max(0, Number((total - newPaidTotal).toFixed(2)));
+      finalData.remainingAmount = Math.max(0, Number((total - newPaidTotal).toFixed(2)));
+      if (!isLegacy) {
+        finalData.paymentModality = 'full';
+        finalData.paymentMode = 'full';
+      }
       finalData.paymentStatus = fullyCleared ? "paid" : "partial";
       finalData.paymentMethod = paymentMethod;
-      
+
       const oldStatus = dbOrderData ? normalizeStatus(dbOrderData.status) : 'novo pedido';
       if (fullyCleared) {
-        finalData.status = 'fully_paid';
+        finalData.status = oldStatus === 'waiting_payment' ? 'waiting_production' : 'fully_paid';
       } else {
-        finalData.status = (oldStatus === 'waiting_payment') ? 'waiting_production' : (dbOrderData?.status || 'novo pedido');
+        finalData.status = dbOrderData?.status || 'waiting_payment';
       }
-      
+
       const isInvestment = orderData.operationType === 'investment' || dbOrderData?.operationType === 'investment';
       if (!isInvestment && paymentMethod !== 'barter' && paymentMethod !== 'Permuta') {
         try {
           await addDoc(collection(db, 'finance'), sanitize({
             type: 'revenue',
-            category: 'Quitação de Parcela',
-            description: `Quitação ${fullyCleared ? "Integral" : "Parcial"} Pedido ${orderData.code || orderId} - ${orderData.customerName || 'Cliente'}`,
+            category: fullyCleared ? 'Venda de Produto' : 'Quitação de Parcela',
+            description: `Pagamento ${fullyCleared ? "Integral" : "Parcial"} Pedido ${orderData.code || orderId} - ${orderData.customerName || 'Cliente'}`,
             value: payAmount,
             date: new Date().toISOString().split('T')[0],
             status: 'paid',
@@ -1747,34 +1716,49 @@ export const updateOrder = async (orderId: string, data: Partial<Order>) => {
           console.warn('Non-blocking finance registration error in updateOrder:', e);
         }
       }
-      
+
       delete finalData.payAmount;
-      
+
       // Update orderData as well so subsequent stock/status checks use the updated status/paymentStatus
-      orderData.hasSignal = true;
-      orderData.signalValue = newPaidTotal;
+      orderData.hasSignal = finalData.hasSignal;
+      orderData.signalValue = finalData.signalValue;
+      orderData.paidAmount = finalData.paidAmount;
+      orderData.remainingValue = finalData.remainingValue;
       orderData.paymentStatus = finalData.paymentStatus;
       orderData.status = finalData.status;
     }
 
-    // Centralized stock deduction or restore based on status transition (ERP-098)
+    // Centralized stock lifecycle via backend API (prevents duplicate or conflicting deductions)
     if (orderSnap?.exists?.()) {
       const dbOrderData = orderSnap.data() as Order;
       const oldStatus = normalizeStatus(dbOrderData.status);
       const newStatus = finalData.status || oldStatus;
       const wasDeducted = dbOrderData.insumosDeducted === true;
-      const shouldBeDeducted = DEDUCT_STATUSES.includes(newStatus);
+      const wasReserved = dbOrderData.stockControl?.state === 'reserved';
+      const actor = data.updatedBy || auth.currentUser?.email || auth.currentUser?.displayName || "Membro da Equipe";
+      const consumeStatuses = ['production', 'assembly', 'conferencing', 'packaging', 'ready', 'waiting_delivery_release', 'delivery', 'delivered'];
+      const reserveStatuses = ['approved', 'paid', 'fully_paid', 'waiting_production'];
 
-      if (shouldBeDeducted && !wasDeducted) {
-        await deductStockForOrder(orderId, orderData);
-        finalData.insumosDeducted = true;
-      } else if (!shouldBeDeducted && wasDeducted) {
-        await restoreStockForOrder(orderId, orderData);
-        finalData.insumosDeducted = false;
-      } else if (shouldBeDeducted && wasDeducted && (finalData.items || data.items)) {
-        const oldItems = dbOrderData.items || [];
-        const newItems = finalData.items || data.items || [];
-        await adjustStockForOrderItems(orderId, dbOrderData.code || orderId, oldItems, newItems);
+      // Let server control authoritative stock flags so stale client payloads never overwrite them
+      delete finalData.insumosDeducted;
+      delete finalData.stockControl;
+
+      if (newStatus === 'cancelled' && oldStatus !== 'cancelled') {
+        await restoreStockForOrder(orderId, orderData, [], actor);
+      } else if (consumeStatuses.includes(newStatus)) {
+        if (!wasDeducted) {
+          await deductStockForOrder(orderId, orderData, actor);
+        } else if (finalData.items || data.items) {
+          await adjustStockForOrderItems(orderId, dbOrderData.code || orderId, dbOrderData.items || [], finalData.items || data.items || [], actor);
+        }
+      } else if (reserveStatuses.includes(newStatus)) {
+        if (!wasReserved && !wasDeducted) {
+          await reserveStockForOrder(orderId, orderData, actor);
+        } else if (finalData.items || data.items) {
+          await adjustStockForOrderItems(orderId, dbOrderData.code || orderId, dbOrderData.items || [], finalData.items || data.items || [], actor);
+        }
+      } else if ((wasReserved || wasDeducted) && (finalData.items || data.items)) {
+        await adjustStockForOrderItems(orderId, dbOrderData.code || orderId, dbOrderData.items || [], finalData.items || data.items || [], actor);
       }
     }
 
@@ -1823,8 +1807,8 @@ export const updateOrder = async (orderId: string, data: Partial<Order>) => {
             "novo pedido": "Novo Pedido",
             "quote": "Orçamento",
             "orçamento": "Orçamento",
-            "waiting_payment": "Sinal",
-            "waiting_deposit": "Sinal",
+            "waiting_payment": "Aguardando Pagamento",
+            "waiting_deposit": "Sinal (Legado)",
             "approval": "Aprovação",
             "assembly": "Montagem",
             "conferencing": "Conferência",
@@ -2098,7 +2082,9 @@ export const saveSale = async (data: any) => {
       ? preserveOrDefaultCompanyId(data.companyId)
       : OFFICIAL_COMPANY_ID;
     const isKitOrder = data.items && data.items.some((item: any) => item.isKit);
-    const code = data.code || (isKitOrder ? await generateUniqueKitCode() : generateOrderCode(resolvedCompanyId));
+    const code = data.code || (isKitOrder ? await generateUniqueKitCode() : await generateUniqueOrderCode(resolvedCompanyId));
+    const trackingToken = data.trackingToken || generateTrackingToken();
+    const trackingLinkCreatedAt = data.trackingLinkCreatedAt || new Date().toISOString();
     
     const normalizedStatus = normalizeStatus(data.status || 'novo pedido');
 
@@ -2120,6 +2106,8 @@ export const saveSale = async (data: any) => {
       createdAt: serverTimestamp(),
       dateFormatted: formatDate(today),
       code: code,
+      trackingToken,
+      trackingLinkCreatedAt,
       status: normalizedStatus,
       source: data.source || 'catalogo',
       deliveryDate: data.deliveryDate || deliveryDate,
@@ -2182,10 +2170,18 @@ export const saveSale = async (data: any) => {
       console.log(`ℹ️ Pedido de investimento #${saleData.code}: valor comercial de referência preservado sem geração automática de receita.`);
     }
 
-    // Automatic stock deduction for products, insumos, and kits (ERP-098)
+    // Centralized stock reservation/deduction for newly created orders (never double-deducts)
     const orderDataForDeduction = { ...saleData, id: docRef.id } as Order;
-    if (DEDUCT_STATUSES.includes(normalizedStatus)) {
-      await deductStockForOrder(docRef.id, orderDataForDeduction);
+    const consumeOnCreate = ['production', 'assembly', 'conferencing', 'packaging', 'ready', 'waiting_delivery_release', 'delivery', 'delivered'];
+    const reserveOnCreate = ['novo pedido', 'approved', 'paid', 'fully_paid', 'waiting_production'];
+    try {
+      if (consumeOnCreate.includes(normalizedStatus)) {
+        await deductStockForOrder(docRef.id, orderDataForDeduction);
+      } else if (reserveOnCreate.includes(normalizedStatus)) {
+        await reserveStockForOrder(docRef.id, orderDataForDeduction);
+      }
+    } catch (stockErr) {
+      console.warn('Non-blocking stock reservation/deduction notice on order creation:', stockErr);
     }
     
     // Telegram Notification
@@ -2233,6 +2229,34 @@ async function generateUniqueKitCode(): Promise<string> {
     }
 }
 
+function generateRandomNumericDigits(length: number): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const arr = new Uint32Array(length);
+    crypto.getRandomValues(arr);
+    let out = '';
+    for (let i = 0; i < length; i++) {
+      out += (arr[i] % 10).toString();
+    }
+    return out;
+  }
+  let out = '';
+  for (let i = 0; i < length; i++) {
+    out += Math.floor(Math.random() * 10).toString();
+  }
+  return out;
+}
+
+function generateTrackingToken(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes)
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  return Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+}
+
 function generateOrderCode(companyId: CompanyId = OFFICIAL_COMPANY_ID): string {
   const prefixMap: Record<string, string> = {
     'pallyra': 'LP',
@@ -2242,8 +2266,21 @@ function generateOrderCode(companyId: CompanyId = OFFICIAL_COMPANY_ID): string {
     'madrinha': 'MD'
   };
   const prefix = prefixMap[companyId] || 'MD';
-  const random = Math.floor(10000 + Math.random() * 90000).toString();
-  return `${prefix}${random}`;
+  return `${prefix}${generateRandomNumericDigits(7)}`;
+}
+
+async function generateUniqueOrderCode(companyId: CompanyId = OFFICIAL_COMPANY_ID): Promise<string> {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const candidate = generateOrderCode(companyId);
+    try {
+      const existing = await getOrderByCode(candidate);
+      if (!existing) return candidate;
+    } catch {
+      // Guest checkouts may not have list permission; doc ID check fallback still uses 10M space
+      return candidate;
+    }
+  }
+  return generateOrderCode(companyId);
 }
 
 export const findMatchingCustomer = async (orderData: Partial<Order>, _companyId?: string) => {
@@ -2445,15 +2482,20 @@ export const createPublicCheckoutOrder = async (payload: {
   source?: string;
 }) => {
   const resolvedCompanyId: CompanyId = OFFICIAL_COMPANY_ID;
-  const orderCode = generateOrderCode(resolvedCompanyId);
+  const orderCode = await generateUniqueOrderCode(resolvedCompanyId);
+  const trackingToken = generateTrackingToken();
+  const trackingLinkCreatedAt = new Date().toISOString();
 
   let subtotal = 0;
   const validatedItems = await Promise.all(
     (payload.items || []).map(async (item) => {
       const baseProductId = item.productId || (typeof item.id === 'string' ? item.id.split('_')[0] : item.id);
-      let unitPrice = Number(item.current_price || item.retail_price || 0);
+      const qty = Math.max(1, Number(item.quantity) || 1);
+      let unitPrice = Number(item.baseUnitPrice ?? item.current_price ?? item.retail_price ?? 0);
       let productName = item.product_name || 'Produto';
       let officialInsumos = item.insumos || [];
+      let appliedWholesaleTierLabel = item.appliedWholesaleTierLabel || '';
+      let normalizedList = normalizePersonalizationList(item.personalizationList);
 
       if (baseProductId) {
         try {
@@ -2463,12 +2505,21 @@ export const createPublicCheckoutOrder = async (payload: {
             productName = prodData.product_name || productName;
             officialInsumos = prodData.insumos || officialInsumos;
 
-            const qty = Number(item.quantity) || 1;
-            const minQty = Number(prodData.wholesale_min_qty || 5);
-            const useWholesale = Boolean(payload.isWholesale) && Boolean(prodData.isWholesaleEnabled) && qty >= minQty;
-            let calculated = useWholesale
-              ? Number(prodData.wholesale_price || prodData.retail_price || unitPrice)
-              : Number(prodData.retail_price || prodData.current_price || unitPrice);
+            const minQty = getProductMinPurchaseQty(prodData);
+            if (qty < minQty) {
+              throw new Error(`A quantidade mínima de compra para "${productName}" é ${minQty} unidade(s).`);
+            }
+
+            const persConfig = getWholesalePersonalizationConfig(prodData);
+            normalizedList = normalizePersonalizationList(item.personalizationList, persConfig.charLimit);
+            const listCheck = validateItemPersonalizationList(prodData, qty, normalizedList);
+            if (!listCheck.isValid) {
+              throw new Error(`${productName}: ${listCheck.error || 'Personalização individual incompleta.'}`);
+            }
+
+            const resolvedPricing = resolveProductUnitPriceForQty(prodData, qty);
+            let calculated = resolvedPricing.unitPrice;
+            appliedWholesaleTierLabel = resolvedPricing.tierLabel || '';
 
             if (item.selectedVariation && Array.isArray(prodData.variations)) {
               const pairs = String(item.selectedVariation).split(',').map((s) => s.trim());
@@ -2486,32 +2537,45 @@ export const createPublicCheckoutOrder = async (payload: {
               }
             }
 
-            // Keep pre-computed addons/personalization adjustments if higher than base
+            // Keep pre-computed variation/personalization adjustments if higher than base
             if (calculated > 0 && unitPrice < calculated) {
               unitPrice = calculated;
             } else if (unitPrice <= 0) {
               unitPrice = calculated;
             }
           }
-        } catch (err) {
+        } catch (err: any) {
+          if (err?.message?.includes('quantidade mínima') || err?.message?.includes('Personalização') || err?.message?.includes('Preencha')) {
+            throw err;
+          }
           console.warn('Could not re-verify product via client SDK, using cart snapshot:', baseProductId, err);
         }
       }
 
-      const qty = Number(item.quantity) || 1;
-      const itemTotal = unitPrice * qty;
-      subtotal += itemTotal;
+      const totals = computeOrderItemTotals({
+        ...item,
+        quantity: qty,
+        baseUnitPrice: unitPrice,
+        retail_price: unitPrice,
+        current_price: unitPrice,
+      });
+      subtotal += totals.totalItem;
 
       return sanitize({
         ...item,
         id: baseProductId || item.id,
         productId: baseProductId || item.productId || item.id,
         product_name: productName,
-        retail_price: unitPrice,
-        current_price: unitPrice,
-        quantity: qty,
+        baseUnitPrice: totals.baseUnitPrice,
+        retail_price: totals.baseUnitPrice,
+        current_price: totals.baseUnitPrice,
+        addonsTotal: totals.addonsTotal,
+        selectedAddons: totals.selectedAddons.length > 0 ? totals.selectedAddons : [],
+        personalizationList: normalizedList,
+        appliedWholesaleTierLabel,
+        quantity: totals.itemQty,
         insumos: officialInsumos,
-        totalItem: itemTotal,
+        totalItem: totals.totalItem,
       });
     })
   );
@@ -2534,6 +2598,8 @@ export const createPublicCheckoutOrder = async (payload: {
   const orderDoc = sanitize({
     id: orderCode,
     code: orderCode,
+    trackingToken,
+    trackingLinkCreatedAt,
     companyId: resolvedCompanyId,
     customerName: payload.customerName,
     customerCpfCnpj: payload.customerCpfCnpj,
@@ -2545,6 +2611,8 @@ export const createPublicCheckoutOrder = async (payload: {
     discount: discountVal,
     total: finalTotal,
     status: 'waiting_payment',
+    productionStage: 'aguardando_producao',
+    deliveryStatus: 'pendente',
     deliveryType: isPickup ? 'retirada' : (payload.deliveryType || 'delivery'),
     shippingCost: shippingVal,
     pickupFee: pickupFeeVal,
@@ -2563,6 +2631,11 @@ export const createPublicCheckoutOrder = async (payload: {
     isWholesale: Boolean(payload.isWholesale),
     deliveryDate: estimatedDate,
     paymentStatus: 'pending',
+    paymentModality: 'full',
+    paymentMode: 'full',
+    hasSignal: false,
+    signalValue: 0,
+    fullPaymentConditionAccepted: true,
     paidAmount: 0,
     remainingValue: finalTotal,
     remainingAmount: finalTotal,
@@ -2577,6 +2650,7 @@ export const createPublicCheckoutOrder = async (payload: {
   return {
     orderId: orderCode,
     code: orderCode,
+    trackingToken,
     total: finalTotal,
     deliveryDate: estimatedDate,
   };

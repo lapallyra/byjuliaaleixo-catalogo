@@ -88,7 +88,7 @@ export function resolveReadyStatusTransition(currentOrder: any, orderId: string)
 
   const isFullyPaid =
     currentOrder?.paymentStatus === "paid" ||
-    currentOrder?.paymentModality === "full" && remainingValue <= 0 ||
+    (currentOrder?.paymentModality === "full" && remainingValue <= 0.009) ||
     (total > 0 && remainingValue <= 0.009);
 
   if (isFullyPaid) {
@@ -98,6 +98,21 @@ export function resolveReadyStatusTransition(currentOrder: any, orderId: string)
       remainingValue: 0,
       remainingAmount: 0,
       timelineDescription: "Pedido pronto e quitado integralmente — enviado diretamente para À Caminho",
+    };
+  }
+
+  const isLegacyPartial =
+    Boolean(currentOrder?.hasSignal) ||
+    currentOrder?.paymentStatus === "partial" ||
+    currentOrder?.paymentModality === "signal";
+
+  if (!isLegacyPartial) {
+    return {
+      targetStatus: "waiting_delivery_release",
+      paidAmount: Number(paidAmount.toFixed(2)),
+      remainingValue: Number(remainingValue.toFixed(2)),
+      remainingAmount: Number(remainingValue.toFixed(2)),
+      timelineDescription: `Pedido pronto aguardando pagamento integral de R$ ${remainingValue.toFixed(2).replace(".", ",")} (sem geração de cobrança parcial de sinal)`,
     };
   }
 
@@ -113,6 +128,6 @@ export function resolveReadyStatusTransition(currentOrder: any, orderId: string)
     paidAmount: Number(paidAmount.toFixed(2)),
     remainingValue: Number(remainingValue.toFixed(2)),
     remainingAmount: Number(remainingValue.toFixed(2)),
-    timelineDescription: `Pedido pronto com saldo restante de R$ ${remainingValue.toFixed(2).replace(".", ",")} — link público gerado (${url}) e movido para Aguardando Liberação de Entrega`,
+    timelineDescription: `Pedido legado pronto com saldo restante de R$ ${remainingValue.toFixed(2).replace(".", ",")} — link público preservado (${url}) e movido para Aguardando Liberação de Entrega`,
   };
 }

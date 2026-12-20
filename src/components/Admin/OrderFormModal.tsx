@@ -8,6 +8,17 @@ import {
   getLinkedAddonsForProduct,
   normalizeSelectedAddonsForItem,
 } from "../../utils/addons";
+import { WholesaleTiersTable } from "../WholesaleTiersTable";
+import { WholesalePersonalizationListEditor } from "../WholesalePersonalizationListEditor";
+import {
+  getProductMinPurchaseQty,
+  getWholesalePersonalizationConfig,
+  isWholesaleEnabledForProduct,
+  normalizePersonalizationList,
+  resolveProductUnitPriceForQty,
+  shouldShowWholesalePersonalization,
+  validateItemPersonalizationList,
+} from "../../utils/wholesalePricing";
 import { formatCurrency } from "../../lib/currencyUtils";
 import { addBusinessDays } from "../../lib/dateUtils";
 import { formatPhone, formatCPFOrCNPJ } from "../../utils/masks";
@@ -93,7 +104,7 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
           date: new Date().toISOString().split("T")[0],
           amount: signalVal,
           method: asString(editingOrder?.paymentMethod) || "Pix",
-          notes: "Sinal",
+          notes: "Pagamento anterior (legado)",
         },
       ];
     }
@@ -355,6 +366,19 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
         "A descrição do que foi recebido é obrigatória para o pagamento em Permuta.";
     }
 
+    for (const item of items) {
+      const catalogProd = products.find((p) => p.id === (item.productId || item.id)) || item;
+      const listCheck = validateItemPersonalizationList(
+        catalogProd,
+        item.quantity || 1,
+        item.personalizationList
+      );
+      if (!listCheck.isValid && listCheck.error) {
+        nextErrors.items = `${item.product_name}: ${listCheck.error}`;
+        break;
+      }
+    }
+
     if (Object.keys(nextErrors).length > 0) {
       setFieldErrors(nextErrors);
       setFormError(Object.values(nextErrors)[0]);
@@ -440,12 +464,32 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
         discount,
         observations,
         payments: finalPayments,
-        hasSignal: calculatedTotalPaid > 0,
-        signalValue: calculatedTotalPaid,
+        hasSignal: editingOrder?.hasSignal ? Boolean(editingOrder.hasSignal) : false,
+        signalValue: editingOrder?.hasSignal ? asNumber(editingOrder.signalValue, 0) : 0,
+        paymentModality: editingOrder?.hasSignal ? (editingOrder.paymentModality || "signal") : "full",
+        paymentMode: editingOrder?.hasSignal ? (editingOrder.paymentMode || "planned") : "full",
         paymentMethod: primaryMethod,
         paymentStatus: calculatedPaymentStatus,
-        items,
-        isWholesale,
+        items: items.map((item) => {
+          const catalogProd = products.find((p) => p.id === (item.productId || item.id)) || item;
+          const resolved = resolveProductUnitPriceForQty(catalogProd, item.quantity || 1);
+          const totals = computeOrderItemTotals(item);
+          return {
+            ...item,
+            baseUnitPrice: totals.baseUnitPrice,
+            retail_price: totals.baseUnitPrice,
+            current_price: totals.baseUnitPrice,
+            addonsTotal: totals.addonsTotal,
+            totalItem: totals.totalItem,
+            selectedAddons: totals.selectedAddons.length > 0 ? totals.selectedAddons : [],
+            personalizationList: normalizePersonalizationList(item.personalizationList),
+            appliedWholesaleTierLabel: item.appliedWholesaleTierLabel || resolved.tierLabel || "",
+          };
+        }),
+        isWholesale: isWholesale || items.some((item) => {
+          const catalogProd = products.find((p) => p.id === (item.productId || item.id)) || item;
+          return resolveProductUnitPriceForQty(catalogProd, item.quantity || 1).isWholesaleTierApplied || Boolean(item.appliedWholesaleTierLabel);
+        }),
         isEmergency: formData.get("isEmergency") === "on",
         companyId: resolvedCompanyId,
         marketplace: (formData.get("marketplace") as string) || "",
@@ -741,7 +785,10 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
               >
                 <option value="novo pedido">Novo pedido</option>
                 <option value="quote">Orçamento</option>
-                <option value="waiting_deposit">Sinal</option>
+                {editingOrder?.status === "waiting_deposit" && (
+                  <option value="waiting_deposit">Sinal (legado)</option>
+                )}
+                <option value="waiting_payment">Aguardando pagamento</option>
                 <option value="approval">Aprovação</option>
                 <option value="production">Em produção</option>
                 <option value="assembly">Montagem</option>
@@ -1077,14 +1124,53 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
               onChange={(e) => {
                 const p = products.find((prod) => prod.id === e.target.value);
                 if (p) {
+                  const minQty = getProductMinPurchaseQty(p);
                   const existingIdx = items.findIndex((i) => i.id === p.id);
                   if (existingIdx !== -1) {
                     const newItems = [...items];
-                    newItems[existingIdx].quantity =
-                      (newItems[existingIdx].quantity || 1) + 1;
+                    const nextQty = (newItems[existingIdx].quantity || 1) + 1;
+                    const resolved = resolveProductUnitPriceForQty(p, nextQty);
+                    const nextTotals = computeOrderItemTotals({
+                      ...newItems[existingIdx],
+                      quantity: nextQty,
+                      baseUnitPrice: resolved.unitPrice,
+                      retail_price: resolved.unitPrice,
+                      current_price: resolved.unitPrice,
+                    });
+                    newItems[existingIdx] = {
+                      ...newItems[existingIdx],
+                      quantity: nextQty,
+                      baseUnitPrice: nextTotals.baseUnitPrice,
+                      retail_price: nextTotals.baseUnitPrice,
+                      current_price: nextTotals.baseUnitPrice,
+                      addonsTotal: nextTotals.addonsTotal,
+                      totalItem: nextTotals.totalItem,
+                      appliedWholesaleTierLabel: resolved.tierLabel || undefined,
+                    };
                     setItems(newItems);
                   } else {
-                    setItems([...items, { ...p, quantity: 1 }]);
+                    const resolved = resolveProductUnitPriceForQty(p, minQty);
+                    const nextTotals = computeOrderItemTotals({
+                      ...p,
+                      quantity: minQty,
+                      baseUnitPrice: resolved.unitPrice,
+                      retail_price: resolved.unitPrice,
+                      current_price: resolved.unitPrice,
+                    });
+                    setItems([
+                      ...items,
+                      {
+                        ...p,
+                        productId: p.id,
+                        quantity: minQty,
+                        baseUnitPrice: nextTotals.baseUnitPrice,
+                        retail_price: nextTotals.baseUnitPrice,
+                        current_price: nextTotals.baseUnitPrice,
+                        addonsTotal: nextTotals.addonsTotal,
+                        totalItem: nextTotals.totalItem,
+                        appliedWholesaleTierLabel: resolved.tierLabel || undefined,
+                      },
+                    ]);
                   }
                 }
                 e.target.value = "";
@@ -1184,24 +1270,33 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                           <td className="px-3.5 py-2.5">
                             <input
                               type="number"
-                              min="1"
+                              min={getProductMinPurchaseQty(catalogProd || item)}
                               value={item.quantity}
                               onChange={(e) => {
-                                const nextQty = Math.max(1, Number(e.target.value) || 1);
+                                const minQty = getProductMinPurchaseQty(catalogProd || item);
+                                const nextQty = Math.max(minQty, Number(e.target.value) || minQty);
+                                const resolved = resolveProductUnitPriceForQty(catalogProd || item, nextQty);
                                 const newItems = [...items];
                                 const nextTotals = computeOrderItemTotals({
                                   ...newItems[idx],
                                   quantity: nextQty,
+                                  baseUnitPrice: resolved.unitPrice,
+                                  retail_price: resolved.unitPrice,
+                                  current_price: resolved.unitPrice,
                                 });
                                 newItems[idx] = {
                                   ...newItems[idx],
                                   quantity: nextQty,
+                                  baseUnitPrice: nextTotals.baseUnitPrice,
+                                  retail_price: nextTotals.baseUnitPrice,
+                                  current_price: nextTotals.baseUnitPrice,
                                   selectedAddons:
                                     nextTotals.selectedAddons.length > 0
                                       ? nextTotals.selectedAddons
                                       : newItems[idx].selectedAddons,
                                   addonsTotal: nextTotals.addonsTotal,
                                   totalItem: nextTotals.totalItem,
+                                  appliedWholesaleTierLabel: resolved.tierLabel || undefined,
                                 };
                                 setItems(newItems);
                               }}
@@ -1249,6 +1344,63 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                                   setItems(newItems);
                                 }}
                               />
+                            </td>
+                          </tr>
+                        )}
+                        {(isWholesaleEnabledForProduct(catalogProd || item) || shouldShowWholesalePersonalization(catalogProd || item, item.personalizationList)) && (
+                          <tr>
+                            <td colSpan={5} className="px-3.5 pb-3 pt-1 bg-slate-50/40 space-y-2.5">
+                              {isWholesaleEnabledForProduct(catalogProd || item) && (
+                                <WholesaleTiersTable
+                                  product={catalogProd || item}
+                                  quantity={totals.itemQty}
+                                  variant="compact"
+                                  onSelectQuantity={(qty) => {
+                                    const resolved = resolveProductUnitPriceForQty(catalogProd || item, qty);
+                                    const newItems = [...items];
+                                    const nextTotals = computeOrderItemTotals({
+                                      ...newItems[idx],
+                                      quantity: qty,
+                                      baseUnitPrice: resolved.unitPrice,
+                                      retail_price: resolved.unitPrice,
+                                      current_price: resolved.unitPrice,
+                                    });
+                                    newItems[idx] = {
+                                      ...newItems[idx],
+                                      quantity: qty,
+                                      baseUnitPrice: nextTotals.baseUnitPrice,
+                                      retail_price: nextTotals.baseUnitPrice,
+                                      current_price: nextTotals.baseUnitPrice,
+                                      addonsTotal: nextTotals.addonsTotal,
+                                      totalItem: nextTotals.totalItem,
+                                      appliedWholesaleTierLabel: resolved.tierLabel || undefined,
+                                    };
+                                    setItems(newItems);
+                                  }}
+                                />
+                              )}
+                              {shouldShowWholesalePersonalization(catalogProd || item, item.personalizationList) && (() => {
+                                const config = getWholesalePersonalizationConfig(catalogProd || item);
+                                return (
+                                  <WholesalePersonalizationListEditor
+                                    items={item.personalizationList || []}
+                                    targetQuantity={totals.itemQty}
+                                    label={config.label}
+                                    charLimit={config.charLimit}
+                                    required={config.required}
+                                    variant="admin"
+                                    onChange={(nextList) => {
+                                      setFormError(null);
+                                      const newItems = [...items];
+                                      newItems[idx] = {
+                                        ...newItems[idx],
+                                        personalizationList: nextList,
+                                      };
+                                      setItems(newItems);
+                                    }}
+                                  />
+                                );
+                              })()}
                             </td>
                           </tr>
                         )}

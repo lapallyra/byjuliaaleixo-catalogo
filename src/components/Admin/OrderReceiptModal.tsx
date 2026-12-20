@@ -267,11 +267,16 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
                     ))}
                   </div>
                 )}
-                {((item as any).selectedVariation ||
+                {((item as any).appliedWholesaleTierLabel ||
+                  (item as any).selectedVariation ||
                   (item as any).customName ||
                   (item as any).customPhrase ||
-                  (item as any).customNotes) && (
+                  (item as any).customNotes ||
+                  (Array.isArray((item as any).personalizationList) && (item as any).personalizationList.length > 0)) && (
                   <div className="pl-1.5 border-l border-black/40 text-[9px] space-y-0.5 break-words">
+                    {(item as any).appliedWholesaleTierLabel && (
+                      <p>• Faixa: {(item as any).appliedWholesaleTierLabel}</p>
+                    )}
                     {(item as any).selectedVariation && (
                       <p>• Opção: {(item as any).selectedVariation}</p>
                     )}
@@ -280,6 +285,14 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
                     )}
                     {(item as any).customPhrase && (
                       <p>• Frase: {(item as any).customPhrase}</p>
+                    )}
+                    {Array.isArray((item as any).personalizationList) && (item as any).personalizationList.length > 0 && (
+                      <div className="pt-0.5 space-y-0.5">
+                        <p className="font-bold">Personalizações ({(item as any).personalizationList.length}/{qty}):</p>
+                        {(item as any).personalizationList.map((entry: string, pIdx: number) => (
+                          <p key={pIdx}>{pIdx + 1}. {entry}</p>
+                        ))}
+                      </div>
                     )}
                     {(item as any).customNotes && (
                       <p>• Obs: {(item as any).customNotes}</p>
@@ -336,7 +349,7 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
         </div>
         {totalPaid > 0 && (
           <div className="flex justify-between text-[10px]">
-            <span>Pago/Sinal:</span>
+            <span>{remaining > 0 && (order.hasSignal || order.paymentStatus === "partial") ? "Pago (legado):" : "Pago:"}</span>
             <span>{formatCurrency(totalPaid)}</span>
           </div>
         )}
@@ -543,6 +556,11 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
                           </p>
                         )}
                         {(item as any).customNotes && <p className="mb-0.5 text-neutral-500 italic"><strong>Obs:</strong> {(item as any).customNotes}</p>}
+                        {(item as any).appliedWholesaleTierLabel && (
+                          <p className="mb-1 text-[10px] font-bold text-emerald-700 uppercase tracking-wider">
+                            Faixa: {(item as any).appliedWholesaleTierLabel}
+                          </p>
+                        )}
                         {totals.selectedAddons.length > 0 && (
                           <div className="mt-2 pt-2 border-t border-slate-200 space-y-1">
                             <span className="block text-[9px] font-black text-[#0F2C59] uppercase tracking-widest">Adicionais</span>
@@ -556,7 +574,19 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
                             ))}
                           </div>
                         )}
-                        {!((item as any).selectedVariation || (item as any).customName || (item as any).customPhrase || (item as any).customFile || (item as any).customNotes || totals.selectedAddons.length > 0) && (
+                        {Array.isArray((item as any).personalizationList) && (item as any).personalizationList.length > 0 && (
+                          <div className="mt-2 pt-2 border-t border-slate-200 space-y-1">
+                            <span className="block text-[9px] font-black text-[#0F2C59] uppercase tracking-widest">
+                              Personalizações Individuais ({(item as any).personalizationList.length} / {totals.itemQty})
+                            </span>
+                            <ol className="text-[11px] text-slate-700 pl-4 list-decimal space-y-0.5">
+                              {(item as any).personalizationList.map((entry: string, pIdx: number) => (
+                                <li key={pIdx} className="break-words">{entry}</li>
+                              ))}
+                            </ol>
+                          </div>
+                        )}
+                        {!((item as any).appliedWholesaleTierLabel || (item as any).selectedVariation || (item as any).customName || (item as any).customPhrase || (item as any).customFile || (item as any).customNotes || totals.selectedAddons.length > 0 || (Array.isArray((item as any).personalizationList) && (item as any).personalizationList.length > 0)) && (
                           <span className="text-gray-400 italic">Padrão</span>
                         )}
                       </div>

@@ -250,7 +250,7 @@ export const PublicOrderPaymentPage: React.FC = () => {
               </p>
             </div>
             <div>
-              <p className="text-[10px] font-bold uppercase text-[#A88334]">Sinal Já Pago</p>
+              <p className="text-[10px] font-bold uppercase text-[#A88334]">Pago Anteriormente (Legado)</p>
               <p className="font-bold text-emerald-700 mt-0.5 tabular-nums">
                 R$ {paidAmount.toFixed(2).replace(".", ",")}
               </p>
@@ -300,7 +300,13 @@ export const PublicOrderPaymentPage: React.FC = () => {
               <div className="flex flex-wrap gap-3 justify-center pt-2">
                 <button
                   type="button"
-                  onClick={() => navigate(`/rastreamento?code=${order.code}`)}
+                  onClick={() =>
+                    navigate(
+                      order.trackingToken
+                        ? `/acompanhar/${encodeURIComponent(order.code)}?t=${encodeURIComponent(order.trackingToken)}`
+                        : `/rastreamento?code=${encodeURIComponent(order.code)}`
+                    )
+                  }
                   className="px-6 py-3 rounded-xl bg-[#0F2C59] hover:bg-[#163B75] text-white text-xs font-bold uppercase tracking-wider flex items-center gap-2 cursor-pointer"
                 >
                   <Truck size={15} /> Acompanhar Pedido

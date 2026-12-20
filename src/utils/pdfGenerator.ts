@@ -273,6 +273,36 @@ export const exportOrderReceiptPDF = (order: Order, settings: Partial<SiteSettin
       doc.setFontSize(9);
       doc.setTextColor("#1e293b");
     }
+
+    if ((item as any).appliedWholesaleTierLabel) {
+      doc.setFontSize(7.5);
+      doc.setTextColor("#047857");
+      doc.text(`  Faixa: ${(item as any).appliedWholesaleTierLabel}`, 19, y, { maxWidth: 120 });
+      y += 3.8;
+      doc.setFontSize(9);
+      doc.setTextColor("#1e293b");
+    }
+
+    const pList = Array.isArray((item as any).personalizationList)
+      ? ((item as any).personalizationList as string[]).filter(Boolean)
+      : [];
+    if (pList.length > 0) {
+      doc.setFontSize(8);
+      doc.setTextColor("#0F2C59");
+      doc.text(`  Personalizações (${pList.length}/${totals.itemQty}):`, 19, y);
+      y += 4;
+      doc.setTextColor("#334155");
+      for (let pIdx = 0; pIdx < pList.length; pIdx++) {
+        if (y > 274) {
+          doc.addPage();
+          y = 20;
+        }
+        doc.text(`    ${pIdx + 1}. ${pList[pIdx]}`, 19, y, { maxWidth: 165 });
+        y += 3.8;
+      }
+      doc.setFontSize(9);
+      doc.setTextColor("#1e293b");
+    }
     y += 3;
   });
 

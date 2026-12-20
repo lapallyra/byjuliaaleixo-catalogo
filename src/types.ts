@@ -51,6 +51,15 @@ export interface ProductTaxonomy {
   types: ProductType[];
 }
 
+export type ProductSaleMode = 'varejo' | 'atacado' | 'ambos';
+
+export interface WholesalePriceTier {
+  id?: string;
+  minQty: number;
+  maxQty?: number | null;
+  unitPrice: number;
+}
+
 export interface Product {
   id: string;
   code: string;
@@ -58,7 +67,13 @@ export interface Product {
   companyId?: CompanyId;
   product_name: string;
   description: string;
+  saleMode?: ProductSaleMode;
   isWholesaleEnabled?: boolean;
+  wholesaleTiers?: WholesalePriceTier[];
+  wholesalePersonalizationEnabled?: boolean;
+  wholesalePersonalizationRequired?: boolean;
+  wholesalePersonalizationLabel?: string;
+  wholesalePersonalizationCharLimit?: number;
   retail_price: number;
   wholesale_price: number;
   wholesale_min_qty: number;
@@ -246,6 +261,7 @@ export interface Componente {
   brand?: string;
   unit: InsumoUnit;
   quantity: number;
+  reservedQuantity?: number;
   minQuantity: number;
   criticalLimit: number;
   unitCost: number;
@@ -264,16 +280,33 @@ export interface Componente {
 
 export type Insumo = Componente;
 
+export type StockMovementCategory =
+  | 'entrada'
+  | 'saida'
+  | 'ajuste'
+  | 'reserva'
+  | 'liberacao_reserva'
+  | 'consumo'
+  | 'recuperacao';
+
 export interface ComponenteMovement {
   id: string;
   componenteId: string;
+  insumoId?: string;
   date: any;
-  type: 'entrada' | 'saida' | 'ajuste';
+  type: 'entrada' | 'saida' | 'ajuste' | 'in' | 'out';
+  movementCategory?: StockMovementCategory;
   quantity: number;
   previousQuantity: number;
   newQuantity: number;
   origin?: string;
   description?: string;
+  reason?: string;
+  orderId?: string;
+  orderCode?: string;
+  idempotencyKey?: string;
+  recovered?: boolean;
+  unit?: InsumoUnit;
   userId: string;
 }
 
@@ -308,6 +341,80 @@ export interface OrderTimelineEvent {
 }
 
 export type OrderOperationType = 'sale' | 'investment' | 'barter';
+
+export type OrderProductionStage =
+  | 'aguardando_producao'
+  | 'em_producao'
+  | 'em_acabamento'
+  | 'pronto'
+  | 'aguardando_retirada_envio'
+  | 'entregue'
+  | 'nao_iniciado'
+  | 'concluido';
+
+export type CanonicalProductionStage =
+  | 'aguardando_producao'
+  | 'em_producao'
+  | 'em_acabamento'
+  | 'pronto'
+  | 'aguardando_retirada_envio'
+  | 'entregue';
+
+export interface OrderProductionStatusEvent {
+  stage: CanonicalProductionStage;
+  label: string;
+  date: string;
+  time: string;
+  timestamp: number;
+  isoTimestamp: string;
+  user?: string;
+  notes?: string;
+}
+
+export type OrderDeliveryStatus =
+  | 'pendente'
+  | 'aguardando_retirada'
+  | 'aguardando_envio'
+  | 'em_transito'
+  | 'entregue'
+  | 'retirado'
+  | 'cancelado';
+
+export type OrderStockControlState =
+  | 'none'
+  | 'reserved'
+  | 'deducted'
+  | 'released'
+  | 'partially_recovered'
+  | 'recovered';
+
+export interface OrderStockMaterialRecord {
+  insumoId: string;
+  name: string;
+  code?: string;
+  quantity: number;
+  unit: InsumoUnit;
+  unitCost: number;
+  sourceType: 'insumo' | 'componente_estoque' | 'componente_sob_encomenda' | 'adicional_fisico' | 'kit_insumo';
+  productNames?: string[];
+  recoveredQuantity?: number;
+}
+
+export interface OrderStockControl {
+  state: OrderStockControlState;
+  reservedAt?: string;
+  deductedAt?: string;
+  releasedAt?: string;
+  recoveredAt?: string;
+  idempotencyKey?: string;
+  reservedItems?: OrderStockMaterialRecord[];
+  consumedItems?: OrderStockMaterialRecord[];
+  consumedProducts?: Array<{ productId: string; quantity: number; name?: string }>;
+  consumedAddons?: Array<{ addonId: string; quantity: number; name?: string }>;
+  recoveredItems?: Array<{ insumoId: string; quantity: number; recoveredAt: string; user?: string; notes?: string }>;
+  lastOperationBy?: string;
+  lastOperationNote?: string;
+}
 
 export interface Order {
   id: string;
@@ -361,8 +468,17 @@ export interface Order {
   paidAmount?: number;
   fullPaymentConditionAccepted?: boolean;
   mpPreferenceId?: string;
+  mpInitPoint?: string;
+  mpPreferenceAmount?: number;
+  mpPreferencePhase?: string;
+  mpPreferenceCreatedAt?: string;
+  mpLastPaymentStatus?: string;
+  mpLastPaymentDetail?: string;
   mpPaymentId?: string;
   mpExternalReference?: string;
+  idempotencyKey?: string;
+  trackingToken?: string;
+  trackingLinkCreatedAt?: string;
   remainingPaymentSlug?: string;
   remainingPaymentUrl?: string;
   updatedAt?: any;
@@ -386,6 +502,11 @@ export interface Order {
   roulettePrize?: string;
   roulettePlayed?: boolean;
   insumosDeducted?: boolean;
+  stockControl?: OrderStockControl;
+  productionStage?: OrderProductionStage;
+  productionStatusUpdatedAt?: string;
+  productionStatusHistory?: OrderProductionStatusEvent[];
+  deliveryStatus?: OrderDeliveryStatus;
   marketplace?: string;
   marketplaceTax?: number;
   couponCode?: string;
@@ -665,13 +786,15 @@ export interface CartItem extends Product {
   addonsTotal?: number;
   totalItem?: number;
   personalizationValues?: Record<string, string>;
+  personalizationList?: string[];
+  appliedWholesaleTierLabel?: string;
   customization?: {
     name?: string;
     text?: string;
     notes?: string;
   };
   // Production tracking
-  productionStatus?: 'nao_iniciado' | 'em_producao' | 'concluido';
+  productionStatus?: OrderProductionStage;
   productionStartedAt?: any;
   productionFinishedAt?: any;
   atelier?: string;

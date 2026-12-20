@@ -14,6 +14,7 @@ import {
   computeOrderSubtotalFromItems,
   getAddonChargeModeLabel,
 } from '../utils/addons';
+import { resolveProductUnitPriceForQty } from '../utils/wholesalePricing';
 
 interface CartSidebarProps {
   cart: CartItem[];
@@ -104,7 +105,7 @@ export const CartSidebar: React.FC<CartSidebarProps> = ({
   }, [appliedCoupon, subtotal, cart]);
 
   const total = Math.max(0, subtotal - discountAmount);
-  const needsDeposit = total >= 100;
+
 
   const applyCoupon = () => {
     setCouponError(null);
@@ -304,8 +305,18 @@ export const CartSidebar: React.FC<CartSidebarProps> = ({
                        </div>
                        
                        {/* Render Selections */}
-                       {(item.selectedVariation || (item.selectedAddons && item.selectedAddons.length > 0) || item.personalizationValues) && (
+                       {(item.selectedVariation || item.appliedWholesaleTierLabel || (item.personalizationList && item.personalizationList.length > 0) || (item.selectedAddons && item.selectedAddons.length > 0) || item.personalizationValues) && (
                          <div className={`text-[10px] ${theme.textSecondary} space-y-1 opacity-90 leading-normal border-t ${theme.borderLine} pt-1.5 mt-1.5`}>
+                           {item.appliedWholesaleTierLabel && (
+                             <p className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold text-[9px] uppercase tracking-wider">
+                               Faixa: {item.appliedWholesaleTierLabel}
+                             </p>
+                           )}
+                           {item.personalizationList && item.personalizationList.length > 0 && (
+                             <p className="font-semibold text-[#0F2C59]">
+                               Personalizações: <span className="font-normal">{item.personalizationList.length} / {item.quantity} preenchidas</span>
+                             </p>
+                           )}
                            {item.selectedVariation && (
                              <p className="font-semibold text-slate-800">Variação: <span className="font-normal">{item.selectedVariation}</span></p>
                            )}
@@ -406,15 +417,9 @@ export const CartSidebar: React.FC<CartSidebarProps> = ({
           <div className={`p-6 border-t ${theme.borderLine} ${theme.cardBg} flex flex-col items-center ${isCollapsed ? 'gap-4' : 'space-y-6'}`}>
             {!isCollapsed ? (
               <>
-                {needsDeposit && (
-                  <div className={`w-full rounded-xl p-3 text-[9px] text-center uppercase tracking-widest leading-relaxed border shadow-sm ${theme.specialBg} ${theme.specialBorder} ${theme.textPrimary}`}>
-                    <span className="font-black text-[#C6A664]">ATENÇÃO:</span> Sinal obrigatório para início de produção (compras acima de R$ 100).
-                  </div>
-                )}
-
-                {cart.some(item => item.isWholesaleEnabled && item.wholesale_price > 0 && item.quantity >= (item.wholesale_min_qty || 5)) && (
+                {cart.some(item => resolveProductUnitPriceForQty(item, item.quantity).isWholesaleTierApplied || Boolean(item.appliedWholesaleTierLabel)) && (
                    <div className="w-full bg-amber-50 border border-amber-200 rounded-xl p-3 text-[9px] text-amber-900 text-center uppercase tracking-widest leading-relaxed">
-                     <span className="font-black text-amber-600">⚠️ ATACADO ATIVADO:</span> Itens com quantidades mínimas atingidas estão com preço diferenciado.
+                     <span className="font-black text-amber-600">ATACADO ATIVADO:</span> Itens com faixa de atacado atingida estão com preço diferenciado.
                    </div>
                 )}
 
