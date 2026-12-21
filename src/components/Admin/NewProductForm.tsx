@@ -46,6 +46,7 @@ import {
 import {
   STANDARD_VARIATION_UNITS,
   createVariationId,
+  getProductVariationInconsistencies,
   getVariationDisplayName,
   normalizeProductVariations,
   normalizeVariationCombinations,
@@ -1753,6 +1754,25 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                 {errors.variations}
               </div>
             )}
+
+            {(() => {
+              const variationInconsistencies = getProductVariationInconsistencies({
+                variations: formData.variations,
+              });
+              if (variationInconsistencies.length === 0) return null;
+              return (
+                <div className="rounded-[12px] border border-amber-200 bg-amber-50/85 px-3.5 py-2.5 text-[12px] text-amber-900 space-y-1">
+                  <p className="font-semibold flex items-center gap-1.5">
+                    <AlertTriangle size={14} className="text-amber-600 shrink-0" />
+                    <span>Inconsistência nas variações configuradas</span>
+                  </p>
+                  <p className="text-amber-800">
+                    {variationInconsistencies.map((i) => i.reason).join(" ")} Enquanto não houver
+                    opções ativas, o grupo ficará oculto para o cliente na loja.
+                  </p>
+                </div>
+              );
+            })()}
 
             {/* Lista de grupos criados */}
             {formData.variations.length === 0 ? (

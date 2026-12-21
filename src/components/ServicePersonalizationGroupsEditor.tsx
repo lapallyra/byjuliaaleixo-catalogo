@@ -45,6 +45,7 @@ interface ServicePersonalizationGroupsEditorProps {
   variant?: "storefront" | "admin" | "review";
   readOnly?: boolean;
   lockQuantities?: boolean;
+  showValidationFeedback?: boolean;
 }
 
 export const ServicePersonalizationGroupsEditor: React.FC<
@@ -61,6 +62,7 @@ export const ServicePersonalizationGroupsEditor: React.FC<
   variant = "storefront",
   readOnly = false,
   lockQuantities = false,
+  showValidationFeedback = false,
 }) => {
   const isAdmin = variant === "admin";
   const normalizedVariations = useMemo(
@@ -326,9 +328,11 @@ export const ServicePersonalizationGroupsEditor: React.FC<
               Produto físico fornecido pelo cliente
             </span>
           </div>
-          <span className="text-[11px] font-medium text-[#64748B]">
-            Serviço de personalização (sem movimentar estoque do item físico)
-          </span>
+          {isAdmin && (
+            <span className="text-[11px] font-medium text-[#64748B]">
+              Serviço de personalização (sem movimentar estoque do item físico)
+            </span>
+          )}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -400,48 +404,48 @@ export const ServicePersonalizationGroupsEditor: React.FC<
           )}
         </div>
 
-        {/* Painel de conferência de quantidades & divergências */}
-        <div
-          className={`rounded-xl border px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2 ${
-            divergence.status === "matched"
-              ? "bg-emerald-50/80 border-emerald-200 text-emerald-800"
-              : divergence.hasDivergence
-              ? "bg-amber-50/85 border-amber-300 text-amber-900"
-              : "bg-slate-50/80 border-slate-200 text-slate-700"
-          }`}
-        >
-          <div className="flex items-center gap-2 min-w-0">
-            {divergence.status === "matched" ? (
-              <CheckCircle2 size={15} className="text-emerald-600 shrink-0" />
-            ) : (
-              <AlertTriangle
-                size={15}
-                className={
-                  divergence.hasDivergence
-                    ? "text-amber-600 shrink-0"
-                    : "text-slate-400 shrink-0"
-                }
-              />
-            )}
-            <span className="font-medium">{divergence.message}</span>
-          </div>
+        {/* Painel de conferência de quantidades & divergências — exibido somente durante o preenchimento de grupos ou validação para avançar */}
+        {groups.length > 0 &&
+          (divergence.hasDivergence ||
+            divergence.status === "matched" ||
+            (showValidationFeedback && divergence.totalAllocated === 0)) && (
+            <div
+              className={`rounded-xl border px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2 ${
+                divergence.status === "matched"
+                  ? "bg-emerald-50/80 border-emerald-200 text-emerald-800"
+                  : "bg-amber-50/85 border-amber-300 text-amber-900"
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                {divergence.status === "matched" ? (
+                  <CheckCircle2 size={15} className="text-emerald-600 shrink-0" />
+                ) : (
+                  <AlertTriangle size={15} className="text-amber-600 shrink-0" />
+                )}
+                <span className="font-medium">
+                  {divergence.totalAllocated === 0
+                    ? `Informe a quantidade distribuída nos grupos criados (total contratado: ${divergence.contractedQuantity} unid.).`
+                    : divergence.message}
+                </span>
+              </div>
 
-          {!readOnly &&
-            !lockQuantities &&
-            onContractedQuantityChange &&
-            divergence.totalAllocated > 0 &&
-            divergence.hasDivergence && (
-              <button
-                type="button"
-                onClick={() =>
-                  onContractedQuantityChange(divergence.totalAllocated)
-                }
-                className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-[11px] font-semibold text-[#0F2C59] hover:bg-amber-100/60 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                Ajustar total p/ {divergence.totalAllocated} un.
-              </button>
-            )}
-        </div>
+              {!readOnly &&
+                !lockQuantities &&
+                onContractedQuantityChange &&
+                divergence.totalAllocated > 0 &&
+                divergence.hasDivergence && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onContractedQuantityChange(divergence.totalAllocated)
+                    }
+                    className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-[11px] font-semibold text-[#0F2C59] hover:bg-amber-100/60 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    Ajustar total p/ {divergence.totalAllocated} un.
+                  </button>
+                )}
+            </div>
+          )}
 
         {groups.length === 0 ? (
           <div

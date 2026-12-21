@@ -11,24 +11,15 @@ import {
   ChevronLeft,
   ChevronRight,
   Check,
-  Upload,
-  Loader2,
   Clock,
   Sparkles,
   ZoomIn,
 } from 'lucide-react';
-import { Product, CompanyId, Variation, ServicePersonalizationGroup } from '../types';
+import { Product, CompanyId, Variation } from '../types';
 import { ImageWithFallback } from './ImageWithFallback';
 import { getAddons } from '../services/firebaseService';
-import { cleanOptionName, extractPriceFromOption } from '../utils/priceUtils';
+import { cleanOptionName } from '../utils/priceUtils';
 import { formatCurrency } from '../lib/currencyUtils';
-import { compressImage } from '../services/firebaseStorageService';
-import {
-  MAX_PERSONALIZATION_IMAGE_BYTES,
-  deletePersonalizationImage,
-  uploadPersonalizationImage,
-} from '../utils/personalizationFiles';
-import { PersonalizationImagePreview } from './shared/PersonalizationImagePreview';
 import { OrderItemAddonsSelector } from './OrderItemAddonsSelector';
 import {
   computeOrderItemTotals,
@@ -51,19 +42,14 @@ import { resolveProductLeadTimeForQty } from '../utils/productionLeadTime';
 import {
   formatVariationPriceHint,
   formatVariationStockBadge,
+  getActiveProductVariations,
   getInitialVariationSelection,
   getOptionAvailabilityForSelection,
   getVariationDisplayName,
-  normalizeProductVariations,
   resolveVariationSelectionContext,
 } from '../utils/productVariations';
 import { ServiceHighlightCard } from './ServiceHighlightCard';
-import { ServicePersonalizationGroupsEditor } from './ServicePersonalizationGroupsEditor';
-import {
-  isServiceProduct,
-  normalizeServicePersonalizationGroups,
-  resolveServiceItemPricing,
-} from '../utils/serviceOrders';
+import { isServiceProduct } from '../utils/serviceOrders';
 
 interface ProductDetailPageProps {
   product: Product;
@@ -91,22 +77,15 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const [isZoomOpen, setIsZoomOpen] = useState(false);
   const [isFavorite, setIsFavorite] = useState(false);
 
-  // Personalization states
-  const [personalizationValues, setPersonalizationValues] = useState<Record<string, string>>({});
-  const [uploadingFieldId, setUploadingFieldId] = useState<string | null>(null);
-  const [uploadProgress, setUploadProgress] = useState(0);
-  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [validationError, setValidationError] = useState<string | null>(null);
   const [addedFeedback, setAddedFeedback] = useState(false);
 
   // Addons states
   const [availableAddons, setAvailableAddons] = useState<CheckoutAddon[]>([]);
   const [selectedAddons, setSelectedAddons] = useState<SelectedOrderAddon[]>([]);
 
-  // Customer-supplied service states (automatic when product.type === 'servico')
+  // Customer-supplied service flag (automatic when product.type === 'servico')
   const isService = isServiceProduct(product);
-  const [customerSuppliedProductName, setCustomerSuppliedProductName] = useState('');
-  const [customerSuppliedProductDescription, setCustomerSuppliedProductDescription] = useState('');
-  const [servicePersonalizationGroups, setServicePersonalizationGroups] = useState<ServicePersonalizationGroup[]>([]);
 
   useEffect(() => {
     let active = true;
@@ -167,12 +146,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     } catch {
       setIsFavorite(false);
     }
-    setPersonalizationValues({});
     setSelectedAddons([]);
-    setCustomerSuppliedProductName('');
-    setCustomerSuppliedProductDescription('');
-    setServicePersonalizationGroups([]);
-    setUploadError(null);
+    setValidationError(null);
     setSelectedVariations(getInitialVariationSelection(product, nextMinQty));
 
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -206,64 +181,31 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     return () => window.removeEventListener('keydown', handleKey);
   }, [isZoomOpen, images.length]);
 
-  const normalizedVariations = useMemo(
-    () => normalizeProductVariations(product.variations),
+  const activeVariations = useMemo(
+    () => getActiveProductVariations(product.variations),
     [product.variations]
   );
 
-  // Price & stock resolution (wholesale tiers + variations + service groups)
-  const servicePricing = useMemo(
-    () =>
-      isService
-        ? resolveServiceItemPricing({
-            product,
-            quantity,
-            servicePersonalizationGroups,
-            selectedVariations,
-            enforceSelection:
-              normalizedVariations.length > 0 && servicePersonalizationGroups.length === 0,
-          })
-        : null,
-    [
-      isService,
-      product,
-      quantity,
-      servicePersonalizationGroups,
-      selectedVariations,
-      normalizedVariations.length,
-    ]
-  );
-
+  // Commercial price & stock resolution (wholesale tiers + active variations)
   const variationResolution = useMemo(
     () =>
-      servicePricing
-        ? servicePricing.baseContext
-        : resolveVariationSelectionContext({
-            product,
-            quantity,
-            selectedVariations,
-            enforceSelection: normalizedVariations.length > 0,
-            enforceStock: true,
-          }),
-    [servicePricing, product, quantity, selectedVariations, normalizedVariations.length]
+      resolveVariationSelectionContext({
+        product,
+        quantity,
+        selectedVariations,
+        enforceSelection: activeVariations.length > 0,
+        enforceStock: !isService,
+      }),
+    [product, quantity, selectedVariations, activeVariations.length, isService]
   );
 
-  const personalizationExtra = Object.values(personalizationValues).reduce(
-    (sum, val) => sum + extractPriceFromOption(val),
-    0
-  );
-
-  const currentPrice =
-    (servicePricing ? servicePricing.unitPrice : variationResolution.unitPrice) +
-    personalizationExtra;
+  const currentPrice = variationResolution.unitPrice;
   const isTierWholesaleApplied = variationResolution.isWholesaleTierApplied;
 
   const baseUnitPrice = Math.max(0, currentPrice);
   const normalizedSelectedAddons = normalizeSelectedAddonsForItem(selectedAddons, quantity);
   const addonsTotal = normalizedSelectedAddons.reduce((sum, a) => sum + a.totalPrice, 0);
-  const productsSubtotal = servicePricing
-    ? Number((servicePricing.totalServicePrice + personalizationExtra * quantity).toFixed(2))
-    : baseUnitPrice * quantity;
+  const productsSubtotal = baseUnitPrice * quantity;
   const subtotalWithAddons = productsSubtotal + addonsTotal;
 
   const originalPrice = product.original_price || 0;
@@ -293,102 +235,58 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   };
 
   const handleAddToCartSubmit = () => {
-    setUploadError(null);
+    setValidationError(null);
     if (quantity < minPurchaseQty) {
-      setUploadError(
+      setValidationError(
         `A quantidade mínima de compra para este produto é ${minPurchaseQty} unidade(s).`
       );
       return;
     }
-    if (normalizedVariations.length > 0 && !variationResolution.isAvailable) {
-      setUploadError(
+    if (!variationResolution.isAvailable) {
+      setValidationError(
         variationResolution.unavailableReason ||
           'A combinação de variação selecionada está indisponível.'
       );
       return;
     }
-    if (product.personalizationSettings) {
-      for (const field of product.personalizationSettings) {
-        if (field.isRequired && !personalizationValues[field.id]?.trim()) {
-          setUploadError(`Por favor, preencha o campo obrigatório "${field.label}".`);
-          return;
-        }
-      }
-    }
-
-    const normalizedGroups = isService
-      ? normalizeServicePersonalizationGroups(servicePersonalizationGroups)
-      : [];
-    const hasGroupVariationAllocations = normalizedGroups.some((g) =>
-      g.allocations.some(
-        (a) =>
-          Number(a.quantity || 0) > 0 &&
-          a.selectedVariations &&
-          Object.keys(a.selectedVariations).length > 0
-      )
-    );
 
     const itemTotals = computeOrderItemTotals({
       quantity,
       baseUnitPrice,
       selectedAddons: normalizedSelectedAddons,
     });
-    const effectiveTotalItem = servicePricing
-      ? Number((productsSubtotal + itemTotals.addonsTotal).toFixed(2))
-      : itemTotals.totalItem;
 
     const packedProduct: Product & {
       selectedVariation?: string;
       selectedVariations?: Record<string, string>;
       selectedVariationDetails?: typeof variationResolution.selectedVariationDetails;
       variationKey?: string;
-      personalizationValues?: Record<string, string>;
       selectedAddons?: SelectedOrderAddon[];
       baseUnitPrice?: number;
       addonsTotal?: number;
       totalItem?: number;
       appliedWholesaleTierLabel?: string;
       isCustomerSuppliedService?: boolean;
-      customerSuppliedProductName?: string;
-      customerSuppliedProductDescription?: string;
-      servicePersonalizationGroups?: ServicePersonalizationGroup[];
     } = {
       ...product,
       retail_price: baseUnitPrice,
       current_price: baseUnitPrice,
       baseUnitPrice,
       addonsTotal: itemTotals.addonsTotal,
-      totalItem: effectiveTotalItem,
-      selectedVariation: hasGroupVariationAllocations
-        ? undefined
-        : variationResolution.selectedVariationText || undefined,
+      totalItem: itemTotals.totalItem,
+      selectedVariation: variationResolution.selectedVariationText || undefined,
       selectedVariations:
-        !hasGroupVariationAllocations &&
         Object.keys(variationResolution.selectedVariations).length > 0
           ? variationResolution.selectedVariations
           : undefined,
       selectedVariationDetails:
-        !hasGroupVariationAllocations &&
         variationResolution.selectedVariationDetails.length > 0
           ? variationResolution.selectedVariationDetails
           : undefined,
-      variationKey: hasGroupVariationAllocations
-        ? undefined
-        : variationResolution.variationKey || undefined,
-      personalizationValues:
-        Object.keys(personalizationValues).length > 0 ? personalizationValues : undefined,
+      variationKey: variationResolution.variationKey || undefined,
       selectedAddons: itemTotals.selectedAddons.length > 0 ? itemTotals.selectedAddons : undefined,
       appliedWholesaleTierLabel: variationResolution.wholesaleTierLabel || undefined,
-      ...(isService
-        ? {
-            isCustomerSuppliedService: true,
-            customerSuppliedProductName: customerSuppliedProductName.trim() || undefined,
-            customerSuppliedProductDescription:
-              customerSuppliedProductDescription.trim() || undefined,
-            servicePersonalizationGroups:
-              normalizedGroups.length > 0 ? normalizedGroups : undefined,
-          }
-        : {}),
+      ...(isService ? { isCustomerSuppliedService: true } : {}),
     };
 
     onAddToCart(packedProduct, quantity);
@@ -584,322 +482,107 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               </div>
             </div>
 
-            {/* Variações */}
-            {normalizedVariations.length > 0 && (
+            {/* Variações comerciais ativas (que influenciam preço ou disponibilidade) */}
+            {(activeVariations.length > 0 ||
+              (!variationResolution.isAvailable && variationResolution.unavailableReason)) && (
               <div className="space-y-4 border-b border-[#ECE4D6] pb-4">
-                {normalizedVariations.map((v: Variation, vIdx) => {
-                  const activeOptions = v.options.filter((o) => o.active !== false);
-                  if (activeOptions.length === 0) return null;
+                {activeVariations.map((v: Variation, vIdx) => (
+                  <div key={v.id || `v-group-${vIdx}`} className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="text-xs font-semibold text-[#0F2C59]">
+                        {getVariationDisplayName(v)}
+                      </h4>
+                      {selectedVariations[v.name] && (
+                        <span className="text-[11px] text-[#A88334] font-medium">
+                          {selectedVariations[v.name]}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {v.options.map((opt, oIdx) => {
+                        const isSelected = selectedVariations[v.name] === opt.name;
+                        const avail = getOptionAvailabilityForSelection({
+                          product,
+                          groupIdOrName: v.id,
+                          optionNameOrId: opt.name,
+                          currentSelections: selectedVariations,
+                          quantity,
+                        });
+                        const priceHint = formatVariationPriceHint(
+                          opt,
+                          Boolean(v.isBasePriceGroup),
+                          product,
+                          quantity
+                        );
+                        const stockBadge = formatVariationStockBadge(
+                          opt,
+                          avail.stockControlled ? avail.availableStock : undefined
+                        );
 
-                  return (
-                    <div key={v.id || `v-group-${vIdx}`} className="space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <h4 className="text-xs font-semibold text-[#0F2C59]">
-                          {getVariationDisplayName(v)}
-                        </h4>
-                        {selectedVariations[v.name] && (
-                          <span className="text-[11px] text-[#A88334] font-medium">
-                            {selectedVariations[v.name]}
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                        {activeOptions.map((opt, oIdx) => {
-                          const isSelected = selectedVariations[v.name] === opt.name;
-                          const avail = getOptionAvailabilityForSelection({
-                            product,
-                            groupIdOrName: v.id,
-                            optionNameOrId: opt.name,
-                            currentSelections: selectedVariations,
-                            quantity,
-                          });
-                          const priceHint = formatVariationPriceHint(
-                            opt,
-                            Boolean(v.isBasePriceGroup),
-                            product,
-                            quantity
-                          );
-                          const stockBadge = formatVariationStockBadge(
-                            opt,
-                            avail.stockControlled ? avail.availableStock : undefined
-                          );
-
-                          return (
-                            <button
-                              key={opt.id || `var-${vIdx}-${oIdx}`}
-                              type="button"
-                              disabled={!avail.selectable && !isSelected}
-                              onClick={() => {
-                                if (!avail.selectable) return;
-                                setSelectedVariations({ ...selectedVariations, [v.name]: opt.name });
-                                if (opt.image) {
-                                  const idx = images.indexOf(opt.image);
-                                  if (idx > -1) setImageIndex(idx);
-                                }
-                              }}
-                              className={`px-3 py-2 text-left rounded-xl border transition-colors ${
-                                !avail.selectable
-                                  ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed opacity-75'
-                                  : isSelected
-                                  ? 'bg-[#0F2C59] text-white border-[#0F2C59] cursor-pointer shadow-xs'
-                                  : 'bg-[#FAF8F5] text-[#1B2537] border-[#E2D8C7] hover:border-[#0F2C59]/45 cursor-pointer'
-                              }`}
-                            >
-                              <div className="flex items-center gap-1.5 text-xs font-medium leading-tight">
-                                <span>{cleanOptionName(opt.name)}</span>
-                                {priceHint && (
-                                  <span
-                                    className={`text-[11px] font-semibold tabular-nums ${
-                                      isSelected ? 'text-[#D4AF37]' : 'text-[#0F2C59]'
-                                    }`}
-                                  >
-                                    ({priceHint})
+                        return (
+                          <button
+                            key={opt.id || `var-${vIdx}-${oIdx}`}
+                            type="button"
+                            disabled={!avail.selectable && !isSelected}
+                            onClick={() => {
+                              if (!avail.selectable) return;
+                              setValidationError(null);
+                              setSelectedVariations({ ...selectedVariations, [v.name]: opt.name });
+                              if (opt.image) {
+                                const idx = images.indexOf(opt.image);
+                                if (idx > -1) setImageIndex(idx);
+                              }
+                            }}
+                            className={`px-3 py-2 text-left rounded-xl border transition-colors ${
+                              !avail.selectable
+                                ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed opacity-75'
+                                : isSelected
+                                ? 'bg-[#0F2C59] text-white border-[#0F2C59] cursor-pointer shadow-xs'
+                                : 'bg-[#FAF8F5] text-[#1B2537] border-[#E2D8C7] hover:border-[#0F2C59]/45 cursor-pointer'
+                            }`}
+                          >
+                            <div className="flex items-center gap-1.5 text-xs font-medium leading-tight">
+                              <span>{cleanOptionName(opt.name)}</span>
+                              {priceHint && (
+                                <span
+                                  className={`text-[11px] font-semibold tabular-nums ${
+                                    isSelected ? 'text-[#D4AF37]' : 'text-[#0F2C59]'
+                                  }`}
+                                >
+                                  ({priceHint})
+                                </span>
+                              )}
+                            </div>
+                            {(opt.description || stockBadge) && (
+                              <div
+                                className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] mt-0.5 ${
+                                  isSelected
+                                    ? 'text-white/80'
+                                    : stockBadge?.isOut
+                                    ? 'text-rose-600'
+                                    : 'text-[#1B2537]/60'
+                                }`}
+                              >
+                                {opt.description && <span>{opt.description}</span>}
+                                {stockBadge && (
+                                  <span className="font-medium tabular-nums">
+                                    {stockBadge.text}
                                   </span>
                                 )}
                               </div>
-                              {(opt.description || stockBadge) && (
-                                <div
-                                  className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] mt-0.5 ${
-                                    isSelected
-                                      ? 'text-white/80'
-                                      : stockBadge?.isOut
-                                      ? 'text-rose-600'
-                                      : 'text-[#1B2537]/60'
-                                  }`}
-                                >
-                                  {opt.description && <span>{opt.description}</span>}
-                                  {stockBadge && (
-                                    <span className="font-medium tabular-nums">
-                                      {stockBadge.text}
-                                    </span>
-                                  )}
-                                </div>
-                              )}
-                            </button>
-                          );
-                        })}
-                      </div>
+                            )}
+                          </button>
+                        );
+                      })}
                     </div>
-                  );
-                })}
+                  </div>
+                ))}
 
                 {!variationResolution.isAvailable && variationResolution.unavailableReason && (
                   <p className="text-xs text-rose-600 font-medium">
                     {variationResolution.unavailableReason}
                   </p>
                 )}
-              </div>
-            )}
-
-            {/* Organização de produto fornecido e grupos de personalização (Serviço) */}
-            {isService && (
-              <div className="border-b border-[#ECE4D6] pb-4">
-                <ServicePersonalizationGroupsEditor
-                  productName={product.product_name}
-                  productVariations={product.variations}
-                  contractedQuantity={quantity}
-                  onContractedQuantityChange={(nextQty) => handleQuantityChange(nextQty)}
-                  customerSuppliedProductName={customerSuppliedProductName}
-                  customerSuppliedProductDescription={customerSuppliedProductDescription}
-                  onCustomerSuppliedChange={(patch) => {
-                    if (patch.customerSuppliedProductName !== undefined) {
-                      setCustomerSuppliedProductName(patch.customerSuppliedProductName);
-                    }
-                    if (patch.customerSuppliedProductDescription !== undefined) {
-                      setCustomerSuppliedProductDescription(
-                        patch.customerSuppliedProductDescription
-                      );
-                    }
-                  }}
-                  groups={servicePersonalizationGroups}
-                  onGroupsChange={(next) => setServicePersonalizationGroups(next)}
-                  variant="storefront"
-                />
-              </div>
-            )}
-
-            {/* Personalizações do produto */}
-            {product.personalizationSettings && product.personalizationSettings.length > 0 && (
-              <div className="space-y-4 border-b border-[#ECE4D6] pb-4">
-                <h4 className="text-xs font-semibold text-[#0F2C59]">Personalização</h4>
-                <div className="space-y-3.5">
-                  {product.personalizationSettings.map((field) => (
-                    <div key={field.id} className="space-y-1.5">
-                      {field.type !== 'image' && (
-                        <label className="text-xs font-medium text-[#1B2537] flex items-center gap-1">
-                          {field.label}{' '}
-                          {field.isRequired && <span className="text-rose-500">*</span>}
-                        </label>
-                      )}
-                      {field.type === 'text' && (
-                        <input
-                          type="text"
-                          placeholder={field.placeholder || ''}
-                          maxLength={field.charLimit}
-                          value={personalizationValues[field.id] || ''}
-                          onChange={(e) =>
-                            setPersonalizationValues({
-                              ...personalizationValues,
-                              [field.id]: e.target.value,
-                            })
-                          }
-                          className="w-full px-3.5 py-2.5 rounded-xl border border-[#DFD5C5] text-sm focus:border-[#0F2C59] outline-none bg-[#FAF8F5] focus:bg-white text-[#1B2537]"
-                        />
-                      )}
-                      {field.type === 'select' && field.options && (
-                        <div className="flex flex-wrap gap-2">
-                          {field.options.map((opt, oIdx) => (
-                            <button
-                              key={oIdx}
-                              type="button"
-                              onClick={() =>
-                                setPersonalizationValues({
-                                  ...personalizationValues,
-                                  [field.id]: opt,
-                                })
-                              }
-                              className={`px-3.5 py-2 text-xs font-medium rounded-xl border transition-colors cursor-pointer ${
-                                personalizationValues[field.id] === opt
-                                  ? 'bg-[#0F2C59] text-white border-[#0F2C59]'
-                                  : 'bg-[#FAF8F5] text-[#1B2537] border-[#E2D8C7] hover:border-[#0F2C59]/45'
-                              }`}
-                            >
-                              {cleanOptionName(opt)}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                      {field.type === 'image' && (
-                        <div className="space-y-2.5 bg-[#FAF8F5] p-3.5 rounded-xl border border-[#E2D8C7]">
-                          <div className="flex flex-col gap-0.5">
-                            <span className="text-xs font-medium text-[#1B2537] flex items-center gap-1">
-                              Imagens de referência{' '}
-                              {field.isRequired && <span className="text-rose-500">*</span>}
-                            </span>
-                            <p className="text-[11px] text-[#1B2537]/60">
-                              Envie até 2 imagens para referência da arte.
-                            </p>
-                          </div>
-
-                          {(personalizationValues[field.id] || '').split(',').filter(Boolean)
-                            .length > 0 && (
-                            <div className="flex flex-wrap gap-2.5 pt-1">
-                              {(personalizationValues[field.id] || '')
-                                .split(',')
-                                .filter(Boolean)
-                                .map((imgUrl, imgIdx) => (
-                                  <div
-                                    key={imgIdx}
-                                    className="relative w-16 h-16 rounded-xl overflow-hidden border border-[#E2D8C7] bg-white"
-                                  >
-                                    <PersonalizationImagePreview
-                                      refValue={imgUrl.trim()}
-                                      alt={`Referência ${imgIdx + 1}`}
-                                      className="w-full h-full object-cover"
-                                    />
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const currentUrls = (
-                                          personalizationValues[field.id] || ''
-                                        )
-                                          .split(',')
-                                          .filter(Boolean);
-                                        const removedUrl = currentUrls[imgIdx];
-                                        if (removedUrl) {
-                                          void deletePersonalizationImage(removedUrl);
-                                        }
-                                        setPersonalizationValues({
-                                          ...personalizationValues,
-                                          [field.id]: currentUrls
-                                            .filter((_, i) => i !== imgIdx)
-                                            .join(','),
-                                        });
-                                      }}
-                                      aria-label="Remover imagem"
-                                      className="absolute top-1 right-1 p-1 bg-rose-600 text-white rounded-lg cursor-pointer"
-                                    >
-                                      <X size={10} />
-                                    </button>
-                                  </div>
-                                ))}
-                            </div>
-                          )}
-
-                          {(personalizationValues[field.id] || '').split(',').filter(Boolean)
-                            .length < 2 && (
-                            <div>
-                              <input
-                                type="file"
-                                accept="image/png,image/jpeg,image/webp"
-                                id={`ref-upload-page-${field.id}`}
-                                className="hidden"
-                                onChange={async (e) => {
-                                  const file = e.target.files?.[0];
-                                  e.target.value = '';
-                                  if (!file) return;
-                                  const allowedTypes = ['image/png', 'image/jpeg', 'image/webp'];
-                                  if (!allowedTypes.includes(file.type)) {
-                                    setUploadError('Formato não suportado. Use PNG, JPG ou WEBP.');
-                                    return;
-                                  }
-                                  if (file.size > MAX_PERSONALIZATION_IMAGE_BYTES) {
-                                    setUploadError('A imagem excede o limite máximo de 5 MB.');
-                                    return;
-                                  }
-                                  try {
-                                    setUploadError(null);
-                                    setUploadingFieldId(field.id);
-                                    setUploadProgress(0);
-                                    const compressedFile = await compressImage(file);
-                                    const uploaded = await uploadPersonalizationImage(
-                                      compressedFile,
-                                      (progress) => setUploadProgress(Math.round(progress))
-                                    );
-                                    const currentUrls = (
-                                      personalizationValues[field.id] || ''
-                                    )
-                                      .split(',')
-                                      .filter(Boolean);
-                                    setPersonalizationValues({
-                                      ...personalizationValues,
-                                      [field.id]: [...currentUrls, uploaded.ref].join(','),
-                                    });
-                                  } catch (err: any) {
-                                    console.error(err);
-                                    setUploadError(
-                                      err?.message || 'Erro ao enviar a imagem de referência.'
-                                    );
-                                  } finally {
-                                    setUploadingFieldId(null);
-                                    setUploadProgress(0);
-                                  }
-                                }}
-                                disabled={uploadingFieldId !== null}
-                              />
-                              {uploadingFieldId === field.id ? (
-                                <div className="flex flex-col items-center justify-center p-4 border border-dashed border-[#DFD5C5] bg-white rounded-xl gap-1.5">
-                                  <Loader2 className="animate-spin text-[#0F2C59]" size={18} />
-                                  <span className="text-[11px] font-medium text-[#1B2537]/65">
-                                    Enviando... {uploadProgress}%
-                                  </span>
-                                </div>
-                              ) : (
-                                <label
-                                  htmlFor={`ref-upload-page-${field.id}`}
-                                  className="flex flex-col items-center justify-center p-4 border border-dashed border-[#DFD5C5] bg-white rounded-xl hover:border-[#0F2C59]/45 transition-colors cursor-pointer text-[#0F2C59]"
-                                >
-                                  <Upload size={15} className="mb-1 text-[#D4AF37]" />
-                                  <span className="text-xs font-medium">Enviar imagem</span>
-                                </label>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
               </div>
             )}
 
@@ -999,9 +682,9 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               </div>
             </div>
 
-            {uploadError && (
+            {validationError && (
               <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 font-medium">
-                {uploadError}
+                {validationError}
               </div>
             )}
 

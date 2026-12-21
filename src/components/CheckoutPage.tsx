@@ -82,6 +82,7 @@ import {
 import {
   formatVariationPriceHint,
   formatVariationStockBadge,
+  getActiveProductVariations,
   getOptionAvailabilityForSelection,
   getVariationDisplayName,
   normalizeProductVariations,
@@ -95,6 +96,7 @@ import {
   isServiceProduct,
   normalizeServicePersonalizationGroups,
   resolveServiceItemPricing,
+  summarizeServiceGroupQuantities,
 } from "../utils/serviceOrders";
 import { playSuccessSound } from "../utils/audio";
 import { 
@@ -197,6 +199,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [step1Error, setStep1Error] = useState<string | null>(null);
+  const [step1ValidationAttempted, setStep1ValidationAttempted] = useState(false);
+  const [uploadingCheckoutFieldKey, setUploadingCheckoutFieldKey] = useState<string | null>(null);
+  const [uploadingCheckoutProgress, setUploadingCheckoutProgress] = useState(0);
   const [step2Error, setStep2Error] = useState<string | null>(null);
   const [cepLoading, setCepLoading] = useState(false);
   const [cepFeedback, setCepFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -2853,6 +2858,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                               ? prod.variations
                               : (item as any).variations) || []
                           );
+                          const activeItemVariations = getActiveProductVariations(itemVariations);
                           const itemPersonalizations =
                             (prod?.personalizationSettings && prod.personalizationSettings.length > 0
                               ? prod.personalizationSettings
@@ -2878,7 +2884,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                             quantity: item.quantity || 1,
                             selectedVariations: selectedVarMap,
                             selectedVariationText: item.selectedVariation,
-                            enforceSelection: itemVariations.length > 0 && !hasGroupVarAllocations,
+                            enforceSelection: activeItemVariations.length > 0 && !hasGroupVarAllocations,
                             enforceStock: !isService,
                           });
 
@@ -2954,12 +2960,12 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                                 />
                               )}
 
-                              {/* Variações do Produto */}
-                              {itemVariations.length > 0 && (
+                              {/* Variações do Produto (somente grupos com opções ativas) */}
+                              {(activeItemVariations.length > 0 ||
+                                (!currentVarResolution.isAvailable && currentVarResolution.unavailableReason)) && (
                                 <div className="space-y-4">
-                                  {itemVariations.map((variation, vIdx) => {
-                                    const activeOptions = variation.options.filter((o) => o.active !== false);
-                                    if (activeOptions.length === 0) return null;
+                                  {activeItemVariations.map((variation, vIdx) => {
+                                    const activeOptions = variation.options;
                                     return (
                                       <div key={variation.id || `var-${vIdx}`} className="space-y-2">
                                         <label className="text-[10px] font-bold text-[#0F2C59] uppercase tracking-wider block">
@@ -3143,6 +3149,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                                   }}
                                   variant="storefront"
                                   readOnly={Boolean(order?.id)}
+                                  showValidationFeedback={step1ValidationAttempted}
                                 />
                               )}
 
@@ -3175,14 +3182,23 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                                                       item.selectedVariation,
                                                       nextValues
                                                     );
+                                                    const totals = computeOrderItemTotals({
+                                                      ...item,
+                                                      baseUnitPrice: nextPrice,
+                                                      retail_price: nextPrice,
+                                                      current_price: nextPrice,
+                                                    });
                                                     setItems((prev) =>
                                                       prev.map((curr, i) =>
                                                         i === idx
                                                           ? {
                                                               ...curr,
                                                               personalizationValues: nextValues,
-                                                              current_price: nextPrice,
-                                                              retail_price: nextPrice,
+                                                              baseUnitPrice: totals.baseUnitPrice,
+                                                              current_price: totals.baseUnitPrice,
+                                                              retail_price: totals.baseUnitPrice,
+                                                              addonsTotal: totals.addonsTotal,
+                                                              totalItem: totals.totalItem,
                                                             }
                                                           : curr
                                                       )
@@ -3201,33 +3217,101 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                                           </div>
                                         </div>
                                       ) : field.type === "image" ? (
-                                        <div className="space-y-3 bg-white p-3.5 rounded-xl border border-[#D4AF37]/25 text-left">
-                                          <div className="flex flex-wrap gap-2">
-                                            {(item.personalizationValues?.[field.id] || "")
-                                              .split(",")
-                                              .filter(Boolean)
-                                              .map((imgUrl, imgIdx) => (
-                                                <div
-                                                  key={imgIdx}
-                                                  className="relative w-14 h-14 rounded-xl overflow-hidden border border-[#D4AF37]/30 bg-white shadow-xs"
-                                                >
-                                                  <PersonalizationImagePreview
-                                                    refValue={imgUrl.trim()}
-                                                    alt="Ref"
-                                                    isAdmin={isAdmin}
-                                                    className="w-full h-full object-cover"
-                                                  />
-                                                  <button
-                                                    type="button"
-                                                    onClick={() => {
+                                        <div className="space-y-2.5 bg-white p-3.5 rounded-xl border border-[#D4AF37]/25 text-left">
+                                          <p className="text-[11px] text-[#1B2537]/60">
+                                            Envie até 2 imagens para referência da arte (PNG, JPG ou WEBP, máx. 5 MB).
+                                          </p>
+                                          {(item.personalizationValues?.[field.id] || "")
+                                            .split(",")
+                                            .filter(Boolean).length > 0 && (
+                                            <div className="flex flex-wrap gap-2">
+                                              {(item.personalizationValues?.[field.id] || "")
+                                                .split(",")
+                                                .filter(Boolean)
+                                                .map((imgUrl, imgIdx) => (
+                                                  <div
+                                                    key={imgIdx}
+                                                    className="relative w-14 h-14 rounded-xl overflow-hidden border border-[#D4AF37]/30 bg-white shadow-xs"
+                                                  >
+                                                    <PersonalizationImagePreview
+                                                      refValue={imgUrl.trim()}
+                                                      alt={`Referência ${imgIdx + 1}`}
+                                                      isAdmin={isAdmin}
+                                                      className="w-full h-full object-cover"
+                                                    />
+                                                    <button
+                                                      type="button"
+                                                      aria-label="Remover imagem"
+                                                      onClick={() => {
+                                                        const currentUrls = (item.personalizationValues?.[field.id] || "")
+                                                          .split(",")
+                                                          .filter(Boolean);
+                                                        const removedUrl = currentUrls[imgIdx];
+                                                        if (removedUrl) {
+                                                          void deletePersonalizationImage(removedUrl);
+                                                        }
+                                                        const updatedUrls = currentUrls.filter((_, i) => i !== imgIdx);
+                                                        setItems((prev) =>
+                                                          prev.map((curr, i) =>
+                                                            i === idx
+                                                              ? {
+                                                                  ...curr,
+                                                                  personalizationValues: {
+                                                                    ...(curr.personalizationValues || {}),
+                                                                    [field.id]: updatedUrls.join(","),
+                                                                  },
+                                                                }
+                                                              : curr
+                                                          )
+                                                        );
+                                                      }}
+                                                      className="absolute top-1 right-1 p-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg shadow-sm flex items-center justify-center transition-colors cursor-pointer"
+                                                    >
+                                                      <X size={10} />
+                                                    </button>
+                                                  </div>
+                                                ))}
+                                            </div>
+                                          )}
+
+                                          {(item.personalizationValues?.[field.id] || "").split(",").filter(Boolean).length < 2 && (() => {
+                                            const fieldUploadKey = `${item.id}-${field.id}-${idx}`;
+                                            const isUploadingThis = uploadingCheckoutFieldKey === fieldUploadKey;
+                                            return (
+                                              <div className="relative">
+                                                <input
+                                                  type="file"
+                                                  accept="image/png,image/jpeg,image/webp"
+                                                  id={`checkout-upload-${fieldUploadKey}`}
+                                                  className="hidden"
+                                                  disabled={uploadingCheckoutFieldKey !== null}
+                                                  onChange={async (e) => {
+                                                    const file = e.target.files?.[0];
+                                                    e.target.value = "";
+                                                    if (!file) return;
+                                                    const allowedTypes = ["image/png", "image/jpeg", "image/webp"];
+                                                    if (!allowedTypes.includes(file.type)) {
+                                                      setStep1Error("Formato de imagem não suportado. Use PNG, JPG ou WEBP.");
+                                                      return;
+                                                    }
+                                                    if (file.size > MAX_PERSONALIZATION_IMAGE_BYTES) {
+                                                      setStep1Error("A imagem excede o limite máximo de 5 MB.");
+                                                      return;
+                                                    }
+                                                    try {
+                                                      setStep1Error(null);
+                                                      setUploadingCheckoutFieldKey(fieldUploadKey);
+                                                      setUploadingCheckoutProgress(0);
+                                                      const { compressImage } = await import("../services/firebaseStorageService");
+                                                      const compressedFile = await compressImage(file);
+                                                      const uploaded = await uploadPersonalizationImage(
+                                                        compressedFile,
+                                                        (progress) => setUploadingCheckoutProgress(Math.round(progress))
+                                                      );
                                                       const currentUrls = (item.personalizationValues?.[field.id] || "")
                                                         .split(",")
                                                         .filter(Boolean);
-                                                      const removedUrl = currentUrls[imgIdx];
-                                                      if (removedUrl) {
-                                                        void deletePersonalizationImage(removedUrl);
-                                                      }
-                                                      const updatedUrls = currentUrls.filter((_, i) => i !== imgIdx);
+                                                      const updatedUrls = [...currentUrls, uploaded.ref];
                                                       setItems((prev) =>
                                                         prev.map((curr, i) =>
                                                           i === idx
@@ -3241,74 +3325,34 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                                                             : curr
                                                         )
                                                       );
-                                                    }}
-                                                    className="absolute top-1 right-1 p-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg shadow-sm flex items-center justify-center transition-colors cursor-pointer"
+                                                    } catch (err: any) {
+                                                      console.error(err);
+                                                      setStep1Error(
+                                                        err?.message || "Não foi possível enviar a imagem de referência. Tente novamente."
+                                                      );
+                                                    } finally {
+                                                      setUploadingCheckoutFieldKey(null);
+                                                      setUploadingCheckoutProgress(0);
+                                                    }
+                                                  }}
+                                                />
+                                                {isUploadingThis ? (
+                                                  <div className="inline-flex items-center gap-2 px-4 py-2 border border-dashed border-[#D4AF37]/40 rounded-xl text-xs font-semibold text-[#0F2C59] bg-[#FAF8F5]">
+                                                    <Loader2 size={13} className="animate-spin" />
+                                                    <span>Enviando... {uploadingCheckoutProgress}%</span>
+                                                  </div>
+                                                ) : (
+                                                  <label
+                                                    htmlFor={`checkout-upload-${fieldUploadKey}`}
+                                                    className="inline-flex items-center gap-2 px-4 py-2 border border-[#D4AF37]/40 rounded-xl text-xs font-bold text-[#0F2C59] hover:bg-[#FAF8F5] cursor-pointer transition-colors"
                                                   >
-                                                    <X size={10} />
-                                                  </button>
-                                                </div>
-                                              ))}
-                                          </div>
-
-                                          {(item.personalizationValues?.[field.id] || "").split(",").filter(Boolean).length < 2 && (
-                                            <div className="relative">
-                                              <input
-                                                type="file"
-                                                accept="image/png,image/jpeg,image/webp"
-                                                id={`checkout-upload-${item.id}-${field.id}-${idx}`}
-                                                className="hidden"
-                                                onChange={async (e) => {
-                                                  const file = e.target.files?.[0];
-                                                  e.target.value = "";
-                                                  if (!file) return;
-                                                  const allowedTypes = ["image/png", "image/jpeg", "image/webp"];
-                                                  if (!allowedTypes.includes(file.type)) {
-                                                    setStep1Error("Formato de imagem não suportado. Use PNG, JPG ou WEBP.");
-                                                    return;
-                                                  }
-                                                  if (file.size > MAX_PERSONALIZATION_IMAGE_BYTES) {
-                                                    setStep1Error("A imagem excede o limite máximo de 5 MB.");
-                                                    return;
-                                                  }
-                                                  try {
-                                                    setStep1Error(null);
-                                                    const { compressImage } = await import("../services/firebaseStorageService");
-                                                    const compressedFile = await compressImage(file);
-                                                    const uploaded = await uploadPersonalizationImage(compressedFile);
-                                                    const currentUrls = (item.personalizationValues?.[field.id] || "")
-                                                      .split(",")
-                                                      .filter(Boolean);
-                                                    const updatedUrls = [...currentUrls, uploaded.ref];
-                                                    setItems((prev) =>
-                                                      prev.map((curr, i) =>
-                                                        i === idx
-                                                          ? {
-                                                              ...curr,
-                                                              personalizationValues: {
-                                                                ...(curr.personalizationValues || {}),
-                                                                [field.id]: updatedUrls.join(","),
-                                                              },
-                                                            }
-                                                          : curr
-                                                      )
-                                                    );
-                                                  } catch (err: any) {
-                                                    console.error(err);
-                                                    setStep1Error(
-                                                      err?.message || "Não foi possível enviar a imagem de referência. Tente novamente."
-                                                    );
-                                                  }
-                                                }}
-                                              />
-                                              <label
-                                                htmlFor={`checkout-upload-${item.id}-${field.id}-${idx}`}
-                                                className="inline-flex items-center gap-2 px-4 py-2 border border-[#D4AF37]/40 rounded-xl text-xs font-bold text-[#0F2C59] hover:bg-[#FAF8F5] cursor-pointer transition-colors"
-                                              >
-                                                <Upload size={13} />
-                                                <span>Adicionar Imagem</span>
-                                              </label>
-                                            </div>
-                                          )}
+                                                    <Upload size={13} className="text-[#A88334]" />
+                                                    <span>Adicionar Imagem</span>
+                                                  </label>
+                                                )}
+                                              </div>
+                                            );
+                                          })()}
                                         </div>
                                       ) : (
                                         <div>
@@ -3434,6 +3478,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                         onClick={async () => {
                           if (saving) return;
                           setStep1Error(null);
+                          setStep1ValidationAttempted(true);
                           for (const item of items) {
                             const prod = resolveProductForItem(item);
                             const settings =
@@ -3470,6 +3515,28 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
 
                             const sourceForVar = prod || item;
                             const isSrvItem = isServiceProduct(item, prod);
+
+                            if (
+                              isSrvItem &&
+                              Array.isArray(item.servicePersonalizationGroups) &&
+                              item.servicePersonalizationGroups.length > 0
+                            ) {
+                              const srvDiv = summarizeServiceGroupQuantities(
+                                item.servicePersonalizationGroups,
+                                item.quantity || 1
+                              );
+                              if (srvDiv.hasDivergence) {
+                                setStep1Error(`${item.product_name}: ${srvDiv.message}`);
+                                return;
+                              }
+                              if (srvDiv.totalAllocated === 0) {
+                                setStep1Error(
+                                  `${item.product_name}: Informe a quantidade distribuída nos grupos criados (total contratado: ${item.quantity || 1} unid.).`
+                                );
+                                return;
+                              }
+                            }
+
                             const hasSrvGroupAllocs =
                               isSrvItem &&
                               Array.isArray(item.servicePersonalizationGroups) &&
@@ -3481,23 +3548,22 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                                     Object.keys(a.selectedVariations).length > 0
                                 )
                               );
-                            if (normalizeProductVariations(sourceForVar.variations).length > 0 && !hasSrvGroupAllocs) {
-                              const varCheck = resolveVariationSelectionContext({
-                                product: sourceForVar,
-                                quantity: item.quantity || 1,
-                                selectedVariations: item.selectedVariations,
-                                selectedVariationText: item.selectedVariation,
-                                enforceSelection: true,
-                                enforceStock: !order?.id && !isSrvItem,
-                              });
-                              if (!varCheck.isAvailable) {
-                                setStep1Error(
-                                  `${item.product_name}: ${
-                                    varCheck.unavailableReason || "Selecione uma variação disponível."
-                                  }`
-                                );
-                                return;
-                              }
+                            const activeVars = getActiveProductVariations(sourceForVar.variations);
+                            const varCheck = resolveVariationSelectionContext({
+                              product: sourceForVar,
+                              quantity: item.quantity || 1,
+                              selectedVariations: item.selectedVariations,
+                              selectedVariationText: item.selectedVariation,
+                              enforceSelection: activeVars.length > 0 && !hasSrvGroupAllocs,
+                              enforceStock: !order?.id && !isSrvItem,
+                            });
+                            if (!varCheck.isAvailable) {
+                              setStep1Error(
+                                `${item.product_name}: ${
+                                  varCheck.unavailableReason || "Selecione uma variação disponível."
+                                }`
+                              );
+                              return;
                             }
                           }
 

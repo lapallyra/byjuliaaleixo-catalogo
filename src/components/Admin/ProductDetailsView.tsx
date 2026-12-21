@@ -54,6 +54,7 @@ import {
   isManufacturedComponent,
 } from "../../utils/insumoPricing";
 import { getProductTotalCost, hydrateProductGallery } from "../../utils/productPricing";
+import { getProductVariationInconsistencies } from "../../utils/productVariations";
 
 interface ProductDetailsViewProps {
   product: Product;
@@ -242,6 +243,28 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                 </p>
               </div>
             </div>
+            {(() => {
+              const variationIssues = getProductVariationInconsistencies(product);
+              if (variationIssues.length === 0) return null;
+              return (
+                <div className="mt-3 rounded-[10px] border border-amber-200 bg-amber-50/85 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[12px] text-amber-900">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <AlertTriangle size={14} className="text-amber-600 shrink-0" />
+                    <span>
+                      <strong>Inconsistência de variação:</strong>{" "}
+                      {variationIssues.map((i) => i.reason).join(" ")}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onEdit(product)}
+                    className="px-2.5 py-1 rounded-[8px] bg-white border border-amber-300 text-[11.5px] font-semibold text-[#0F2C59] hover:bg-amber-100/60 transition-colors cursor-pointer shrink-0"
+                  >
+                    Corrigir variação
+                  </button>
+                </div>
+              );
+            })()}
           </div>
 
           {/* Navigation Tabs */}

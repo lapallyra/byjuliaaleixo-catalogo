@@ -372,6 +372,59 @@ export function validateProductVariations(variations: Variation[]): string[] {
   return errors;
 }
 
+export interface ProductVariationInconsistency {
+  groupId: string;
+  groupName: string;
+  reason: string;
+  isBasePriceGroup: boolean;
+}
+
+/**
+ * Detects variation configuration inconsistencies to flag inside Admin views
+ * (e.g. groups without any options or with all options inactive).
+ */
+export function getProductVariationInconsistencies(
+  product?: Partial<Product> | null
+): ProductVariationInconsistency[] {
+  const variations = normalizeProductVariations(product?.variations);
+  const issues: ProductVariationInconsistency[] = [];
+  for (const group of variations) {
+    const label = group.name.trim() || "Grupo sem nome";
+    if (group.options.length === 0) {
+      issues.push({
+        groupId: group.id,
+        groupName: label,
+        reason: `O grupo "${label}" não possui opções cadastradas.`,
+        isBasePriceGroup: Boolean(group.isBasePriceGroup),
+      });
+      continue;
+    }
+    const activeOptions = group.options.filter((o) => o.active !== false && o.name.trim());
+    if (activeOptions.length === 0) {
+      issues.push({
+        groupId: group.id,
+        groupName: label,
+        reason: `O grupo "${label}" não possui nenhuma opção ativa.`,
+        isBasePriceGroup: Boolean(group.isBasePriceGroup),
+      });
+    }
+  }
+  return issues;
+}
+
+/**
+ * Returns only variation groups that have at least one active, named option
+ * for storefront display.
+ */
+export function getActiveProductVariations(rawVariations?: any[]): Variation[] {
+  return normalizeProductVariations(rawVariations)
+    .map((group) => ({
+      ...group,
+      options: group.options.filter((o) => o.active !== false && o.name.trim()),
+    }))
+    .filter((group) => group.options.length > 0);
+}
+
 export function getOptionAvailableStock(option?: Partial<VariationOption> | null): number | null {
   if (!option || !option.stockControlled) return null;
   const total = Math.max(0, Math.floor(Number(option.stock ?? 0) || 0));
@@ -784,9 +837,14 @@ export function resolveVariationSelectionContext(params: {
     if (group.options.length === 0) continue;
 
     if (activeGroupOptions.length === 0) {
-      missingGroups.push(group.name);
-      if (!unavailableReason) {
-        unavailableReason = `Nenhuma opção ativa disponível para "${group.name}".`;
+      // Unconfigured / all-inactive variation group: never surface technical "Nenhuma opção ativa disponível" errors to customers.
+      // Maintain commercial block only when this group is mandatory to define the product's price with no fallback base price.
+      const isMandatoryWithoutFallback = Boolean(group.isBasePriceGroup) && retailBase <= 0;
+      if (isMandatoryWithoutFallback) {
+        missingGroups.push(group.name);
+        if (!unavailableReason) {
+          unavailableReason = "Este produto está temporariamente indisponível para compra.";
+        }
       }
       continue;
     }
@@ -850,12 +908,15 @@ export function resolveVariationSelectionContext(params: {
     }
   }
 
+  const activeVariations = variations.filter((g) =>
+    g.options.some((o) => o.active !== false && o.name.trim())
+  );
   let matchedCombination: VariationCombinationStock | null = null;
   if (
     !isNonPhysicalProduct &&
     stockMode === "per_combination" &&
     combinations.length > 0 &&
-    variations.length > 0 &&
+    activeVariations.length > 0 &&
     missingGroups.length === 0
   ) {
     const selectedByGroupId: Record<string, string> = {};

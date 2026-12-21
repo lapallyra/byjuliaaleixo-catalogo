@@ -41,6 +41,7 @@ import {
   calculateProductEquipmentCosts,
 } from "../../utils/equipmentPricing";
 import { getProductTotalCost } from "../../utils/productPricing";
+import { getProductVariationInconsistencies } from "../../utils/productVariations";
 import { ImageWithFallback } from "../ImageWithFallback";
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
 import { OFFICIAL_COMPANY_ID } from "../../config/company";
@@ -547,6 +548,7 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
                 {paginatedProducts.map((product) => {
                   const cost = getDisplayProductCost(product);
                   const marginVal = product.retail_price ? ((product.retail_price - cost) / product.retail_price) * 100 : 0;
+                  const variationIssues = getProductVariationInconsistencies(product);
 
                   return (
                     <motion.div
@@ -589,6 +591,17 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
                           <h3 className="text-[14px] font-semibold text-[#1E293B] leading-snug group-hover:text-[#0F2C59] transition-colors line-clamp-1">
                             {product.product_name}
                           </h3>
+                          {variationIssues.length > 0 && (
+                            <p
+                              title={variationIssues.map((i) => i.reason).join(" ")}
+                              className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700"
+                            >
+                              <AlertTriangle size={12} className="shrink-0 text-amber-600" />
+                              <span className="truncate">
+                                Variação incompleta ({variationIssues.map((i) => i.groupName).join(", ")})
+                              </span>
+                            </p>
+                          )}
                         </div>
 
                         <div className="grid grid-cols-2 gap-2.5 border-t border-slate-100 pt-2.5">
@@ -671,6 +684,7 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
               {paginatedProducts.map((product) => {
                 const cost = getDisplayProductCost(product);
                 const marginVal = product.retail_price ? ((product.retail_price - cost) / product.retail_price) * 100 : 0;
+                const variationIssues = getProductVariationInconsistencies(product);
                 return (
                   <div
                     key={product.id}
@@ -692,6 +706,14 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
                         <p className="text-[12px] text-[#64748B] truncate">
                           {resolveProductClassification(product, taxonomy).formattedPath || product.category || "Sem classificação"}
                         </p>
+                        {variationIssues.length > 0 && (
+                          <p className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 mt-0.5">
+                            <AlertTriangle size={12} className="shrink-0 text-amber-600" />
+                            <span className="truncate">
+                              Variação sem opção ativa ({variationIssues.map((i) => i.groupName).join(", ")})
+                            </span>
+                          </p>
+                        )}
                       </div>
                     </div>
                     <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
@@ -750,6 +772,7 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
                   {paginatedProducts.map((product) => {
                     const cost = getDisplayProductCost(product);
                     const marginVal = product.retail_price ? ((product.retail_price - cost) / product.retail_price) * 100 : 0;
+                    const variationIssues = getProductVariationInconsistencies(product);
 
                     return (
                       <tr
@@ -765,6 +788,17 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
                             <div className="min-w-0">
                               <p className="text-[11px] font-mono text-[#64748B]">#{product.code}</p>
                               <p className="text-[13px] font-semibold text-[#1E293B] truncate max-w-[240px]">{product.product_name}</p>
+                              {variationIssues.length > 0 && (
+                                <p
+                                  title={variationIssues.map((i) => i.reason).join(" ")}
+                                  className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 mt-0.5"
+                                >
+                                  <AlertTriangle size={12} className="shrink-0 text-amber-600" />
+                                  <span className="truncate max-w-[220px]">
+                                    Variação incompleta: {variationIssues.map((i) => i.groupName).join(", ")}
+                                  </span>
+                                </p>
+                              )}
                             </div>
                           </div>
                         </td>
