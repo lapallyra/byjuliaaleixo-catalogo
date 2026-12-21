@@ -916,7 +916,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
             <button
               type="button"
               onClick={() => setShowBatchModal(true)}
-              className="admin-btn-primary flex items-center gap-1.5 shrink-0"
+              className="admin-btn-primary flex items-center gap-2 shrink-0"
             >
               <Zap size={16} />
               <span>Criar Lote de Produção ({selectedOrders.length})</span>
@@ -1479,7 +1479,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
                         type="button"
                         onClick={handleSaveObservations}
                         disabled={isSavingObservations}
-                        className="admin-btn-primary w-full flex items-center justify-center gap-1.5 disabled:opacity-50"
+                        className="admin-btn-primary w-full flex items-center justify-center gap-2 disabled:opacity-50"
                       >
                         <Save size={16} />
                         <span>{isSavingObservations ? "Salvando..." : "Salvar Observações"}</span>
@@ -1764,9 +1764,9 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
                             type="button"
                             disabled={isSavingEqUsage}
                             onClick={handleSaveSelectedOrderEquipmentUsage}
-                            className="admin-btn-primary w-full flex items-center justify-center gap-1.5 disabled:opacity-50"
+                            className="admin-btn-primary w-full flex items-center justify-center gap-2 disabled:opacity-50"
                           >
-                            <CheckCircle2 size={15} />
+                            <CheckCircle2 size={16} />
                             <span>
                               {isSavingEqUsage
                                 ? "Contabilizando..."

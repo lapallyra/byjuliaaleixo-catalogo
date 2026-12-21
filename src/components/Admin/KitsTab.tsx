@@ -583,7 +583,7 @@ export const KitsTab: React.FC<KitsTabProps> = ({ products, insumos }) => {
         <button
           type="button"
           onClick={openNew}
-          className="admin-btn-primary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+          className="admin-btn-primary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium whitespace-nowrap inline-flex items-center justify-center gap-2 cursor-pointer shrink-0"
         >
           <Plus size={16} /> Novo kit
         </button>
@@ -626,8 +626,8 @@ export const KitsTab: React.FC<KitsTabProps> = ({ products, insumos }) => {
               </div>
             </div>
             <div className="flex gap-2 pt-2.5 border-t border-slate-100">
-              <button type="button" onClick={() => handleEdit(kit)} className="flex-1 admin-btn-secondary h-[38px] rounded-[10px] text-[13px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer">
-                <Edit size={14} /> Editar
+              <button type="button" onClick={() => handleEdit(kit)} className="flex-1 admin-btn-secondary h-[38px] rounded-[10px] text-[13px] font-medium inline-flex items-center justify-center gap-2 cursor-pointer">
+                <Edit size={16} /> Editar
               </button>
               <button
                 type="button"

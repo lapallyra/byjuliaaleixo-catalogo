@@ -315,13 +315,13 @@ export const CustomerFormPage: React.FC<CustomerFormPageProps> = ({
                   type="button"
                   onClick={() => void lookupCep(formData.zipCode, true)}
                   disabled={isSearchingCep}
-                  className="admin-btn-secondary h-[38px] px-3 rounded-[10px] text-[13px] font-medium flex items-center gap-1.5 shrink-0 cursor-pointer"
+                  className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium flex items-center gap-2 shrink-0 cursor-pointer"
                   title="Buscar CEP"
                 >
                   {isSearchingCep ? (
-                    <Loader2 size={15} className="animate-spin" />
+                    <Loader2 size={16} className="animate-spin" />
                   ) : (
-                    <Search size={15} />
+                    <Search size={16} />
                   )}
                   <span className="hidden sm:inline">Buscar</span>
                 </button>

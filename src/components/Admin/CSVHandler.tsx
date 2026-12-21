@@ -385,11 +385,11 @@ export const CSVHandler: React.FC<CSVHandlerProps> = ({ moduleName, data, fields
 
   return (
     <>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2 items-center">
         <button
           type="button"
           onClick={downloadTemplate}
-          className="admin-btn-secondary"
+          className="admin-btn-secondary h-[38px] px-3.5 inline-flex items-center gap-2 rounded-[10px] text-[13px] font-medium whitespace-nowrap cursor-pointer"
           id="btn-download-csv-template"
         >
           <Download size={16} /> Modelo
@@ -397,7 +397,7 @@ export const CSVHandler: React.FC<CSVHandlerProps> = ({ moduleName, data, fields
         <button
           type="button"
           onClick={exportCSV}
-          className="admin-btn-secondary"
+          className="admin-btn-secondary h-[38px] px-3.5 inline-flex items-center gap-2 rounded-[10px] text-[13px] font-medium whitespace-nowrap cursor-pointer"
           id="btn-export-csv"
         >
           <FileDown size={16} /> Exportar
@@ -405,7 +405,7 @@ export const CSVHandler: React.FC<CSVHandlerProps> = ({ moduleName, data, fields
         <button
           type="button"
           onClick={() => setIsImportModalOpen(true)}
-          className="admin-btn-primary"
+          className="admin-btn-primary h-[38px] px-4 inline-flex items-center gap-2 rounded-[10px] text-[13px] font-semibold whitespace-nowrap cursor-pointer"
           id="btn-import-csv-trigger"
         >
           <FileUp size={16} /> Importar

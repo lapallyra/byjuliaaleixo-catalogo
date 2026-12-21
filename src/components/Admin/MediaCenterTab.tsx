@@ -536,7 +536,7 @@ export const MediaCenterTab: React.FC<MediaCenterTabProps> = React.memo(({ produ
           <button
             type="button"
             onClick={() => setIsNewFolderOpen(true)}
-            className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
+            className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-2 cursor-pointer"
           >
             <FolderPlus size={16} /> Nova pasta
           </button>
@@ -544,7 +544,7 @@ export const MediaCenterTab: React.FC<MediaCenterTabProps> = React.memo(({ produ
           <button
             type="button"
             onClick={triggerFileInput}
-            className="admin-btn-primary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
+            className="admin-btn-primary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-2 cursor-pointer"
           >
             <UploadCloud size={16} /> Upload arquivos
           </button>
@@ -1095,18 +1095,18 @@ export const MediaCenterTab: React.FC<MediaCenterTabProps> = React.memo(({ produ
                   <button
                     type="button"
                     onClick={() => handleCopyUrl(selectedFile.url)}
-                    className="admin-btn-secondary w-full h-[38px] rounded-[10px] text-[13px] font-medium flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="admin-btn-secondary w-full h-[38px] rounded-[10px] text-[13px] font-medium flex items-center justify-center gap-2 cursor-pointer"
                   >
-                    <Copy size={15} /> Copiar URL do arquivo
+                    <Copy size={16} /> Copiar URL do arquivo
                   </button>
 
                   <a
                     href={selectedFile.url}
                     target="_blank"
                     rel="noreferrer"
-                    className="admin-btn-primary w-full h-[38px] rounded-[10px] text-[13px] font-medium flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="admin-btn-primary w-full h-[38px] rounded-[10px] text-[13px] font-medium flex items-center justify-center gap-2 cursor-pointer"
                   >
-                    <ExternalLink size={15} /> Abrir em nova guia
+                    <ExternalLink size={16} /> Abrir em nova guia
                   </a>
                 </div>
               </div>

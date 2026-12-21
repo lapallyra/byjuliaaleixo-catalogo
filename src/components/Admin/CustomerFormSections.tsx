@@ -36,9 +36,9 @@ export const AddressesSection: React.FC<AddressesSectionProps> = ({ addresses, o
         <button
           type="button"
           onClick={addAddress}
-          className="admin-btn-secondary h-[38px] px-3 rounded-[10px] text-[12px] font-medium inline-flex items-center gap-1 cursor-pointer"
+          className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-2 cursor-pointer"
         >
-          <Plus size={14} /> Adicionar
+          <Plus size={16} /> Adicionar
         </button>
       </div>
       {safeAddresses.map((addr, idx) => (
@@ -87,9 +87,9 @@ export const ContactsSection: React.FC<ContactsSectionProps> = ({ contacts, onCh
         <button
           type="button"
           onClick={addContact}
-          className="admin-btn-secondary h-[38px] px-3 rounded-[10px] text-[12px] font-medium inline-flex items-center gap-1 cursor-pointer"
+          className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-2 cursor-pointer"
         >
-          <Plus size={14} /> Adicionar
+          <Plus size={16} /> Adicionar
         </button>
       </div>
       {safeContacts.map((c, idx) => (

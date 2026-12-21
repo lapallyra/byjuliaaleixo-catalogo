@@ -59,7 +59,7 @@ export const DashboardQuickActions: React.FC<DashboardQuickActionsProps> = ({
           key={item.id}
           type="button"
           onClick={() => onSelect(item.id)}
-          className={`dashboard-action-btn ${item.accentClass} h-[38px] min-h-[38px] px-3 rounded-[10px] inline-flex items-center justify-center gap-1.5 text-[13px] font-medium text-[#1E293B] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-300/60`}
+          className={`dashboard-action-btn ${item.accentClass} h-[38px] min-h-[38px] px-3.5 rounded-[10px] inline-flex items-center justify-center gap-2 text-[13px] font-medium text-[#1E293B] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-300/60`}
         >
           <Plus size={16} strokeWidth={2} className={`${item.iconColorClass} shrink-0`} />
           <span>{item.label}</span>

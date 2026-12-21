@@ -765,9 +765,9 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                   setEditingEquipment({});
                   setIsEquipmentModalOpen(true);
                 }}
-                className="admin-btn-secondary shrink-0 flex items-center justify-center gap-1.5"
+                className="admin-btn-secondary shrink-0 flex items-center justify-center gap-2"
               >
-                <Wrench size={15} className="text-[#0F2C59]" />
+                <Wrench size={16} className="text-[#0F2C59]" />
                 <span>Novo Equipamento</span>
               </button>
             )}
@@ -782,7 +782,7 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                   setIsModalOpen(true);
                 }
               }}
-              className="admin-btn-primary shrink-0 flex items-center justify-center gap-1.5"
+              className="admin-btn-primary shrink-0 flex items-center justify-center gap-2"
             >
               <Plus size={16} />
               <span>Novo Insumo / Componente</span>
@@ -1605,9 +1605,9 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                           <button
                             type="button"
                             onClick={() => setMaintenanceTarget(selectedEquipment)}
-                            className="admin-btn-secondary flex items-center gap-1.5"
+                            className="admin-btn-secondary flex items-center gap-2"
                           >
-                            <Wrench size={14} />
+                            <Wrench size={16} />
                             <span>Manutenção</span>
                           </button>
                         )}
@@ -1619,9 +1619,9 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                               setSelectedEquipment(null);
                               setIsEquipmentModalOpen(true);
                             }}
-                            className="admin-btn-secondary flex items-center gap-1.5"
+                            className="admin-btn-secondary flex items-center gap-2"
                           >
-                            <Edit size={14} />
+                            <Edit size={16} />
                             <span>Editar</span>
                           </button>
                         )}
@@ -1813,7 +1813,7 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                       setSelectedItem(null);
                       setIsModalOpen(true);
                     }}
-                    className="admin-btn-secondary flex items-center gap-1.5"
+                    className="admin-btn-secondary flex items-center gap-2"
                   >
                     <Edit size={16} />
                     <span>Editar</span>

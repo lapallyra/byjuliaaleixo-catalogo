@@ -441,7 +441,7 @@ export const AddonsTab: React.FC<AddonsTabProps> = React.memo(({ products = [], 
             });
             setIsModalOpen(true);
           }}
-          className="admin-btn-primary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+          className="admin-btn-primary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium whitespace-nowrap inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer"
         >
           <Plus size={16} /> Novo serviço adicional
         </button>
@@ -462,7 +462,7 @@ export const AddonsTab: React.FC<AddonsTabProps> = React.memo(({ products = [], 
           />
         </div>
 
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-2">
           {([
             { id: "all", label: `Todos (${counts.all})` },
             { id: "stock", label: `Físicos (${counts.stock})` },
@@ -590,7 +590,7 @@ export const AddonsTab: React.FC<AddonsTabProps> = React.memo(({ products = [], 
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() => {
@@ -601,16 +601,16 @@ export const AddonsTab: React.FC<AddonsTabProps> = React.memo(({ products = [], 
                         });
                         setIsModalOpen(true);
                       }}
-                      className="admin-btn-secondary h-[38px] px-3 rounded-[10px] inline-flex items-center gap-1.5 text-[13px] font-medium cursor-pointer"
+                      className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] inline-flex items-center gap-2 text-[13px] font-medium cursor-pointer"
                     >
-                      <Edit2 size={14} /> Editar
+                      <Edit2 size={16} /> Editar
                     </button>
                     <button
                       type="button"
                       onClick={() => handleDeleteOrPause(addon)}
-                      className="h-[38px] px-3 bg-white hover:bg-rose-50 text-[#475569] hover:text-rose-700 hover:border-rose-200 rounded-[10px] inline-flex items-center gap-1.5 text-[13px] font-medium border border-slate-200/80 transition-colors cursor-pointer"
+                      className="admin-btn-secondary h-[38px] px-3.5 hover:bg-rose-50 text-[#475569] hover:text-rose-700 hover:border-rose-200 rounded-[10px] inline-flex items-center gap-2 text-[13px] font-medium transition-colors cursor-pointer"
                     >
-                      <Trash2 size={14} /> {isStock ? (addon.active !== false ? "Pausar" : "Ativar") : "Excluir"}
+                      <Trash2 size={16} /> {isStock ? (addon.active !== false ? "Pausar" : "Ativar") : "Excluir"}
                     </button>
                   </div>
                 </div>

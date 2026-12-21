@@ -128,7 +128,7 @@ export const AdminFormPageShell: React.FC<AdminFormPageShellProps> = ({
           <button
             type="button"
             onClick={onBack}
-            className="admin-btn-secondary h-[38px] min-h-[38px] px-3 rounded-[10px] flex items-center gap-1.5 text-[13px] font-medium shrink-0 cursor-pointer"
+            className="admin-btn-secondary h-[38px] min-h-[38px] px-3.5 rounded-[10px] flex items-center gap-2 text-[13px] font-medium shrink-0 cursor-pointer"
             title={backLabel}
           >
             <ArrowLeft size={16} strokeWidth={1.75} />

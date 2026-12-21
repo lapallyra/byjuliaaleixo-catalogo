@@ -550,7 +550,7 @@ export const TrackableLinksTab: React.FC = () => {
                   closeFormModal();
                   void openQrModal(target);
                 }}
-                className="admin-btn-secondary min-h-[44px] md:min-h-[38px] md:h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                className="admin-btn-secondary min-h-[44px] md:min-h-[38px] md:h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-2 cursor-pointer"
               >
                 <QrCode size={16} /> Gerar QR Code
               </button>
@@ -706,9 +706,9 @@ export const TrackableLinksTab: React.FC = () => {
               <button
                 type="submit"
                 disabled={savingForm}
-                className="admin-btn-primary min-h-[44px] md:min-h-[38px] md:h-[38px] px-4 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className="admin-btn-primary min-h-[44px] md:min-h-[38px] md:h-[38px] px-4 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
               >
-                {savingForm && <Loader2 size={15} className="animate-spin" />}
+                {savingForm && <Loader2 size={16} className="animate-spin" />}
                 <span>{formModal.mode === "create" ? "Criar Link" : "Salvar Alterações"}</span>
               </button>
             </div>
@@ -741,17 +741,17 @@ export const TrackableLinksTab: React.FC = () => {
             type="button"
             onClick={() => void fetchLinksPage(currentPageIndex, cursorStack)}
             disabled={loading}
-            className="admin-btn-secondary min-h-[44px] md:min-h-[38px] md:h-[38px] px-3 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            className="admin-btn-secondary min-h-[44px] md:min-h-[38px] md:h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
             title="Atualizar listagem"
           >
-            <RefreshCw size={15} className={loading ? "animate-spin" : ""} />
+            <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
             <span className="hidden sm:inline">Atualizar</span>
           </button>
 
           <button
             type="button"
             onClick={openCreateModal}
-            className="admin-btn-primary min-h-[44px] md:min-h-[38px] md:h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            className="admin-btn-primary min-h-[44px] md:min-h-[38px] md:h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
           >
             <Plus size={16} />
             <span>Novo Link</span>
@@ -1221,17 +1221,17 @@ export const TrackableLinksTab: React.FC = () => {
                   type="button"
                   onClick={handleDownloadQrPng}
                   disabled={!qrDataUrl}
-                  className="admin-btn-primary h-[38px] rounded-[10px] text-[13px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40"
+                  className="admin-btn-primary h-[38px] rounded-[10px] text-[13px] font-medium inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40"
                 >
-                  <Download size={15} /> PNG
+                  <Download size={16} /> PNG
                 </button>
                 <button
                   type="button"
                   onClick={handleDownloadQrSvg}
                   disabled={!qrSvg}
-                  className="admin-btn-secondary h-[38px] rounded-[10px] text-[13px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40"
+                  className="admin-btn-secondary h-[38px] rounded-[10px] text-[13px] font-medium inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40"
                 >
-                  <Download size={15} /> SVG
+                  <Download size={16} /> SVG
                 </button>
               </div>
             </div>

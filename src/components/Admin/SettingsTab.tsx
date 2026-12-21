@@ -341,7 +341,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
   return (
     <div className="flex flex-col gap-4 w-full">
       {/* Horizontal Nav */}
-      <div className="admin-tabs-rail w-full p-1.5 rounded-[12px] flex flex-wrap gap-1.5 items-center justify-start">
+      <div className="admin-tabs-rail w-full p-1.5 rounded-[12px] flex flex-wrap gap-2 items-center justify-start">
         {[
           { id: "brand", label: "Empresa", icon: Building2 },
           { id: "about", label: "Sobre Nós", icon: User },
@@ -362,13 +362,13 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
               id={`subtab-${item.id}`}
               type="button"
               onClick={() => setActiveSubTab(item.id as any)}
-              className={`admin-btn-compact inline-flex items-center gap-1.5 h-[36px] px-3 rounded-[10px] text-[13px] font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+              className={`admin-btn-compact inline-flex items-center gap-2 min-h-[38px] h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer ${
                 isActive
                   ? "admin-tab-item-active text-[#0F2C59]"
                   : "admin-tab-item-idle text-[#64748B] hover:text-[#1B2537]"
               }`}
             >
-              <item.icon size={15} className={isActive ? "text-[#0F2C59]" : "text-[#64748B]"} />
+              <item.icon size={16} className={isActive ? "text-[#0F2C59]" : "text-[#64748B]"} />
               <span>{item.label}</span>
             </button>
           );
@@ -1222,7 +1222,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
                           className="admin-form-input"
                         />
                       </div>
-                      <div className="flex flex-wrap gap-1.5 justify-end">
+                      <div className="flex flex-wrap gap-2 justify-end">
                         <button
                           type="button"
                           onClick={() => {
@@ -1230,14 +1230,14 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
                             newRules[idx].active = !newRules[idx].active;
                             updateField("shipping_rules", newRules);
                           }}
-                          className={`admin-btn-compact h-[38px] px-2.5 rounded-[10px] inline-flex items-center gap-1 text-[12px] font-medium border ${
+                          className={`admin-btn-compact h-[38px] px-3 rounded-[10px] inline-flex items-center gap-2 text-[12px] font-medium border cursor-pointer ${
                             rule.active
                               ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                               : "bg-rose-50 text-rose-700 border-rose-200"
                           }`}
                           title={rule.active ? "Desativar" : "Ativar"}
                         >
-                          {rule.active ? <CheckCircle size={14} /> : <X size={14} />}
+                          {rule.active ? <CheckCircle size={16} /> : <X size={16} />}
                           {rule.active ? "Ativa" : "Inativa"}
                         </button>
                         <button
@@ -1254,10 +1254,10 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
                               appToast("Regra de frete removida. Clique em Salvar para persistir.", "info");
                             }
                           }}
-                          className="admin-btn-danger admin-btn-compact h-[38px] px-2.5 rounded-[10px] inline-flex items-center gap-1 text-[12px]"
+                          className="admin-btn-danger admin-btn-compact h-[38px] px-3 rounded-[10px] inline-flex items-center gap-2 text-[12px] cursor-pointer"
                           title="Remover"
                         >
-                          <Trash2 size={14} /> Excluir
+                          <Trash2 size={16} /> Excluir
                         </button>
                       </div>
                     </div>
@@ -1679,9 +1679,9 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
                             <button
                               type="button"
                               onClick={() => resendTelegramNotification(log.id, log)}
-                              className="admin-btn-secondary admin-btn-compact px-2.5 rounded-[10px] inline-flex items-center gap-1.5 text-[12px]"
+                              className="admin-btn-secondary admin-btn-compact px-3 rounded-[10px] inline-flex items-center gap-2 text-[12px] cursor-pointer"
                             >
-                              <RotateCw size={13} /> Reenviar
+                              <RotateCw size={14} /> Reenviar
                             </button>
                           </div>
                         </div>

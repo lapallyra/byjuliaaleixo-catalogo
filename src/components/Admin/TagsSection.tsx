@@ -42,7 +42,8 @@ export const TagsSection: React.FC<TagsSectionProps> = ({ tags, onChange }) => {
         <button
           type="button"
           onClick={addTag}
-          className="admin-btn-primary h-[38px] px-3.5 rounded-[10px] inline-flex items-center justify-center gap-1 cursor-pointer shrink-0"
+          aria-label="Adicionar tag"
+          className="admin-btn-primary w-[38px] h-[38px] p-0 rounded-[10px] inline-flex items-center justify-center cursor-pointer shrink-0"
         >
           <Plus size={16} />
         </button>

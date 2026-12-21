@@ -682,7 +682,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
                 if (onNavigateNewOrder) onNavigateNewOrder();
                 else setIsWizardOpen(true);
               }}
-              className="admin-orders-cta-rose inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+              className="admin-orders-cta-rose inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
             >
               <Plus size={16} strokeWidth={2} />
               <span>Novo pedido</span>
@@ -913,7 +913,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
                       <button
                         type="button"
                         onClick={() => setSelectedOrderId(alert.checkoutOrderId!)}
-                        className="h-[34px] px-3 rounded-[8px] border border-slate-200 bg-white hover:bg-slate-50 text-[#0F2C59] text-[12px] font-medium cursor-pointer"
+                        className="admin-btn-secondary admin-btn-compact px-3 rounded-[8px] text-[12px] font-medium cursor-pointer"
                       >
                         Abrir pedido
                       </button>
@@ -922,7 +922,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
                       type="button"
                       disabled={updatingAlertId === alert.id}
                       onClick={() => handleUpdateLegacyAlert(alert.id, "resolved")}
-                      className="h-[34px] px-3 rounded-[8px] bg-[#0F2C59] hover:bg-[#163B75] text-white text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      className="admin-btn-primary admin-btn-compact px-3 rounded-[8px] text-[12px] font-medium inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
                     >
                       <CheckCircle2 size={14} />
                       <span>Conferido</span>
@@ -932,7 +932,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
                       disabled={updatingAlertId === alert.id}
                       onClick={() => handleUpdateLegacyAlert(alert.id, "dismissed")}
                       title="Dispensar alerta"
-                      className="h-[34px] px-2.5 rounded-[8px] border border-slate-200 bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-600 cursor-pointer disabled:opacity-50"
+                      className="admin-btn-secondary admin-btn-compact w-[34px] p-0 rounded-[8px] hover:bg-rose-50 text-slate-500 hover:text-rose-600 cursor-pointer disabled:opacity-50"
                     >
                       <X size={14} />
                     </button>
@@ -966,7 +966,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
                 <button
                   type="button"
                   onClick={handleClearFilters}
-                  className="admin-filter-chip mt-3 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="admin-filter-chip mt-3 inline-flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <RotateCcw size={16} strokeWidth={1.65} />
                   <span>Limpar filtros</span>
@@ -1106,10 +1106,10 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
               const selectedOrders = orders.filter((o) => selectedOrderIds.includes(o.id!));
               exportActiveOrdersVerificationPDF(selectedOrders, companyId);
             }}
-            className="admin-btn-compact admin-batch-btn admin-batch-btn-ghost px-3 inline-flex items-center gap-1.5 cursor-pointer"
+            className="admin-btn-compact admin-batch-btn admin-batch-btn-ghost px-3.5 inline-flex items-center gap-2 cursor-pointer"
             title="Gerar PDF de Conferência para os selecionados"
           >
-            <Printer size={15} strokeWidth={1.7} />
+            <Printer size={16} strokeWidth={1.7} />
             <span>Conferência</span>
           </button>
 
@@ -1117,10 +1117,10 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
             type="button"
             onClick={handleBatchDelete}
             disabled={isDeletingBatch}
-            className="admin-btn-compact admin-batch-btn admin-btn-danger px-3 inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
+            className="admin-btn-compact admin-batch-btn admin-btn-danger px-3.5 inline-flex items-center gap-2 disabled:opacity-60 cursor-pointer"
             title="Excluir pedidos selecionados"
           >
-            <Trash2 size={14} strokeWidth={1.7} />
+            <Trash2 size={16} strokeWidth={1.7} />
             <span>{isDeletingBatch ? "Excluindo..." : "Excluir"}</span>
           </button>
 

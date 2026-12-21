@@ -1427,42 +1427,42 @@ export const CouponsTab: React.FC<CouponsTabProps> = React.memo(({
                 <button
                   type="button"
                   onClick={() => handleToggleStatus(selectedCoupon)}
-                  className="admin-btn-secondary flex items-center justify-center gap-1.5 min-h-[40px] md:h-[38px] px-3 text-[13px] font-medium rounded-[10px] cursor-pointer"
+                  className="admin-btn-secondary flex items-center justify-center gap-2 min-h-[40px] md:h-[38px] px-3.5 text-[13px] font-medium rounded-[10px] cursor-pointer"
                 >
                   {selectedCoupon.status === "active" ? "Pausar Cupom" : "Ativar Cupom"}
                 </button>
                 <button
                   type="button"
                   onClick={() => handleOpenEditForm(selectedCoupon)}
-                  className="admin-btn-primary flex items-center justify-center gap-1.5 min-h-[40px] md:h-[38px] px-3 text-[13px] font-medium rounded-[10px] cursor-pointer"
+                  className="admin-btn-primary flex items-center justify-center gap-2 min-h-[40px] md:h-[38px] px-3.5 text-[13px] font-medium rounded-[10px] cursor-pointer"
                 >
-                  <Edit2 size={15} />
+                  <Edit2 size={16} />
                   <span>Editar</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => handleDuplicate(selectedCoupon)}
-                  className="admin-btn-secondary flex items-center justify-center gap-1.5 min-h-[40px] md:h-[38px] px-3 text-[13px] font-medium rounded-[10px] cursor-pointer"
+                  className="admin-btn-secondary flex items-center justify-center gap-2 min-h-[40px] md:h-[38px] px-3.5 text-[13px] font-medium rounded-[10px] cursor-pointer"
                 >
-                  <Copy size={15} />
+                  <Copy size={16} />
                   <span>Duplicar</span>
                 </button>
                 {selectedCoupon.status !== "archived" ? (
                   <button
                     type="button"
                     onClick={() => handleArchive(selectedCoupon)}
-                    className="admin-btn-secondary flex items-center justify-center gap-1.5 min-h-[40px] md:h-[38px] px-3 text-[13px] font-medium rounded-[10px] cursor-pointer"
+                    className="admin-btn-secondary flex items-center justify-center gap-2 min-h-[40px] md:h-[38px] px-3.5 text-[13px] font-medium rounded-[10px] cursor-pointer"
                   >
-                    <Archive size={15} />
+                    <Archive size={16} />
                     <span>Arquivar</span>
                   </button>
                 ) : (
                   <button
                     type="button"
                     onClick={() => handleDelete(selectedCoupon.id)}
-                    className="admin-btn-danger flex items-center justify-center gap-1.5 min-h-[40px] md:h-[38px] px-3 text-[13px] font-medium rounded-[10px] cursor-pointer"
+                    className="admin-btn-danger flex items-center justify-center gap-2 min-h-[40px] md:h-[38px] px-3.5 text-[13px] font-medium rounded-[10px] cursor-pointer"
                   >
-                    <Trash2 size={15} />
+                    <Trash2 size={16} />
                     <span>Excluir</span>
                   </button>
                 )}

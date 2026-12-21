@@ -400,7 +400,7 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
       {/* Abas */}
       <div
         role="tablist"
-        className="admin-tabs-rail inline-flex flex-wrap items-center gap-1 p-1 rounded-[12px] max-w-full"
+        className="admin-tabs-rail inline-flex flex-wrap items-center gap-2 p-1.5 rounded-[12px] max-w-full"
       >
         <button
           type="button"
@@ -408,7 +408,7 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
           aria-selected={activeTab === 'items'}
           data-admin-selected={activeTab === 'items' ? 'true' : undefined}
           onClick={() => setActiveTab('items')}
-          className={`admin-btn-compact inline-flex items-center gap-1.5 h-[36px] px-3 rounded-[10px] text-[13px] font-medium whitespace-nowrap transition-all cursor-pointer ${
+          className={`admin-btn-compact inline-flex items-center gap-2 min-h-[38px] h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium whitespace-nowrap transition-all cursor-pointer ${
             activeTab === 'items'
               ? 'admin-tab-item-active text-[#0F2C59]'
               : 'admin-tab-item-idle text-[#64748B] hover:text-[#1E293B]'
@@ -423,7 +423,7 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
           aria-selected={activeTab === 'suggestions'}
           data-admin-selected={activeTab === 'suggestions' ? 'true' : undefined}
           onClick={() => setActiveTab('suggestions')}
-          className={`admin-btn-compact inline-flex items-center gap-1.5 h-[36px] px-3 rounded-[10px] text-[13px] font-medium whitespace-nowrap transition-all cursor-pointer ${
+          className={`admin-btn-compact inline-flex items-center gap-2 min-h-[38px] h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium whitespace-nowrap transition-all cursor-pointer ${
             activeTab === 'suggestions'
               ? 'admin-tab-item-active text-[#0F2C59]'
               : 'admin-tab-item-idle text-[#64748B] hover:text-[#1E293B]'
@@ -443,7 +443,7 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
           aria-selected={activeTab === 'history'}
           data-admin-selected={activeTab === 'history' ? 'true' : undefined}
           onClick={() => setActiveTab('history')}
-          className={`admin-btn-compact inline-flex items-center gap-1.5 h-[36px] px-3 rounded-[10px] text-[13px] font-medium whitespace-nowrap transition-all cursor-pointer ${
+          className={`admin-btn-compact inline-flex items-center gap-2 min-h-[38px] h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium whitespace-nowrap transition-all cursor-pointer ${
             activeTab === 'history'
               ? 'admin-tab-item-active text-[#0F2C59]'
               : 'admin-tab-item-idle text-[#64748B] hover:text-[#1E293B]'
@@ -458,7 +458,7 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
           aria-selected={activeTab === 'suppliers'}
           data-admin-selected={activeTab === 'suppliers' ? 'true' : undefined}
           onClick={() => setActiveTab('suppliers')}
-          className={`admin-btn-compact inline-flex items-center gap-1.5 h-[36px] px-3 rounded-[10px] text-[13px] font-medium whitespace-nowrap transition-all cursor-pointer ${
+          className={`admin-btn-compact inline-flex items-center gap-2 min-h-[38px] h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium whitespace-nowrap transition-all cursor-pointer ${
             activeTab === 'suppliers'
               ? 'admin-tab-item-active text-[#0F2C59]'
               : 'admin-tab-item-idle text-[#64748B] hover:text-[#1E293B]'

@@ -119,7 +119,7 @@ export const DynamicPricingList: React.FC<DynamicPricingListProps> = ({
                 <button
                   type="button"
                   onClick={() => setEditingId(null)}
-                  className="admin-btn-primary admin-btn-compact px-3 rounded-[10px] flex items-center gap-1.5 text-[13px]"
+                  className="admin-btn-primary admin-btn-compact px-3.5 rounded-[10px] flex items-center gap-2 text-[13px] cursor-pointer"
                 >
                   <Check size={16} /> Concluir
                 </button>
@@ -147,18 +147,18 @@ export const DynamicPricingList: React.FC<DynamicPricingListProps> = ({
                     {item.value.toFixed(2)}
                     {isPercentage && "%"}
                   </div>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() => setEditingId(item.id)}
-                      className="admin-btn-secondary admin-btn-compact px-2.5 rounded-[10px] flex items-center gap-1.5 text-[12px]"
+                      className="admin-btn-secondary admin-btn-compact px-3 rounded-[10px] flex items-center gap-2 text-[12px] cursor-pointer"
                     >
                       <Edit2 size={14} /> Editar
                     </button>
                     <button
                       type="button"
                       onClick={() => handleRemove(item.id)}
-                      className="admin-btn-danger admin-btn-compact px-2.5 rounded-[10px] flex items-center gap-1.5 text-[12px]"
+                      className="admin-btn-danger admin-btn-compact px-3 rounded-[10px] flex items-center gap-2 text-[12px] cursor-pointer"
                     >
                       <Trash2 size={14} /> Excluir
                     </button>

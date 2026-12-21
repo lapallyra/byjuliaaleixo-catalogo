@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
+import { createPortal } from "react-dom";
 import {
   Users,
   Search,
@@ -189,6 +190,7 @@ export const ClientsTab: React.FC<ClientsTabProps> = React.memo(({
   const activeCustomer = useMemo(() => customers.find(c => c.id === selectedCustomer?.id) || selectedCustomer, [customers, selectedCustomer]);
   const [customerToDelete, setCustomerToDelete] = useState<string | null>(null);
   const [openDropdownId, setOpenDropdownId] = useState<string | null>(null);
+  const [dropdownPosition, setDropdownPosition] = useState<{ top: number; left: number } | null>(null);
 
   // Clipboard & completion link states
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -608,10 +610,39 @@ export const ClientsTab: React.FC<ClientsTabProps> = React.memo(({
   }, [searchTerm, quickFilter, sortBy, itemsPerPage]);
 
   useEffect(() => {
-    const handleClickOutside = () => setOpenDropdownId(null);
-    document.addEventListener("click", handleClickOutside);
-    return () => document.removeEventListener("click", handleClickOutside);
+    const closeDropdown = () => {
+      setOpenDropdownId(null);
+      setDropdownPosition(null);
+    };
+    document.addEventListener("click", closeDropdown);
+    window.addEventListener("resize", closeDropdown);
+    window.addEventListener("scroll", closeDropdown, true);
+    return () => {
+      document.removeEventListener("click", closeDropdown);
+      window.removeEventListener("resize", closeDropdown);
+      window.removeEventListener("scroll", closeDropdown, true);
+    };
   }, []);
+
+  const handleToggleRowActions = (e: React.MouseEvent<HTMLButtonElement>, customerId: string) => {
+    e.stopPropagation();
+    if (openDropdownId === customerId) {
+      setOpenDropdownId(null);
+      setDropdownPosition(null);
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    const menuWidth = 244;
+    const estimatedHeight = 350;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const top =
+      spaceBelow < estimatedHeight && rect.top > estimatedHeight
+        ? Math.max(8, rect.top - estimatedHeight - 6)
+        : Math.min(window.innerHeight - estimatedHeight - 8, rect.bottom + 6);
+    const left = Math.max(8, Math.min(window.innerWidth - menuWidth - 8, rect.right - menuWidth));
+    setDropdownPosition({ top, left });
+    setOpenDropdownId(customerId);
+  };
 
   // Birthday reminder for upcoming 7 days
 
@@ -1440,7 +1471,7 @@ Histórico de Compras Confirmadas:
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <CSVHandler
             moduleName="Clientes"
             data={filteredCustomers.map((c) => {
@@ -1514,7 +1545,7 @@ Histórico de Compras Confirmadas:
                 filters: `Busca: ${searchTerm || "Nenhuma"} | Filtro Rápido: ${quickFilter}`,
               });
             }}
-            className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
           >
             <Printer size={16} /> Exportar PDF
           </button>
@@ -1522,7 +1553,7 @@ Histórico de Compras Confirmadas:
           <button
             type="button"
             onClick={handleOpenNewForm}
-            className="admin-btn-primary h-[38px] px-4 rounded-[10px] text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            className="admin-btn-primary h-[38px] px-4 rounded-[10px] text-[13px] font-semibold inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
           >
             <UserPlus size={16} /> Novo cliente
           </button>
@@ -1630,7 +1661,7 @@ Histórico de Compras Confirmadas:
           <button
             type="button"
             onClick={handleOpenNewForm}
-            className="admin-btn-primary h-[38px] px-4 rounded-[10px] text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            className="admin-btn-primary h-[38px] px-4 rounded-[10px] text-[13px] font-semibold inline-flex items-center gap-2 cursor-pointer"
           >
             <Plus size={16} /> Cadastrar primeiro cliente
           </button>
@@ -1712,15 +1743,15 @@ Histórico de Compras Confirmadas:
                 <button
                   type="button"
                   onClick={() => setQuickFilter("Todos")}
-                  className="h-[38px] px-3 rounded-[10px] text-[13px] font-medium text-rose-600 hover:text-rose-700 hover:bg-rose-50 transition-all ml-auto inline-flex items-center gap-1 cursor-pointer"
+                  className="admin-btn-ghost h-[38px] px-3 rounded-[10px] text-[13px] font-medium text-rose-600 hover:text-rose-700 hover:bg-rose-50 transition-all ml-auto inline-flex items-center gap-2 cursor-pointer"
                 >
-                  <X size={14} /> Limpar filtro
+                  <X size={16} /> Limpar filtro
                 </button>
               )}
             </div>
           </div>
 
-          {/* CUSTOMER CARDS GRID */}
+          {/* CUSTOMER LISTING (DESKTOP TABLE + COMPACT MOBILE LIST) */}
           {paginatedCustomers.length === 0 ? (
             <div className="admin-glass-surface rounded-[12px] p-8 flex flex-col items-center justify-center text-center">
               <div className="w-12 h-12 bg-slate-100 rounded-[12px] flex items-center justify-center mb-3 text-[#64748B]">
@@ -1734,242 +1765,406 @@ Histórico de Compras Confirmadas:
               </p>
             </div>
           ) : (
-            <div className="admin-grid-cards">
-          {paginatedCustomers.map((c) => {
-            const metrics = customerMetricsMap.get(c.id);
-            const statusInfo = customerStatusMap.get(c.id);
-            const statusMeta = getStatusIndicatorMeta(statusInfo?.status || "Inativo");
-            const confirmedOrdersCount = statusInfo?.confirmedOrdersCount ?? (c.ordersCount || 0);
-            const confirmedSpent = statusInfo?.confirmedTotalSpent ?? (c.totalSpent || 0);
-            const lastPurchaseDate = statusInfo?.lastConfirmedPurchaseDate || null;
-
-            return (
-              <div
-                key={c.id}
-                onClick={() => {
-                  setSelectedCustomer(c);
-                  setIsDetailDrawerOpen(true);
-                }}
-                className="admin-glass-surface p-3 sm:p-4 rounded-[12px] hover:border-[#0F2C59]/35 transition-all cursor-pointer group flex flex-col relative"
-              >
-                {/* Header row: Avatar + Name + Actions */}
-                <div className="flex items-start justify-between mb-3 gap-2">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="relative shrink-0">
-                      {renderAvatar(c.name, c.avatarUrl, "md")}
-                      {metrics?.activeOrders ? (
-                        <div className="absolute -top-1 -right-1 w-3 h-3 bg-emerald-500 rounded-full border-2 border-white" />
-                      ) : null}
-                    </div>
-                    <div className="flex flex-col items-start min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-[11px] font-mono font-semibold text-[#A88334]">
-                          #{c.code || "----"}
-                        </span>
-                        <span className={`inline-flex items-center gap-1.5 text-[12px] font-medium ${statusMeta.textClass}`}>
-                          <span className={`w-2 h-2 rounded-full shrink-0 ${statusMeta.dotClass}`} aria-hidden="true" />
-                          <span>{statusMeta.label}</span>
-                        </span>
-                      </div>
-                      <h3 className="text-[14px] font-semibold text-[#1B2537] group-hover:text-[#0F2C59] transition-colors truncate max-w-full mt-0.5">
-                        {c.name}
-                      </h3>
-                      <div className="flex flex-wrap gap-1 mt-1">
-                        {metrics?.isRecurrent && (
-                          <span className="text-[11px] font-medium text-[#A88334] bg-amber-50 px-1.5 py-0.5 rounded-[6px]">
-                            Recorrente
-                          </span>
-                        )}
-                        {asArray<CustomerTag>(c.tags).filter((t) => t && t.active).map((t, idx) => (
-                          <span key={t.id || idx} style={{ backgroundColor: t.color || "#64748B" }} className="text-[11px] font-medium text-white px-1.5 py-0.5 rounded-[6px]">
-                            {t.name}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Actions Dropdown Trigger (preventing drawer open) */}
-                  <div className="relative shrink-0" onClick={(e) => e.stopPropagation()}>
-                    <button
-                      className="p-1.5 rounded-lg text-[#8E8E93] hover:text-[#1C1C1E] hover:bg-[#F5F5F7] transition-all cursor-pointer"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setOpenDropdownId(openDropdownId === c.id ? null : c.id);
-                      }}
-                    >
-                      <MoreHorizontal size={18} />
-                    </button>
-                    {openDropdownId === c.id && (
-                      <div className="absolute top-full right-0 mt-1 w-48 bg-white rounded-xl shadow-lg border border-[#E5E5EA] py-1 z-50 overflow-hidden">
-                        {onNewOrder && (
-                          <button
-                            onClick={(e) => { e.stopPropagation(); onNewOrder(c.id); setOpenDropdownId(null); }}
-                            className="w-full text-left px-4 py-2 text-xs font-bold text-[#1C1C1E] hover:bg-[#F5F5F7] flex items-center gap-2 cursor-pointer"
-                          >
-                            <Plus size={14} /> Novo Pedido
-                          </button>
-                        )}
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleOpenEdit(c);
-                            setOpenDropdownId(null);
-                          }}
-                          className="w-full text-left px-4 py-2 text-xs font-bold text-[#1C1C1E] hover:bg-[#F5F5F7] flex items-center gap-2 cursor-pointer"
-                        >
-                          <Edit2 size={14} /> Editar Cliente
-                        </button>
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            const waUrl = buildWhatsappUrl(c.contact, undefined, { fallbackToOfficial: false });
-                            if (waUrl) {
-                              openExternalUrl(waUrl);
+            <>
+              {/* DESKTOP / TABLET HORIZONTAL TABLE */}
+              <div className="hidden md:block admin-glass-surface rounded-[12px] border border-slate-200/80">
+                <div className="overflow-x-auto w-full rounded-[12px]">
+                  <table className="w-full text-left text-[11.5px] xl:text-[12px] 2xl:text-[12.5px]">
+                    <thead>
+                      <tr className="bg-slate-50/80 border-b border-slate-200 text-[#64748B] font-semibold text-[11px] 2xl:text-[11.5px]">
+                        <th className="py-2.5 pl-2 pr-0.5 w-6" onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="checkbox"
+                            aria-label="Selecionar todos os clientes filtrados"
+                            checked={
+                              filteredCustomers.length > 0 &&
+                              selectedIds.length === filteredCustomers.length
                             }
-                            setOpenDropdownId(null);
-                          }}
-                          className="w-full text-left px-4 py-2 text-xs font-bold text-[#1C1C1E] hover:bg-[#F5F5F7] flex items-center gap-2 cursor-pointer"
-                        >
-                          <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51a12.8 12.8 0 0 0-.57-.01c-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413Z"/></svg> Abrir WhatsApp
-                        </button>
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setSelectedCustomer(c);
-                            setIsDetailDrawerOpen(true);
-                            setDrawerTab("orders");
-                            setOpenDropdownId(null);
-                          }}
-                          className="w-full text-left px-4 py-2 text-xs font-bold text-[#1C1C1E] hover:bg-[#F5F5F7] flex items-center gap-2 cursor-pointer"
-                        >
-                          <History size={14} /> Ver Histórico
-                        </button>
-                        {statusInfo?.status === "Cadastro incompleto" && (
-                          <>
-                            <div className="h-px bg-[#F2F2F7] my-1" />
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setOpenDropdownId(null);
-                                void handleCopyCompletionLink(c);
-                              }}
-                              disabled={Boolean(generatingLinkAction)}
-                              className="w-full text-left px-4 py-2 text-xs font-bold text-amber-800 hover:bg-amber-50 flex items-center gap-2 cursor-pointer disabled:opacity-60"
-                            >
-                              <Link2 size={14} /> Copiar link de cadastro
-                            </button>
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setOpenDropdownId(null);
-                                void handleSendCompletionLinkWhatsapp(c);
-                              }}
-                              disabled={Boolean(generatingLinkAction)}
-                              className="w-full text-left px-4 py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-50 flex items-center gap-2 cursor-pointer disabled:opacity-60"
-                            >
-                              <Send size={14} /> Enviar pelo WhatsApp
-                            </button>
-                          </>
-                        )}
-                        <div className="h-px bg-[#F2F2F7] my-1" />
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setCustomerToDelete(c.id);
-                            setOpenDropdownId(null);
-                          }}
-                          className="w-full text-left px-4 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50 flex items-center gap-2 cursor-pointer"
-                        >
-                          <Archive size={14} /> Arquivar Cliente
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </div>
+                            onChange={(e) => handleSelectAll(e.target.checked)}
+                          />
+                        </th>
+                        <th className="py-2.5 px-1 2xl:px-2 whitespace-nowrap">Código</th>
+                        <th className="py-2.5 px-1 2xl:px-2 min-w-[100px] 2xl:min-w-[145px]">Nome do cliente</th>
+                        <th className="py-2.5 px-1 2xl:px-2 whitespace-nowrap">WhatsApp</th>
+                        <th className="py-2.5 px-1 2xl:px-2 leading-tight">Cidade / UF</th>
+                        <th className="py-2.5 px-1 2xl:px-2 leading-tight">Status automático</th>
+                        <th className="py-2.5 px-1 2xl:px-2 text-center leading-tight">Compras confirmadas</th>
+                        <th className="py-2.5 px-1 2xl:px-2 leading-tight">Última compra</th>
+                        <th className="py-2.5 px-1 2xl:px-2 text-right leading-tight">Valor total investido</th>
+                        <th className="py-2.5 pl-1 pr-2 text-right whitespace-nowrap w-[46px] 2xl:w-[96px]">Ações</th>
+                      </tr>
+                    </thead>
+                    <tbody className="text-[#1B2537]">
+                      {paginatedCustomers.map((c) => {
+                        const statusInfo = customerStatusMap.get(c.id);
+                        const statusMeta = getStatusIndicatorMeta(statusInfo?.status || "Inativo");
+                        const confirmedOrdersCount = statusInfo?.confirmedOrdersCount ?? (c.ordersCount || 0);
+                        const confirmedSpent = statusInfo?.confirmedTotalSpent ?? (c.totalSpent || 0);
+                        const lastPurchaseDate = statusInfo?.lastConfirmedPurchaseDate || null;
+                        const isChecked = selectedIds.includes(c.id);
+                        const rawPhone = c.contact || c.phone || "";
 
-                {/* Incomplete registration missing fields indicator & completion link actions */}
-                {statusInfo?.status === "Cadastro incompleto" && statusInfo.missingFields.length > 0 && (
-                  <div
-                    onClick={(e) => e.stopPropagation()}
-                    className="mb-3 px-3 py-2.5 rounded-xl bg-amber-50/75 border border-amber-200/70 text-[11px] text-amber-900 leading-snug space-y-2"
-                    title={`Campos pendentes: ${statusInfo.missingFields.map((f) => f.label).join(", ")}`}
-                  >
-                    <div>
-                      <span className="font-semibold text-amber-800">Pendente: </span>
-                      <span className="text-amber-900/90">{statusInfo.missingSummary}</span>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-amber-200/60">
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyCompletionLink(c)}
-                        disabled={generatingLinkAction !== null}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white hover:bg-amber-100/70 border border-amber-200 text-[11px] font-semibold text-amber-900 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
-                      >
-                        {generatingLinkAction?.customerId === c.id && generatingLinkAction.mode === "copy" ? (
-                          <Loader2 size={12} className="animate-spin" />
-                        ) : copiedCompletionLinkId === c.id ? (
-                          <Check size={12} className="text-emerald-600" />
-                        ) : (
-                          <Link2 size={12} />
-                        )}
-                        <span>
-                          {copiedCompletionLinkId === c.id ? "Link copiado!" : "Copiar link de cadastro"}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleSendCompletionLinkWhatsapp(c)}
-                        disabled={generatingLinkAction !== null}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
-                      >
-                        {generatingLinkAction?.customerId === c.id && generatingLinkAction.mode === "whatsapp" ? (
-                          <Loader2 size={12} className="animate-spin" />
-                        ) : (
-                          <Send size={12} />
-                        )}
-                        <span>Enviar pelo WhatsApp</span>
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* Details grid */}
-                <div className="grid grid-cols-2 gap-y-2.5 gap-x-2 mt-auto text-[12px] border-t border-slate-100 pt-2.5">
-                  <div>
-                    <span className="text-[11px] font-medium text-[#64748B] block">WhatsApp</span>
-                    <span className="font-semibold text-[#1B2537]">{formatPhone(c.contact || c.phone || "") || "Não informado"}</span>
-                  </div>
-                  <div>
-                    <span className="text-[11px] font-medium text-[#64748B] block">Cidade / UF</span>
-                    <span className="font-medium text-[#1B2537] truncate block" title={`${c.city || ""} / ${c.state || ""}`}>
-                      {c.city ? `${c.city}${c.state ? ` / ${c.state}` : ""}` : "Não informada"}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-[11px] font-medium text-[#64748B] block">Compras confirmadas</span>
-                    <span className="font-semibold text-[#1B2537] bg-slate-100 px-2 py-0.5 rounded-[6px] border border-slate-200/80 tabular-nums inline-block mt-0.5">
-                      {confirmedOrdersCount}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-[11px] font-medium text-[#64748B] block">Última compra</span>
-                    <span className="font-medium text-[#1B2537] tabular-nums">
-                      {lastPurchaseDate ? lastPurchaseDate.toLocaleDateString("pt-BR") : "Sem compra"}
-                    </span>
-                  </div>
-                  <div className="col-span-2 pt-2 mt-0.5 border-t border-slate-100 flex items-center justify-between">
-                    <span className="text-[12px] font-medium text-[#64748B]">Valor investido</span>
-                    <span className="text-[13px] font-semibold text-emerald-700 tabular-nums">
-                      R$ {confirmedSpent.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
-                    </span>
-                  </div>
+                        return (
+                          <tr
+                            key={c.id}
+                            onClick={() => {
+                              setDrawerTab("details");
+                              setSelectedCustomer(c);
+                              setIsDetailDrawerOpen(true);
+                            }}
+                            className={`transition-colors cursor-pointer group ${
+                              isChecked ? "bg-slate-50/90" : ""
+                            }`}
+                          >
+                            <td className="py-2.5 pl-2 pr-0.5 w-6" onClick={(e) => e.stopPropagation()}>
+                              <input
+                                type="checkbox"
+                                aria-label={`Selecionar ${c.name}`}
+                                checked={isChecked}
+                                onChange={(e) => handleSelectOne(c.id, e.target.checked)}
+                              />
+                            </td>
+                            <td className="py-2.5 px-1 2xl:px-2 font-mono text-[11px] xl:text-[11.5px] 2xl:text-[12px] font-semibold text-[#A88334] whitespace-nowrap">
+                              #{c.code || "---"}
+                            </td>
+                            <td className="py-2.5 px-1 2xl:px-2 max-w-[130px] 2xl:max-w-[180px]">
+                              <div className="flex items-center gap-1.5 2xl:gap-2 min-w-0">
+                                {renderAvatar(c.name, c.avatarUrl, "sm")}
+                                <div className="min-w-0">
+                                  <span className="font-semibold text-[#1B2537] group-hover:text-[#0F2C59] transition-colors truncate block">
+                                    {c.name}
+                                  </span>
+                                  <span className="text-[10.5px] xl:text-[11px] text-[#64748B] truncate block">
+                                    {c.email || "Sem e-mail"}
+                                  </span>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-1 2xl:px-2 font-mono text-[11px] xl:text-[11.5px] 2xl:text-[12px] whitespace-nowrap">
+                              <div className="inline-flex items-center gap-0.5 2xl:gap-1">
+                                <span>{formatPhone(rawPhone) || "---"}</span>
+                                {rawPhone && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      const wa = buildWhatsappUrl(rawPhone);
+                                      if (wa) openExternalUrl(wa);
+                                    }}
+                                    className="hidden 2xl:inline-flex admin-btn-ghost admin-btn-compact w-7 h-7 min-h-[24px] p-0 rounded-[7px] text-emerald-600 hover:bg-emerald-50 cursor-pointer"
+                                    title="Abrir conversa no WhatsApp"
+                                    aria-label={`Conversar no WhatsApp com ${c.name}`}
+                                  >
+                                    <MessageSquare size={14} />
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-1 2xl:px-2 text-[#475569] whitespace-nowrap max-w-[85px] 2xl:max-w-[130px] truncate">
+                              {c.city ? `${c.city}${c.state ? ` / ${c.state}` : ""}` : "---"}
+                            </td>
+                            <td className="py-2.5 px-1 2xl:px-2 whitespace-nowrap">
+                              <span
+                                className={`inline-flex items-center gap-1 px-1.5 2xl:px-2 py-0.5 rounded-[8px] text-[10.5px] xl:text-[11px] font-medium border ${statusMeta.textClass} ${statusMeta.subtleBgClass}`}
+                              >
+                                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusMeta.dotClass}`} aria-hidden="true" />
+                                <span>{statusMeta.label}</span>
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-1 2xl:px-2 text-center font-mono font-medium tabular-nums">
+                              {confirmedOrdersCount}
+                            </td>
+                            <td className="py-2.5 px-1 2xl:px-2 text-[11px] xl:text-[11.5px] 2xl:text-[12px] text-[#475569] whitespace-nowrap tabular-nums">
+                              {lastPurchaseDate ? lastPurchaseDate.toLocaleDateString("pt-BR") : "Sem compra"}
+                            </td>
+                            <td className="py-2.5 px-1 2xl:px-2 text-right font-mono font-semibold text-[#0F2C59] whitespace-nowrap tabular-nums">
+                              R$ {confirmedSpent.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                            </td>
+                            <td className="py-2.5 pl-1 pr-2 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                              <div className="inline-flex items-center justify-end gap-0.5 2xl:gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setDrawerTab("details");
+                                    setSelectedCustomer(c);
+                                    setIsDetailDrawerOpen(true);
+                                  }}
+                                  className="hidden 2xl:inline-flex admin-btn-ghost admin-btn-compact w-7 h-7 min-h-[28px] p-0 rounded-[8px] text-[#64748B] hover:text-[#0F2C59] cursor-pointer"
+                                  title="Visualizar detalhes"
+                                  aria-label={`Visualizar detalhes de ${c.name}`}
+                                >
+                                  <Eye size={15} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEdit(c)}
+                                  className="hidden 2xl:inline-flex admin-btn-ghost admin-btn-compact w-7 h-7 min-h-[28px] p-0 rounded-[8px] text-[#64748B] hover:text-[#0F2C59] cursor-pointer"
+                                  title="Editar cliente"
+                                  aria-label={`Editar ${c.name}`}
+                                >
+                                  <Edit2 size={15} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => handleToggleRowActions(e, c.id)}
+                                  aria-expanded={openDropdownId === c.id}
+                                  aria-haspopup="menu"
+                                  className={`admin-btn-secondary admin-btn-compact w-7 h-7 min-h-[28px] p-0 rounded-[8px] cursor-pointer ${
+                                    openDropdownId === c.id ? "text-[#0F2C59] border-[#D4AF37]" : "text-[#475569]"
+                                  }`}
+                                  title="Mais ações"
+                                  aria-label={`Mais ações para ${c.name}`}
+                                >
+                                  <MoreHorizontal size={16} />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
               </div>
-            );
-          })}
-        </div>
-      )}
+
+              {/* MOBILE COMPACT VERTICAL LIST (NOT BIG CARDS) */}
+              <div className="md:hidden admin-glass-surface rounded-[12px] border border-slate-200/80 divide-y divide-slate-200/75">
+                {paginatedCustomers.map((c) => {
+                  const statusInfo = customerStatusMap.get(c.id);
+                  const statusMeta = getStatusIndicatorMeta(statusInfo?.status || "Inativo");
+                  const confirmedOrdersCount = statusInfo?.confirmedOrdersCount ?? (c.ordersCount || 0);
+                  const confirmedSpent = statusInfo?.confirmedTotalSpent ?? (c.totalSpent || 0);
+                  const rawPhone = c.contact || c.phone || "";
+                  const isChecked = selectedIds.includes(c.id);
+
+                  return (
+                    <div
+                      key={c.id}
+                      onClick={() => {
+                        setDrawerTab("details");
+                        setSelectedCustomer(c);
+                        setIsDetailDrawerOpen(true);
+                      }}
+                      className={`px-3 py-2.5 flex items-center justify-between gap-2.5 transition-colors cursor-pointer ${
+                        isChecked ? "bg-slate-50/90" : "hover:bg-slate-50/70"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                        <div className="shrink-0" onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="checkbox"
+                            aria-label={`Selecionar ${c.name}`}
+                            checked={isChecked}
+                            onChange={(e) => handleSelectOne(c.id, e.target.checked)}
+                          />
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="font-mono text-[11px] font-semibold text-[#A88334] shrink-0">
+                              #{c.code || "---"}
+                            </span>
+                            <span className="font-semibold text-[13.5px] text-[#1B2537] truncate">
+                              {c.name}
+                            </span>
+                            <span
+                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[6px] text-[10.5px] font-medium shrink-0 border ${statusMeta.textClass} ${statusMeta.subtleBgClass}`}
+                            >
+                              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusMeta.dotClass}`} aria-hidden="true" />
+                              <span>
+                                {statusMeta.label === "Cadastro incompleto" ? "Incompleto" : statusMeta.label}
+                              </span>
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5 text-[11.5px] text-[#64748B]">
+                            <span className="font-mono">
+                              {formatPhone(rawPhone) || "Sem WhatsApp"}
+                            </span>
+                            {c.city && (
+                              <span className="truncate">
+                                · {c.city}{c.state ? `/${c.state}` : ""}
+                              </span>
+                            )}
+                            <span className="font-semibold text-[#0F2C59] tabular-nums">
+                              · {confirmedOrdersCount} {confirmedOrdersCount === 1 ? "compra" : "compras"} · R$ {confirmedSpent.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          onClick={(e) => handleToggleRowActions(e, c.id)}
+                          aria-expanded={openDropdownId === c.id}
+                          aria-haspopup="menu"
+                          className="admin-btn-secondary admin-btn-compact w-9 h-9 min-h-[36px] p-0 rounded-[8px] text-[#475569] cursor-pointer"
+                          title="Ações do cliente"
+                          aria-label={`Ações para ${c.name}`}
+                        >
+                          <MoreHorizontal size={16} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* FIXED FLOATING ACTIONS MENU (PORTALED TO BODY SO NEVER CLIPPED) */}
+              {openDropdownId && dropdownPosition && typeof document !== "undefined" && (() => {
+                const targetCustomer = paginatedCustomers.find((c) => c.id === openDropdownId);
+                if (!targetCustomer) return null;
+                const targetPhone = targetCustomer.contact || targetCustomer.phone || "";
+                const targetWhatsappUrl = targetPhone
+                  ? buildWhatsappUrl(targetPhone, undefined, { fallbackToOfficial: false })
+                  : null;
+                const isGeneratingThis = generatingLinkAction?.customerId === targetCustomer.id;
+
+                return createPortal(
+                  <div
+                    role="menu"
+                    onClick={(e) => e.stopPropagation()}
+                    style={{ top: dropdownPosition.top, left: dropdownPosition.left }}
+                    className="admin-floating-menu fixed z-[260] w-[244px] bg-white rounded-[12px] border border-slate-200 shadow-2xl p-1.5 flex flex-col gap-0.5 font-['Poppins',sans-serif]"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setOpenDropdownId(null);
+                        setDropdownPosition(null);
+                        setDrawerTab("details");
+                        setSelectedCustomer(targetCustomer);
+                        setIsDetailDrawerOpen(true);
+                      }}
+                      className="admin-btn-compact admin-orders-menu-item w-full flex items-center justify-start gap-2.5 px-2.5 py-2 text-left cursor-pointer"
+                    >
+                      <Eye size={15} className="text-[#0F2C59] shrink-0" />
+                      <span>Visualizar detalhes</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setOpenDropdownId(null);
+                        setDropdownPosition(null);
+                        handleOpenEdit(targetCustomer);
+                      }}
+                      className="admin-btn-compact admin-orders-menu-item w-full flex items-center justify-start gap-2.5 px-2.5 py-2 text-left cursor-pointer"
+                    >
+                      <Edit2 size={15} className="text-[#0F2C59] shrink-0" />
+                      <span>Editar cadastro</span>
+                    </button>
+
+                    {onNewOrder && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setOpenDropdownId(null);
+                          setDropdownPosition(null);
+                          onNewOrder(targetCustomer.id);
+                        }}
+                        className="admin-btn-compact admin-orders-menu-item w-full flex items-center justify-start gap-2.5 px-2.5 py-2 text-left cursor-pointer"
+                      >
+                        <ShoppingBag size={15} className="text-[#A88334] shrink-0" />
+                        <span>Novo pedido</span>
+                      </button>
+                    )}
+
+                    <div className="my-1 border-t border-slate-100" />
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={generatingLinkAction !== null}
+                      onClick={() => {
+                        setOpenDropdownId(null);
+                        setDropdownPosition(null);
+                        void handleCopyCompletionLink(targetCustomer);
+                      }}
+                      className="admin-btn-compact admin-orders-menu-item w-full flex items-center justify-start gap-2.5 px-2.5 py-2 text-left cursor-pointer disabled:opacity-50"
+                    >
+                      {isGeneratingThis && generatingLinkAction?.mode === "copy" ? (
+                        <Loader2 size={15} className="animate-spin text-amber-600 shrink-0" />
+                      ) : (
+                        <Link2 size={15} className="text-amber-600 shrink-0" />
+                      )}
+                      <span>Copiar link de cadastro</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={generatingLinkAction !== null}
+                      onClick={() => {
+                        setOpenDropdownId(null);
+                        setDropdownPosition(null);
+                        void handleSendCompletionLinkWhatsapp(targetCustomer);
+                      }}
+                      className="admin-btn-compact admin-orders-menu-item w-full flex items-center justify-start gap-2.5 px-2.5 py-2 text-left cursor-pointer disabled:opacity-50"
+                    >
+                      {isGeneratingThis && generatingLinkAction?.mode === "whatsapp" ? (
+                        <Loader2 size={15} className="animate-spin text-emerald-600 shrink-0" />
+                      ) : (
+                        <Send size={15} className="text-emerald-600 shrink-0" />
+                      )}
+                      <span>Compartilhar no WhatsApp</span>
+                    </button>
+
+                    {targetWhatsappUrl && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setOpenDropdownId(null);
+                          setDropdownPosition(null);
+                          openExternalUrl(targetWhatsappUrl);
+                        }}
+                        className="admin-btn-compact admin-orders-menu-item w-full flex items-center justify-start gap-2.5 px-2.5 py-2 text-left cursor-pointer"
+                      >
+                        <MessageSquare size={15} className="text-emerald-600 shrink-0" />
+                        <span>Conversar no WhatsApp</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setOpenDropdownId(null);
+                        setDropdownPosition(null);
+                        handleCopyCustomerSummary(targetCustomer);
+                      }}
+                      className="admin-btn-compact admin-orders-menu-item w-full flex items-center justify-start gap-2.5 px-2.5 py-2 text-left cursor-pointer"
+                    >
+                      <Copy size={15} className="text-[#64748B] shrink-0" />
+                      <span>Copiar resumo CRM</span>
+                    </button>
+
+                    <div className="my-1 border-t border-slate-100" />
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setOpenDropdownId(null);
+                        setDropdownPosition(null);
+                        setCustomerToDelete(targetCustomer.id);
+                      }}
+                      className="admin-btn-compact admin-orders-menu-item admin-orders-menu-item-danger w-full flex items-center justify-start gap-2.5 px-2.5 py-2 text-left cursor-pointer"
+                    >
+                      <Trash2 size={15} className="shrink-0" />
+                      <span>Excluir cliente</span>
+                    </button>
+                  </div>,
+                  document.body
+                );
+              })()}
+            </>
+          )}
 
       {/* PAGINATION */}
       {filteredCustomers.length > 0 && (
@@ -2149,14 +2344,14 @@ Histórico de Compras Confirmadas:
                             type="button"
                             onClick={() => void handleCopyCompletionLink(activeCustomer)}
                             disabled={generatingLinkAction !== null}
-                            className="admin-btn-secondary h-[38px] px-3 rounded-[10px] text-[13px] font-medium text-amber-900 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-60"
+                            className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium text-amber-900 inline-flex items-center gap-2 cursor-pointer whitespace-nowrap disabled:opacity-60"
                           >
                             {generatingLinkAction?.customerId === activeCustomer.id && generatingLinkAction.mode === "copy" ? (
-                              <Loader2 size={14} className="animate-spin" />
+                              <Loader2 size={16} className="animate-spin" />
                             ) : copiedCompletionLinkId === activeCustomer.id ? (
-                              <Check size={14} className="text-emerald-600" />
+                              <Check size={16} className="text-emerald-600" />
                             ) : (
-                              <Link2 size={14} />
+                              <Link2 size={16} />
                             )}
                             <span>
                               {copiedCompletionLinkId === activeCustomer.id
@@ -2168,12 +2363,12 @@ Histórico de Compras Confirmadas:
                             type="button"
                             onClick={() => void handleSendCompletionLinkWhatsapp(activeCustomer)}
                             disabled={generatingLinkAction !== null}
-                            className="h-[38px] px-3 rounded-[10px] bg-emerald-600 hover:bg-emerald-700 text-white text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                            className="admin-btn-primary h-[38px] px-3.5 rounded-[10px] bg-emerald-600 hover:bg-emerald-700 text-white text-[13px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
                           >
                             {generatingLinkAction?.customerId === activeCustomer.id && generatingLinkAction.mode === "whatsapp" ? (
-                              <Loader2 size={14} className="animate-spin" />
+                              <Loader2 size={16} className="animate-spin" />
                             ) : (
-                              <Send size={14} />
+                              <Send size={16} />
                             )}
                             <span>Enviar pelo WhatsApp</span>
                           </button>
@@ -2231,7 +2426,7 @@ Histórico de Compras Confirmadas:
                         </h3>
                         <button
                           type="button"
-                          className="admin-btn-secondary h-[38px] px-3 rounded-[10px] text-[12px] font-medium inline-flex items-center gap-1 cursor-pointer"
+                          className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-2 cursor-pointer"
                           onClick={() => {
                             if (activeCustomer.address) {
                               const search = `${activeCustomer.address}, ${activeCustomer.number || ""} - ${activeCustomer.city || ""}`;
@@ -2239,7 +2434,7 @@ Histórico de Compras Confirmadas:
                             }
                           }}
                         >
-                          <MapPin size={14} /> Abrir mapa
+                          <MapPin size={16} /> Abrir mapa
                         </button>
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -2566,12 +2761,12 @@ Histórico de Compras Confirmadas:
                 <button
                   type="button"
                   onClick={() => handleCopyCustomerSummary(activeCustomer)}
-                  className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                  className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-2 cursor-pointer"
                 >
-                  <Copy size={14} /> Copiar resumo
+                  <Copy size={16} /> Copiar resumo
                 </button>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() => {
@@ -2588,7 +2783,7 @@ Histórico de Compras Confirmadas:
                       setIsDetailDrawerOpen(false);
                       setCustomerToDelete(activeCustomer.id);
                     }}
-                    className="h-[38px] px-3.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-[10px] text-[13px] font-semibold transition-all cursor-pointer"
+                    className="admin-btn-danger h-[38px] px-3.5 rounded-[10px] text-[13px] font-semibold transition-all cursor-pointer"
                   >
                     Excluir
                   </button>
@@ -2618,7 +2813,7 @@ Histórico de Compras Confirmadas:
               <p className="text-[12px] text-[#64748B] mt-1.5 leading-relaxed">
                 Essa ação não pode ser desfeita. Isso não apagará os pedidos feitos pelo cliente, mas removerá o registro cadastral do CRM permanentemente.
               </p>
-              <div className="flex gap-2.5 mt-4">
+              <div className="flex gap-2 mt-4">
                 <button
                   type="button"
                   onClick={() => setCustomerToDelete(null)}
@@ -2629,7 +2824,7 @@ Histórico de Compras Confirmadas:
                 <button
                   type="button"
                   onClick={confirmDelete}
-                  className="flex-1 h-[38px] bg-rose-600 hover:bg-rose-700 text-white rounded-[10px] text-[13px] font-semibold transition-all cursor-pointer"
+                  className="admin-btn-danger flex-1 h-[38px] rounded-[10px] text-[13px] font-semibold transition-all cursor-pointer"
                 >
                   Sim, excluir
                 </button>
@@ -2658,7 +2853,7 @@ Histórico de Compras Confirmadas:
               <p className="text-[12px] text-[#64748B] mt-1.5 leading-relaxed">
                 Você selecionou {selectedIds.length} clientes para exclusão permanente. Esta ação não poderá ser desfeita.
               </p>
-              <div className="flex gap-2.5 mt-4">
+              <div className="flex gap-2 mt-4">
                 <button
                   type="button"
                   onClick={() => setIsBulkDeleteModalOpen(false)}
@@ -2669,7 +2864,7 @@ Histórico de Compras Confirmadas:
                 <button
                   type="button"
                   onClick={handleBulkDelete}
-                  className="flex-1 h-[38px] bg-rose-600 hover:bg-rose-700 text-white rounded-[10px] text-[13px] font-semibold transition-all cursor-pointer"
+                  className="admin-btn-danger flex-1 h-[38px] rounded-[10px] text-[13px] font-semibold transition-all cursor-pointer"
                 >
                   Sim, excluir todos
                 </button>
@@ -2681,21 +2876,21 @@ Histórico de Compras Confirmadas:
 
       {/* FLOATING ACTION STRIP FOR SELECTED ITEMS */}
       {selectedIds.length > 0 && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 admin-glass-surface shadow-2xl rounded-[12px] p-3 flex items-center gap-3 z-50">
-          <span className="text-[13px] font-medium text-[#1B2537] whitespace-nowrap">
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 admin-glass-surface shadow-2xl rounded-[12px] p-3 flex flex-wrap items-center gap-2 z-50 max-w-[calc(100vw-24px)]">
+          <span className="text-[13px] font-medium text-[#1B2537] whitespace-nowrap px-1">
             {selectedIds.length} {selectedIds.length === 1 ? "cliente selecionado" : "clientes selecionados"}
           </span>
           <button
             type="button"
             onClick={() => setIsBulkDeleteModalOpen(true)}
-            className="h-[38px] px-3.5 rounded-[10px] bg-rose-600 hover:bg-rose-700 text-white text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            className="admin-btn-danger h-[38px] px-3.5 rounded-[10px] text-[13px] font-semibold inline-flex items-center gap-2 cursor-pointer"
           >
-            <Trash2 size={14} /> Excluir selecionados
+            <Trash2 size={16} /> Excluir selecionados
           </button>
           <button
             type="button"
             onClick={() => setSelectedIds([])}
-            className="admin-btn-secondary h-[38px] px-3 rounded-[10px] text-[13px] font-medium cursor-pointer"
+            className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium cursor-pointer"
           >
             Cancelar
           </button>

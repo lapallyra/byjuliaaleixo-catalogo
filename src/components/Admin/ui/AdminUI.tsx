@@ -30,7 +30,7 @@ const BUTTON_VARIANT_CLASS: Record<AdminButtonVariant, string> = {
 };
 
 const BUTTON_SIZE_CLASS: Record<AdminButtonSize, string> = {
-  sm: 'min-h-[40px] md:min-h-[38px] md:h-[38px] px-3 text-[13px] gap-1.5',
+  sm: 'min-h-[40px] md:min-h-[38px] md:h-[38px] px-3.5 text-[13px] gap-2',
   md: 'min-h-[44px] md:min-h-[38px] md:h-[38px] px-3.5 text-[13px] gap-2',
   icon: 'min-h-[40px] w-[40px] md:min-h-[38px] md:h-[38px] md:w-[38px] p-0 justify-center',
 };
@@ -509,7 +509,7 @@ export const AdminTabs: React.FC<AdminTabsProps> = ({
   return (
     <div
       role="tablist"
-      className={`admin-tabs-rail inline-flex items-center gap-1 p-1 rounded-[12px] overflow-x-auto max-w-full scrollbar-hide ${className}`}
+      className={`admin-tabs-rail inline-flex flex-wrap items-center gap-2 p-1.5 rounded-[12px] max-w-full ${className}`}
     >
       {tabs.map((tab) => {
         const isActive = tab.id === activeId;
@@ -521,7 +521,7 @@ export const AdminTabs: React.FC<AdminTabsProps> = ({
             aria-selected={isActive}
             data-admin-selected={isActive ? 'true' : undefined}
             onClick={() => onChange(tab.id)}
-            className={`admin-btn-compact inline-flex items-center gap-1.5 h-[36px] px-3 rounded-[10px] text-[13px] font-medium whitespace-nowrap shrink-0 transition-all duration-200 cursor-pointer ${
+            className={`admin-btn-compact inline-flex items-center gap-2 min-h-[38px] h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium whitespace-nowrap shrink-0 transition-all duration-200 cursor-pointer ${
               isActive
                 ? 'admin-tab-item-active text-[#1E293B]'
                 : 'admin-tab-item-idle text-[#64748B] hover:text-[#1E293B]'

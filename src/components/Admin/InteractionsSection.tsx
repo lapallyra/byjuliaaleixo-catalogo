@@ -68,10 +68,10 @@ export function InteractionsSection({ interactions, onChange }: InteractionsSect
         <button
           type="button"
           onClick={() => setIsAdding(true)}
-          className="admin-btn-secondary h-[38px] px-3 rounded-[10px] text-[12px] font-medium inline-flex items-center gap-1 cursor-pointer"
+          className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-2 cursor-pointer"
           title="Nova Interação"
         >
-          <Plus size={14} /> Nova interação
+          <Plus size={16} /> Nova interação
         </button>
       </div>
 

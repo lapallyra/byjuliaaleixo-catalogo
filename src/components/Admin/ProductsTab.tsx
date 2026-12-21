@@ -321,7 +321,7 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
           <button
             type="button"
             onClick={() => setIsClassificationManagerOpen(true)}
-            className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+            className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium whitespace-nowrap inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer"
           >
             <FolderTree size={16} strokeWidth={1.85} />
             <span>Classificações</span>
@@ -332,7 +332,7 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
               setEditingProduct(null);
               setIsFormOpen(true);
             }}
-            className="admin-btn-primary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+            className="admin-btn-primary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium whitespace-nowrap inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer"
           >
             <Plus size={16} strokeWidth={2} />
             <span>Novo cadastro</span>
@@ -658,9 +658,9 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
                 >
                   {[10, 20, 50, 100].map(v => <option key={v} value={v}>{v} por página</option>)}
                 </select>
-                <button disabled={currentPage === 1} onClick={() => setCurrentPage(p => p - 1)} className="admin-btn-secondary h-[36px] px-3 rounded-[10px] text-[12px] disabled:opacity-50 cursor-pointer">Anterior</button>
+                <button disabled={currentPage === 1} onClick={() => setCurrentPage(p => p - 1)} className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] text-[13px] disabled:opacity-50 cursor-pointer">Anterior</button>
                 <span className="text-[12px] font-semibold text-[#1E293B] tabular-nums px-1">{currentPage} / {Math.max(1, totalPages)}</span>
-                <button disabled={currentPage >= totalPages} onClick={() => setCurrentPage(p => p + 1)} className="admin-btn-secondary h-[36px] px-3 rounded-[10px] text-[12px] disabled:opacity-50 cursor-pointer">Próximo</button>
+                <button disabled={currentPage >= totalPages} onClick={() => setCurrentPage(p => p + 1)} className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] text-[13px] disabled:opacity-50 cursor-pointer">Próximo</button>
               </div>
             </div>
           </div>
@@ -844,9 +844,9 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
                 >
                   {[10, 20, 50, 100].map(v => <option key={v} value={v}>{v} por página</option>)}
                 </select>
-                <button disabled={currentPage === 1} onClick={() => setCurrentPage(p => p - 1)} className="admin-btn-secondary h-[36px] px-3 rounded-[10px] text-[12px] disabled:opacity-50 cursor-pointer">Anterior</button>
+                <button disabled={currentPage === 1} onClick={() => setCurrentPage(p => p - 1)} className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] text-[13px] disabled:opacity-50 cursor-pointer">Anterior</button>
                 <span className="text-[12px] font-semibold text-[#1E293B] tabular-nums px-1">{currentPage} / {Math.max(1, totalPages)}</span>
-                <button disabled={currentPage >= totalPages} onClick={() => setCurrentPage(p => p + 1)} className="admin-btn-secondary h-[36px] px-3 rounded-[10px] text-[12px] disabled:opacity-50 cursor-pointer">Próximo</button>
+                <button disabled={currentPage >= totalPages} onClick={() => setCurrentPage(p => p + 1)} className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] text-[13px] disabled:opacity-50 cursor-pointer">Próximo</button>
               </div>
             </div>
           </div>

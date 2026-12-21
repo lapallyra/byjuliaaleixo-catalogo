@@ -459,9 +459,9 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               <button
                 type="button"
                 onClick={() => onAction("new_order")}
-                className="dashboard-action-btn dashboard-action-rose h-[34px] px-3.5 rounded-[10px] inline-flex items-center gap-1.5 text-[12px] font-medium text-[#1E293B] cursor-pointer"
+                className="dashboard-action-btn dashboard-action-rose h-[38px] px-3.5 rounded-[10px] inline-flex items-center gap-2 text-[13px] font-medium text-[#1E293B] cursor-pointer"
               >
-                <Plus size={13} strokeWidth={2} className="text-[#DB2777]" />
+                <Plus size={16} strokeWidth={2} className="text-[#DB2777]" />
                 <span>Criar primeiro pedido</span>
               </button>
             </div>

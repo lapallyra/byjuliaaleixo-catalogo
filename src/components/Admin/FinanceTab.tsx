@@ -1080,9 +1080,9 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
                 setCustomStartDate("");
                 setCustomEndDate("");
               }}
-              className="admin-btn-secondary !min-h-[34px] !h-[34px] px-3 text-[12px]"
+              className="admin-btn-secondary h-[38px] px-3.5 text-[13px] gap-2"
             >
-              <X size={14} />
+              <X size={16} />
               Limpar Filtros Ativos
             </button>
           </div>
@@ -1228,17 +1228,17 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
 
                 <div className="flex items-center gap-2">
                   {isEditingGoal ? (
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-2">
                       <input
                         type="number"
                         value={goalInputVal}
                         onChange={(e) => setGoalInputVal(e.target.value)}
-                        className="admin-form-input w-28 !min-h-[34px] !h-[34px] text-[13px]"
+                        className="admin-form-input w-28 !min-h-[38px] !h-[38px] text-[13px]"
                       />
                       <button
                         type="button"
                         onClick={handleSaveGoal}
-                        className="admin-btn-primary !min-h-[34px] !h-[34px] px-3 text-[12px]"
+                        className="admin-btn-primary h-[38px] px-3.5 text-[13px]"
                       >
                         OK
                       </button>
@@ -1250,7 +1250,7 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
                         setGoalInputVal(monthlyGoal.toString());
                         setIsEditingGoal(true);
                       }}
-                      className="admin-btn-secondary !min-h-[34px] !h-[34px] px-2.5 text-[12px]"
+                      className="admin-btn-secondary admin-btn-compact px-3 text-[12px]"
                       title="Editar Meta"
                     >
                       <Edit2 size={14} /> Editar
@@ -1879,7 +1879,7 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
               <button
                 type="button"
                 onClick={() => setIsPaymentModalOpen(false)}
-                className="admin-btn-secondary !min-h-[34px] !h-[34px] px-2"
+                className="admin-btn-secondary admin-btn-compact w-9 h-9 p-0"
               >
                 <X size={16} />
               </button>

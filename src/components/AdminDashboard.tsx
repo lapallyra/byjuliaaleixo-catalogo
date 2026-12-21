@@ -950,34 +950,34 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
             )}
 
             {activeTab !== "dashboard" && !isFormFocusMode && (
-              <div className="hidden xl:flex items-center gap-1.5 pl-2.5 ml-1 border-l border-slate-200/80">
+              <div className="hidden xl:flex items-center gap-2 pl-2.5 ml-1 border-l border-slate-200/80">
                 <button
                   type="button"
                   onClick={() => handleSetTab("novo-pedido")}
-                  className="admin-btn-compact h-[36px] px-2.5 rounded-[10px] flex items-center gap-1.5 text-[13px] font-medium text-[#1E293B] hover:border-pink-200/80 cursor-pointer whitespace-nowrap"
+                  className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] flex items-center gap-2 text-[13px] font-medium text-[#1E293B] hover:border-pink-200/80 cursor-pointer whitespace-nowrap"
                 >
-                  <ShoppingBag size={15} className="text-[#DB2777]" /> Novo pedido
+                  <ShoppingBag size={16} className="text-[#DB2777]" /> <span>Novo pedido</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => handleSetTab("novo-cliente")}
-                  className="admin-btn-compact h-[36px] px-2.5 rounded-[10px] flex items-center gap-1.5 text-[13px] font-medium text-[#1E293B] hover:border-purple-200/80 cursor-pointer whitespace-nowrap"
+                  className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] flex items-center gap-2 text-[13px] font-medium text-[#1E293B] hover:border-purple-200/80 cursor-pointer whitespace-nowrap"
                 >
-                  <User size={15} className="text-[#8B5CF6]" /> Novo cliente
+                  <User size={16} className="text-[#8B5CF6]" /> <span>Novo cliente</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => handleSetTab("novo-insumo")}
-                  className="admin-btn-compact h-[36px] px-2.5 rounded-[10px] flex items-center gap-1.5 text-[13px] font-medium text-[#1E293B] hover:border-sky-200/80 cursor-pointer whitespace-nowrap"
+                  className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] flex items-center gap-2 text-[13px] font-medium text-[#1E293B] hover:border-sky-200/80 cursor-pointer whitespace-nowrap"
                 >
-                  <Package size={15} className="text-[#0284C7]" /> Novo insumo
+                  <Package size={16} className="text-[#0284C7]" /> <span>Novo insumo</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => handleSetTab("nova-compra")}
-                  className="admin-btn-compact h-[36px] px-2.5 rounded-[10px] flex items-center gap-1.5 text-[13px] font-medium text-[#1E293B] hover:border-pink-200/80 cursor-pointer whitespace-nowrap"
+                  className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] flex items-center gap-2 text-[13px] font-medium text-[#1E293B] hover:border-pink-200/80 cursor-pointer whitespace-nowrap"
                 >
-                  <ShoppingBag size={15} className="text-[#64748B]" /> Nova compra
+                  <ShoppingBag size={16} className="text-[#64748B]" /> <span>Nova compra</span>
                 </button>
               </div>
             )}
