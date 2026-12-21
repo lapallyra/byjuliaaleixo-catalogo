@@ -738,28 +738,28 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
+                    aria-pressed={newEntryType === "revenue"}
+                    data-admin-selected={newEntryType === "revenue" ? "true" : undefined}
                     onClick={() => {
                       setNewEntryType("revenue");
                       setNewEntryCategory("Venda de Produto");
                     }}
-                    className={`min-h-[42px] h-[42px] rounded-[10px] text-[13px] font-medium border transition-colors cursor-pointer ${
-                      newEntryType === "revenue"
-                        ? "bg-[#0F2C59] text-white border-[#0F2C59] shadow-sm"
-                        : "bg-white border-slate-200/85 text-[#475569] hover:border-[#0F2C59]/30"
+                    className={`admin-wizard-option min-h-[42px] h-[42px] rounded-[10px] text-[13px] font-medium cursor-pointer ${
+                      newEntryType === "revenue" ? "admin-wizard-option-active" : ""
                     }`}
                   >
                     Receita
                   </button>
                   <button
                     type="button"
+                    aria-pressed={newEntryType === "expense"}
+                    data-admin-selected={newEntryType === "expense" ? "true" : undefined}
                     onClick={() => {
                       setNewEntryType("expense");
                       setNewEntryCategory("Compra de Insumos");
                     }}
-                    className={`min-h-[42px] h-[42px] rounded-[10px] text-[13px] font-medium border transition-colors cursor-pointer ${
-                      newEntryType === "expense"
-                        ? "bg-[#0F2C59] text-white border-[#0F2C59] shadow-sm"
-                        : "bg-white border-slate-200/85 text-[#475569] hover:border-[#0F2C59]/30"
+                    className={`admin-wizard-option min-h-[42px] h-[42px] rounded-[10px] text-[13px] font-medium cursor-pointer ${
+                      newEntryType === "expense" ? "admin-wizard-option-active" : ""
                     }`}
                   >
                     Despesa
@@ -877,22 +877,22 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
             <div className="flex flex-wrap gap-2.5 sm:gap-3">
               <button
                 type="button"
+                aria-pressed={newEntryStatus === "paid"}
+                data-admin-selected={newEntryStatus === "paid" ? "true" : undefined}
                 onClick={() => setNewEntryStatus("paid")}
-                className={`min-h-[42px] h-[42px] px-4 rounded-[10px] text-[13px] font-medium border cursor-pointer transition-colors ${
-                  newEntryStatus === "paid"
-                    ? "bg-[#0F2C59] text-white border-[#0F2C59] shadow-sm"
-                    : "bg-white border-slate-200/85 text-[#475569] hover:border-[#0F2C59]/30"
+                className={`admin-wizard-option min-h-[42px] h-[42px] px-4 rounded-[10px] text-[13px] font-medium cursor-pointer ${
+                  newEntryStatus === "paid" ? "admin-wizard-option-active" : ""
                 }`}
               >
                 Conciliado (Pago / Recebido)
               </button>
               <button
                 type="button"
+                aria-pressed={newEntryStatus === "pending"}
+                data-admin-selected={newEntryStatus === "pending" ? "true" : undefined}
                 onClick={() => setNewEntryStatus("pending")}
-                className={`min-h-[42px] h-[42px] px-4 rounded-[10px] text-[13px] font-medium border cursor-pointer transition-colors ${
-                  newEntryStatus === "pending"
-                    ? "bg-[#0F2C59] text-white border-[#0F2C59] shadow-sm"
-                    : "bg-white border-slate-200/85 text-[#475569] hover:border-[#0F2C59]/30"
+                className={`admin-wizard-option min-h-[42px] h-[42px] px-4 rounded-[10px] text-[13px] font-medium cursor-pointer ${
+                  newEntryStatus === "pending" ? "admin-wizard-option-active" : ""
                 }`}
               >
                 Pendente

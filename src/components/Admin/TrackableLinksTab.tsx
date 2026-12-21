@@ -613,22 +613,25 @@ export const TrackableLinksTab: React.FC = () => {
                 className="admin-form-input font-mono"
               />
               <div className="flex flex-wrap gap-1.5 mt-2">
-                {QUICK_INTERNAL_ROUTES.map((route) => (
-                  <button
-                    key={route.path}
-                    type="button"
-                    onClick={() =>
-                      setFormModal({ ...formModal, destinationUrl: route.path })
-                    }
-                    className={`px-2.5 py-1 rounded-[8px] text-[12px] font-medium border transition-colors cursor-pointer ${
-                      formModal.destinationUrl === route.path
-                        ? "bg-[#0F2C59] text-white border-[#0F2C59]"
-                        : "bg-slate-50 text-[#475569] border-slate-200 hover:border-slate-300"
-                    }`}
-                  >
-                    {route.label} ({route.path})
-                  </button>
-                ))}
+                {QUICK_INTERNAL_ROUTES.map((route) => {
+                  const isActive = formModal.destinationUrl === route.path;
+                  return (
+                    <button
+                      key={route.path}
+                      type="button"
+                      aria-pressed={isActive}
+                      data-admin-selected={isActive ? "true" : undefined}
+                      onClick={() =>
+                        setFormModal({ ...formModal, destinationUrl: route.path })
+                      }
+                      className={`admin-filter-chip !min-h-[32px] !h-[32px] !px-2.5 text-[12px] cursor-pointer ${
+                        isActive ? "admin-filter-chip-active" : ""
+                      }`}
+                    >
+                      {route.label} ({route.path})
+                    </button>
+                  );
+                })}
               </div>
               <p className="text-[12px] text-[#64748B] mt-1.5">
                 Aceita caminhos internos (/rota) ou URLs HTTPS de domínios autorizados.

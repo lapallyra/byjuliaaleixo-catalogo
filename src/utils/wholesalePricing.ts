@@ -556,3 +556,148 @@ export function getProductCardPricingSummary(
     minPurchaseQty: 1,
   };
 }
+
+/**
+ * Parses a localized currency/decimal input (accepting both "," and "." as decimal separators)
+ * into a non-negative rounded number, or null when empty/unparseable.
+ */
+export function parseLocaleDecimalPrice(raw: string): number | null {
+  const cleaned = String(raw ?? "")
+    .replace(/R\$/gi, "")
+    .replace(/\s+/g, "")
+    .trim();
+  if (!cleaned) return null;
+
+  let normalized = cleaned;
+  if (cleaned.includes(",") && cleaned.includes(".")) {
+    // Assume last separator is the decimal separator (e.g. "1.250,50" or "1,250.50")
+    const lastComma = cleaned.lastIndexOf(",");
+    const lastDot = cleaned.lastIndexOf(".");
+    if (lastComma > lastDot) {
+      normalized = cleaned.replace(/\./g, "").replace(",", ".");
+    } else {
+      normalized = cleaned.replace(/,/g, "");
+    }
+  } else if (cleaned.includes(",")) {
+    normalized = cleaned.replace(",", ".");
+  }
+
+  const parsed = Number(normalized);
+  if (!Number.isFinite(parsed) || parsed < 0) return null;
+  return roundCurrency(parsed);
+}
+
+export function formatLocaleDecimalPrice(value: number): string {
+  const safe = roundCurrency(Math.max(0, Number.isFinite(value) ? value : 0));
+  return safe.toFixed(2).replace(".", ",");
+}
+
+export interface RetailLeadTimeFormRow {
+  id: string;
+  minQty: number;
+  maxQty: number | null;
+  days: number | null;
+}
+
+/**
+ * Lossless transition when toggling product saleMode ("varejo" | "atacado" | "ambos").
+ * - Moving into "atacado" or "ambos" promotes existing retail lead-time rows into editable
+ *   wholesale tiers only when no wholesale tiers exist yet; existing wholesale tiers always
+ *   keep their individual unit prices untouched.
+ * - Moving to "varejo" keeps wholesaleTiers in memory (so toggling back does not lose edits)
+ *   and seeds retailLeadTimeTiers if empty.
+ */
+export function transitionProductSaleModeTiers(params: {
+  prevMode: ProductSaleMode;
+  nextMode: ProductSaleMode;
+  wholesaleTiers: WholesalePriceTier[];
+  retailLeadTimeTiers: RetailLeadTimeFormRow[];
+  currentRetailPrice: number;
+}): {
+  saleMode: ProductSaleMode;
+  wholesaleTiers: WholesalePriceTier[];
+  retailLeadTimeTiers: RetailLeadTimeFormRow[];
+} {
+  const { prevMode, nextMode, wholesaleTiers, retailLeadTimeTiers, currentRetailPrice } = params;
+  if (prevMode === nextMode) {
+    return { saleMode: nextMode, wholesaleTiers, retailLeadTimeTiers };
+  }
+
+  const safeRetailPrice = roundCurrency(Math.max(0, Number(currentRetailPrice) || 0));
+
+  if (nextMode === "atacado" || nextMode === "ambos") {
+    if (wholesaleTiers.length > 0) {
+      // Preserve every edited wholesale tier unitPrice & productionDays untouched.
+      // If any pre-wholesale retail rows were still separate (legacy state), merge them once.
+      const existingMins = new Set(wholesaleTiers.map((t) => Math.max(1, Math.floor(Number(t.minQty) || 1))));
+      const minExisting = Math.min(...wholesaleTiers.map((t) => Math.max(1, Math.floor(Number(t.minQty) || 1))));
+      const extraPreWholesale =
+        prevMode === "ambos"
+          ? retailLeadTimeTiers
+              .filter(
+                (r) =>
+                  r.maxQty !== null &&
+                  r.maxQty < minExisting &&
+                  !existingMins.has(Math.max(1, Math.floor(Number(r.minQty) || 1)))
+              )
+              .map((r, idx) => ({
+                id: r.id || `tier-prom-${Date.now()}-${idx}`,
+                minQty: Math.max(1, Math.floor(Number(r.minQty) || 1)),
+                maxQty: r.maxQty ?? null,
+                unitPrice: safeRetailPrice,
+                productionDays: r.days ?? null,
+              }))
+          : [];
+
+      const merged =
+        extraPreWholesale.length > 0
+          ? [...extraPreWholesale, ...wholesaleTiers].sort((a, b) => a.minQty - b.minQty)
+          : wholesaleTiers;
+
+      return {
+        saleMode: nextMode,
+        wholesaleTiers: merged,
+        retailLeadTimeTiers,
+      };
+    }
+
+    if (retailLeadTimeTiers.length > 0) {
+      const promoted: WholesalePriceTier[] = retailLeadTimeTiers.map((row, idx) => ({
+        id: row.id || `tier-${Date.now()}-${idx}`,
+        minQty: Math.max(1, Math.floor(Number(row.minQty) || 1)),
+        maxQty: row.maxQty ?? null,
+        unitPrice: safeRetailPrice,
+        productionDays: row.days ?? null,
+      }));
+      return {
+        saleMode: nextMode,
+        wholesaleTiers: promoted,
+        retailLeadTimeTiers,
+      };
+    }
+
+    return {
+      saleMode: nextMode,
+      wholesaleTiers: [],
+      retailLeadTimeTiers,
+    };
+  }
+
+  // Transitioning to "varejo"
+  const nextRetailRows =
+    retailLeadTimeTiers.length > 0
+      ? retailLeadTimeTiers
+      : wholesaleTiers.map((t, idx) => ({
+          id: t.id || `rlt-${Date.now()}-${idx}`,
+          minQty: Math.max(1, Math.floor(Number(t.minQty) || 1)),
+          maxQty: t.maxQty ?? null,
+          days: t.productionDays ?? null,
+        }));
+
+  return {
+    saleMode: "varejo",
+    wholesaleTiers,
+    retailLeadTimeTiers: nextRetailRows,
+  };
+}
+

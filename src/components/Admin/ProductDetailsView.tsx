@@ -222,27 +222,36 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
 
           {/* Navigation Tabs */}
           <div className="bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-3 sm:px-4 sticky top-0 z-40">
-            <div className="flex gap-2 overflow-x-auto scrollbar-hide py-2">
+            <div
+              role="tablist"
+              className="admin-tabs-rail inline-flex gap-1 overflow-x-auto scrollbar-hide p-1 rounded-[12px] my-1.5 max-w-full"
+            >
               {[
                 { id: "geral", label: "Visão Geral", icon: <Layers size={15} /> },
                 { id: "producao", label: "Produção & Custos", icon: <Calculator size={15} /> },
                 { id: "vendas", label: "Vendas & Performance", icon: <TrendingUp size={15} /> },
                 { id: "historico", label: "Rastreabilidade", icon: <History size={15} /> }
-              ].map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveTab(tab.id as any)}
-                  className={`h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
-                    activeTab === tab.id
-                      ? 'bg-[#0F2C59] text-white border-[#0F2C59]'
-                      : 'bg-white text-[#64748B] border-slate-200/80 hover:text-[#1E293B]'
-                  }`}
-                >
-                  {tab.icon}
-                  {tab.label}
-                </button>
-              ))}
+              ].map((tab) => {
+                const isActive = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    data-admin-selected={isActive ? "true" : undefined}
+                    onClick={() => setActiveTab(tab.id as any)}
+                    className={`admin-btn-compact h-[36px] px-3.5 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                      isActive
+                        ? 'admin-tab-item-active text-[#0F2C59]'
+                        : 'admin-tab-item-idle text-[#64748B] hover:text-[#1E293B]'
+                    }`}
+                  >
+                    {tab.icon}
+                    {tab.label}
+                  </button>
+                );
+              })}
             </div>
           </div>
 

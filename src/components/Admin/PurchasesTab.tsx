@@ -374,42 +374,71 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
       </header>
 
       {/* Abas */}
-      <div className="flex flex-wrap items-center gap-2">
+      <div
+        role="tablist"
+        className="admin-tabs-rail inline-flex flex-wrap items-center gap-1 p-1 rounded-[12px] max-w-full"
+      >
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === 'items'}
+          data-admin-selected={activeTab === 'items' ? 'true' : undefined}
           onClick={() => setActiveTab('items')}
-          className={activeTab === 'items' ? 'admin-btn-primary' : 'admin-btn-secondary'}
+          className={`admin-btn-compact inline-flex items-center gap-1.5 h-[36px] px-3 rounded-[10px] text-[13px] font-medium whitespace-nowrap transition-all cursor-pointer ${
+            activeTab === 'items'
+              ? 'admin-tab-item-active text-[#0F2C59]'
+              : 'admin-tab-item-idle text-[#64748B] hover:text-[#1E293B]'
+          }`}
         >
           <Package size={16} />
           <span>Estoque de Insumos</span>
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === 'suggestions'}
+          data-admin-selected={activeTab === 'suggestions' ? 'true' : undefined}
           onClick={() => setActiveTab('suggestions')}
-          className={activeTab === 'suggestions' ? 'admin-btn-primary' : 'admin-btn-secondary'}
+          className={`admin-btn-compact inline-flex items-center gap-1.5 h-[36px] px-3 rounded-[10px] text-[13px] font-medium whitespace-nowrap transition-all cursor-pointer ${
+            activeTab === 'suggestions'
+              ? 'admin-tab-item-active text-[#0F2C59]'
+              : 'admin-tab-item-idle text-[#64748B] hover:text-[#1E293B]'
+          }`}
         >
           <TrendingDown size={16} />
           <span>Reposição Sugerida</span>
           {suggestedItems.length > 0 && (
-            <span className={`px-1.5 py-0.5 rounded-[8px] text-[11px] font-semibold ${
-              activeTab === 'suggestions' ? 'bg-white/20 text-white' : 'bg-rose-100 text-rose-700'
-            }`}>
+            <span className="px-1.5 py-0.5 rounded-[8px] text-[11px] font-semibold bg-rose-100 text-rose-700">
               {suggestedItems.length}
             </span>
           )}
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === 'history'}
+          data-admin-selected={activeTab === 'history' ? 'true' : undefined}
           onClick={() => setActiveTab('history')}
-          className={activeTab === 'history' ? 'admin-btn-primary' : 'admin-btn-secondary'}
+          className={`admin-btn-compact inline-flex items-center gap-1.5 h-[36px] px-3 rounded-[10px] text-[13px] font-medium whitespace-nowrap transition-all cursor-pointer ${
+            activeTab === 'history'
+              ? 'admin-tab-item-active text-[#0F2C59]'
+              : 'admin-tab-item-idle text-[#64748B] hover:text-[#1E293B]'
+          }`}
         >
           <History size={16} />
           <span>Histórico de Compras</span>
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === 'suppliers'}
+          data-admin-selected={activeTab === 'suppliers' ? 'true' : undefined}
           onClick={() => setActiveTab('suppliers')}
-          className={activeTab === 'suppliers' ? 'admin-btn-primary' : 'admin-btn-secondary'}
+          className={`admin-btn-compact inline-flex items-center gap-1.5 h-[36px] px-3 rounded-[10px] text-[13px] font-medium whitespace-nowrap transition-all cursor-pointer ${
+            activeTab === 'suppliers'
+              ? 'admin-tab-item-active text-[#0F2C59]'
+              : 'admin-tab-item-idle text-[#64748B] hover:text-[#1E293B]'
+          }`}
         >
           <Truck size={16} />
           <span>Fornecedores</span>

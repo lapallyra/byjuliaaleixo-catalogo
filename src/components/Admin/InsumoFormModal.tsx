@@ -852,11 +852,10 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
               <button
                 type="button"
                 aria-pressed={!isManufactured}
+                data-admin-selected={!isManufactured ? "true" : undefined}
                 onClick={() => handleToggleManufactured(false)}
-                className={`min-h-[38px] h-[38px] px-4 rounded-[8px] text-[13px] font-medium transition-all cursor-pointer whitespace-nowrap ${
-                  !isManufactured
-                    ? "bg-white text-[#0F2C59] shadow-xs border border-slate-200/70"
-                    : "text-[#64748B] hover:text-[#1B2537]"
+                className={`admin-segmented-btn !min-h-[38px] !h-[38px] !px-4 text-[13px] cursor-pointer ${
+                  !isManufactured ? "admin-segmented-btn-active" : ""
                 }`}
               >
                 Não
@@ -864,11 +863,10 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
               <button
                 type="button"
                 aria-pressed={isManufactured}
+                data-admin-selected={isManufactured ? "true" : undefined}
                 onClick={() => handleToggleManufactured(true)}
-                className={`min-h-[38px] h-[38px] px-4 rounded-[8px] text-[13px] font-medium transition-all cursor-pointer whitespace-nowrap ${
-                  isManufactured
-                    ? "bg-[#0F2C59] text-white shadow-xs"
-                    : "text-[#64748B] hover:text-[#1B2537]"
+                className={`admin-segmented-btn !min-h-[38px] !h-[38px] !px-4 text-[13px] cursor-pointer ${
+                  isManufactured ? "admin-segmented-btn-active" : ""
                 }`}
               >
                 Sim
@@ -1119,6 +1117,7 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                 <button
                   type="button"
                   aria-pressed={productionMode === "estoque"}
+                  data-admin-selected={productionMode === "estoque" ? "true" : undefined}
                   onClick={() => {
                     setProductionMode("estoque");
                     clearError("availableStock");
@@ -1126,7 +1125,7 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                   }}
                   className={`p-3 rounded-[12px] border text-left transition-all cursor-pointer flex items-start gap-2.5 ${
                     productionMode === "estoque"
-                      ? "border-[#0F2C59]/45 bg-[#0F2C59]/5 ring-2 ring-[#0F2C59]/10"
+                      ? "admin-select-active border-[#0F2C59]/45 bg-[#0F2C59]/5 ring-2 ring-[#0F2C59]/10"
                       : "border-slate-200/85 bg-white hover:border-slate-300"
                   }`}
                 >
@@ -1152,6 +1151,7 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                 <button
                   type="button"
                   aria-pressed={productionMode === "sob_encomenda"}
+                  data-admin-selected={productionMode === "sob_encomenda" ? "true" : undefined}
                   onClick={() => {
                     setProductionMode("sob_encomenda");
                     clearError("availableStock");
@@ -1159,7 +1159,7 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                   }}
                   className={`p-3 rounded-[12px] border text-left transition-all cursor-pointer flex items-start gap-2.5 ${
                     productionMode === "sob_encomenda"
-                      ? "border-[#A88334]/55 bg-[#D4AF37]/10 ring-2 ring-[#D4AF37]/20"
+                      ? "admin-select-active border-[#A88334]/55 bg-[#D4AF37]/10 ring-2 ring-[#D4AF37]/20"
                       : "border-slate-200/85 bg-white hover:border-slate-300"
                   }`}
                 >

@@ -95,9 +95,12 @@ import {
 } from "../../utils/productPricing";
 import {
   calculateWholesaleTierEconomics,
+  formatLocaleDecimalPrice,
   getEffectiveWholesaleTiers,
   normalizeWholesaleTiers,
+  parseLocaleDecimalPrice,
   resolveProductSaleMode,
+  transitionProductSaleModeTiers,
   validateWholesaleTiers,
 } from "../../utils/wholesalePricing";
 
@@ -200,15 +203,86 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
     availableAddonIds: asStringArray(editingProduct?.availableAddonIds),
     saleMode: resolveProductSaleMode(editingProduct) as ProductSaleMode,
     wholesaleMinQty: Math.max(1, Math.floor(asNumber(editingProduct?.wholesale_min_qty, 1))),
-    wholesaleTiers: getEffectiveWholesaleTiers(editingProduct).map((t, idx) => ({
-      ...t,
-      id: t.id || `tier-${Date.now()}-${idx}`,
-      productionDays: matchLegacyLeadTimeDaysForWholesaleTier(
-        t,
-        editingProduct?.productionLeadTimeTiers,
-        editingProduct?.productionTime
-      ),
-    })) as WholesalePriceTier[],
+    wholesaleTiers: (() => {
+      const initialMode = resolveProductSaleMode(editingProduct);
+      const baseRetailPrice = Math.max(
+        0,
+        asNumber(editingProduct?.retail_price ?? editingProduct?.current_price, 0)
+      );
+      const baseTiers: WholesalePriceTier[] = getEffectiveWholesaleTiers(editingProduct).map(
+        (t, idx) => ({
+          ...t,
+          id: t.id || `tier-${Date.now()}-${idx}`,
+          productionDays: matchLegacyLeadTimeDaysForWholesaleTier(
+            t,
+            editingProduct?.productionLeadTimeTiers,
+            editingProduct?.productionTime
+          ),
+        })
+      );
+
+      if (initialMode === "varejo") {
+        return baseTiers;
+      }
+
+      // In "atacado" or "ambos", promote any legacy pre-wholesale productionLeadTimeTiers rows
+      // into editable wholesaleTiers so every row has its own editable unit price.
+      if (Array.isArray(editingProduct?.productionLeadTimeTiers)) {
+        const normalizedLead = normalizeProductionLeadTimeTiers(
+          editingProduct.productionLeadTimeTiers
+        );
+        let prevMax = 0;
+        const leadRows = normalizedLead.map((t, idx) => {
+          const maxQty =
+            t.maxQuantity === null || t.maxQuantity === undefined
+              ? null
+              : Math.max(1, Math.floor(asNumber(t.maxQuantity, 1)));
+          const inferredMin =
+            typeof t.minQty === "number" && Number.isFinite(t.minQty) && t.minQty >= 1
+              ? Math.floor(t.minQty)
+              : idx === 0
+              ? 1
+              : prevMax + 1;
+          if (maxQty !== null) prevMax = maxQty;
+          return {
+            id: t.id || `tier-lead-${Date.now()}-${idx}`,
+            minQty: inferredMin,
+            maxQty,
+            days: Math.max(0, Math.floor(asNumber(t.days, 0))),
+          };
+        });
+
+        if (baseTiers.length === 0 && leadRows.length > 0) {
+          return leadRows.map((row) => ({
+            id: row.id,
+            minQty: row.minQty,
+            maxQty: row.maxQty,
+            unitPrice: baseRetailPrice,
+            productionDays: row.days,
+          }));
+        }
+
+        if (initialMode === "ambos" && baseTiers.length > 0) {
+          const firstWholesaleMin = baseTiers[0].minQty;
+          if (firstWholesaleMin > 1) {
+            const preRows: WholesalePriceTier[] = leadRows
+              .filter((row) => row.maxQty !== null && row.maxQty < firstWholesaleMin)
+              .map((row) => ({
+                id: row.id,
+                minQty: row.minQty,
+                maxQty: row.maxQty,
+                unitPrice: baseRetailPrice,
+                productionDays: row.days,
+              }));
+            if (preRows.length > 0) {
+              return [...preRows, ...baseTiers].sort((a, b) => a.minQty - b.minQty);
+            }
+          }
+        }
+      }
+
+      return baseTiers;
+    })(),
     wholesalePersonalizationEnabled: Boolean(editingProduct?.wholesalePersonalizationEnabled),
     wholesalePersonalizationRequired: Boolean(editingProduct?.wholesalePersonalizationRequired),
     wholesalePersonalizationLabel: asString(editingProduct?.wholesalePersonalizationLabel),
@@ -226,9 +300,6 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
     productionTime: Math.max(0, asNumber(editingProduct?.productionTime, 0)),
     retailLeadTimeTiers: (() => {
       const initialMode = resolveProductSaleMode(editingProduct);
-      const effectiveWholesale = getEffectiveWholesaleTiers(editingProduct);
-      const firstWholesaleMin =
-        effectiveWholesale.length > 0 ? effectiveWholesale[0].minQty : Infinity;
 
       const toRangedRows = (
         rawArr: ProductionLeadTimeTier[]
@@ -256,22 +327,16 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
         });
       };
 
-      if (Array.isArray(editingProduct?.productionLeadTimeTiers)) {
-        const ranged = toRangedRows(editingProduct.productionLeadTimeTiers);
-        if (initialMode === "varejo") {
-          return ranged;
-        }
-        if (initialMode === "ambos" && firstWholesaleMin > 1) {
-          // Preserve pre-wholesale retail lead time tiers (e.g. 1..9 un.) inside the unified table
-          return ranged.filter(
-            (row) => row.maxQty !== null && row.maxQty < firstWholesaleMin
-          );
-        }
+      if (initialMode !== "varejo") {
         return [];
       }
 
+      if (Array.isArray(editingProduct?.productionLeadTimeTiers)) {
+        return toRangedRows(editingProduct.productionLeadTimeTiers);
+      }
+
       const legacy = asNumber(editingProduct?.productionTime, 0);
-      if (editingProduct?.id && legacy > 0 && initialMode === "varejo") {
+      if (editingProduct?.id && legacy > 0) {
         return [
           {
             id: `rlt-legacy-${Date.now()}`,
@@ -322,6 +387,8 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
   const addonPickerRef = useRef<HTMLDivElement>(null);
   const addonSearchInputRef = useRef<HTMLInputElement>(null);
   const [componentSearch, setComponentSearch] = useState("");
+  const [tierPriceDrafts, setTierPriceDrafts] = useState<Record<string, string>>({});
+  const [tierMinQtyDrafts, setTierMinQtyDrafts] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
 
@@ -686,38 +753,6 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
         );
         if (!tierValidation.isValid) {
           nextErrors.wholesaleTiers = tierValidation.errors[0];
-        } else if (formData.saleMode === "ambos" && formData.retailLeadTimeTiers.length > 0) {
-          const retailCheck = validateProductionLeadTimeTiers(
-            formData.retailLeadTimeTiers.map((r) => ({
-              id: r.id,
-              minQty: r.minQty,
-              maxQuantity: r.maxQty,
-              days: r.days,
-            })),
-            productLeadTimeContext
-          );
-          if (!retailCheck.valid && retailCheck.error) {
-            nextErrors.wholesaleTiers = retailCheck.error;
-          } else {
-            // Ensure retail rows do not overlap wholesale rows
-            const combinedRanges = [
-              ...formData.retailLeadTimeTiers.map((r) => ({
-                min: r.minQty,
-                max: r.maxQty === null ? Infinity : r.maxQty,
-              })),
-              ...formData.wholesaleTiers.map((w) => ({
-                min: w.minQty,
-                max: w.maxQty === null || w.maxQty === undefined ? Infinity : w.maxQty,
-              })),
-            ].sort((a, b) => a.min - b.min);
-            for (let i = 1; i < combinedRanges.length; i++) {
-              if (combinedRanges[i].min <= combinedRanges[i - 1].max) {
-                nextErrors.wholesaleTiers =
-                  "Conflito entre faixas de varejo e atacado: ajuste as quantidades para evitar sobreposição.";
-                break;
-              }
-            }
-          }
         }
       }
     } else {
@@ -857,17 +892,6 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
               });
             }
           } else {
-            if (formData.saleMode === "ambos") {
-              for (const row of formData.retailLeadTimeTiers) {
-                if (row.days === null || row.days === undefined) continue;
-                syncedRawLeadTiers.push({
-                  id: row.id,
-                  minQty: row.minQty,
-                  maxQuantity: row.maxQty,
-                  days: row.days,
-                });
-              }
-            }
             for (const tier of normalizedTiers) {
               if (tier.productionDays === null || tier.productionDays === undefined) {
                 continue;
@@ -1623,17 +1647,30 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                     <button
                       key={mode.id}
                       type="button"
+                      aria-pressed={active}
+                      data-admin-selected={active ? "true" : undefined}
                       onClick={() => {
                         clearError("wholesaleTiers");
-                        setFormData((prev) => ({
-                          ...prev,
-                          saleMode: mode.id,
-                        }));
+                        setTierPriceDrafts({});
+                        setTierMinQtyDrafts({});
+                        setFormData((prev) => {
+                          const transitioned = transitionProductSaleModeTiers({
+                            prevMode: prev.saleMode,
+                            nextMode: mode.id,
+                            wholesaleTiers: prev.wholesaleTiers,
+                            retailLeadTimeTiers: prev.retailLeadTimeTiers,
+                            currentRetailPrice: pricing.salePrice || prev.price || 0,
+                          });
+                          return {
+                            ...prev,
+                            saleMode: transitioned.saleMode,
+                            wholesaleTiers: transitioned.wholesaleTiers,
+                            retailLeadTimeTiers: transitioned.retailLeadTimeTiers,
+                          };
+                        });
                       }}
-                      className={`h-[34px] px-3 rounded-[8px] text-[12.5px] font-medium transition-all cursor-pointer whitespace-nowrap ${
-                        active
-                          ? "bg-[#0F2C59] text-white shadow-xs"
-                          : "text-[#475569] hover:text-[#0F2C59] hover:bg-white/70"
+                      className={`admin-segmented-btn cursor-pointer ${
+                        active ? "admin-segmented-btn-active" : ""
                       }`}
                     >
                       {mode.label}
@@ -1653,39 +1690,40 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                   ? formData.wholesalePersonalizationEnabled
                   : false,
               });
-              const firstWholesaleMin =
-                formData.wholesaleTiers.length > 0
-                  ? Math.min(...formData.wholesaleTiers.map((t) => Number(t.minQty) || 1))
-                  : Infinity;
-              const showAddRetailRangeBtn =
-                formData.saleMode === "ambos" &&
-                firstWholesaleMin > 1 &&
-                firstWholesaleMin < Infinity &&
-                !formData.retailLeadTimeTiers.some((r) => r.minQty === 1);
 
               const handleAddRow = () => {
                 clearError("wholesaleTiers");
                 if (isWholesaleMode) {
                   setFormData((prev) => {
-                    const last = prev.wholesaleTiers[prev.wholesaleTiers.length - 1];
+                    const existing = [...prev.wholesaleTiers];
+                    const last = existing[existing.length - 1];
                     const nextMin = last
                       ? last.maxQty
                         ? Number(last.maxQty) + 1
                         : Number(last.minQty) + 10
                       : Math.max(1, prev.wholesaleMinQty || 1);
+                    if (last && (last.maxQty === null || last.maxQty === undefined)) {
+                      existing[existing.length - 1] = {
+                        ...last,
+                        maxQty: Math.max(last.minQty, nextMin - 1),
+                      };
+                    }
                     const nextDays =
                       last && typeof last.productionDays === "number"
                         ? Math.max(minLeadDays, last.productionDays)
                         : minLeadDays;
+                    const seedPrice = last
+                      ? last.unitPrice
+                      : pricing.salePrice || prev.price || 0;
                     return {
                       ...prev,
                       wholesaleTiers: [
-                        ...prev.wholesaleTiers,
+                        ...existing,
                         {
                           id: `tier-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
                           minQty: nextMin,
                           maxQty: null,
-                          unitPrice: pricing.salePrice || 0,
+                          unitPrice: seedPrice,
                           productionDays: nextDays,
                         },
                       ],
@@ -1693,13 +1731,19 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                   });
                 } else {
                   setFormData((prev) => {
-                    const last =
-                      prev.retailLeadTimeTiers[prev.retailLeadTimeTiers.length - 1];
+                    const existing = [...prev.retailLeadTimeTiers];
+                    const last = existing[existing.length - 1];
                     const nextMin = last
                       ? last.maxQty !== null
                         ? Number(last.maxQty) + 1
                         : Number(last.minQty) + 10
                       : 1;
+                    if (last && last.maxQty === null) {
+                      existing[existing.length - 1] = {
+                        ...last,
+                        maxQty: Math.max(last.minQty, nextMin - 1),
+                      };
+                    }
                     const nextDays =
                       last && typeof last.days === "number"
                         ? Math.max(minLeadDays, last.days)
@@ -1707,7 +1751,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                     return {
                       ...prev,
                       retailLeadTimeTiers: [
-                        ...prev.retailLeadTimeTiers,
+                        ...existing,
                         {
                           id: `rlt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
                           minQty: nextMin,
@@ -1720,26 +1764,8 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                 }
               };
 
-              const handleAddPreWholesaleRetailRow = () => {
-                clearError("wholesaleTiers");
-                setFormData((prev) => ({
-                  ...prev,
-                  retailLeadTimeTiers: [
-                    ...prev.retailLeadTimeTiers,
-                    {
-                      id: `rlt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                      minQty: 1,
-                      maxQty: Math.max(1, firstWholesaleMin - 1),
-                      days: minLeadDays,
-                    },
-                  ].sort((a, b) => a.minQty - b.minQty),
-                }));
-              };
-
               const visibleRetailRows =
-                formData.saleMode === "varejo" || formData.saleMode === "ambos"
-                  ? formData.retailLeadTimeTiers
-                  : [];
+                formData.saleMode === "varejo" ? formData.retailLeadTimeTiers : [];
               const visibleWholesaleRows = isWholesaleMode
                 ? formData.wholesaleTiers
                 : [];
@@ -1786,9 +1812,9 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                       <div className="space-y-0.5">
                         <p className="text-[12px] text-[#64748B]">
                           {formData.saleMode === "atacado"
-                            ? "Na loja e no Checkout, compras abaixo desta quantidade serão bloqueadas."
+                            ? "Edite individualmente o preço unitário e o prazo de cada faixa. Compras abaixo da quantidade mínima serão bloqueadas."
                             : formData.saleMode === "ambos"
-                            ? "Abaixo da primeira faixa de atacado, será aplicado o preço de varejo."
+                            ? "Edite individualmente o preço unitário e o prazo de cada faixa (ex: 1 un., 10 un., 30 un.). Abaixo da primeira faixa cadastrada, vale o preço de varejo."
                             : "Configure prazos de produção por faixa de quantidade usando o preço unitário de varejo."}
                         </p>
                         <p className="text-[12px] text-[#64748B] flex items-center gap-1">
@@ -1801,15 +1827,6 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        {showAddRetailRangeBtn && (
-                          <button
-                            type="button"
-                            onClick={handleAddPreWholesaleRetailRow}
-                            className="admin-btn-secondary h-[38px] px-3 rounded-[10px] text-[13px] font-medium text-[#475569] inline-flex items-center gap-1.5 cursor-pointer"
-                          >
-                            <Plus size={15} /> Prazo varejo (1 a {firstWholesaleMin - 1} un.)
-                          </button>
-                        )}
                         <button
                           type="button"
                           onClick={handleAddRow}
@@ -1950,20 +1967,31 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                         })}
 
                         {visibleWholesaleRows.map((tier, idx) => {
+                          const tierKey = tier.id || `wt-${idx}`;
                           const econ = calculateWholesaleTierEconomics(tier.unitPrice, pricing.totalCost);
                           return (
                             <div
-                              key={tier.id || `wt-mob-${idx}`}
+                              key={tierKey}
                               className="rounded-[12px] border border-slate-200/80 bg-white p-3 space-y-2.5"
                             >
                               <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
                                 <span className="text-[12px] font-semibold text-[#0F2C59]">
-                                  Faixa atacado #{idx + 1}
+                                  Faixa #{idx + 1}
                                 </span>
                                 <button
                                   type="button"
                                   onClick={() => {
                                     clearError("wholesaleTiers");
+                                    setTierPriceDrafts((prev) => {
+                                      const next = { ...prev };
+                                      delete next[tierKey];
+                                      return next;
+                                    });
+                                    setTierMinQtyDrafts((prev) => {
+                                      const next = { ...prev };
+                                      delete next[tierKey];
+                                      return next;
+                                    });
                                     setFormData((prev) => ({
                                       ...prev,
                                       wholesaleTiers: prev.wholesaleTiers.filter((_, i) => i !== idx),
@@ -1979,19 +2007,39 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                                 <div>
                                   <label className="admin-form-label text-[12px]">De (un.)</label>
                                   <input
-                                    type="number"
-                                    min="1"
-                                    step="1"
-                                    value={tier.minQty}
+                                    type="text"
+                                    inputMode="numeric"
+                                    value={tierMinQtyDrafts[tierKey] ?? String(tier.minQty)}
                                     onChange={(e) => {
                                       clearError("wholesaleTiers");
-                                      const val = Math.max(1, Math.floor(Number(e.target.value) || 1));
-                                      setFormData((prev) => ({
-                                        ...prev,
-                                        wholesaleTiers: prev.wholesaleTiers.map((t, i) =>
-                                          i === idx ? { ...t, minQty: val } : t
-                                        ),
-                                      }));
+                                      const raw = e.target.value.replace(/[^\d]/g, "");
+                                      setTierMinQtyDrafts((prev) => ({ ...prev, [tierKey]: raw }));
+                                      if (raw !== "") {
+                                        const val = Math.max(1, Math.floor(Number(raw) || 1));
+                                        setFormData((prev) => ({
+                                          ...prev,
+                                          wholesaleTiers: prev.wholesaleTiers.map((t, i) =>
+                                            i === idx ? { ...t, minQty: val } : t
+                                          ),
+                                        }));
+                                      }
+                                    }}
+                                    onBlur={() => {
+                                      const raw = tierMinQtyDrafts[tierKey];
+                                      if (raw !== undefined) {
+                                        const val = Math.max(1, Math.floor(Number(raw) || 1));
+                                        setFormData((prev) => ({
+                                          ...prev,
+                                          wholesaleTiers: prev.wholesaleTiers.map((t, i) =>
+                                            i === idx ? { ...t, minQty: val } : t
+                                          ),
+                                        }));
+                                        setTierMinQtyDrafts((prev) => {
+                                          const next = { ...prev };
+                                          delete next[tierKey];
+                                          return next;
+                                        });
+                                      }
                                     }}
                                     className="admin-form-input text-center tabular-nums"
                                   />
@@ -2021,19 +2069,53 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                                 <div>
                                   <label className="admin-form-label text-[12px]">Preço/un. (R$)</label>
                                   <input
-                                    type="number"
-                                    min="0"
-                                    step="0.01"
-                                    value={tier.unitPrice}
+                                    type="text"
+                                    inputMode="decimal"
+                                    placeholder="0,00"
+                                    value={
+                                      tierPriceDrafts[tierKey] ??
+                                      formatLocaleDecimalPrice(tier.unitPrice)
+                                    }
+                                    onFocus={(e) => {
+                                      setTierPriceDrafts((prev) =>
+                                        prev[tierKey] !== undefined
+                                          ? prev
+                                          : { ...prev, [tierKey]: formatLocaleDecimalPrice(tier.unitPrice) }
+                                      );
+                                      e.currentTarget.select();
+                                    }}
                                     onChange={(e) => {
                                       clearError("wholesaleTiers");
-                                      const val = Math.max(0, Number(e.target.value) || 0);
-                                      setFormData((prev) => ({
-                                        ...prev,
-                                        wholesaleTiers: prev.wholesaleTiers.map((t, i) =>
-                                          i === idx ? { ...t, unitPrice: val } : t
-                                        ),
-                                      }));
+                                      const raw = e.target.value;
+                                      setTierPriceDrafts((prev) => ({ ...prev, [tierKey]: raw }));
+                                      const parsed = parseLocaleDecimalPrice(raw);
+                                      if (parsed !== null || raw.trim() === "") {
+                                        setFormData((prev) => ({
+                                          ...prev,
+                                          wholesaleTiers: prev.wholesaleTiers.map((t, i) =>
+                                            i === idx ? { ...t, unitPrice: parsed ?? 0 } : t
+                                          ),
+                                        }));
+                                      }
+                                    }}
+                                    onBlur={() => {
+                                      const raw = tierPriceDrafts[tierKey];
+                                      if (raw !== undefined) {
+                                        const parsed = parseLocaleDecimalPrice(raw);
+                                        if (parsed !== null) {
+                                          setFormData((prev) => ({
+                                            ...prev,
+                                            wholesaleTiers: prev.wholesaleTiers.map((t, i) =>
+                                              i === idx ? { ...t, unitPrice: parsed } : t
+                                            ),
+                                          }));
+                                        }
+                                        setTierPriceDrafts((prev) => {
+                                          const next = { ...prev };
+                                          delete next[tierKey];
+                                          return next;
+                                        });
+                                      }
                                     }}
                                     className="admin-form-input text-right font-semibold text-[#0F2C59] tabular-nums"
                                   />
@@ -2248,31 +2330,49 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                           })}
 
                           {visibleWholesaleRows.map((tier, idx) => {
+                            const tierKey = tier.id || `wt-${idx}`;
                             const econ = calculateWholesaleTierEconomics(
                               tier.unitPrice,
                               pricing.totalCost
                             );
                             return (
-                              <tr key={tier.id || `wt-${idx}`} className="hover:bg-slate-50/50">
+                              <tr key={tierKey} className="hover:bg-slate-50/50">
                                 <td className="px-3 py-2">
                                   <input
-                                    type="number"
-                                    min="1"
-                                    step="1"
-                                    value={tier.minQty}
+                                    type="text"
+                                    inputMode="numeric"
+                                    value={tierMinQtyDrafts[tierKey] ?? String(tier.minQty)}
                                     aria-label={`Quantidade inicial da faixa ${idx + 1}`}
                                     onChange={(e) => {
                                       clearError("wholesaleTiers");
-                                      const val = Math.max(
-                                        1,
-                                        Math.floor(Number(e.target.value) || 1)
-                                      );
-                                      setFormData((prev) => ({
-                                        ...prev,
-                                        wholesaleTiers: prev.wholesaleTiers.map((t, i) =>
-                                          i === idx ? { ...t, minQty: val } : t
-                                        ),
-                                      }));
+                                      const raw = e.target.value.replace(/[^\d]/g, "");
+                                      setTierMinQtyDrafts((prev) => ({ ...prev, [tierKey]: raw }));
+                                      if (raw !== "") {
+                                        const val = Math.max(1, Math.floor(Number(raw) || 1));
+                                        setFormData((prev) => ({
+                                          ...prev,
+                                          wholesaleTiers: prev.wholesaleTiers.map((t, i) =>
+                                            i === idx ? { ...t, minQty: val } : t
+                                          ),
+                                        }));
+                                      }
+                                    }}
+                                    onBlur={() => {
+                                      const raw = tierMinQtyDrafts[tierKey];
+                                      if (raw !== undefined) {
+                                        const val = Math.max(1, Math.floor(Number(raw) || 1));
+                                        setFormData((prev) => ({
+                                          ...prev,
+                                          wholesaleTiers: prev.wholesaleTiers.map((t, i) =>
+                                            i === idx ? { ...t, minQty: val } : t
+                                          ),
+                                        }));
+                                        setTierMinQtyDrafts((prev) => {
+                                          const next = { ...prev };
+                                          delete next[tierKey];
+                                          return next;
+                                        });
+                                      }
                                     }}
                                     className="admin-form-input h-[36px] text-center tabular-nums"
                                   />
@@ -2304,20 +2404,54 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                                 </td>
                                 <td className="px-3 py-2">
                                   <input
-                                    type="number"
-                                    min="0"
-                                    step="0.01"
-                                    value={tier.unitPrice}
+                                    type="text"
+                                    inputMode="decimal"
+                                    placeholder="0,00"
+                                    value={
+                                      tierPriceDrafts[tierKey] ??
+                                      formatLocaleDecimalPrice(tier.unitPrice)
+                                    }
                                     aria-label={`Preço unitário da faixa ${idx + 1}`}
+                                    onFocus={(e) => {
+                                      setTierPriceDrafts((prev) =>
+                                        prev[tierKey] !== undefined
+                                          ? prev
+                                          : { ...prev, [tierKey]: formatLocaleDecimalPrice(tier.unitPrice) }
+                                      );
+                                      e.currentTarget.select();
+                                    }}
                                     onChange={(e) => {
                                       clearError("wholesaleTiers");
-                                      const val = Math.max(0, Number(e.target.value) || 0);
-                                      setFormData((prev) => ({
-                                        ...prev,
-                                        wholesaleTiers: prev.wholesaleTiers.map((t, i) =>
-                                          i === idx ? { ...t, unitPrice: val } : t
-                                        ),
-                                      }));
+                                      const raw = e.target.value;
+                                      setTierPriceDrafts((prev) => ({ ...prev, [tierKey]: raw }));
+                                      const parsed = parseLocaleDecimalPrice(raw);
+                                      if (parsed !== null || raw.trim() === "") {
+                                        setFormData((prev) => ({
+                                          ...prev,
+                                          wholesaleTiers: prev.wholesaleTiers.map((t, i) =>
+                                            i === idx ? { ...t, unitPrice: parsed ?? 0 } : t
+                                          ),
+                                        }));
+                                      }
+                                    }}
+                                    onBlur={() => {
+                                      const raw = tierPriceDrafts[tierKey];
+                                      if (raw !== undefined) {
+                                        const parsed = parseLocaleDecimalPrice(raw);
+                                        if (parsed !== null) {
+                                          setFormData((prev) => ({
+                                            ...prev,
+                                            wholesaleTiers: prev.wholesaleTiers.map((t, i) =>
+                                              i === idx ? { ...t, unitPrice: parsed } : t
+                                            ),
+                                          }));
+                                        }
+                                        setTierPriceDrafts((prev) => {
+                                          const next = { ...prev };
+                                          delete next[tierKey];
+                                          return next;
+                                        });
+                                      }
                                     }}
                                     className="admin-form-input h-[36px] text-right font-semibold text-[#0F2C59] tabular-nums"
                                   />
@@ -2379,6 +2513,16 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                                     type="button"
                                     onClick={() => {
                                       clearError("wholesaleTiers");
+                                      setTierPriceDrafts((prev) => {
+                                        const next = { ...prev };
+                                        delete next[tierKey];
+                                        return next;
+                                      });
+                                      setTierMinQtyDrafts((prev) => {
+                                        const next = { ...prev };
+                                        delete next[tierKey];
+                                        return next;
+                                      });
                                       setFormData((prev) => ({
                                         ...prev,
                                         wholesaleTiers: prev.wholesaleTiers.filter(

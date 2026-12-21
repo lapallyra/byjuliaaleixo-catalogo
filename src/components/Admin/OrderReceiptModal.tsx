@@ -539,17 +539,17 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
         {/* Toolbar (Never Printed) */}
         <div className="px-3 py-3 border-b border-[#E8DFCE] flex flex-wrap justify-between items-center gap-2 bg-white print:hidden sticky top-0 z-10">
           {/* Document Switcher */}
-          <div className="flex items-center gap-1 p-1 bg-[#F3ECDF] rounded-xl">
+          <div className="admin-view-switch">
             <button
               type="button"
+              aria-pressed={viewMode === "quote"}
+              data-admin-selected={viewMode === "quote" ? "true" : undefined}
               onClick={() => {
                 setViewMode("quote");
                 setPdfError(null);
               }}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all ${
-                viewMode === "quote"
-                  ? "bg-[#0F2C59] text-white shadow-sm"
-                  : "text-[#1B2537]/75 hover:text-[#0F2C59]"
+              className={`admin-segmented-btn inline-flex items-center gap-1.5 cursor-pointer ${
+                viewMode === "quote" ? "admin-segmented-btn-active" : ""
               }`}
             >
               <FileText size={14} />
@@ -557,14 +557,14 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
             </button>
             <button
               type="button"
+              aria-pressed={viewMode === "coupon"}
+              data-admin-selected={viewMode === "coupon" ? "true" : undefined}
               onClick={() => {
                 setViewMode("coupon");
                 setPdfError(null);
               }}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all ${
-                viewMode === "coupon"
-                  ? "bg-[#0F2C59] text-white shadow-sm"
-                  : "text-[#1B2537]/75 hover:text-[#0F2C59]"
+              className={`admin-segmented-btn inline-flex items-center gap-1.5 cursor-pointer ${
+                viewMode === "coupon" ? "admin-segmented-btn-active" : ""
               }`}
             >
               <Receipt size={14} />

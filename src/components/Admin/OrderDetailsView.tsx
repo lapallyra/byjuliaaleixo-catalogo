@@ -792,21 +792,30 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
       </div>
 
       {/* ABAS OPERACIONAIS */}
-      <div className="admin-glass-surface rounded-[12px] p-1.5 flex items-center gap-1 overflow-x-auto scrollbar-hide">
-        {(["geral", "cliente", "produtos", "financeiro", "producao", "arquivos", "historico"] as const).map((tab) => (
-          <button
-            key={tab}
-            type="button"
-            onClick={() => setActiveTab(tab)}
-            className={`h-[36px] px-3.5 text-[13px] font-medium rounded-[10px] transition-all capitalize whitespace-nowrap cursor-pointer ${
-              activeTab === tab
-                ? "bg-[#0F2C59] text-white shadow-sm"
-                : "text-[#64748B] hover:text-[#1E293B] hover:bg-slate-50"
-            }`}
-          >
-            {tab === "producao" ? "Produção" : tab === "historico" ? "Histórico" : tab}
-          </button>
-        ))}
+      <div
+        role="tablist"
+        className="admin-tabs-rail rounded-[12px] p-1 flex items-center gap-1 overflow-x-auto scrollbar-hide"
+      >
+        {(["geral", "cliente", "produtos", "financeiro", "producao", "arquivos", "historico"] as const).map((tab) => {
+          const isActive = activeTab === tab;
+          return (
+            <button
+              key={tab}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              data-admin-selected={isActive ? "true" : undefined}
+              onClick={() => setActiveTab(tab)}
+              className={`admin-btn-compact h-[36px] px-3.5 text-[13px] font-medium rounded-[10px] transition-all capitalize whitespace-nowrap cursor-pointer ${
+                isActive
+                  ? "admin-tab-item-active text-[#0F2C59]"
+                  : "admin-tab-item-idle text-[#64748B] hover:text-[#1E293B]"
+              }`}
+            >
+              {tab === "producao" ? "Produção" : tab === "historico" ? "Histórico" : tab}
+            </button>
+          );
+        })}
       </div>
 
       {/* ÁREA DE CONTEÚDO */}

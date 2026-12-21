@@ -769,18 +769,22 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
           <div className="admin-view-switch w-fit">
             <button
               type="button"
+              aria-pressed={viewMode === "pedidos"}
+              data-admin-selected={viewMode === "pedidos" ? "true" : undefined}
               onClick={() => setViewMode("pedidos")}
-              className={`admin-view-toggle-btn ${
-                viewMode === "pedidos" ? "bg-white text-[#0F2C59] shadow-xs font-semibold" : "text-[#64748B]"
+              className={`admin-segmented-btn cursor-pointer ${
+                viewMode === "pedidos" ? "admin-segmented-btn-active" : ""
               }`}
             >
               Pedidos Individuais
             </button>
             <button
               type="button"
+              aria-pressed={viewMode === "lotes"}
+              data-admin-selected={viewMode === "lotes" ? "true" : undefined}
               onClick={() => setViewMode("lotes")}
-              className={`admin-view-toggle-btn ${
-                viewMode === "lotes" ? "bg-white text-[#0F2C59] shadow-xs font-semibold" : "text-[#64748B]"
+              className={`admin-segmented-btn cursor-pointer ${
+                viewMode === "lotes" ? "admin-segmented-btn-active" : ""
               }`}
             >
               Lotes de Produção

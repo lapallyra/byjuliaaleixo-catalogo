@@ -519,6 +519,7 @@ export const AdminTabs: React.FC<AdminTabsProps> = ({
             type="button"
             role="tab"
             aria-selected={isActive}
+            data-admin-selected={isActive ? 'true' : undefined}
             onClick={() => onChange(tab.id)}
             className={`admin-btn-compact inline-flex items-center gap-1.5 h-[36px] px-3 rounded-[10px] text-[13px] font-medium whitespace-nowrap shrink-0 transition-all duration-200 cursor-pointer ${
               isActive

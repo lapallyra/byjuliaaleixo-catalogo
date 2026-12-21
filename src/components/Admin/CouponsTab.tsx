@@ -481,22 +481,26 @@ export const CouponsTab: React.FC<CouponsTabProps> = React.memo(({
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
+                  aria-pressed={editingCoupon.discountType === "percentage"}
+                  data-admin-selected={editingCoupon.discountType === "percentage" ? "true" : undefined}
                   onClick={() => setEditingCoupon({ ...editingCoupon, discountType: "percentage" })}
-                  className={`min-h-[42px] px-3 text-[13px] font-medium rounded-[10px] border text-center transition-all cursor-pointer ${
+                  className={`admin-wizard-option min-h-[42px] px-3 text-[13px] font-medium rounded-[10px] text-center transition-all cursor-pointer ${
                     editingCoupon.discountType === "percentage"
-                      ? "bg-[#0F2C59] text-white border-[#0F2C59]"
-                      : "bg-slate-50 text-[#1B2537] border-slate-200 hover:bg-slate-100"
+                      ? "admin-wizard-option-active"
+                      : ""
                   }`}
                 >
                   Percentual (%)
                 </button>
                 <button
                   type="button"
+                  aria-pressed={editingCoupon.discountType === "fixed"}
+                  data-admin-selected={editingCoupon.discountType === "fixed" ? "true" : undefined}
                   onClick={() => setEditingCoupon({ ...editingCoupon, discountType: "fixed" })}
-                  className={`min-h-[42px] px-3 text-[13px] font-medium rounded-[10px] border text-center transition-all cursor-pointer ${
+                  className={`admin-wizard-option min-h-[42px] px-3 text-[13px] font-medium rounded-[10px] text-center transition-all cursor-pointer ${
                     editingCoupon.discountType === "fixed"
-                      ? "bg-[#0F2C59] text-white border-[#0F2C59]"
-                      : "bg-slate-50 text-[#1B2537] border-slate-200 hover:bg-slate-100"
+                      ? "admin-wizard-option-active"
+                      : ""
                   }`}
                 >
                   Valor Fixo (R$)

@@ -177,8 +177,11 @@ export const NotificationsTab: React.FC = () => {
           <button
             key={filter.id}
             type="button"
+            aria-pressed={activeFilter === filter.id}
             onClick={() => setActiveFilter(filter.id as any)}
-            className={`admin-filter-chip ${activeFilter === filter.id ? 'active' : ''}`}
+            className={`admin-filter-chip cursor-pointer ${
+              activeFilter === filter.id ? 'admin-filter-chip-active' : ''
+            }`}
           >
             {filter.label}
           </button>

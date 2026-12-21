@@ -249,11 +249,11 @@ export const OperationalEfficiencyTab: React.FC<OperationalEfficiencyTabProps> =
               <button
                 key={p}
                 type="button"
+                aria-pressed={period === p}
+                data-admin-selected={period === p ? 'true' : undefined}
                 onClick={() => setPeriod(p)}
-                className={`admin-view-toggle-btn !min-h-[34px] !h-[34px] px-3 text-[12px] font-medium cursor-pointer ${
-                  period === p
-                    ? 'bg-[#0F2C59] text-white shadow-sm'
-                    : 'text-[#475569] hover:text-[#0F2C59] hover:bg-white/70'
+                className={`admin-segmented-btn cursor-pointer ${
+                  period === p ? 'admin-segmented-btn-active' : ''
                 }`}
               >
                 {p === 'today' ? 'Hoje' : p === '7d' ? '7 Dias' : p === '30d' ? '30 Dias' : p === 'thisMonth' ? 'Mês Atual' : 'Mês Anterior'}

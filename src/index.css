@@ -2898,4 +2898,137 @@ body:has(.admin-login-wrapper) {
   flex: 0 0 auto;
 }
 
+/* ============================================================================
+ * GLOBAL ADMIN ACTIVE SELECTION INDICATOR (Liquid Glass + Discreet Neon Beam)
+ * Strictly scoped to `.admin-wrapper` and selectable controls only:
+ * tabs, filters, modality selectors, option buttons, and segmented controls.
+ * Never applies to regular action buttons or the public storefront.
+ * ========================================================================== */
+@keyframes adminNeonBeamIn {
+  from {
+    opacity: 0;
+    transform: scaleX(0.42);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+.admin-wrapper .admin-view-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 38px;
+  height: auto;
+}
+
+.admin-wrapper button.admin-segmented-btn {
+  position: relative;
+  min-height: 32px !important;
+  height: 32px !important;
+  width: auto !important;
+  padding: 0 12px !important;
+  border-radius: 8px !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  color: #475569 !important;
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
+  box-shadow: none !important;
+  transform: none !important;
+  white-space: nowrap;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease !important;
+}
+
+.admin-wrapper button.admin-segmented-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.85) !important;
+  color: #0F2C59 !important;
+  transform: none !important;
+  box-shadow: none !important;
+}
+
+.admin-wrapper button.admin-segmented-btn-active {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.99) 0%,
+    rgba(253, 248, 252, 0.96) 100%
+  ) !important;
+  border-color: rgba(236, 72, 153, 0.24) !important;
+  color: #0F2C59 !important;
+  font-weight: 600 !important;
+  box-shadow:
+    0 3px 10px -4px rgba(15, 44, 89, 0.12),
+    0 2px 8px -4px rgba(236, 72, 153, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 1) !important;
+}
+
+.admin-wrapper button.admin-tab-item-active:not(.admin-btn-primary):not(.admin-btn-secondary):not(.admin-btn-danger):not(.admin-btn-ghost),
+.admin-wrapper button.admin-filter-chip-active:not(.admin-btn-primary):not(.admin-btn-secondary):not(.admin-btn-danger):not(.admin-btn-ghost),
+.admin-wrapper button.admin-view-toggle-btn-active:not(.admin-btn-primary):not(.admin-btn-secondary):not(.admin-btn-danger):not(.admin-btn-ghost),
+.admin-wrapper button.admin-segmented-btn-active:not(.admin-btn-primary):not(.admin-btn-secondary):not(.admin-btn-danger):not(.admin-btn-ghost),
+.admin-wrapper button.admin-wizard-option-active:not(.admin-btn-primary):not(.admin-btn-secondary):not(.admin-btn-danger):not(.admin-btn-ghost),
+.admin-wrapper button.admin-select-active:not(.admin-btn-primary):not(.admin-btn-secondary):not(.admin-btn-danger):not(.admin-btn-ghost),
+.admin-wrapper button[data-admin-selected="true"]:not(.admin-btn-primary):not(.admin-btn-secondary):not(.admin-btn-danger):not(.admin-btn-ghost),
+.admin-wrapper [role="tab"][aria-selected="true"]:not(.admin-btn-primary):not(.admin-btn-secondary):not(.admin-btn-danger):not(.admin-btn-ghost) {
+  position: relative !important;
+  overflow: visible !important;
+}
+
+.admin-wrapper button.admin-tab-item-active:not(.admin-btn-primary):not(.admin-btn-secondary):not(.admin-btn-danger):not(.admin-btn-ghost)::after,
+.admin-wrapper button.admin-filter-chip-active:not(.admin-btn-primary):not(.admin-btn-secondary):not(.admin-btn-danger):not(.admin-btn-ghost)::after,
+.admin-wrapper button.admin-view-toggle-btn-active:not(.admin-btn-primary):not(.admin-btn-secondary):not(.admin-btn-danger):not(.admin-btn-ghost)::after,
+.admin-wrapper button.admin-segmented-btn-active:not(.admin-btn-primary):not(.admin-btn-secondary):not(.admin-btn-danger):not(.admin-btn-ghost)::after,
+.admin-wrapper button.admin-wizard-option-active:not(.admin-btn-primary):not(.admin-btn-secondary):not(.admin-btn-danger):not(.admin-btn-ghost)::after,
+.admin-wrapper button.admin-select-active:not(.admin-btn-primary):not(.admin-btn-secondary):not(.admin-btn-danger):not(.admin-btn-ghost)::after,
+.admin-wrapper button[data-admin-selected="true"]:not(.admin-btn-primary):not(.admin-btn-secondary):not(.admin-btn-danger):not(.admin-btn-ghost)::after,
+.admin-wrapper [role="tab"][aria-selected="true"]:not(.admin-btn-primary):not(.admin-btn-secondary):not(.admin-btn-danger):not(.admin-btn-ghost)::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 1px;
+  height: 2.5px;
+  border-radius: 9999px;
+  pointer-events: none;
+  z-index: 2;
+  background: linear-gradient(
+    90deg,
+    rgba(244, 114, 182, 0.28) 0%,
+    #EC4899 30%,
+    #C084FC 70%,
+    rgba(192, 132, 252, 0.28) 100%
+  );
+  box-shadow:
+    0 2px 9px rgba(236, 72, 153, 0.42),
+    0 1px 5px rgba(192, 132, 252, 0.36);
+  transform-origin: center;
+  animation: adminNeonBeamIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.admin-wrapper button.admin-view-toggle-btn-active::after {
+  left: 6px;
+  right: 6px;
+}
+
+.admin-wrapper button.admin-wizard-option-active::after {
+  left: 14px;
+  right: 14px;
+  bottom: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-wrapper button.admin-tab-item-active::after,
+  .admin-wrapper button.admin-filter-chip-active::after,
+  .admin-wrapper button.admin-view-toggle-btn-active::after,
+  .admin-wrapper button.admin-segmented-btn-active::after,
+  .admin-wrapper button.admin-wizard-option-active::after,
+  .admin-wrapper button.admin-select-active::after,
+  .admin-wrapper button[data-admin-selected="true"]::after,
+  .admin-wrapper [role="tab"][aria-selected="true"]::after {
+    animation: none;
+  }
+}
+
+
 

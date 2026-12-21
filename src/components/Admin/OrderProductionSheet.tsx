@@ -354,12 +354,12 @@ export const OrderProductionSheet: React.FC<OrderProductionSheetProps> = ({
               <button
                 key={stage.id}
                 type="button"
+                aria-pressed={isActive}
+                data-admin-selected={isActive ? "true" : undefined}
                 disabled={Boolean(busyAction)}
                 onClick={() => handleStageChange(stage.id)}
-                className={`px-2 py-2 rounded-xl border text-[11px] font-bold transition-all flex items-center justify-center gap-1 text-center ${
-                  isActive
-                    ? "bg-[#0F2C59] text-white border-[#0F2C59] shadow-sm"
-                    : "bg-[#FAF8F5] text-[#1B2537] border-slate-200 hover:border-[#D4AF37] hover:bg-[#F3ECDF]"
+                className={`admin-wizard-option px-2 py-2 rounded-xl text-[11px] font-bold transition-all flex items-center justify-center gap-1 text-center cursor-pointer ${
+                  isActive ? "admin-wizard-option-active" : ""
                 } disabled:opacity-60`}
               >
                 {isActive && <CheckCircle2 size={12} className="text-[#D4AF37] shrink-0" />}

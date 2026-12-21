@@ -972,11 +972,11 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
               <button
                 key={p}
                 type="button"
+                aria-pressed={selectedPeriod === p}
+                data-admin-selected={selectedPeriod === p ? 'true' : undefined}
                 onClick={() => setSelectedPeriod(p)}
-                className={`admin-view-toggle-btn !min-h-[34px] !h-[34px] px-3 text-[12px] font-medium cursor-pointer ${
-                  selectedPeriod === p
-                    ? 'bg-[#0F2C59] text-white shadow-sm'
-                    : 'text-[#475569] hover:text-[#0F2C59]'
+                className={`admin-segmented-btn cursor-pointer ${
+                  selectedPeriod === p ? 'admin-segmented-btn-active' : ''
                 }`}
               >
                 {p === '7d' ? '7 Dias' : p === '30d' ? '30 Dias' : p === '90d' ? '90 Dias' : 'Personalizado'}
