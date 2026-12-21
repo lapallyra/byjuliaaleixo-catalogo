@@ -18,6 +18,9 @@ import {
   validateAndSanitizeCompletionPayload,
 } from "../utils/customerCompletionCore.js";
 
+import { resolveServerPublicOrigin } from "../../utils/publicDomain.js";
+import { validateCpfOrCnpj } from "../../utils/customerStatus.js";
+
 const COLLECTION_CUSTOMERS = "customers";
 const COLLECTION_ORDERS = "orders";
 const COLLECTION_TOKENS = "customer_completion_tokens";
@@ -49,42 +52,13 @@ function isRateLimited(req: Request, bucket: "get" | "post", maxReq: number): bo
   return current.count > maxReq;
 }
 
-function resolvePublicBaseUrl(req: Request): string {
-  const configuredAppUrl = process.env.PUBLIC_APP_URL?.trim() || process.env.APP_URL?.trim();
-  if (configuredAppUrl) {
-    try {
-      const parsed = new URL(configuredAppUrl);
-      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
-        const host = parsed.hostname.startsWith("admin.")
-          ? parsed.hostname.replace(/^admin\./, "")
-          : parsed.hostname;
-        const portPart = parsed.port ? `:${parsed.port}` : "";
-        return `${parsed.protocol}//${host}${portPart}`;
-      }
-    } catch {
-      // fallback to request host below
-    }
+function normalizeRawTokenParam(raw: unknown): string {
+  const str = String(raw || "").trim();
+  try {
+    return decodeURIComponent(str).replace(/\/+$/, "").trim();
+  } catch {
+    return str.replace(/\/+$/, "").trim();
   }
-
-  const rawProto =
-    typeof req.headers["x-forwarded-proto"] === "string"
-      ? req.headers["x-forwarded-proto"].split(",")[0].trim()
-      : req.protocol || "https";
-  const proto = rawProto === "http" ? "http" : "https";
-
-  const rawHost =
-    typeof req.headers["x-forwarded-host"] === "string"
-      ? req.headers["x-forwarded-host"].split(",")[0].trim()
-      : req.headers.host || "";
-
-  if (rawHost && /^[a-zA-Z0-9.-]+(:\d+)?$/.test(rawHost)) {
-    const hostWithoutAdmin = rawHost.toLowerCase().startsWith("admin.")
-      ? rawHost.replace(/^admin\./i, "")
-      : rawHost;
-    return `${proto}://${hostWithoutAdmin}`;
-  }
-
-  return "https://byjuliaaleixo.online";
 }
 
 export const customerCompletionController = {
@@ -122,13 +96,16 @@ export const customerCompletionController = {
       const adminSession = (req as Request & { adminSession?: AdminSessionPayload }).adminSession;
       const createdBy = adminSession?.sub || "admin";
 
-      // Revoke any previously active completion links for this customer so only the latest link works
-      const activeTokensSnap = await dbAdmin
+      // Single-field query avoids requiring a composite index on (customerId, status)
+      const existingTokensSnap = await dbAdmin
         .collection(COLLECTION_TOKENS)
         .where("customerId", "==", customerId)
-        .where("status", "==", "active")
         .limit(50)
         .get();
+
+      const activeTokenDocs = existingTokensSnap.docs.filter(
+        (docSnap) => (docSnap.data() as CompletionTokenRecord | undefined)?.status === "active"
+      );
 
       const rawToken = generateRawCompletionToken();
       const tokenHash = hashCompletionToken(rawToken);
@@ -149,7 +126,7 @@ export const customerCompletionController = {
       };
 
       const batch = dbAdmin.batch();
-      activeTokensSnap.forEach((docSnap) => {
+      activeTokenDocs.forEach((docSnap) => {
         batch.update(docSnap.ref, {
           status: "revoked",
           revokedAt: nowIso,
@@ -160,7 +137,7 @@ export const customerCompletionController = {
       await batch.commit();
 
       const path = `/completar-cadastro/${rawToken}`;
-      const url = `${resolvePublicBaseUrl(req)}${path}`;
+      const url = `${resolveServerPublicOrigin(req)}${path}`;
       const whatsappMessage = buildWhatsappCompletionMessage(customerData.name || "", url);
 
       res.status(201).json({
@@ -168,7 +145,7 @@ export const customerCompletionController = {
         path,
         url,
         expiresAt,
-        revokedPreviousCount: activeTokensSnap.size,
+        revokedPreviousCount: activeTokenDocs.length,
         whatsappMessage,
         customerName: customerData.name || "",
         customerContact: customerData.contact || customerData.phone || "",
@@ -198,7 +175,7 @@ export const customerCompletionController = {
     }
 
     try {
-      const rawToken = String(req.params.token || "").trim();
+      const rawToken = normalizeRawTokenParam(req.params.token);
       if (!isValidCompletionTokenFormat(rawToken)) {
         res.status(404).json({
           success: false,
@@ -273,7 +250,7 @@ export const customerCompletionController = {
     }
 
     try {
-      const rawToken = String(req.params.token || "").trim();
+      const rawToken = normalizeRawTokenParam(req.params.token);
       if (!isValidCompletionTokenFormat(rawToken)) {
         res.status(404).json({
           success: false,
@@ -283,23 +260,10 @@ export const customerCompletionController = {
         return;
       }
 
-      const validation = validateAndSanitizeCompletionPayload(req.body);
-      if (validation.valid === false) {
-        const failed = validation as Extract<typeof validation, { valid: false }>;
-        res.status(400).json({
-          success: false,
-          code: "VALIDATION_ERROR",
-          error: failed.error,
-          errors: failed.errors,
-        });
-        return;
-      }
-      const validatedData = (validation as Extract<typeof validation, { valid: true }>).data;
-
       const tokenHash = hashCompletionToken(rawToken);
       const tokenRef = dbAdmin.collection(COLLECTION_TOKENS).doc(tokenHash);
 
-      // Pre-check token outside transaction to resolve customerId for bounded orders lookup
+      // Pre-check token outside transaction to resolve customerId and existing valid CPF/CNPJ
       const preTokenSnap = await tokenRef.get();
       const preTokenData = preTokenSnap.exists ? (preTokenSnap.data() as CompletionTokenRecord) : null;
       const preEval = evaluateTokenRecord(preTokenData, Date.now());
@@ -315,6 +279,32 @@ export const customerCompletionController = {
 
       const customerId = preTokenData!.customerId;
       const customerRef = dbAdmin.collection(COLLECTION_CUSTOMERS).doc(customerId);
+      const preCustomerSnap = await customerRef.get();
+      if (!preCustomerSnap.exists) {
+        res.status(404).json({
+          success: false,
+          code: "CUSTOMER_NOT_FOUND",
+          error: "Cadastro original não encontrado.",
+        });
+        return;
+      }
+
+      const preCustomerData = preCustomerSnap.data() as Record<string, any>;
+      const storedRawDoc = String(preCustomerData?.cpfCnpj || preCustomerData?.cpf || "").trim();
+      const existingValidCpfCnpj = validateCpfOrCnpj(storedRawDoc).valid ? storedRawDoc : undefined;
+
+      const validation = validateAndSanitizeCompletionPayload(req.body, { existingValidCpfCnpj });
+      if (validation.valid === false) {
+        const failed = validation as Extract<typeof validation, { valid: false }>;
+        res.status(400).json({
+          success: false,
+          code: "VALIDATION_ERROR",
+          error: failed.error,
+          errors: failed.errors,
+        });
+        return;
+      }
+      const validatedData = (validation as Extract<typeof validation, { valid: true }>).data;
 
       // Fetch customer's existing orders (bounded) to accurately recalculate Stage 91 automatic status
       const ordersSnap = await dbAdmin

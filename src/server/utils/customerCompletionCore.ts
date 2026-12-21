@@ -240,7 +240,8 @@ function readCleanString(obj: Record<string, unknown>, key: string, maxLen: numb
  * Rejects invalid CPF/CNPJ, malformed email, missing address fields, or invalid UF.
  */
 export function validateAndSanitizeCompletionPayload(
-  rawBody: unknown
+  rawBody: unknown,
+  options?: { existingValidCpfCnpj?: string }
 ):
   | { valid: true; data: SanitizedCompletionSubmission }
   | { valid: false; errors: Record<string, string>; error: string } {
@@ -268,18 +269,31 @@ export function validateAndSanitizeCompletionPayload(
 
   const rawPersonType = readCleanString(body, "personType", 4).toUpperCase();
   const personType: "PF" | "PJ" = rawPersonType === "PJ" ? "PJ" : "PF";
-  if (rawPersonType !== "PF" && rawPersonType !== "PJ") {
+  if (rawPersonType && rawPersonType !== "PF" && rawPersonType !== "PJ") {
     errors.personType = "Selecione Pessoa Física ou Pessoa Jurídica.";
   }
 
   const rawCpfCnpj = readCleanString(body, "cpfCnpj", 32);
-  const docResult = validateCpfOrCnpj(rawCpfCnpj, personType);
-  if (!docResult.valid) {
-    errors.cpfCnpj =
-      docResult.error ||
-      (personType === "PJ"
-        ? "Informe um CNPJ válido com 14 dígitos."
-        : "Informe um CPF válido com 11 dígitos.");
+  let resolvedDocDigits = "";
+  let resolvedPersonType: "PF" | "PJ" = personType;
+  if (!rawCpfCnpj && options?.existingValidCpfCnpj) {
+    const existingCheck = validateCpfOrCnpj(options.existingValidCpfCnpj);
+    if (existingCheck.valid) {
+      resolvedDocDigits = existingCheck.digits;
+      resolvedPersonType = existingCheck.digits.length === 14 ? "PJ" : "PF";
+    }
+  }
+  if (!resolvedDocDigits) {
+    const docResult = validateCpfOrCnpj(rawCpfCnpj, personType);
+    if (!docResult.valid) {
+      errors.cpfCnpj =
+        docResult.error ||
+        (personType === "PJ"
+          ? "Informe um CNPJ válido com 14 dígitos."
+          : "Informe um CPF válido com 11 dígitos.");
+    } else {
+      resolvedDocDigits = docResult.digits;
+    }
   }
 
   const email = readCleanString(body, "email", 180).toLowerCase();
@@ -351,8 +365,8 @@ export function validateAndSanitizeCompletionPayload(
     data: {
       name,
       contact: formatPhone(contactDigits.length > 11 && contactDigits.startsWith("55") ? contactDigits.slice(2) : contactDigits),
-      personType,
-      cpfCnpj: formatCPFOrCNPJ(docResult.digits),
+      personType: resolvedPersonType,
+      cpfCnpj: formatCPFOrCNPJ(resolvedDocDigits),
       email,
       birthDate,
       zipCode: formatCep(zipDigits),

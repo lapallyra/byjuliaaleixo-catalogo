@@ -9,6 +9,7 @@ import { productionController } from "../controllers/productionController.js";
 import { trackableLinkController } from "../controllers/trackableLinkController.js";
 import { customerCompletionController } from "../controllers/customerCompletionController.js";
 import { trackingController } from "../controllers/trackingController.js";
+import { orderReviewController } from "../controllers/orderReviewController.js";
 import { personalizationFileController } from "../controllers/personalizationFileController.js";
 import {
   createAdminSessionHandler,
@@ -63,6 +64,22 @@ apiRouter.post(
 
 // Checkout Routes
 apiRouter.post("/checkout/check-pending-balances", checkoutController.checkPendingBalances);
+apiRouter.post(
+  "/checkout/pending-ownership/request-challenge",
+  checkoutController.requestPendingOwnershipChallenge
+);
+apiRouter.post(
+  "/checkout/pending-ownership/verify-code",
+  checkoutController.verifyPendingOwnershipCode
+);
+apiRouter.post(
+  "/checkout/pending-ownership/verify-link",
+  checkoutController.verifyPendingOwnershipLink
+);
+apiRouter.post(
+  "/checkout/pending-ownership/poll",
+  checkoutController.pollPendingOwnershipChallenge
+);
 apiRouter.post("/checkout/create-order", checkoutController.createOrder);
 apiRouter.post("/checkout/update-order", checkoutController.updateOrder);
 
@@ -116,6 +133,14 @@ apiRouter.post(
   requireAdminAuth,
   trackingController.getOrCreateAdminTrackingLink
 );
+apiRouter.post(
+  "/admin/orders/:id/review-link",
+  requireAdminAuth,
+  orderReviewController.getOrCreateAdminReviewLink
+);
+apiRouter.get("/public/order-review/:code", orderReviewController.getPublicOrderReview);
+apiRouter.post("/public/order-review/:code/update", orderReviewController.updatePublicOrderReview);
+apiRouter.post("/public/order-review/:code/confirm", orderReviewController.confirmPublicOrderReview);
 apiRouter.get("/orders/:id", orderController.getOrder);
 apiRouter.post("/orders/:id/update", requireAdminAuth, orderController.updateOrder);
 apiRouter.post("/orders/:id/version", orderController.addVersion);

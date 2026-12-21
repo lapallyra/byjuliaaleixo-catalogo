@@ -1,5 +1,16 @@
 import React, { useState, useMemo, useEffect } from "react";
-import { Order, Product, Insumo, OrderPayment, OrderTimelineEvent, CheckoutAddon } from "../../types";
+import {
+  Order,
+  Product,
+  Insumo,
+  OrderPayment,
+  OrderTimelineEvent,
+  CheckoutAddon,
+  OrderChangeLogEntry,
+  OrderVersion,
+} from "../../types";
+import { collection, getDocs, orderBy, query } from "firebase/firestore";
+import { db } from "../../lib/firebase";
 import { formatCurrency } from "../../lib/currencyUtils";
 import { calculateProductCost } from "../../lib/finance";
 import { safeFormatISO, safeParseDate, safeToISODate } from "../../lib/dateUtils";
@@ -28,6 +39,7 @@ import { OrderMaterialSummaryPanel } from "./OrderMaterialSummaryPanel";
 import { calculateOrderMaterialRequirements } from "../../utils/orderMaterials";
 import { subscribeToAddons } from "../../services/firebaseService";
 import { orderTrackingService } from "../../services/orderTrackingService";
+import { orderReviewService } from "../../services/orderReviewService";
 import { PersonalizationImagePreview } from "../shared/PersonalizationImagePreview";
 import { isPersonalizationImageRef } from "../../utils/personalizationFiles";
 
@@ -187,6 +199,10 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
   );
   const [isGeneratingTrackingLink, setIsGeneratingTrackingLink] = useState(false);
   const [trackingLinkCopied, setTrackingLinkCopied] = useState(false);
+  const [isGeneratingReviewLink, setIsGeneratingReviewLink] = useState(false);
+  const [reviewLinkCopied, setReviewLinkCopied] = useState(false);
+  const [orderVersions, setOrderVersions] = useState<OrderVersion[]>([]);
+  const [loadingVersions, setLoadingVersions] = useState(false);
 
   const activeTrackingToken = String(effectiveOrder.trackingToken || "").trim();
   const trackingLinks = useMemo(() => {
@@ -197,6 +213,128 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
       effectiveOrder.contact
     );
   }, [activeTrackingToken, effectiveOrder.code, effectiveOrder.id, effectiveOrder.contact]);
+
+  const activeReviewToken = String(effectiveOrder.reviewToken || "").trim();
+  const reviewLinks = useMemo(() => {
+    if (!activeReviewToken || !(effectiveOrder.code || effectiveOrder.id)) return null;
+    return orderReviewService.buildLocalReviewLinksFromOrder(
+      effectiveOrder.code || effectiveOrder.id,
+      activeReviewToken,
+      effectiveOrder.customerName,
+      effectiveOrder.contact
+    );
+  }, [
+    activeReviewToken,
+    effectiveOrder.code,
+    effectiveOrder.id,
+    effectiveOrder.customerName,
+    effectiveOrder.contact,
+  ]);
+
+  useEffect(() => {
+    if (activeTab !== "historico" || !effectiveOrder.id) return;
+    let cancelled = false;
+    setLoadingVersions(true);
+    const versionsQ = query(
+      collection(db, "orders", effectiveOrder.id, "versions"),
+      orderBy("version", "desc")
+    );
+    getDocs(versionsQ)
+      .then((snap) => {
+        if (cancelled) return;
+        const rows = snap.docs.map(
+          (docSnap) => ({ id: docSnap.id, ...(docSnap.data() as any) } as OrderVersion)
+        );
+        setOrderVersions(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setOrderVersions([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingVersions(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, effectiveOrder.id, effectiveOrder.currentVersion]);
+
+  const handleEnsureAndCopyReviewLink = async () => {
+    if (isGeneratingReviewLink) return;
+    if (reviewLinks?.reviewUrl) {
+      try {
+        await navigator.clipboard.writeText(reviewLinks.reviewUrl);
+        setReviewLinkCopied(true);
+        setTimeout(() => setReviewLinkCopied(false), 2200);
+        appToast("Link do pedido copiado!", "success");
+      } catch {
+        appToast("Não foi possível copiar automaticamente. Selecione o link exibido.", "error");
+      }
+      return;
+    }
+
+    setIsGeneratingReviewLink(true);
+    try {
+      const result = await orderReviewService.ensureAdminReviewLink(
+        effectiveOrder.id || effectiveOrder.code,
+        effectiveOrder.contact
+      );
+      setLivePatch((prev) => ({ ...prev, reviewToken: result.reviewToken }));
+      try {
+        await navigator.clipboard.writeText(result.reviewUrl);
+        setReviewLinkCopied(true);
+        setTimeout(() => setReviewLinkCopied(false), 2200);
+        appToast("Link de conferência gerado e copiado!", "success");
+      } catch {
+        appToast("Link de conferência gerado com sucesso!", "success");
+      }
+    } catch (err: any) {
+      appToast(err?.message || "Erro ao gerar link de conferência do pedido.", "error");
+    } finally {
+      setIsGeneratingReviewLink(false);
+    }
+  };
+
+  const handleShareReviewWhatsapp = async () => {
+    if (reviewLinks?.whatsappUrl) {
+      openExternalUrl(reviewLinks.whatsappUrl);
+      return;
+    }
+    if (isGeneratingReviewLink) return;
+    setIsGeneratingReviewLink(true);
+    try {
+      const result = await orderReviewService.ensureAdminReviewLink(
+        effectiveOrder.id || effectiveOrder.code,
+        effectiveOrder.contact
+      );
+      setLivePatch((prev) => ({ ...prev, reviewToken: result.reviewToken }));
+      openExternalUrl(result.whatsappUrl);
+    } catch (err: any) {
+      appToast(err?.message || "Erro ao preparar compartilhamento via WhatsApp.", "error");
+    } finally {
+      setIsGeneratingReviewLink(false);
+    }
+  };
+
+  const handlePreviewReviewSummary = async () => {
+    if (reviewLinks?.reviewUrl) {
+      openExternalUrl(reviewLinks.reviewUrl);
+      return;
+    }
+    if (isGeneratingReviewLink) return;
+    setIsGeneratingReviewLink(true);
+    try {
+      const result = await orderReviewService.ensureAdminReviewLink(
+        effectiveOrder.id || effectiveOrder.code,
+        effectiveOrder.contact
+      );
+      setLivePatch((prev) => ({ ...prev, reviewToken: result.reviewToken }));
+      openExternalUrl(result.reviewUrl);
+    } catch (err: any) {
+      appToast(err?.message || "Erro ao abrir resumo do pedido.", "error");
+    } finally {
+      setIsGeneratingReviewLink(false);
+    }
+  };
 
   const handleEnsureAndCopyTrackingLink = async () => {
     if (isGeneratingTrackingLink) return;
@@ -877,6 +1015,81 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                       </span>
                     </div>
                   )}
+
+                  {/* CONFERÊNCIA DO PEDIDO PELO CLIENTE */}
+                  <div className="col-span-2 bg-[#FAF8F5] border border-[#D4AF37]/35 rounded-[10px] p-3 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[13px] font-medium text-[#0F2C59] flex items-center gap-1.5">
+                        <CheckCircle2 size={16} className="text-[#A88334]" />
+                        Conferência do pedido pelo cliente
+                      </span>
+                      {effectiveOrder.approvalStatus === "approved" || effectiveOrder.customerConfirmedAt ? (
+                        <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-[6px]">
+                          Confirmado pelo cliente
+                          {effectiveOrder.customerConfirmedAt
+                            ? ` · ${safeFormatISO(effectiveOrder.customerConfirmedAt, "dd/MM/yyyy HH:mm")}`
+                            : ""}
+                        </span>
+                      ) : (
+                        <span className="text-[11px] font-semibold text-[#A88334] bg-white border border-[#D4AF37]/40 px-2 py-0.5 rounded-[6px]">
+                          Aguardando conferência
+                        </span>
+                      )}
+                    </div>
+
+                    {reviewLinks ? (
+                      <>
+                        <code className="block text-[12px] font-mono text-slate-600 bg-white border border-slate-200/80 rounded-[8px] px-2.5 py-1.5 truncate">
+                          {reviewLinks.reviewUrl}
+                        </code>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={handleEnsureAndCopyReviewLink}
+                            className="h-[38px] px-3 rounded-[10px] bg-[#0F2C59] hover:bg-[#163B75] text-white text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                          >
+                            {reviewLinkCopied ? <Check size={16} /> : <Copy size={16} />}
+                            <span>{reviewLinkCopied ? "Link copiado!" : "Copiar link do pedido"}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleShareReviewWhatsapp}
+                            className="h-[38px] px-3 rounded-[10px] bg-emerald-600 hover:bg-emerald-700 text-white text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                          >
+                            <MessageSquare size={16} />
+                            <span>Compartilhar pelo WhatsApp</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handlePreviewReviewSummary}
+                            className="h-[38px] px-3 rounded-[10px] bg-white hover:bg-slate-50 border border-slate-200/85 text-[#0F2C59] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                          >
+                            <ExternalLink size={16} className="text-[#A88334]" />
+                            <span>Visualizar resumo</span>
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[12px] text-[#64748B]">
+                          Gere o link individual para o cliente conferir, ajustar e confirmar o pedido.
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleEnsureAndCopyReviewLink}
+                          disabled={isGeneratingReviewLink}
+                          className="h-[38px] px-3 rounded-[10px] bg-[#0F2C59] hover:bg-[#163B75] text-white text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+                        >
+                          {isGeneratingReviewLink ? (
+                            <Loader2 size={16} className="animate-spin" />
+                          ) : (
+                            <Link2 size={16} />
+                          )}
+                          <span>{isGeneratingReviewLink ? "Gerando..." : "Gerar link do pedido"}</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
 
                   {/* ACOMPANHAMENTO PÚBLICO */}
                   <div className="col-span-2 bg-slate-50/75 border border-slate-200/80 rounded-[10px] p-3 space-y-2.5">
@@ -1773,29 +1986,214 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
 
         {/* TAB: HISTÓRICO */}
         {activeTab === "historico" && (
-          <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3 animate-in fade-in duration-150">
-            <div className="border-b border-slate-200/75 pb-2">
-              <h2 className="text-[16px] font-semibold text-[#1E293B] whitespace-nowrap">
-                Histórico de eventos e auditoria
-              </h2>
+          <div className="space-y-4 animate-in fade-in duration-150">
+            {/* HISTÓRICO DE ALTERAÇÕES (ADMIN E CLIENTE) */}
+            <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/75 pb-2">
+                <h2 className="text-[16px] font-semibold text-[#0F2C59] whitespace-nowrap">
+                  Histórico de alterações
+                </h2>
+                <span className="text-[12px] text-[#64748B]">
+                  {asArray<OrderChangeLogEntry>(effectiveOrder.changeHistory).length} registro(s) · Versão atual{" "}
+                  <strong className="text-[#0F2C59]">v{effectiveOrder.currentVersion || 1}</strong>
+                </span>
+              </div>
+
+              {asArray<OrderChangeLogEntry>(effectiveOrder.changeHistory).length === 0 ? (
+                <div className="text-[13px] text-[#64748B] bg-slate-50/80 border border-slate-200/75 rounded-[10px] p-3">
+                  Nenhuma alteração registrada ainda para este pedido. Todas as edições feitas pelo Admin ou pelo Cliente pelo link de conferência serão preservadas aqui.
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {[...asArray<OrderChangeLogEntry>(effectiveOrder.changeHistory)]
+                    .reverse()
+                    .map((entry) => {
+                      const isCustomer = entry.actor === "customer";
+                      const isAdminActor = entry.actor === "admin";
+                      const actorBadgeLabel = isCustomer
+                        ? "Cliente"
+                        : isAdminActor
+                          ? "Admin"
+                          : "Sistema";
+                      const actorBadgeClass = isCustomer
+                        ? "bg-[#FAF8F5] text-[#A88334] border-[#D4AF37]/45"
+                        : isAdminActor
+                          ? "bg-[#0F2C59]/10 text-[#0F2C59] border-[#0F2C59]/25"
+                          : "bg-slate-100 text-slate-700 border-slate-200";
+                      const parsedTs = safeParseDate(entry.timestamp);
+                      const dateTimeLabel = parsedTs
+                        ? parsedTs.toLocaleString("pt-BR", {
+                            day: "2-digit",
+                            month: "2-digit",
+                            year: "numeric",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })
+                        : entry.timestamp || "-";
+
+                      return (
+                        <div
+                          key={entry.id}
+                          className="bg-white border border-slate-200/85 rounded-[10px] p-3 space-y-2"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2 min-w-0">
+                              <span
+                                className={`text-[11px] font-semibold px-2 py-0.5 rounded-[6px] border ${actorBadgeClass}`}
+                              >
+                                {actorBadgeLabel}
+                              </span>
+                              <span className="text-[13px] font-semibold text-[#1E293B]">
+                                {entry.fieldLabel || entry.field}
+                              </span>
+                              {entry.version ? (
+                                <span className="text-[11px] font-mono text-[#64748B] bg-slate-100 px-1.5 py-0.5 rounded-[6px]">
+                                  v{entry.version}
+                                </span>
+                              ) : null}
+                            </div>
+                            <div className="text-[12px] text-[#64748B] tabular-nums flex items-center gap-1.5">
+                              <span>{dateTimeLabel}</span>
+                              {entry.actorName ? (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="text-[#334155] font-medium">{entry.actorName}</span>
+                                </>
+                              ) : null}
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[12px]">
+                            <div className="bg-slate-50/90 border border-slate-200/75 rounded-[8px] p-2">
+                              <span className="block text-[11px] font-medium text-[#64748B] mb-0.5">
+                                Informação anterior
+                              </span>
+                              <p className="text-[#334155] whitespace-pre-wrap break-words">
+                                {entry.previousValue || "—"}
+                              </p>
+                            </div>
+                            <div className="bg-[#FAF8F5] border border-[#D4AF37]/30 rounded-[8px] p-2">
+                              <span className="block text-[11px] font-medium text-[#A88334] mb-0.5">
+                                Nova informação
+                              </span>
+                              <p className="text-[#0F2C59] font-medium whitespace-pre-wrap break-words">
+                                {entry.newValue || "—"}
+                              </p>
+                            </div>
+                          </div>
+
+                          {entry.financialDelta && (
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] bg-slate-50 border border-slate-200/80 rounded-[8px] px-2.5 py-1.5">
+                              <span className="font-medium text-[#334155]">
+                                Alteração de valor: {formatCurrency(entry.financialDelta.previousTotal)} →{" "}
+                                <strong className="text-[#0F2C59]">
+                                  {formatCurrency(entry.financialDelta.newTotal)}
+                                </strong>
+                              </span>
+                              <span
+                                className={`font-semibold tabular-nums ${
+                                  entry.financialDelta.difference > 0
+                                    ? "text-emerald-700"
+                                    : entry.financialDelta.difference < 0
+                                      ? "text-rose-700"
+                                      : "text-slate-600"
+                                }`}
+                              >
+                                {entry.financialDelta.difference > 0 ? "+" : ""}
+                                {formatCurrency(entry.financialDelta.difference)}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                </div>
+              )}
             </div>
 
-            <div className="relative pl-3 space-y-3 before:absolute before:inset-y-0 before:left-[15px] before:w-0.5 before:bg-slate-200">
-              {timelineEvents.map((event) => (
-                <div key={event.id} className="relative flex gap-3 text-[13px]">
-                  <div className="w-2.5 h-2.5 rounded-full bg-[#0F2C59] border-2 border-white shrink-0 mt-1 z-10 -ml-1" />
-                  <div>
-                    <p className="font-medium text-[#1E293B]">{event.description}</p>
-                    <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[12px] text-[#64748B]">
-                      <span className="tabular-nums">{formatTimelineDate(event.date)}</span>
-                      <span aria-hidden="true">·</span>
-                      <span className="tabular-nums">{event.time}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{event.user}</span>
+            {/* VERSÕES PRESERVADAS DO PEDIDO */}
+            <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-2 border-b border-slate-200/75 pb-2">
+                <h2 className="text-[16px] font-semibold text-[#1E293B] whitespace-nowrap">
+                  Versões preservadas
+                </h2>
+                {loadingVersions && <Loader2 size={14} className="animate-spin text-[#64748B]" />}
+              </div>
+
+              {orderVersions.length === 0 ? (
+                <p className="text-[12px] text-[#64748B]">
+                  {loadingVersions
+                    ? "Carregando versões salvas..."
+                    : "As versões completas do pedido (da criação inicial até a confirmação final) aparecem aqui conforme forem registradas."}
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  {orderVersions.map((ver) => {
+                    const verDate = safeParseDate(ver.createdAt);
+                    const verItemsCount = asArray<any>((ver.data as any)?.items).reduce<number>(
+                      (acc, it) => acc + asNumber(it?.quantity, 0),
+                      0
+                    );
+                    const verTotal = asNumber((ver.data as any)?.total, 0);
+                    return (
+                      <div
+                        key={ver.id}
+                        className="bg-white border border-slate-200/80 rounded-[10px] p-2.5 text-[12px] space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-[#0F2C59]">Versão {ver.version}</span>
+                          <span className="text-[11px] font-medium text-[#64748B] capitalize">
+                            {ver.author === "customer" ? "Cliente" : "Admin"}
+                          </span>
+                        </div>
+                        <p className="text-[#334155] line-clamp-2">
+                          {ver.comment || "Snapshot do pedido"}
+                        </p>
+                        <div className="flex items-center justify-between text-[11px] text-[#64748B] pt-1 border-t border-slate-100">
+                          <span>{verItemsCount} un. · {formatCurrency(verTotal)}</span>
+                          <span className="tabular-nums">
+                            {verDate
+                              ? verDate.toLocaleString("pt-BR", {
+                                  day: "2-digit",
+                                  month: "2-digit",
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })
+                              : "-"}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* TIMELINE DE EVENTOS OPERACIONAIS */}
+            <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3">
+              <div className="border-b border-slate-200/75 pb-2">
+                <h2 className="text-[16px] font-semibold text-[#1E293B] whitespace-nowrap">
+                  Histórico de eventos e auditoria
+                </h2>
+              </div>
+
+              <div className="relative pl-3 space-y-3 before:absolute before:inset-y-0 before:left-[15px] before:w-0.5 before:bg-slate-200">
+                {timelineEvents.map((event) => (
+                  <div key={event.id} className="relative flex gap-3 text-[13px]">
+                    <div className="w-2.5 h-2.5 rounded-full bg-[#0F2C59] border-2 border-white shrink-0 mt-1 z-10 -ml-1" />
+                    <div>
+                      <p className="font-medium text-[#1E293B]">{event.description}</p>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[12px] text-[#64748B]">
+                        <span className="tabular-nums">{formatTimelineDate(event.date)}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="tabular-nums">{event.time}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{event.user}</span>
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
           </div>
         )}

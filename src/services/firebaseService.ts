@@ -42,6 +42,11 @@ import {
 } from '../utils/orderRules';
 import { evaluatePickupDate } from '../utils/pickupScheduling';
 import {
+  appendOrderChangeHistory,
+  computeOrderChangeEntries,
+  createInitialOrderChangeEntry,
+} from '../utils/orderChangeHistory';
+import {
   formatSkuCode,
   getInsumoSkuPrefix,
   parseMaxSkuSequence,
@@ -1894,12 +1899,62 @@ export const updateOrder = async (orderId: string, data: Partial<Order>) => {
       if (timelineAdded) {
         finalData.timeline = existingTimeline;
       }
+
+      // Structured field-level change history (never overwrite existing entries)
+      const nextVersion = Math.max(1, Number(dbOrderData.currentVersion || 1)) + 1;
+      const adminDiffEntries = computeOrderChangeEntries(dbOrderData, finalData, {
+        actor: 'admin',
+        actorName: userStr,
+        version: nextVersion,
+      });
+      if (adminDiffEntries.length > 0) {
+        const baseHistory =
+          Array.isArray(dbOrderData.changeHistory) && dbOrderData.changeHistory.length > 0
+            ? dbOrderData.changeHistory
+            : [createInitialOrderChangeEntry(dbOrderData, 'admin', 'Admin')];
+        finalData.changeHistory = appendOrderChangeHistory(baseHistory, adminDiffEntries);
+        finalData.currentVersion = nextVersion;
+      }
     }
 
     await updateDoc(doc(db, 'orders', orderId), sanitize(finalData));
 
     if (orderSnap?.exists?.()) {
       const dbOrderData = orderSnap.data() as Order;
+      // Persist immutable version snapshot when Admin modified order fields
+      if (finalData.currentVersion && finalData.currentVersion > Number(dbOrderData.currentVersion || 1)) {
+        try {
+          const mergedOrder = { ...dbOrderData, ...finalData };
+          await addDoc(collection(db, 'orders', orderId, 'versions'), sanitize({
+            orderId,
+            version: finalData.currentVersion,
+            author: 'admin',
+            actorName: data.updatedBy || auth.currentUser?.displayName || auth.currentUser?.email || 'Admin',
+            comment: 'Alteração realizada pelo painel administrativo',
+            total: Number(mergedOrder.total || 0),
+            itemsCount: Array.isArray(mergedOrder.items) ? mergedOrder.items.length : 0,
+            snapshot: {
+              customerName: mergedOrder.customerName || '',
+              customerCpfCnpj: mergedOrder.customerCpfCnpj || '',
+              contact: mergedOrder.contact || '',
+              deliveryType: mergedOrder.deliveryType || 'delivery',
+              address: mergedOrder.address || '',
+              retiradaDate: mergedOrder.retiradaDate || '',
+              retiradaTime: mergedOrder.retiradaTime || '',
+              subtotal: Number(mergedOrder.subtotal ?? mergedOrder.productsTotal ?? 0),
+              shippingCost: Number(mergedOrder.shippingCost || 0),
+              pickupFee: Number(mergedOrder.pickupFee || 0),
+              discount: Number(mergedOrder.discount || 0),
+              total: Number(mergedOrder.total || 0),
+              items: Array.isArray(mergedOrder.items) ? mergedOrder.items : [],
+              observations: mergedOrder.observations || '',
+            },
+            createdAt: serverTimestamp(),
+          }));
+        } catch (verErr) {
+          console.warn('Non-blocking version snapshot write error on Admin edit:', verErr);
+        }
+      }
       await createAuditLog('Pedidos', 'Alteração', orderId, dbOrderData.code || orderId, { oldData: dbOrderData, newData: { ...dbOrderData, ...finalData } }, dbOrderData.companyId);
     }
 
@@ -2088,6 +2143,21 @@ export const saveSale = async (data: any) => {
     const code = data.code || (isKitOrder ? await generateUniqueKitCode() : await generateUniqueOrderCode(resolvedCompanyId));
     const trackingToken = data.trackingToken || generateTrackingToken();
     const trackingLinkCreatedAt = data.trackingLinkCreatedAt || new Date().toISOString();
+    const reviewToken = data.reviewToken || (() => {
+      const bytes = new Uint8Array(24);
+      if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+        crypto.getRandomValues(bytes);
+      } else {
+        for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+      }
+      return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    })();
+    const reviewLinkCreatedAt = data.reviewLinkCreatedAt || new Date().toISOString();
+    const initialChangeEntry = createInitialOrderChangeEntry(
+      data,
+      'admin',
+      data.updatedBy || auth.currentUser?.displayName || auth.currentUser?.email || 'Admin'
+    );
     
     const normalizedStatus = normalizeStatus(data.status || 'novo pedido');
 
@@ -2106,13 +2176,18 @@ export const saveSale = async (data: any) => {
       companyId: resolvedCompanyId,
       operationType: data.operationType || 'sale',
       timeline: [createdEvent],
+      changeHistory: Array.isArray(data.changeHistory) && data.changeHistory.length > 0 ? data.changeHistory : [initialChangeEntry],
+      currentVersion: Number(data.currentVersion || 1),
+      approvalStatus: data.approvalStatus || 'pending',
       createdAt: serverTimestamp(),
       dateFormatted: formatDate(today),
       code: code,
       trackingToken,
       trackingLinkCreatedAt,
+      reviewToken,
+      reviewLinkCreatedAt,
       status: normalizedStatus,
-      source: data.source || 'catalogo',
+      source: data.source || 'admin',
       deliveryDate: data.deliveryDate || deliveryDate,
       estimatedDelivery: deliveryDate,
       insumosDeducted: false
@@ -2122,6 +2197,38 @@ export const saveSale = async (data: any) => {
     try {
       await setDoc(docRef, saleData);
       console.log('✅ Document successfully added to sales collection:', docRef.id);
+
+      // Save immutable Version 1 snapshot so initial order state is always preserved
+      try {
+        await addDoc(collection(db, 'orders', docRef.id, 'versions'), sanitize({
+          orderId: docRef.id,
+          version: 1,
+          author: 'admin',
+          actorName: data.updatedBy || auth.currentUser?.displayName || auth.currentUser?.email || 'Admin',
+          comment: 'Cadastro inicial do pedido (versão original)',
+          total: Number(saleData.total || 0),
+          itemsCount: Array.isArray(saleData.items) ? saleData.items.length : 0,
+          snapshot: {
+            customerName: saleData.customerName || '',
+            customerCpfCnpj: saleData.customerCpfCnpj || '',
+            contact: saleData.contact || '',
+            deliveryType: saleData.deliveryType || 'delivery',
+            address: saleData.address || '',
+            retiradaDate: saleData.retiradaDate || '',
+            retiradaTime: saleData.retiradaTime || '',
+            subtotal: Number(saleData.subtotal ?? saleData.productsTotal ?? 0),
+            shippingCost: Number(saleData.shippingCost || 0),
+            pickupFee: Number(saleData.pickupFee || 0),
+            discount: Number(saleData.discount || 0),
+            total: Number(saleData.total || 0),
+            items: Array.isArray(saleData.items) ? saleData.items : [],
+            observations: saleData.observations || '',
+          },
+          createdAt: serverTimestamp(),
+        }));
+      } catch (v1Err) {
+        console.warn('Non-blocking Version 1 snapshot warning:', v1Err);
+      }
       
       await createAuditLog('Pedidos', 'Criação', docRef.id, saleData.code, { newData: saleData }, saleData.companyId);
       

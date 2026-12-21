@@ -4,6 +4,7 @@ import {
   buildTrackingWhatsappUrl,
   type PublicOrderTrackingView,
 } from "../utils/orderTracking";
+import { buildPublicUrlFromPath } from "../utils/publicDomain";
 
 export interface AdminTrackingLinkResponse {
   success: true;
@@ -25,30 +26,24 @@ export class OrderTrackingApiError extends Error {
 }
 
 export function buildPublicTrackingUrlFromPath(path: string, fallbackUrl?: string): string {
-  if (typeof window === "undefined") {
-    return fallbackUrl || `https://byjuliaaleixo.online${path}`;
-  }
-  const { hostname, protocol, origin } = window.location;
-  if (hostname === "admin.byjuliaaleixo.online") {
-    return `https://byjuliaaleixo.online${path}`;
-  }
-  if (hostname.startsWith("admin.")) {
-    return `${protocol}//${hostname.replace(/^admin\./, "")}${path}`;
-  }
-  return `${origin}${path}`;
+  return buildPublicUrlFromPath(path, fallbackUrl);
 }
 
-async function resolveAdminBearerToken(adminToken?: string | null): Promise<string | null> {
-  if (adminToken && adminToken.trim()) {
-    return adminToken.trim();
-  }
+async function resolveAdminBearerToken(
+  adminToken?: string | null,
+  forceRefresh = false
+): Promise<string | null> {
   try {
     const currentUser = auth.currentUser;
     if (currentUser) {
-      return await currentUser.getIdToken();
+      const fresh = await currentUser.getIdToken(forceRefresh);
+      if (fresh && fresh.trim()) return fresh.trim();
     }
   } catch {
-    // ignore
+    // fallback below
+  }
+  if (adminToken && adminToken.trim()) {
+    return adminToken.trim();
   }
   return null;
 }
@@ -77,7 +72,7 @@ export const orderTrackingService = {
     contactPhone?: string,
     adminToken?: string | null
   ): Promise<AdminTrackingLinkResponse> {
-    const token = await resolveAdminBearerToken(adminToken);
+    let token = await resolveAdminBearerToken(adminToken, false);
     if (!token) {
       throw new OrderTrackingApiError(
         "Sessão administrativa expirada. Faça login novamente para gerar o link.",
@@ -85,16 +80,23 @@ export const orderTrackingService = {
       );
     }
 
-    const res = await fetch(
-      `/api/admin/orders/${encodeURIComponent(orderIdOrCode)}/tracking-link`,
-      {
+    const doRequest = (bearer: string) =>
+      fetch(`/api/admin/orders/${encodeURIComponent(orderIdOrCode)}/tracking-link`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
+          Authorization: `Bearer ${bearer}`,
         },
+      });
+
+    let res = await doRequest(token);
+    if (res.status === 401 && auth.currentUser) {
+      const refreshed = await resolveAdminBearerToken(null, true);
+      if (refreshed && refreshed !== token) {
+        token = refreshed;
+        res = await doRequest(token);
       }
-    );
+    }
 
     const payload = await res.json().catch(() => null);
     if (!res.ok || !payload?.success || !payload?.trackingPath) {

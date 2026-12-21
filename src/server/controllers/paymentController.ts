@@ -16,9 +16,12 @@ import {
   roundCurrency2,
 } from "../../utils/pendingBalances.js";
 import {
+  resolveCustomerPendingBalancesFromDb,
   revalidateOrderPendingBalances,
   syncCustomerPendingBalanceAfterSettlement,
 } from "../services/pendingBalanceService.js";
+import { verifyStrongOwnershipForRequest } from "../services/pendingOwnershipVerificationService.js";
+import { isRequestVerifiedAdmin } from "./personalizationFileController.js";
 
 import { OFFICIAL_COMPANY_ID } from "../../config/company.js";
 
@@ -948,7 +951,47 @@ export const paymentController = {
           effectivePhase = "full";
 
           // Live server-side revalidation of all prior pending balances right before generating MP charge
-          const revalidated = await revalidateOrderPendingBalances(orderDocId, orderData);
+          const requestedOwnershipToken =
+            typeof req.body?.ownershipVerificationToken === "string"
+              ? req.body.ownershipVerificationToken.trim().slice(0, 1024)
+              : "";
+          let strongOwnershipVerified = orderData.pendingBalanceOwnershipConfirmed === true;
+          if (!strongOwnershipVerified && orderData.customerCpfCnpj) {
+            const preCheck = await resolveCustomerPendingBalancesFromDb({
+              cpfCnpj: orderData.customerCpfCnpj,
+              name: orderData.customerName,
+              contact: orderData.contact,
+              currentOrderId: orderDocId,
+              currentOrderCode: orderCode,
+              strongOwnershipVerified: false,
+            });
+            if (preCheck.hasPendingBalances) {
+              const proof = await verifyStrongOwnershipForRequest({
+                req,
+                cpfCnpj: orderData.customerCpfCnpj,
+                ownershipVerificationToken: requestedOwnershipToken,
+                registeredEmails: preCheck.registeredEmails || [],
+                registeredAuthUids: preCheck.registeredAuthUids || [],
+                matchedCustomerId: preCheck.matchedCustomerId,
+              });
+              if (proof.verified) {
+                strongOwnershipVerified = true;
+              }
+            }
+          }
+
+          const revalidated = await revalidateOrderPendingBalances(orderDocId, orderData, {
+            strongOwnershipVerified,
+          });
+          if (revalidated.requiresOwnershipVerification && !(await isRequestVerifiedAdmin(req))) {
+            res.status(403).json({
+              success: false,
+              code: "OWNERSHIP_VERIFICATION_REQUIRED",
+              error:
+                "Confirme sua titularidade (conta autenticada vinculada ou código/link enviado ao contato previamente cadastrado) antes de gerar o pagamento com pendências em aberto.",
+            });
+            return;
+          }
           currentOrderTotal = revalidated.currentOrderTotal;
           pendingBalanceAmount = revalidated.pendingBalanceAmount;
           pendingBalanceOrders = revalidated.pendingBalanceOrders;

@@ -611,6 +611,13 @@ service cloud.firestore {
     }
 
     // ----------------------------------------------------
+    // PENDING OWNERSHIP VERIFICATION CHALLENGES (SERVER ONLY)
+    // ----------------------------------------------------
+    match /pending_ownership_challenges/{challengeId} {
+      allow read, write: if false;
+    }
+
+    // ----------------------------------------------------
     // DEFAULT DENY (LAST RESORT)
     // ----------------------------------------------------
     match /{document=**} {

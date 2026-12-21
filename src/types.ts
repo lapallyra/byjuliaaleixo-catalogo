@@ -551,6 +551,11 @@ export interface Order {
   }[];
   approvalStatus?: OrderApprovalStatus;
   currentVersion?: number;
+  reviewToken?: string;
+  reviewLinkCreatedAt?: string;
+  customerConfirmedAt?: string;
+  customerConfirmedBy?: string;
+  changeHistory?: OrderChangeLogEntry[];
   trackingCode?: string;
   shippingLabelUrl?: string;
   productionPriority?: 'normal' | 'alta' | 'urgente';
@@ -574,6 +579,23 @@ export interface Order {
   settledByMpPaymentId?: string;
   settledAt?: string;
   possibleLegacyMatchAlert?: LegacyMatchOrderFlag | null;
+}
+
+export interface OrderChangeLogEntry {
+  id: string;
+  timestamp: string;
+  actor: 'admin' | 'customer';
+  actorName?: string;
+  field: string;
+  fieldLabel: string;
+  previousValue: string;
+  newValue: string;
+  financialDelta?: {
+    previousTotal: number;
+    newTotal: number;
+    difference: number;
+  };
+  version?: number;
 }
 
 export interface PendingOrderBalanceItem {

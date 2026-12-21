@@ -11,6 +11,7 @@ import {
   resolvePublicOrderTracking,
   type TrackingStoreInfo,
 } from "../../utils/orderTracking.js";
+import { resolveServerPublicOrigin } from "../../utils/publicDomain.js";
 
 const COLLECTION_ORDERS = "orders";
 const PUBLIC_RATE_WINDOW_MS = 60 * 1000;
@@ -50,43 +51,7 @@ function tokensMatchSafely(expected: string, provided: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-function resolvePublicBaseUrl(req: Request): string {
-  const configuredAppUrl = process.env.PUBLIC_APP_URL?.trim() || process.env.APP_URL?.trim();
-  if (configuredAppUrl) {
-    try {
-      const parsed = new URL(configuredAppUrl);
-      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
-        const host = parsed.hostname.startsWith("admin.")
-          ? parsed.hostname.replace(/^admin\./, "")
-          : parsed.hostname;
-        const portPart = parsed.port ? `:${parsed.port}` : "";
-        return `${parsed.protocol}//${host}${portPart}`;
-      }
-    } catch {
-      // fallback below
-    }
-  }
 
-  const rawProto =
-    typeof req.headers["x-forwarded-proto"] === "string"
-      ? req.headers["x-forwarded-proto"].split(",")[0].trim()
-      : req.protocol || "https";
-  const proto = rawProto === "http" ? "http" : "https";
-
-  const rawHost =
-    typeof req.headers["x-forwarded-host"] === "string"
-      ? req.headers["x-forwarded-host"].split(",")[0].trim()
-      : req.headers.host || "";
-
-  if (rawHost && /^[a-zA-Z0-9.-]+(:\d+)?$/.test(rawHost)) {
-    const hostWithoutAdmin = rawHost.toLowerCase().startsWith("admin.")
-      ? rawHost.replace(/^admin\./i, "")
-      : rawHost;
-    return `${proto}://${hostWithoutAdmin}`;
-  }
-
-  return "https://byjuliaaleixo.online";
-}
 
 async function fetchStoreBranding(): Promise<TrackingStoreInfo> {
   const defaults: TrackingStoreInfo = {
@@ -255,7 +220,7 @@ export const trackingController = {
       }
 
       const trackingPath = buildTrackingPath(orderCode, trackingToken);
-      const baseUrl = resolvePublicBaseUrl(req);
+      const baseUrl = resolveServerPublicOrigin(req);
       const trackingUrl = `${baseUrl}${trackingPath}`;
       const whatsappUrl = buildTrackingWhatsappUrl(orderCode, trackingUrl, orderData.contact);
 

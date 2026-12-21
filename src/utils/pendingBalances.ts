@@ -206,8 +206,37 @@ export function extractCustomerPhones(customer: Partial<Customer> | null | undef
     }
   }
   return Array.from(
-    new Set(raw.map((p) => normalizePhoneDigits(p)).filter((p) => p.length >= 8))
+    new Set(raw.map((p) => normalizePhoneDigits(p)).filter((p) => p.length >= 10))
   );
+}
+
+export function normalizeEmailAddress(value?: string | null): string {
+  const clean = String(value || "").trim().toLowerCase();
+  if (!clean || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) return "";
+  return clean;
+}
+
+export function maskEmailAddress(email?: string | null): string {
+  const clean = normalizeEmailAddress(email);
+  if (!clean) return "";
+  const [local, domain] = clean.split("@");
+  if (!local || !domain) return "";
+  const visibleLocal = local.length <= 2 ? local.slice(0, 1) : local.slice(0, 2);
+  const domainParts = domain.split(".");
+  const domainMain = domainParts[0] || "";
+  const domainRest = domainParts.slice(1).join(".");
+  const visibleDomain = domainMain.length <= 2 ? domainMain : `${domainMain.slice(0, 2)}***`;
+  return `${visibleLocal}***@${visibleDomain}${domainRest ? `.${domainRest}` : ""}`;
+}
+
+export function maskPhoneNumber(phone?: string | null): string {
+  const digits = normalizePhoneDigits(phone);
+  if (digits.length < 10) return "";
+  const ddd = digits.slice(0, 2);
+  const last2 = digits.slice(-2);
+  return digits.length === 11
+    ? `(${ddd}) 9****-**${last2}`
+    : `(${ddd}) ****-**${last2}`;
 }
 
 export function extractOrderTimestampISO(raw: any): string {
@@ -422,29 +451,45 @@ export type CustomerPendingLookupStatus =
   | "confirmed_with_pending"
   | "legacy_match_admin_review";
 
+export interface CustomerPendingLookupVerificationHints {
+  hasRegisteredEmail: boolean;
+  maskedEmail: string;
+  hasRegisteredPhone: boolean;
+  maskedPhone: string;
+  nameCompatible: boolean;
+}
+
 export interface CustomerPendingLookupResult {
   status: CustomerPendingLookupStatus;
   ownershipConfirmed: boolean;
+  hasPendingBalances: boolean;
   matchedCustomerId?: string;
   matchedCustomerName?: string;
   maskedCustomerName?: string;
   pendingOrders: PendingOrderBalanceItem[];
   pendingTotalAmount: number;
   possibleLegacyMatches: LegacyPossibleMatchCandidate[];
+  verificationHints?: CustomerPendingLookupVerificationHints;
+  /** Server-internal registered channels for ownership verification dispatch — NEVER return raw values to clients */
+  registeredEmails?: string[];
+  registeredPhones?: string[];
+  registeredAuthUids?: string[];
   message?: string;
 }
 
 /**
  * Pure matching & pending-balance identification engine used by both Backend API and tests.
  *
- * Rules enforced:
+ * Reinforced ownership rules:
  * 1. CPF/CNPJ (digits only) is the primary identifier.
- * 2. Name abbreviations / small spelling differences do NOT block identification when CPF/CNPJ matches.
- * 3. Ownership MUST be confirmed (matching phone, compatible/exact name, or explicit last-4-phone confirmation)
- *    before revealing or charging any pending balance.
- * 4. If CPF/CNPJ is DIFFERENT from the registered customer's CPF/CNPJ, NEVER associate debts,
+ * 2. Name abbreviations / minor spelling differences are tolerated (e.g. "Dani Siqueira" vs "Daniela Silva Siqueira").
+ * 3. Customers WITHOUT open pending balances proceed normally with ZERO login or verification required.
+ * 4. Before revealing or charging ANY pending balance, strong ownership confirmation MUST be established
+ *    via either an authenticated session linked to the customer OR a verification code/link sent to the
+ *    previously registered contact (never via phone last-4 digits or form field matching alone).
+ * 5. If CPF/CNPJ is DIFFERENT from the registered customer's CPF/CNPJ, NEVER associate debts,
  *    even when name and/or phone are identical.
- * 5. If an old Admin customer / legacy order has NO CPF/CNPJ and matches by name/phone,
+ * 6. If an old Admin customer / legacy order has NO CPF/CNPJ and matches by name/phone,
  *    flag as `possibleLegacyMatches` for Admin review WITHOUT charging automatically or disclosing amounts.
  */
 export function identifyCustomerAndPendingBalances({
@@ -453,7 +498,7 @@ export function identifyCustomerAndPendingBalances({
   orders,
   currentOrderId,
   currentOrderCode,
-  ownershipPhoneLast4,
+  strongOwnershipVerified = false,
 }: {
   input: {
     cpfCnpj?: string | null;
@@ -464,13 +509,12 @@ export function identifyCustomerAndPendingBalances({
   orders: Array<Partial<Order> & { id: string }>;
   currentOrderId?: string | null;
   currentOrderCode?: string | null;
-  ownershipPhoneLast4?: string | null;
+  strongOwnershipVerified?: boolean;
 }): CustomerPendingLookupResult {
   const inputCpf = normalizeCpfCnpjDigits(input.cpfCnpj);
   const hasCompleteCpf = inputCpf.length === 11 || inputCpf.length === 14;
   const inputPhone = normalizePhoneDigits(input.contact);
   const inputName = String(input.name || "").trim();
-  const cleanPhoneLast4 = String(ownershipPhoneLast4 || "").replace(/\D/g, "").slice(-4);
 
   const normalizedCurrentOrderId = String(currentOrderId || "").trim();
   const normalizedCurrentOrderCode = String(currentOrderCode || "").trim().toUpperCase();
@@ -635,37 +679,31 @@ export function identifyCustomerAndPendingBalances({
     const legacyMatches = findLegacyMatchesWithoutCpf();
 
     if (hasCpfRecord) {
-      // Gather known names & phones associated with this CPF record to confirm ownership
+      // Gather known names, phones, emails, and auth UIDs strictly from previously registered records
       const candidateNames = new Set<string>();
-      const candidatePhones = new Set<string>();
+      const registeredPhonesSet = new Set<string>();
+      const registeredEmailsSet = new Set<string>();
+      const registeredAuthUidsSet = new Set<string>();
 
       for (const c of cpfMatchedCustomers) {
         if (c.name) candidateNames.add(c.name);
-        for (const p of extractCustomerPhones(c)) candidatePhones.add(p);
+        for (const p of extractCustomerPhones(c)) registeredPhonesSet.add(p);
+        const normEmail = normalizeEmailAddress(c.email);
+        if (normEmail) registeredEmailsSet.add(normEmail);
+        const authUid = String((c as any).authUid || (c as any).uid || "").trim();
+        if (authUid) registeredAuthUidsSet.add(authUid);
       }
       for (const e of cpfPendingEntries) {
         if (e.order.customerName) candidateNames.add(e.order.customerName);
-        if (e.orderPhone) candidatePhones.add(e.orderPhone);
+        if (e.orderPhone && e.orderPhone.length >= 10) registeredPhonesSet.add(e.orderPhone);
+        const ordEmail = normalizeEmailAddress(e.order.customerEmail);
+        if (ordEmail) registeredEmailsSet.add(ordEmail);
       }
 
-      const phoneMatchesRecord =
-        inputPhone.length >= 8 &&
-        Array.from(candidatePhones).some((p) => phonesMatch(inputPhone, p));
-
-      const nameMatchesRecord =
-        inputName.length >= 2 &&
-        Array.from(candidateNames).some((n) => evaluateNameMatch(inputName, n) !== "mismatch");
-
-      const last4MatchesRecord =
-        cleanPhoneLast4.length === 4 &&
-        Array.from(candidatePhones).some((p) => p.length >= 4 && p.slice(-4) === cleanPhoneLast4);
-
-      const hasHistoricalIdentitySignals = candidateNames.size > 0 || candidatePhones.size > 0;
-      const ownershipConfirmed =
-        !hasHistoricalIdentitySignals ||
-        phoneMatchesRecord ||
-        nameMatchesRecord ||
-        last4MatchesRecord;
+      const nameCompatible =
+        candidateNames.size === 0 ||
+        (inputName.length >= 2 &&
+          Array.from(candidateNames).some((n) => evaluateNameMatch(inputName, n) !== "mismatch"));
 
       const bestName =
         primaryCustomer?.name ||
@@ -681,43 +719,73 @@ export function identifyCustomerAndPendingBalances({
         pendingItems.reduce((sum, item) => sum + item.remainingAmount, 0)
       );
 
-      if (!ownershipConfirmed) {
-        // NEVER reveal debt amounts or order codes when CPF matches a record whose name & phone are completely different
+      const registeredEmails = Array.from(registeredEmailsSet);
+      const registeredPhones = Array.from(registeredPhonesSet);
+      const registeredAuthUids = Array.from(registeredAuthUidsSet);
+
+      const verificationHints: CustomerPendingLookupVerificationHints = {
+        hasRegisteredEmail: registeredEmails.length > 0,
+        maskedEmail: registeredEmails[0] ? maskEmailAddress(registeredEmails[0]) : "",
+        hasRegisteredPhone: registeredPhones.length > 0,
+        maskedPhone: registeredPhones[0] ? maskPhoneNumber(registeredPhones[0]) : "",
+        nameCompatible,
+      };
+
+      // Customers WITHOUT pending balances proceed normally — NO login or ownership challenge required!
+      if (pendingItems.length === 0 || pendingTotalAmount <= 0.01) {
         return {
-          status: "ownership_verification_required",
-          ownershipConfirmed: false,
+          status: legacyMatches.length > 0 ? "legacy_match_admin_review" : "confirmed_clear",
+          ownershipConfirmed: true,
+          hasPendingBalances: false,
           matchedCustomerId: primaryCustomer?.id,
+          matchedCustomerName: bestName,
           maskedCustomerName: maskCustomerName(bestName),
           pendingOrders: [],
           pendingTotalAmount: 0,
           possibleLegacyMatches: legacyMatches,
-          message:
-            "Encontramos um cadastro com este CPF/CNPJ, mas o nome e o WhatsApp informados são diferentes. Confira o CPF/CNPJ digitado ou informe os 4 últimos dígitos do WhatsApp cadastrado para confirmar sua titularidade.",
+          verificationHints,
+          registeredEmails,
+          registeredPhones,
+          registeredAuthUids,
         };
       }
 
-      if (pendingItems.length > 0 && pendingTotalAmount > 0.01) {
+      // Customer HAS open pending balances -> REQUIRE strong ownership confirmation
+      // (authenticated session linked to customer OR verified code/link sent to previously registered contact).
+      if (!strongOwnershipVerified) {
         return {
-          status: "confirmed_with_pending",
-          ownershipConfirmed: true,
+          status: "ownership_verification_required",
+          ownershipConfirmed: false,
+          hasPendingBalances: true,
           matchedCustomerId: primaryCustomer?.id,
           matchedCustomerName: bestName,
           maskedCustomerName: maskCustomerName(bestName),
-          pendingOrders: pendingItems,
-          pendingTotalAmount,
+          pendingOrders: [],
+          pendingTotalAmount: 0,
           possibleLegacyMatches: legacyMatches,
+          verificationHints,
+          registeredEmails,
+          registeredPhones,
+          registeredAuthUids,
+          message:
+            "Para sua segurança, confirme a titularidade deste CPF/CNPJ entrando na sua conta vinculada ou validando o código/link enviado ao seu contato previamente cadastrado antes de visualizar e somar pendências financeiras.",
         };
       }
 
       return {
-        status: legacyMatches.length > 0 ? "legacy_match_admin_review" : "confirmed_clear",
+        status: "confirmed_with_pending",
         ownershipConfirmed: true,
+        hasPendingBalances: true,
         matchedCustomerId: primaryCustomer?.id,
         matchedCustomerName: bestName,
         maskedCustomerName: maskCustomerName(bestName),
-        pendingOrders: [],
-        pendingTotalAmount: 0,
+        pendingOrders: pendingItems,
+        pendingTotalAmount,
         possibleLegacyMatches: legacyMatches,
+        verificationHints,
+        registeredEmails,
+        registeredPhones,
+        registeredAuthUids,
       };
     }
 
@@ -728,6 +796,7 @@ export function identifyCustomerAndPendingBalances({
       return {
         status: "legacy_match_admin_review",
         ownershipConfirmed: false,
+        hasPendingBalances: false,
         pendingOrders: [],
         pendingTotalAmount: 0,
         possibleLegacyMatches: legacyMatches,
@@ -737,6 +806,7 @@ export function identifyCustomerAndPendingBalances({
     return {
       status: "no_match",
       ownershipConfirmed: false,
+      hasPendingBalances: false,
       pendingOrders: [],
       pendingTotalAmount: 0,
       possibleLegacyMatches: [],
@@ -745,7 +815,7 @@ export function identifyCustomerAndPendingBalances({
 
   // CASE 2: Shopper has typed Name or WhatsApp, but hasn't finished typing CPF/CNPJ yet.
   // Check if any Admin customer (by phone or name) has open balances, and prompt for CPF/CNPJ
-  // WITHOUT disclosing any values before CPF/CNPJ ownership confirmation!
+  // WITHOUT disclosing any values before CPF/CNPJ identification & strong ownership confirmation!
   if (inputPhone.length >= 10 || inputName.length >= 4) {
     let foundAnyCandidateWithPending = false;
 
@@ -785,6 +855,7 @@ export function identifyCustomerAndPendingBalances({
       return {
         status: "awaiting_cpf_confirmation",
         ownershipConfirmed: false,
+        hasPendingBalances: false,
         pendingOrders: [],
         pendingTotalAmount: 0,
         possibleLegacyMatches: [],
@@ -797,6 +868,7 @@ export function identifyCustomerAndPendingBalances({
   return {
     status: "no_match",
     ownershipConfirmed: false,
+    hasPendingBalances: false,
     pendingOrders: [],
     pendingTotalAmount: 0,
     possibleLegacyMatches: [],

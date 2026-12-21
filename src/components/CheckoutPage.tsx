@@ -28,8 +28,15 @@ import {
   Gift,
   Calendar,
   ShieldAlert,
-  ShieldCheck
+  ShieldCheck,
+  Mail,
+  KeyRound,
+  RefreshCw,
+  LogIn
 } from "lucide-react";
+import { GoogleAuthProvider, signInWithPopup } from "firebase/auth";
+import { auth } from "../lib/firebase";
+import type { CustomerPendingLookupVerificationHints } from "../utils/pendingBalances";
 import { motion, AnimatePresence } from "motion/react";
 import { 
   getOrderByCode, 
@@ -265,7 +272,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
   const [globalSettings, setGlobalSettings] = useState<any>(null);
   const [summaryCopied, setSummaryCopied] = useState(false);
 
-  // Pending balance identification & ownership confirmation states
+  // Pending balance identification & reinforced ownership confirmation states (in-memory only)
   const [pendingLookupStatus, setPendingLookupStatus] = useState<
     | "idle"
     | "confirmed_with_pending"
@@ -279,8 +286,27 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
   const [pendingMaskedName, setPendingMaskedName] = useState<string>("");
   const [pendingLookupLoading, setPendingLookupLoading] = useState<boolean>(false);
   const [pendingLookupMessage, setPendingLookupMessage] = useState<string>("");
-  const [ownershipPhoneLast4, setOwnershipPhoneLast4] = useState<string>("");
+  const [pendingVerificationHints, setPendingVerificationHints] =
+    useState<CustomerPendingLookupVerificationHints | null>(null);
+  const [ownershipVerificationToken, setOwnershipVerificationToken] = useState<string>("");
+  const ownershipTokenCpfRef = React.useRef<string>("");
   const [ownershipVerifyError, setOwnershipVerifyError] = useState<string | null>(null);
+  const [ownershipVerifyInfo, setOwnershipVerifyInfo] = useState<string | null>(null);
+  const [challengeState, setChallengeState] = useState<{
+    challengeId: string;
+    pollSecret: string;
+    channel: "whatsapp" | "email";
+    maskedDestination: string;
+    deliveryMode: string;
+    message: string;
+    expiresAtMs: number;
+  } | null>(null);
+  const [challengeCodeInput, setChallengeCodeInput] = useState<string>("");
+  const [challengeSendingChannel, setChallengeSendingChannel] = useState<"whatsapp" | "email" | null>(null);
+  const [challengeVerifying, setChallengeVerifying] = useState<boolean>(false);
+  const [challengePolling, setChallengePolling] = useState<boolean>(false);
+  const [challengeResendSeconds, setChallengeResendSeconds] = useState<number>(0);
+  const [googleSignInLoading, setGoogleSignInLoading] = useState<boolean>(false);
   const [pendingBalanceSyncNotice, setPendingBalanceSyncNotice] = useState<string | null>(null);
   const lastLookupSignatureRef = React.useRef<string>("");
 
@@ -680,28 +706,57 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
     fetchData();
   }, [urlId, urlCode, isAdmin, firebaseUser]);
 
+  const getOptionalCustomerAuthHeaders = React.useCallback(async (): Promise<Record<string, string>> => {
+    if (isAdmin) {
+      const adminHeaders = await getAdminAuthHeaders().catch(() => ({}));
+      if (
+        adminHeaders &&
+        typeof adminHeaders === "object" &&
+        !Array.isArray(adminHeaders) &&
+        !(adminHeaders instanceof Headers)
+      ) {
+        const record = adminHeaders as Record<string, string>;
+        if (Object.keys(record).length > 0) {
+          return record;
+        }
+      }
+    }
+    const activeFirebaseUser = auth.currentUser || firebaseUser;
+    if (activeFirebaseUser && typeof activeFirebaseUser.getIdToken === "function") {
+      try {
+        const idToken = await activeFirebaseUser.getIdToken();
+        if (idToken && idToken !== "temp-dev-test-token") {
+          return { Authorization: `Bearer ${idToken}` };
+        }
+      } catch {
+        // Ignore token fetch errors for unauthenticated/guest buyers
+      }
+    }
+    return {};
+  }, [isAdmin, firebaseUser]);
+
   const persistOrderUpdate = async (
     orderId: string,
     updateData: Partial<Order>,
-    phoneLast4Override?: string
+    ownershipTokenOverride?: string
   ): Promise<any> => {
     let saved = false;
     let serverOrder: any = null;
     let serverErrorMsg = "";
-    const effectiveLast4 = (phoneLast4Override ?? ownershipPhoneLast4).replace(/\D/g, "").slice(0, 4);
+    const effectiveOwnershipToken = (ownershipTokenOverride ?? ownershipVerificationToken).trim();
     try {
-      const adminHeaders = isAdmin ? await getAdminAuthHeaders() : {};
+      const authHeaders = await getOptionalCustomerAuthHeaders();
       const response = await fetch('/api/checkout/update-order', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'X-Personalization-Session': getOrCreatePersonalizationSessionId(),
-          ...adminHeaders,
+          ...authHeaders,
         },
         body: JSON.stringify({
           orderId,
           updateData,
-          ...(effectiveLast4 ? { ownershipPhoneLast4: effectiveLast4 } : {}),
+          ...(effectiveOwnershipToken ? { ownershipVerificationToken: effectiveOwnershipToken } : {}),
         })
       });
       const result = await response.json().catch(() => null);
@@ -709,6 +764,10 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
         saved = true;
         serverOrder = result.order || null;
       } else {
+        if (response.status === 403 && result?.code === "OWNERSHIP_VERIFICATION_REQUIRED") {
+          setPendingLookupStatus("ownership_verification_required");
+          setOwnershipVerificationToken("");
+        }
         serverErrorMsg = result?.error || result?.message || "Não foi possível salvar as alterações do pedido.";
       }
     } catch (err: any) {
@@ -735,13 +794,18 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
     setPendingBalanceSyncNotice(null);
     setPaymentModality("full");
     try {
+      const authHeaders = await getOptionalCustomerAuthHeaders();
       const response = await fetch('/api/payment/create-preference', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...authHeaders,
+        },
         body: JSON.stringify({
           orderId: order.id,
           paymentPhase: 'initial',
           paymentModality: 'full',
+          ...(ownershipVerificationToken ? { ownershipVerificationToken } : {}),
           forceNewPreference:
             forceNewPreference ||
             paymentRedirectStatus === 'failure' ||
@@ -753,6 +817,17 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
       const data = await response.json().catch(() => null);
 
       if (!response.ok || !data?.success) {
+        if (response.status === 403 && data?.code === "OWNERSHIP_VERIFICATION_REQUIRED") {
+          setOwnershipVerificationToken("");
+          setPendingLookupStatus("ownership_verification_required");
+          setStep(2);
+          setStep2Error(
+            data?.error ||
+              "Confirme sua titularidade (pela conta autenticada vinculada ou código/link enviado ao contato cadastrado) antes de prosseguir para o pagamento."
+          );
+          setIsPaying(false);
+          return;
+        }
         throw new Error(data?.error || data?.message || "Falha ao gerar link Mercado Pago.");
       }
 
@@ -976,8 +1051,30 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
     [settledPendingOrdersList]
   );
 
+  // Invalidate any in-memory ownership token or challenge whenever the CPF/CNPJ changes
+  useEffect(() => {
+    const currentCpfDigits = customerForm.cpfCnpj.replace(/\D/g, "");
+    if (ownershipTokenCpfRef.current && ownershipTokenCpfRef.current !== currentCpfDigits) {
+      ownershipTokenCpfRef.current = "";
+      setOwnershipVerificationToken("");
+      setChallengeState(null);
+      setChallengeCodeInput("");
+      setOwnershipVerifyError(null);
+      setOwnershipVerifyInfo(null);
+    }
+  }, [customerForm.cpfCnpj]);
+
+  // Cooldown countdown for resending verification code/link
+  useEffect(() => {
+    if (challengeResendSeconds <= 0) return;
+    const timer = window.setInterval(() => {
+      setChallengeResendSeconds((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [challengeResendSeconds]);
+
   const runPendingBalanceLookup = React.useCallback(
-    async (overrideLast4?: string, force = false) => {
+    async (overrideToken?: string, force = false) => {
       if (isOrderAlreadyPaid || order?.pendingBalanceSettlementStatus === "settled") return;
 
       const cpfDigits = customerForm.cpfCnpj.replace(/\D/g, "");
@@ -995,16 +1092,19 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
         setPendingTotalAmount(0);
         setPendingMaskedName("");
         setPendingLookupMessage("");
+        setPendingVerificationHints(null);
         return;
       }
 
-      const effectiveLast4 = (overrideLast4 ?? ownershipPhoneLast4).replace(/\D/g, "").slice(0, 4);
+      const effectiveToken = (overrideToken ?? ownershipVerificationToken).trim();
+      const authIdentityKey = firebaseUser?.uid || firebaseUser?.email || "";
       const signature = [
         validCpfOrCnpj ? cpfDigits : "",
         phoneDigits,
         nameTrim.toLowerCase(),
         order?.id || "",
-        effectiveLast4,
+        effectiveToken ? effectiveToken.slice(0, 24) : "",
+        authIdentityKey,
       ].join("|");
 
       if (!force && signature === lastLookupSignatureRef.current) {
@@ -1014,16 +1114,20 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
 
       setPendingLookupLoading(true);
       try {
+        const authHeaders = await getOptionalCustomerAuthHeaders();
         const res = await fetch("/api/checkout/check-pending-balances", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...authHeaders,
+          },
           body: JSON.stringify({
             cpfCnpj: validCpfOrCnpj ? customerForm.cpfCnpj.trim() : "",
             name: nameTrim,
             contact: customerForm.contato.trim(),
             currentOrderId: order?.id || "",
             currentOrderCode: order?.code || "",
-            ownershipPhoneLast4: effectiveLast4,
+            ...(effectiveToken ? { ownershipVerificationToken: effectiveToken } : {}),
           }),
         });
         const data = await res.json().catch(() => null);
@@ -1035,18 +1139,25 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
         setPendingLookupStatus(nextStatus);
         setPendingMaskedName(typeof data.maskedCustomerName === "string" ? data.maskedCustomerName : "");
         setPendingLookupMessage(typeof data.message === "string" ? data.message : "");
+        setPendingVerificationHints(data.verificationHints || null);
+
+        if (typeof data.ownershipVerificationToken === "string" && data.ownershipVerificationToken) {
+          ownershipTokenCpfRef.current = cpfDigits;
+          setOwnershipVerificationToken(data.ownershipVerificationToken);
+        }
 
         if (data.ownershipConfirmed && Array.isArray(data.pendingOrders) && Number(data.pendingTotalAmount || 0) > 0) {
           setPendingOrders(data.pendingOrders);
           setPendingTotalAmount(Number(data.pendingTotalAmount));
           setOwnershipVerifyError(null);
+          setChallengeState(null);
+          setChallengeCodeInput("");
         } else {
           setPendingOrders([]);
           setPendingTotalAmount(0);
-          if (overrideLast4 && nextStatus === "ownership_verification_required") {
-            setOwnershipVerifyError("Os últimos 4 dígitos informados não correspondem ao WhatsApp cadastrado para este CPF/CNPJ.");
-          } else {
+          if (nextStatus !== "ownership_verification_required") {
             setOwnershipVerifyError(null);
+            setChallengeState(null);
           }
         }
       } catch (err) {
@@ -1063,9 +1174,210 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
       customerForm.cpfCnpj,
       customerForm.contato,
       customerForm.nome,
-      ownershipPhoneLast4,
+      ownershipVerificationToken,
+      firebaseUser?.uid,
+      firebaseUser?.email,
+      getOptionalCustomerAuthHeaders,
     ]
   );
+
+  const handleGoogleOwnershipSignIn = async () => {
+    if (googleSignInLoading) return;
+    setGoogleSignInLoading(true);
+    setOwnershipVerifyError(null);
+    setOwnershipVerifyInfo(null);
+    try {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: "select_account" });
+      const cred = await signInWithPopup(auth, provider);
+      const signedEmail = cred.user?.email || "";
+      if (cred.user) {
+        await cred.user.getIdToken(true);
+      }
+      setOwnershipVerifyInfo(
+        signedEmail
+          ? `Conta conectada (${signedEmail}). Validando vínculo com o cadastro...`
+          : "Conta conectada. Validando vínculo com o cadastro..."
+      );
+      await runPendingBalanceLookup(undefined, true);
+    } catch (err: any) {
+      const code = String(err?.code || "");
+      if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
+        setOwnershipVerifyError("Login cancelado. Você pode tentar novamente ou usar o código/link enviado ao seu contato cadastrado.");
+      } else {
+        setOwnershipVerifyError("Não foi possível concluir o login Google agora. Utilize o código ou link enviado ao seu contato cadastrado.");
+      }
+    } finally {
+      setGoogleSignInLoading(false);
+    }
+  };
+
+  const handleRequestOwnershipChallenge = async (channel: "whatsapp" | "email") => {
+    if (challengeSendingChannel || challengeResendSeconds > 0) return;
+    setChallengeSendingChannel(channel);
+    setOwnershipVerifyError(null);
+    setOwnershipVerifyInfo(null);
+    try {
+      const res = await fetch("/api/checkout/pending-ownership/request-challenge", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          cpfCnpj: customerForm.cpfCnpj.trim(),
+          name: customerForm.nome.trim(),
+          contact: customerForm.contato.trim(),
+          channel,
+          currentOrderId: order?.id || "",
+          currentOrderCode: order?.code || "",
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success) {
+        if (typeof data?.retryAfterSec === "number" && data.retryAfterSec > 0) {
+          setChallengeResendSeconds(data.retryAfterSec);
+        }
+        setOwnershipVerifyError(
+          data?.error || "Não foi possível enviar a verificação para o contato cadastrado."
+        );
+        return;
+      }
+
+      if (data.noPendingBalances) {
+        await runPendingBalanceLookup(undefined, true);
+        return;
+      }
+
+      const cpfDigits = customerForm.cpfCnpj.replace(/\D/g, "");
+      ownershipTokenCpfRef.current = cpfDigits;
+      setChallengeState({
+        challengeId: String(data.challengeId || ""),
+        pollSecret: String(data.pollSecret || ""),
+        channel: data.channel === "email" ? "email" : "whatsapp",
+        maskedDestination: String(data.maskedDestination || ""),
+        deliveryMode: String(data.deliveryMode || ""),
+        message: String(data.message || ""),
+        expiresAtMs: Date.now() + Number(data.expiresInSeconds || 900) * 1000,
+      });
+      setChallengeCodeInput("");
+      setChallengeResendSeconds(Number(data.resendCooldownSeconds || 45));
+      setOwnershipVerifyInfo(
+        data.message ||
+          `Enviamos um código de 6 dígitos e um link de confirmação para ${data.maskedDestination || "seu contato cadastrado"}.`
+      );
+    } catch {
+      setOwnershipVerifyError("Erro de conexão ao solicitar o código de verificação.");
+    } finally {
+      setChallengeSendingChannel(null);
+    }
+  };
+
+  const handleVerifyOwnershipCode = async () => {
+    if (!challengeState?.challengeId || challengeVerifying) return;
+    const cleanCode = challengeCodeInput.replace(/\D/g, "").slice(0, 6);
+    if (cleanCode.length !== 6) {
+      setOwnershipVerifyError("Digite os 6 dígitos do código recebido.");
+      return;
+    }
+
+    setChallengeVerifying(true);
+    setOwnershipVerifyError(null);
+    try {
+      const res = await fetch("/api/checkout/pending-ownership/verify-code", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          challengeId: challengeState.challengeId,
+          code: cleanCode,
+          cpfCnpj: customerForm.cpfCnpj.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success || !data?.ownershipVerificationToken) {
+        setOwnershipVerifyError(data?.error || "Código inválido ou expirado.");
+        return;
+      }
+
+      const cpfDigits = customerForm.cpfCnpj.replace(/\D/g, "");
+      ownershipTokenCpfRef.current = cpfDigits;
+      const token = String(data.ownershipVerificationToken);
+      setOwnershipVerificationToken(token);
+      setChallengeState(null);
+      setChallengeCodeInput("");
+      setOwnershipVerifyInfo("Titularidade confirmada com sucesso!");
+      await runPendingBalanceLookup(token, true);
+    } catch {
+      setOwnershipVerifyError("Erro de conexão ao validar o código.");
+    } finally {
+      setChallengeVerifying(false);
+    }
+  };
+
+  const pollOwnershipChallengeOnce = React.useCallback(
+    async (silent = true) => {
+      if (!challengeState?.challengeId || !challengeState?.pollSecret) return;
+      if (Date.now() > challengeState.expiresAtMs) {
+        setChallengeState(null);
+        if (!silent) {
+          setOwnershipVerifyError("O link de confirmação expirou. Solicite um novo código ou link.");
+        }
+        return;
+      }
+
+      if (!silent) {
+        setChallengePolling(true);
+        setOwnershipVerifyError(null);
+      }
+      try {
+        const res = await fetch("/api/checkout/pending-ownership/poll", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            challengeId: challengeState.challengeId,
+            pollSecret: challengeState.pollSecret,
+            cpfCnpj: customerForm.cpfCnpj.trim(),
+          }),
+        });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data?.success && data?.verified && data?.ownershipVerificationToken) {
+          const cpfDigits = customerForm.cpfCnpj.replace(/\D/g, "");
+          ownershipTokenCpfRef.current = cpfDigits;
+          const token = String(data.ownershipVerificationToken);
+          setOwnershipVerificationToken(token);
+          setChallengeState(null);
+          setChallengeCodeInput("");
+          setOwnershipVerifyInfo("Titularidade confirmada pelo link com sucesso!");
+          await runPendingBalanceLookup(token, true);
+        } else if (!silent) {
+          setOwnershipVerifyInfo(
+            "Ainda aguardando o clique no link de confirmação. Assim que abrir o link recebido, sua titularidade será liberada."
+          );
+        }
+      } catch {
+        if (!silent) {
+          setOwnershipVerifyError("Não foi possível consultar o status agora. Tente novamente.");
+        }
+      } finally {
+        if (!silent) {
+          setChallengePolling(false);
+        }
+      }
+    },
+    [challengeState, customerForm.cpfCnpj, runPendingBalanceLookup]
+  );
+
+  // Automatic 4-second polling while awaiting one-click link verification
+  useEffect(() => {
+    if (
+      pendingLookupStatus !== "ownership_verification_required" ||
+      !challengeState?.challengeId ||
+      !challengeState?.pollSecret
+    ) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      void pollOwnershipChallengeOnce(true);
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [pendingLookupStatus, challengeState, pollOwnershipChallengeOnce]);
 
   useEffect(() => {
     if (loading || isOrderAlreadyPaid || (step !== 2 && step !== 3)) return;
@@ -1080,6 +1392,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
     customerForm.cpfCnpj,
     customerForm.contato,
     customerForm.nome,
+    firebaseUser?.uid,
+    firebaseUser?.email,
     runPendingBalanceLookup,
   ]);
 
@@ -1458,7 +1772,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
 
     if (pendingLookupStatus === "ownership_verification_required") {
       failStep2Validation(
-        "Confirme a titularidade do CPF/CNPJ usando os últimos 4 dígitos do WhatsApp cadastrado ou corrija o CPF/CNPJ antes de continuar."
+        "Confirme a titularidade do CPF/CNPJ entrando com a conta vinculada ao seu cadastro ou validando o código/link enviado ao seu contato previamente cadastrado."
       );
       return;
     }
@@ -1552,7 +1866,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
           ...structuredAddressFields,
         };
 
-        const savedOrder = await persistOrderUpdate(order.id, updatedData, ownershipPhoneLast4);
+        const savedOrder = await persistOrderUpdate(order.id, updatedData, ownershipVerificationToken);
 
         if (savedOrder) {
           const srvPendingAmt = Number(savedOrder.pendingBalanceAmount || 0);
@@ -1632,9 +1946,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
           observations: combinedObservations,
           source: "catalog",
           idempotencyKey: idempotencyKeyRef.current,
-          ...(ownershipPhoneLast4.replace(/\D/g, "").length === 4
-            ? { ownershipPhoneLast4: ownershipPhoneLast4.replace(/\D/g, "").slice(0, 4) }
-            : {}),
+          ...(ownershipVerificationToken ? { ownershipVerificationToken } : {}),
         };
 
         let createdOrderId = "";
@@ -1645,11 +1957,13 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
         let createdTrackingToken = "";
         let networkFallbackNeeded = false;
         try {
+          const authHeaders = await getOptionalCustomerAuthHeaders();
           const response = await fetch('/api/checkout/create-order', {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
               'X-Personalization-Session': getOrCreatePersonalizationSessionId(),
+              ...authHeaders,
             },
             body: JSON.stringify(newOrderPayload)
           });
@@ -1670,6 +1984,10 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
             setPendingOrders(srvPendingList);
             setPendingLookupStatus(srvPendingAmt > 0 ? "confirmed_with_pending" : "confirmed_clear");
           } else if (response.status >= 400 && response.status < 500 && result?.error) {
+            if (response.status === 403 && result?.code === "OWNERSHIP_VERIFICATION_REQUIRED") {
+              setOwnershipVerificationToken("");
+              setPendingLookupStatus("ownership_verification_required");
+            }
             throw new Error(result.error);
           } else {
             networkFallbackNeeded = true;
@@ -3007,8 +3325,11 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                         value={customerForm.cpfCnpj}
                         onChange={(e) => {
                           setStep2Error(null);
-                          setOwnershipPhoneLast4("");
+                          setOwnershipVerificationToken("");
+                          setChallengeState(null);
+                          setChallengeCodeInput("");
                           setOwnershipVerifyError(null);
+                          setOwnershipVerifyInfo(null);
                           setCustomerForm({ ...customerForm, cpfCnpj: formatCpfCnpjInput(e.target.value) });
                         }}
                       />
@@ -3208,41 +3529,176 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                 {!pendingLookupLoading && pendingLookupStatus === "ownership_verification_required" && (
                   <div
                     role="alert"
-                    className="mt-5 p-4 sm:p-5 rounded-2xl bg-amber-50/90 border-2 border-amber-400 space-y-3"
+                    className="mt-5 p-4 sm:p-5 rounded-2xl bg-amber-50/90 border-2 border-amber-400 space-y-4"
                   >
                     <div className="flex items-start gap-2.5">
-                      <ShieldAlert size={18} className="text-amber-700 shrink-0 mt-0.5" />
+                      <ShieldAlert size={19} className="text-amber-700 shrink-0 mt-0.5" />
                       <div className="space-y-1 text-xs text-amber-950">
-                        <p className="font-bold">Confirmação de titularidade necessária</p>
+                        <p className="font-bold text-sm text-[#0F2C59]">
+                          Confirmação de titularidade necessária
+                        </p>
                         <p className="leading-relaxed">
-                          O CPF/CNPJ informado corresponde ao cadastro{" "}
-                          <strong>{pendingMaskedName || "existente"}</strong>, mas o nome e o WhatsApp preenchidos diferem dos dados cadastrados. Para evitar cobrança incorreta, corrija o CPF/CNPJ ou informe os{" "}
-                          <strong>4 últimos dígitos do WhatsApp cadastrado</strong> para confirmar a titularidade.
+                          Identificamos pendências financeiras vinculadas ao CPF/CNPJ informado
+                          {pendingMaskedName ? (
+                            <>
+                              {" "}
+                              (cadastro <strong>{pendingMaskedName}</strong>)
+                            </>
+                          ) : null}
+                          . Para sua segurança, confirme sua titularidade antes de exibirmos os valores em aberto ou seguirmos para o pagamento.
                         </p>
                       </div>
                     </div>
-                    <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center">
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        maxLength={4}
-                        placeholder="Últimos 4 dígitos do WhatsApp"
-                        value={ownershipPhoneLast4}
-                        onChange={(e) => {
-                          setOwnershipVerifyError(null);
-                          setOwnershipPhoneLast4(e.target.value.replace(/\D/g, "").slice(0, 4));
-                        }}
-                        className="sm:max-w-[230px] bg-white border border-amber-300 rounded-xl px-4 py-2.5 text-sm font-bold text-[#1B2537] tracking-widest outline-none focus:border-[#0F2C59] tabular-nums"
-                      />
-                      <button
-                        type="button"
-                        disabled={ownershipPhoneLast4.replace(/\D/g, "").length !== 4 || pendingLookupLoading}
-                        onClick={() => runPendingBalanceLookup(ownershipPhoneLast4, true)}
-                        className="px-4 py-2.5 rounded-xl bg-[#0F2C59] hover:bg-[#163B75] disabled:opacity-50 text-white text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
-                      >
-                        Confirmar titularidade
-                      </button>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {/* Opção 1: Sessão autenticada vinculada ao cadastro */}
+                      <div className="rounded-xl bg-white border border-amber-300/80 p-3.5 space-y-2.5">
+                        <div className="flex items-center gap-2 text-xs font-bold text-[#0F2C59]">
+                          <LogIn size={15} className="text-[#A88334] shrink-0" />
+                          <span>1. Entrar na conta vinculada</span>
+                        </div>
+                        <p className="text-[11px] text-[#1B2537]/80 leading-relaxed">
+                          {pendingVerificationHints?.hasRegisteredEmail ? (
+                            <>
+                              Use a conta Google do e-mail cadastrado{" "}
+                              <strong className="text-[#0F2C59]">{pendingVerificationHints.maskedEmail}</strong> para liberar automaticamente.
+                            </>
+                          ) : (
+                            <>
+                              Se você já possui uma conta vinculada ao seu cadastro, entre com o Google para confirmar automaticamente.
+                            </>
+                          )}
+                        </p>
+                        {firebaseUser?.email && (
+                          <p className="text-[11px] font-semibold text-amber-800 bg-amber-50 rounded-lg px-2.5 py-1.5">
+                            Sessão atual ({firebaseUser.email}) não corresponde ao cadastro deste CPF/CNPJ.
+                          </p>
+                        )}
+                        <button
+                          type="button"
+                          disabled={googleSignInLoading || pendingLookupLoading}
+                          onClick={handleGoogleOwnershipSignIn}
+                          className="w-full inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-[#0F2C59] hover:bg-[#163B75] disabled:opacity-50 text-white text-xs font-bold transition-colors cursor-pointer"
+                        >
+                          {googleSignInLoading ? (
+                            <Loader2 size={14} className="animate-spin" />
+                          ) : (
+                            <ShieldCheck size={14} />
+                          )}
+                          {firebaseUser?.email ? "Trocar conta Google" : "Entrar com minha conta Google"}
+                        </button>
+                      </div>
+
+                      {/* Opção 2: Código de 6 dígitos ou link enviado ao contato previamente cadastrado */}
+                      <div className="rounded-xl bg-white border border-amber-300/80 p-3.5 space-y-2.5">
+                        <div className="flex items-center gap-2 text-xs font-bold text-[#0F2C59]">
+                          <KeyRound size={15} className="text-[#A88334] shrink-0" />
+                          <span>2. Código ou link no contato cadastrado</span>
+                        </div>
+                        <p className="text-[11px] text-[#1B2537]/80 leading-relaxed">
+                          Enviamos um código de 6 dígitos e um link de confirmação exclusivamente para o contato já registrado no seu cadastro:
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          {pendingVerificationHints?.hasRegisteredPhone && (
+                            <button
+                              type="button"
+                              disabled={Boolean(challengeSendingChannel) || challengeResendSeconds > 0}
+                              onClick={() => handleRequestOwnershipChallenge("whatsapp")}
+                              className="flex-1 min-w-[140px] inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-[11px] font-bold transition-colors cursor-pointer"
+                            >
+                              {challengeSendingChannel === "whatsapp" ? (
+                                <Loader2 size={13} className="animate-spin" />
+                              ) : (
+                                <MessageCircle size={13} />
+                              )}
+                              <span>
+                                WhatsApp {pendingVerificationHints.maskedPhone}
+                              </span>
+                            </button>
+                          )}
+                          {pendingVerificationHints?.hasRegisteredEmail && (
+                            <button
+                              type="button"
+                              disabled={Boolean(challengeSendingChannel) || challengeResendSeconds > 0}
+                              onClick={() => handleRequestOwnershipChallenge("email")}
+                              className="flex-1 min-w-[140px] inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-[#FAF8F5] hover:bg-[#F3ECDF] border border-[#D4AF37]/50 disabled:opacity-50 text-[#0F2C59] text-[11px] font-bold transition-colors cursor-pointer"
+                            >
+                              {challengeSendingChannel === "email" ? (
+                                <Loader2 size={13} className="animate-spin" />
+                              ) : (
+                                <Mail size={13} className="text-[#A88334]" />
+                              )}
+                              <span>
+                                E-mail {pendingVerificationHints.maskedEmail}
+                              </span>
+                            </button>
+                          )}
+                        </div>
+                        {!pendingVerificationHints?.hasRegisteredPhone &&
+                          !pendingVerificationHints?.hasRegisteredEmail && (
+                            <p className="text-[11px] text-rose-700 font-semibold">
+                              Nenhum contato verificado foi encontrado no cadastro anterior. Fale com o ateliê pelo WhatsApp para atualizar seu cadastro.
+                            </p>
+                          )}
+                        {challengeResendSeconds > 0 && (
+                          <p className="text-[11px] text-[#1B2537]/65 tabular-nums">
+                            Novo envio disponível em {challengeResendSeconds}s.
+                          </p>
+                        )}
+                      </div>
                     </div>
+
+                    {challengeState && (
+                      <div className="rounded-xl bg-white border border-[#D4AF37]/40 p-3.5 space-y-3">
+                        <div className="space-y-1">
+                          <p className="text-xs font-bold text-[#0F2C59]">
+                            Confirmação enviada para {challengeState.maskedDestination}
+                          </p>
+                          <p className="text-[11px] text-[#1B2537]/80 leading-relaxed">
+                            {challengeState.message ||
+                              "Informe o código de 6 dígitos recebido abaixo ou clique no link de confirmação enviado para o seu contato cadastrado."}
+                          </p>
+                        </div>
+
+                        <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center">
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={6}
+                            placeholder="Código de 6 dígitos"
+                            value={challengeCodeInput}
+                            onChange={(e) => {
+                              setOwnershipVerifyError(null);
+                              setChallengeCodeInput(e.target.value.replace(/\D/g, "").slice(0, 6));
+                            }}
+                            className="sm:max-w-[210px] bg-[#FAF8F5] border border-[#D4AF37]/40 rounded-xl px-4 py-2.5 text-sm font-bold text-[#1B2537] tracking-[0.25em] text-center outline-none focus:border-[#0F2C59] tabular-nums"
+                          />
+                          <button
+                            type="button"
+                            disabled={challengeCodeInput.replace(/\D/g, "").length !== 6 || challengeVerifying}
+                            onClick={handleVerifyOwnershipCode}
+                            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#0F2C59] hover:bg-[#163B75] disabled:opacity-50 text-white text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
+                          >
+                            {challengeVerifying && <Loader2 size={14} className="animate-spin" />}
+                            Validar código
+                          </button>
+                          <button
+                            type="button"
+                            disabled={challengePolling}
+                            onClick={() => pollOwnershipChallengeOnce(false)}
+                            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#FAF8F5] hover:bg-[#F3ECDF] border border-[#D4AF37]/40 text-[#0F2C59] text-xs font-bold transition-colors cursor-pointer"
+                          >
+                            <RefreshCw size={13} className={challengePolling ? "animate-spin" : ""} />
+                            Já cliquei no link
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {ownershipVerifyInfo && !ownershipVerifyError && (
+                      <p className="text-xs font-semibold text-emerald-800">{ownershipVerifyInfo}</p>
+                    )}
+
                     {ownershipVerifyError && (
                       <p className="text-xs font-semibold text-rose-700">{ownershipVerifyError}</p>
                     )}

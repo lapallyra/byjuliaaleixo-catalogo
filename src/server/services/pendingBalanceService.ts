@@ -29,7 +29,7 @@ export async function resolveCustomerPendingBalancesFromDb(params: {
   contact?: string | null;
   currentOrderId?: string | null;
   currentOrderCode?: string | null;
-  ownershipPhoneLast4?: string | null;
+  strongOwnershipVerified?: boolean;
 }): Promise<CustomerPendingLookupResult> {
   const [customersSnap, ordersSnap] = await Promise.all([
     dbAdmin.collection("customers").limit(1500).get(),
@@ -56,7 +56,7 @@ export async function resolveCustomerPendingBalancesFromDb(params: {
     orders,
     currentOrderId: params.currentOrderId,
     currentOrderCode: params.currentOrderCode,
-    ownershipPhoneLast4: params.ownershipPhoneLast4,
+    strongOwnershipVerified: Boolean(params.strongOwnershipVerified),
   });
 }
 
@@ -151,6 +151,7 @@ export interface RevalidatedOrderBillingResult {
   pendingBalanceOrders: PendingOrderBalanceItem[];
   consolidatedTotal: number;
   ownershipConfirmed: boolean;
+  requiresOwnershipVerification: boolean;
   matchedCustomerId?: string;
   matchedCustomerName?: string;
   changed: boolean;
@@ -159,11 +160,12 @@ export interface RevalidatedOrderBillingResult {
 /**
  * Revalidates live open balances from Firestore immediately before generating
  * a Mercado Pago preference so paid/updated/cancelled prior orders are never
- * charged twice or with stale balances.
+ * charged twice or with stale balances, and unverified debts cannot be bypassed.
  */
 export async function revalidateOrderPendingBalances(
   orderDocId: string,
-  orderData: Partial<Order> & Record<string, any>
+  orderData: Partial<Order> & Record<string, any>,
+  options?: { strongOwnershipVerified?: boolean }
 ): Promise<RevalidatedOrderBillingResult> {
   const currentOrderTotal = roundCurrency2(Math.max(0, Number(orderData.total || 0)));
   const prevPendingAmount = roundCurrency2(Math.max(0, Number(orderData.pendingBalanceAmount || 0)));
@@ -179,9 +181,16 @@ export async function revalidateOrderPendingBalances(
       pendingBalanceOrders: [],
       consolidatedTotal: currentOrderTotal,
       ownershipConfirmed: false,
+      requiresOwnershipVerification: false,
       changed: prevPendingAmount > 0,
     };
   }
+
+  // Server-persisted `pendingBalanceOwnershipConfirmed` (strictly protected from client writes)
+  // OR freshly verified strong ownership passed from the current authenticated request
+  const hasServerVerifiedOwnership =
+    Boolean(options?.strongOwnershipVerified) ||
+    orderData.pendingBalanceOwnershipConfirmed === true;
 
   const lookup = await resolveCustomerPendingBalancesFromDb({
     cpfCnpj: orderData.customerCpfCnpj,
@@ -189,50 +198,17 @@ export async function revalidateOrderPendingBalances(
     contact: orderData.contact,
     currentOrderId: orderDocId,
     currentOrderCode: orderData.code || orderDocId,
+    strongOwnershipVerified: hasServerVerifiedOwnership,
   });
 
-  // Respect previously verified ownership (e.g., if customer confirmed phone last-4 in Step 2)
-  // while still verifying live remaining amounts from Firestore for each pending order.
-  let ownershipConfirmed = lookup.ownershipConfirmed;
-  let livePendingOrders: PendingOrderBalanceItem[] = lookup.pendingOrders;
-  let livePendingTotal = lookup.pendingTotalAmount;
-  let matchedCustomerId = lookup.matchedCustomerId || orderData.pendingBalanceCustomerId;
-  let matchedCustomerName = lookup.matchedCustomerName || orderData.pendingBalanceCustomerName;
+  const requiresOwnershipVerification =
+    lookup.status === "ownership_verification_required" && lookup.hasPendingBalances;
 
-  if (
-    !ownershipConfirmed &&
-    orderData.pendingBalanceOwnershipConfirmed === true &&
-    Array.isArray(orderData.pendingBalanceOrders) &&
-    orderData.pendingBalanceOrders.length > 0
-  ) {
-    // Re-read each previously confirmed pending order directly from Firestore to get live balance
-    const refreshed: PendingOrderBalanceItem[] = [];
-    for (const prevItem of orderData.pendingBalanceOrders as PendingOrderBalanceItem[]) {
-      if (!prevItem?.orderId || prevItem.orderId === orderDocId) continue;
-      const snap = await dbAdmin.collection("orders").doc(prevItem.orderId).get();
-      if (!snap.exists) continue;
-      const data = { id: snap.id, ...(snap.data() as any) };
-      const orderCpf = normalizeCpfCnpjDigits(data.customerCpfCnpj);
-      if (orderCpf && orderCpf !== cpfDigits) continue;
-      const evalRes = calculateOrderOpenBalance(data);
-      if (!evalRes.isEligible || evalRes.remainingAmount <= 0.01) continue;
-      refreshed.push({
-        orderId: snap.id,
-        code: String(data.code || snap.id),
-        createdAt: prevItem.createdAt || "",
-        status: String(data.status || ""),
-        paymentStatus: String(data.paymentStatus || "pending"),
-        originalTotal: evalRes.total,
-        paidAmount: evalRes.paidAmount,
-        remainingAmount: evalRes.remainingAmount,
-      });
-    }
-    ownershipConfirmed = true;
-    livePendingOrders = refreshed;
-    livePendingTotal = roundCurrency2(
-      refreshed.reduce((sum, item) => sum + item.remainingAmount, 0)
-    );
-  }
+  const ownershipConfirmed = lookup.ownershipConfirmed;
+  const livePendingOrders: PendingOrderBalanceItem[] = lookup.pendingOrders;
+  const livePendingTotal = lookup.pendingTotalAmount;
+  const matchedCustomerId = lookup.matchedCustomerId || orderData.pendingBalanceCustomerId;
+  const matchedCustomerName = lookup.matchedCustomerName || orderData.pendingBalanceCustomerName;
 
   const pendingBalanceAmount = ownershipConfirmed ? livePendingTotal : 0;
   const pendingBalanceOrders = ownershipConfirmed ? livePendingOrders : [];
@@ -253,6 +229,7 @@ export async function revalidateOrderPendingBalances(
     pendingBalanceOrders,
     consolidatedTotal,
     ownershipConfirmed,
+    requiresOwnershipVerification,
     matchedCustomerId,
     matchedCustomerName,
     changed,

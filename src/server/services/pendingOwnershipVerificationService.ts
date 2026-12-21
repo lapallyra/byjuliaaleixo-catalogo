@@ -1,0 +1,901 @@
+import crypto from "node:crypto";
+import type { Request } from "express";
+import { authAdmin, dbAdmin } from "../config/firebaseAdmin.js";
+import {
+  maskEmailAddress,
+  maskPhoneNumber,
+  normalizeCpfCnpjDigits,
+  normalizeEmailAddress,
+  normalizePhoneDigits,
+} from "../../utils/pendingBalances.js";
+import { resolveServerPublicOrigin } from "../../utils/publicDomain.js";
+
+const COLLECTION_CHALLENGES = "pending_ownership_challenges";
+const CHALLENGE_TTL_MS = 15 * 60 * 1000; // 15 minutes
+const OWNERSHIP_TOKEN_TTL_MS = 30 * 60 * 1000; // 30 minutes
+const MAX_CODE_ATTEMPTS = 5;
+const RESEND_COOLDOWN_MS = 45 * 1000;
+
+export type OwnershipVerificationMethod =
+  | "firebase_session"
+  | "verification_code"
+  | "verification_link"
+  | "review_token";
+
+export type OwnershipChallengeChannel = "email" | "whatsapp";
+
+export type OwnershipDeliveryMode =
+  | "direct_email"
+  | "direct_whatsapp"
+  | "atelier_dispatch";
+
+// Ephemeral fallback secret per process boot if no env secret is configured (never hardcoded)
+const EPHEMERAL_FALLBACK_SECRET = crypto.randomBytes(32).toString("hex");
+
+function getSigningSecret(): string {
+  return (
+    process.env.OWNERSHIP_TOKEN_SECRET?.trim() ||
+    process.env.ADMIN_SESSION_SECRET?.trim() ||
+    process.env.LINK_HASH_SECRET?.trim() ||
+    EPHEMERAL_FALLBACK_SECRET
+  );
+}
+
+export function hashSecretValue(raw: string): string {
+  return crypto
+    .createHmac("sha256", getSigningSecret())
+    .update(String(raw || ""))
+    .digest("hex");
+}
+
+export function hashLookupValue(raw: string): string {
+  return crypto.createHash("sha256").update(String(raw || "")).digest("hex");
+}
+
+export function timingSafeHexEquals(a: string, b: string): boolean {
+  if (!a || !b || a.length !== b.length) return false;
+  try {
+    return crypto.timingSafeEqual(Buffer.from(a, "utf8"), Buffer.from(b, "utf8"));
+  } catch {
+    return false;
+  }
+}
+
+// ============================================================================
+// IN-MEMORY RATE LIMITING (REQUEST CHALLENGE & CODE VERIFICATION)
+// ============================================================================
+interface RateBucket {
+  timestamps: number[];
+  lastActionAt: number;
+}
+
+const challengeRequestBuckets = new Map<string, RateBucket>();
+const verifyAttemptBuckets = new Map<string, RateBucket>();
+
+function extractClientIp(req?: Request): string {
+  if (!req) return "unknown";
+  const forwarded = req.headers?.["x-forwarded-for"];
+  const raw =
+    typeof forwarded === "string"
+      ? forwarded.split(",")[0].trim()
+      : Array.isArray(forwarded)
+        ? String(forwarded[0] || "").trim()
+        : req.ip || req.socket?.remoteAddress || "unknown";
+  return raw || "unknown";
+}
+
+function checkRateBucket(
+  store: Map<string, RateBucket>,
+  key: string,
+  maxEvents: number,
+  windowMs: number,
+  minCooldownMs = 0
+): { allowed: true } | { allowed: false; retryAfterSec: number; reason: "cooldown" | "limit" } {
+  const now = Date.now();
+  const existing = store.get(key) || { timestamps: [], lastActionAt: 0 };
+  existing.timestamps = existing.timestamps.filter((ts) => now - ts < windowMs);
+
+  if (minCooldownMs > 0 && existing.lastActionAt > 0 && now - existing.lastActionAt < minCooldownMs) {
+    return {
+      allowed: false,
+      retryAfterSec: Math.ceil((minCooldownMs - (now - existing.lastActionAt)) / 1000),
+      reason: "cooldown",
+    };
+  }
+
+  if (existing.timestamps.length >= maxEvents) {
+    const oldest = existing.timestamps[0] || now;
+    return {
+      allowed: false,
+      retryAfterSec: Math.max(1, Math.ceil((windowMs - (now - oldest)) / 1000)),
+      reason: "limit",
+    };
+  }
+
+  existing.timestamps.push(now);
+  existing.lastActionAt = now;
+  store.set(key, existing);
+
+  // Periodic cleanup to avoid unbounded map growth
+  if (store.size > 2000) {
+    for (const [k, b] of store.entries()) {
+      if (b.timestamps.length === 0 || now - b.lastActionAt > windowMs) {
+        store.delete(k);
+      }
+    }
+  }
+
+  return { allowed: true };
+}
+
+// ============================================================================
+// SIGNED OWNERSHIP PROOF TOKENS (HMAC-SHA256, BOUND TO CPF/CNPJ)
+// ============================================================================
+interface OwnershipTokenPayload {
+  v: 1;
+  cpfHash: string;
+  customerId?: string;
+  method: OwnershipVerificationMethod;
+  challengeId?: string;
+  iat: number;
+  exp: number;
+}
+
+export function issueOwnershipVerificationToken(params: {
+  cpfCnpj: string;
+  customerId?: string;
+  method: OwnershipVerificationMethod;
+  challengeId?: string;
+  ttlMs?: number;
+}): { token: string; expiresAt: string } {
+  const cpfDigits = normalizeCpfCnpjDigits(params.cpfCnpj);
+  const now = Date.now();
+  const exp = now + (params.ttlMs || OWNERSHIP_TOKEN_TTL_MS);
+  const payload: OwnershipTokenPayload = {
+    v: 1,
+    cpfHash: hashLookupValue(cpfDigits),
+    ...(params.customerId ? { customerId: params.customerId } : {}),
+    method: params.method,
+    ...(params.challengeId ? { challengeId: params.challengeId } : {}),
+    iat: now,
+    exp,
+  };
+
+  const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  const sig = crypto
+    .createHmac("sha256", getSigningSecret())
+    .update(encoded)
+    .digest("base64url");
+
+  return {
+    token: `${encoded}.${sig}`,
+    expiresAt: new Date(exp).toISOString(),
+  };
+}
+
+export function verifyOwnershipVerificationToken(
+  token: string | null | undefined,
+  expectedCpfCnpj: string | null | undefined
+):
+  | { valid: true; method: OwnershipVerificationMethod; customerId?: string; challengeId?: string }
+  | { valid: false; reason: string } {
+  const raw = String(token || "").trim();
+  const expectedCpf = normalizeCpfCnpjDigits(expectedCpfCnpj);
+  if (!raw || (expectedCpf.length !== 11 && expectedCpf.length !== 14)) {
+    return { valid: false, reason: "missing_token_or_cpf" };
+  }
+
+  const parts = raw.split(".");
+  if (parts.length !== 2 || !parts[0] || !parts[1]) {
+    return { valid: false, reason: "malformed_token" };
+  }
+
+  const [encoded, providedSig] = parts;
+  const expectedSig = crypto
+    .createHmac("sha256", getSigningSecret())
+    .update(encoded)
+    .digest("base64url");
+
+  if (!timingSafeHexEquals(providedSig, expectedSig)) {
+    return { valid: false, reason: "invalid_signature" };
+  }
+
+  let parsed: OwnershipTokenPayload;
+  try {
+    parsed = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
+  } catch {
+    return { valid: false, reason: "invalid_payload" };
+  }
+
+  if (!parsed || parsed.v !== 1 || typeof parsed.exp !== "number" || typeof parsed.cpfHash !== "string") {
+    return { valid: false, reason: "invalid_schema" };
+  }
+
+  if (Date.now() > parsed.exp) {
+    return { valid: false, reason: "token_expired" };
+  }
+
+  const expectedHash = hashLookupValue(expectedCpf);
+  if (!timingSafeHexEquals(parsed.cpfHash, expectedHash)) {
+    return { valid: false, reason: "cpf_mismatch" };
+  }
+
+  return {
+    valid: true,
+    method: parsed.method,
+    customerId: parsed.customerId,
+    challengeId: parsed.challengeId,
+  };
+}
+
+// ============================================================================
+// AUTHENTICATED FIREBASE SESSION LINKED TO CUSTOMER
+// ============================================================================
+export interface VerifiedFirebaseCaller {
+  uid: string;
+  email: string;
+  emailVerified: boolean;
+}
+
+export async function extractVerifiedFirebaseCaller(
+  req?: Request
+): Promise<VerifiedFirebaseCaller | null> {
+  if (!req) return null;
+  const authHeader = req.headers?.authorization;
+  if (typeof authHeader !== "string" || !authHeader.startsWith("Bearer ")) {
+    return null;
+  }
+  const idToken = authHeader.slice(7).trim();
+  if (!idToken || idToken.length > 4096) return null;
+
+  try {
+    const decoded = await authAdmin.verifyIdToken(idToken);
+    const email = normalizeEmailAddress(decoded.email);
+    const uid = String(decoded.uid || "").trim();
+    if (!uid) return null;
+    return {
+      uid,
+      email,
+      emailVerified: decoded.email_verified !== false,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function doesFirebaseCallerMatchCustomer(
+  caller: VerifiedFirebaseCaller | null,
+  registeredEmails: string[],
+  registeredAuthUids: string[]
+): boolean {
+  if (!caller || !caller.emailVerified) return false;
+
+  if (caller.uid && registeredAuthUids.includes(caller.uid)) {
+    return true;
+  }
+
+  const normalizedCallerEmail = normalizeEmailAddress(caller.email);
+  if (
+    normalizedCallerEmail &&
+    registeredEmails.some((e) => normalizeEmailAddress(e) === normalizedCallerEmail)
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Resolves whether the current HTTP request carries strong ownership proof
+ * for the given CPF/CNPJ and customer record:
+ *   1. Valid signed `ownershipVerificationToken` (minted after code/link/session verification)
+ *   2. OR active Firebase Auth session (`Authorization: Bearer <idToken>`) linked to the customer's registered email or UID.
+ */
+export async function verifyStrongOwnershipForRequest(params: {
+  req?: Request;
+  cpfCnpj?: string | null;
+  ownershipVerificationToken?: string | null;
+  registeredEmails?: string[];
+  registeredAuthUids?: string[];
+  matchedCustomerId?: string;
+}): Promise<{
+  verified: boolean;
+  method?: OwnershipVerificationMethod;
+  issuedToken?: string;
+  callerEmail?: string;
+}> {
+  const cpfDigits = normalizeCpfCnpjDigits(params.cpfCnpj);
+  if (cpfDigits.length !== 11 && cpfDigits.length !== 14) {
+    return { verified: false };
+  }
+
+  // 1. Check signed ownership token first
+  if (params.ownershipVerificationToken) {
+    const tokenCheck = verifyOwnershipVerificationToken(
+      params.ownershipVerificationToken,
+      cpfDigits
+    );
+    if (tokenCheck.valid) {
+      return {
+        verified: true,
+        method: tokenCheck.method,
+        issuedToken: params.ownershipVerificationToken,
+      };
+    }
+  }
+
+  // 2. Check authenticated Firebase session linked to the customer
+  const caller = await extractVerifiedFirebaseCaller(params.req);
+  if (
+    doesFirebaseCallerMatchCustomer(
+      caller,
+      params.registeredEmails || [],
+      params.registeredAuthUids || []
+    )
+  ) {
+    // Non-blocking: persist authUid on matched customer record for seamless future recognition
+    if (params.matchedCustomerId && caller?.uid) {
+      dbAdmin
+        .collection("customers")
+        .doc(params.matchedCustomerId)
+        .update({ authUid: caller.uid, updatedAt: new Date() })
+        .catch(() => {});
+    }
+
+    const minted = issueOwnershipVerificationToken({
+      cpfCnpj: cpfDigits,
+      customerId: params.matchedCustomerId,
+      method: "firebase_session",
+    });
+
+    return {
+      verified: true,
+      method: "firebase_session",
+      issuedToken: minted.token,
+      callerEmail: caller?.email,
+    };
+  }
+
+  return { verified: false };
+}
+
+// ============================================================================
+// REAL DELIVERY DISPATCHERS (REGISTERED EMAIL / WHATSAPP / ATELIER TELEGRAM)
+// ============================================================================
+async function dispatchEmailVerification(params: {
+  toEmail: string;
+  customerName: string;
+  code: string;
+  verificationUrl: string;
+}): Promise<boolean> {
+  const resendKey = process.env.RESEND_API_KEY?.trim();
+  const fromEmail =
+    process.env.EMAIL_FROM?.trim() || "Madrinha dos Personalizados <nao-responder@byjuliaaleixo.online>";
+  if (!resendKey) return false;
+
+  try {
+    const safeName = params.customerName || "Cliente";
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${resendKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from: fromEmail,
+        to: [params.toEmail],
+        subject: `Código de confirmação: ${params.code} — Madrinha dos Personalizados`,
+        text:
+          `Olá, ${safeName}!\n\n` +
+          `Recebemos uma solicitação para confirmar sua titularidade no Checkout da Madrinha dos Personalizados.\n\n` +
+          `Seu código de verificação (válido por 15 minutos): ${params.code}\n\n` +
+          `Ou clique no link abaixo para confirmar imediatamente:\n${params.verificationUrl}\n\n` +
+          `Se você não reconhece esta solicitação, ignore este e-mail.`,
+      }),
+    });
+    return res.ok;
+  } catch (err) {
+    console.warn("[pendingOwnershipVerification] Email dispatch error:", err);
+    return false;
+  }
+}
+
+async function dispatchWhatsappApiVerification(params: {
+  toPhoneDigits: string;
+  customerName: string;
+  code: string;
+  verificationUrl: string;
+}): Promise<boolean> {
+  const apiUrl = process.env.WHATSAPP_API_URL?.trim();
+  const apiToken = process.env.WHATSAPP_API_TOKEN?.trim();
+  if (!apiUrl || !apiToken) return false;
+
+  try {
+    const parsedUrl = new URL(apiUrl);
+    if (parsedUrl.protocol !== "https:") return false;
+
+    const e164Phone = params.toPhoneDigits.startsWith("55")
+      ? params.toPhoneDigits
+      : `55${params.toPhoneDigits}`;
+
+    const message =
+      `Olá, ${params.customerName || "cliente"}! Seu código de confirmação na Madrinha dos Personalizados é: *${params.code}* (válido por 15 min).\n\n` +
+      `Você também pode confirmar em 1 clique:\n${params.verificationUrl}`;
+
+    const res = await fetch(parsedUrl.toString(), {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        number: e164Phone,
+        phone: e164Phone,
+        text: message,
+        message,
+      }),
+    });
+    return res.ok;
+  } catch (err) {
+    console.warn("[pendingOwnershipVerification] WhatsApp API dispatch error:", err);
+    return false;
+  }
+}
+
+async function notifyAtelierTelegramFallback(params: {
+  maskedCustomerName: string;
+  registeredPhone?: string;
+  registeredEmail?: string;
+  code: string;
+  verificationUrl: string;
+  channel: OwnershipChallengeChannel;
+}): Promise<boolean> {
+  const botToken = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  const chatId = process.env.TELEGRAM_CHAT_ID?.trim();
+  if (!botToken || !chatId) return false;
+
+  try {
+    const clientMsg =
+      `Olá! Para confirmar sua titularidade no Checkout da Madrinha dos Personalizados, informe o código ${params.code} ou clique no link: ${params.verificationUrl}`;
+    const waLink = params.registeredPhone
+      ? `https://wa.me/55${params.registeredPhone}?text=${encodeURIComponent(clientMsg)}`
+      : "";
+
+    const text =
+      `🔐 Confirmação de Titularidade no Checkout\n` +
+      `Cliente: ${params.maskedCustomerName}\n` +
+      `Canal solicitado: ${params.channel === "email" ? "E-mail" : "WhatsApp"} cadastrado\n` +
+      `Código (15 min): ${params.code}\n` +
+      `Link de confirmação: ${params.verificationUrl}` +
+      (waLink ? `\n\nEnviar para o WhatsApp cadastrado:\n${waLink}` : "");
+
+    const res = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chat_id: chatId,
+        text,
+        disable_web_page_preview: true,
+      }),
+    });
+    return res.ok;
+  } catch (err) {
+    console.warn("[pendingOwnershipVerification] Telegram fallback dispatch error:", err);
+    return false;
+  }
+}
+
+// ============================================================================
+// CHALLENGE OPERATIONS (REQUEST, VERIFY CODE, VERIFY LINK, POLL STATUS)
+// ============================================================================
+export async function createOwnershipVerificationChallenge(params: {
+  req?: Request;
+  cpfCnpj: string;
+  channel: OwnershipChallengeChannel;
+  matchedCustomerId?: string;
+  matchedCustomerName?: string;
+  maskedCustomerName?: string;
+  registeredEmails: string[];
+  registeredPhones: string[];
+}): Promise<
+  | {
+      ok: true;
+      challengeId: string;
+      pollSecret: string;
+      channel: OwnershipChallengeChannel;
+      maskedDestination: string;
+      deliveryMode: OwnershipDeliveryMode;
+      expiresInSeconds: number;
+      resendCooldownSeconds: number;
+      message: string;
+    }
+  | { ok: false; statusCode: number; error: string; retryAfterSec?: number }
+> {
+  const cpfDigits = normalizeCpfCnpjDigits(params.cpfCnpj);
+  if (cpfDigits.length !== 11 && cpfDigits.length !== 14) {
+    return { ok: false, statusCode: 400, error: "Informe um CPF/CNPJ válido." };
+  }
+
+  const ip = extractClientIp(params.req);
+  const cpfHash = hashLookupValue(cpfDigits);
+
+  const ipLimit = checkRateBucket(
+    challengeRequestBuckets,
+    `ip:${ip}`,
+    6,
+    15 * 60 * 1000,
+    10 * 1000
+  );
+  if ("retryAfterSec" in ipLimit) {
+    return {
+      ok: false,
+      statusCode: 429,
+      retryAfterSec: ipLimit.retryAfterSec,
+      error: `Aguarde ${ipLimit.retryAfterSec}s antes de solicitar um novo código de verificação.`,
+    };
+  }
+
+  const cpfLimit = checkRateBucket(
+    challengeRequestBuckets,
+    `cpf:${cpfHash}`,
+    5,
+    15 * 60 * 1000,
+    RESEND_COOLDOWN_MS
+  );
+  if ("retryAfterSec" in cpfLimit) {
+    return {
+      ok: false,
+      statusCode: 429,
+      retryAfterSec: cpfLimit.retryAfterSec,
+      error: `Um código recente já foi enviado. Aguarde ${cpfLimit.retryAfterSec}s para solicitar outro.`,
+    };
+  }
+
+  const targetEmail =
+    params.channel === "email" ? normalizeEmailAddress(params.registeredEmails[0]) : "";
+  const targetPhone =
+    params.channel === "whatsapp" ? normalizePhoneDigits(params.registeredPhones[0]) : "";
+
+  if (params.channel === "email" && !targetEmail) {
+    return {
+      ok: false,
+      statusCode: 400,
+      error: "Não há e-mail previamente cadastrado para este CPF/CNPJ. Tente pelo WhatsApp cadastrado.",
+    };
+  }
+  if (params.channel === "whatsapp" && targetPhone.length < 10) {
+    return {
+      ok: false,
+      statusCode: 400,
+      error: "Não há WhatsApp previamente cadastrado para este CPF/CNPJ. Tente pelo e-mail cadastrado.",
+    };
+  }
+
+  const challengeId = `ow_${crypto.randomBytes(16).toString("hex")}`;
+  const rawCode = String(crypto.randomInt(100000, 1000000));
+  const rawLinkToken = crypto.randomBytes(32).toString("base64url");
+  const rawPollSecret = crypto.randomBytes(24).toString("base64url");
+
+  const nowMs = Date.now();
+  const expiresAtMs = nowMs + CHALLENGE_TTL_MS;
+  const maskedDestination =
+    params.channel === "email" ? maskEmailAddress(targetEmail) : maskPhoneNumber(targetPhone);
+
+  const origin = resolveServerPublicOrigin(params.req);
+  const verificationUrl = `${origin}/confirmar-titularidade/${encodeURIComponent(rawLinkToken)}`;
+
+  let deliveryMode: OwnershipDeliveryMode = "atelier_dispatch";
+  if (params.channel === "email") {
+    const sent = await dispatchEmailVerification({
+      toEmail: targetEmail,
+      customerName: params.matchedCustomerName || "",
+      code: rawCode,
+      verificationUrl,
+    });
+    if (sent) deliveryMode = "direct_email";
+  } else if (params.channel === "whatsapp") {
+    const sent = await dispatchWhatsappApiVerification({
+      toPhoneDigits: targetPhone,
+      customerName: params.matchedCustomerName || "",
+      code: rawCode,
+      verificationUrl,
+    });
+    if (sent) deliveryMode = "direct_whatsapp";
+  }
+
+  if (deliveryMode === "atelier_dispatch") {
+    await notifyAtelierTelegramFallback({
+      maskedCustomerName: params.maskedCustomerName || "Cliente",
+      registeredPhone: params.registeredPhones[0],
+      registeredEmail: params.registeredEmails[0],
+      code: rawCode,
+      verificationUrl,
+      channel: params.channel,
+    });
+  }
+
+  // Persist ONLY cryptographic hashes (never store plaintext code, link token, or poll secret)
+  await dbAdmin.collection(COLLECTION_CHALLENGES).doc(challengeId).set({
+    cpfHash,
+    ...(params.matchedCustomerId ? { customerId: params.matchedCustomerId } : {}),
+    maskedCustomerName: params.maskedCustomerName || "Cliente cadastrado",
+    channel: params.channel,
+    maskedDestination,
+    deliveryMode,
+    codeHash: hashSecretValue(`${challengeId}:${rawCode}`),
+    linkTokenHash: hashLookupValue(rawLinkToken),
+    pollSecretHash: hashSecretValue(`${challengeId}:${rawPollSecret}`),
+    status: "pending",
+    attempts: 0,
+    maxAttempts: MAX_CODE_ATTEMPTS,
+    createdAtMs: nowMs,
+    expiresAtMs,
+    createdAt: new Date(nowMs).toISOString(),
+    expiresAt: new Date(expiresAtMs).toISOString(),
+    updatedAt: new Date(nowMs).toISOString(),
+  });
+
+  if (process.env.NODE_ENV !== "production" && !process.env.VERCEL) {
+    console.info(
+      `[DEV-ONLY OwnershipChallenge] challengeId=${challengeId} channel=${params.channel} dest=${maskedDestination} code=${rawCode} link=${verificationUrl}`
+    );
+  }
+
+  const message =
+    deliveryMode === "direct_email"
+      ? `Enviamos um código de 6 dígitos e um link de confirmação para o e-mail cadastrado (${maskedDestination}).`
+      : deliveryMode === "direct_whatsapp"
+        ? `Enviamos um código de 6 dígitos e um link de confirmação para o WhatsApp cadastrado (${maskedDestination}).`
+        : `Solicitação registrada para o ${params.channel === "email" ? "e-mail" : "WhatsApp"} cadastrado (${maskedDestination}). Assim que receber o código de 6 dígitos ou clicar no link enviado ao seu contato cadastrado, confirme abaixo.`;
+
+  return {
+    ok: true,
+    challengeId,
+    pollSecret: rawPollSecret,
+    channel: params.channel,
+    maskedDestination,
+    deliveryMode,
+    expiresInSeconds: Math.floor(CHALLENGE_TTL_MS / 1000),
+    resendCooldownSeconds: Math.floor(RESEND_COOLDOWN_MS / 1000),
+    message,
+  };
+}
+
+export async function verifyOwnershipChallengeCode(params: {
+  req?: Request;
+  challengeId: string;
+  code: string;
+  cpfCnpj: string;
+}): Promise<
+  | { ok: true; ownershipVerificationToken: string; expiresAt: string }
+  | { ok: false; statusCode: number; error: string }
+> {
+  const ip = extractClientIp(params.req);
+  const rateCheck = checkRateBucket(verifyAttemptBuckets, `verify:${ip}`, 15, 15 * 60 * 1000);
+  if (!rateCheck.allowed) {
+    return {
+      ok: false,
+      statusCode: 429,
+      error: "Muitas tentativas de verificação. Aguarde alguns minutos e tente novamente.",
+    };
+  }
+
+  const challengeId = String(params.challengeId || "").trim();
+  const cleanCode = String(params.code || "").replace(/\D/g, "").slice(0, 6);
+  const cpfDigits = normalizeCpfCnpjDigits(params.cpfCnpj);
+
+  if (!challengeId || !/^ow_[a-f0-9]{32}$/.test(challengeId)) {
+    return { ok: false, statusCode: 400, error: "Desafio de verificação inválido." };
+  }
+  if (cleanCode.length !== 6) {
+    return { ok: false, statusCode: 400, error: "Informe o código de 6 dígitos recebido." };
+  }
+  if (cpfDigits.length !== 11 && cpfDigits.length !== 14) {
+    return { ok: false, statusCode: 400, error: "CPF/CNPJ inválido." };
+  }
+
+  const docRef = dbAdmin.collection(COLLECTION_CHALLENGES).doc(challengeId);
+  const snap = await docRef.get();
+  if (!snap.exists) {
+    return { ok: false, statusCode: 404, error: "Código inválido ou expirado. Solicite um novo código." };
+  }
+
+  const data = snap.data() as Record<string, any>;
+  if (!timingSafeHexEquals(String(data.cpfHash || ""), hashLookupValue(cpfDigits))) {
+    return { ok: false, statusCode: 403, error: "Este código não pertence ao CPF/CNPJ informado." };
+  }
+
+  if (Date.now() > Number(data.expiresAtMs || 0)) {
+    await docRef.update({ status: "expired", updatedAt: new Date().toISOString() }).catch(() => {});
+    return { ok: false, statusCode: 410, error: "Este código expirou. Solicite um novo código de verificação." };
+  }
+
+  if (data.status === "locked" || Number(data.attempts || 0) >= Number(data.maxAttempts || MAX_CODE_ATTEMPTS)) {
+    return {
+      ok: false,
+      statusCode: 423,
+      error: "Limite de tentativas excedido para este código. Solicite um novo código.",
+    };
+  }
+
+  if (data.status === "verified") {
+    const minted = issueOwnershipVerificationToken({
+      cpfCnpj: cpfDigits,
+      customerId: data.customerId,
+      method: "verification_code",
+      challengeId,
+    });
+    return {
+      ok: true,
+      ownershipVerificationToken: minted.token,
+      expiresAt: minted.expiresAt,
+    };
+  }
+
+  const providedHash = hashSecretValue(`${challengeId}:${cleanCode}`);
+  if (!timingSafeHexEquals(providedHash, String(data.codeHash || ""))) {
+    const nextAttempts = Number(data.attempts || 0) + 1;
+    const maxAttempts = Number(data.maxAttempts || MAX_CODE_ATTEMPTS);
+    const locked = nextAttempts >= maxAttempts;
+    await docRef.update({
+      attempts: nextAttempts,
+      status: locked ? "locked" : "pending",
+      updatedAt: new Date().toISOString(),
+    });
+    const remaining = Math.max(0, maxAttempts - nextAttempts);
+    return {
+      ok: false,
+      statusCode: 400,
+      error: locked
+        ? "Código incorreto e limite de tentativas atingido. Solicite um novo código."
+        : `Código incorreto. Você ainda tem ${remaining} tentativa(s).`,
+    };
+  }
+
+  const nowIso = new Date().toISOString();
+  await docRef.update({
+    status: "verified",
+    verifiedMethod: "verification_code",
+    verifiedAt: nowIso,
+    updatedAt: nowIso,
+  });
+
+  const minted = issueOwnershipVerificationToken({
+    cpfCnpj: cpfDigits,
+    customerId: data.customerId,
+    method: "verification_code",
+    challengeId,
+  });
+
+  return {
+    ok: true,
+    ownershipVerificationToken: minted.token,
+    expiresAt: minted.expiresAt,
+  };
+}
+
+export async function verifyOwnershipChallengeLink(params: {
+  rawToken: string;
+}): Promise<
+  | {
+      ok: true;
+      maskedCustomerName: string;
+      maskedDestination: string;
+      message: string;
+    }
+  | { ok: false; statusCode: number; error: string }
+> {
+  const cleanToken = String(params.rawToken || "").trim();
+  if (!cleanToken || cleanToken.length < 24 || cleanToken.length > 128) {
+    return { ok: false, statusCode: 404, error: "Link de confirmação inválido ou expirado." };
+  }
+
+  const linkHash = hashLookupValue(cleanToken);
+  const snap = await dbAdmin
+    .collection(COLLECTION_CHALLENGES)
+    .where("linkTokenHash", "==", linkHash)
+    .limit(1)
+    .get();
+
+  if (snap.empty) {
+    return { ok: false, statusCode: 404, error: "Link de confirmação inválido ou não encontrado." };
+  }
+
+  const doc = snap.docs[0];
+  const data = doc.data() as Record<string, any>;
+
+  if (Date.now() > Number(data.expiresAtMs || 0)) {
+    await doc.ref.update({ status: "expired", updatedAt: new Date().toISOString() }).catch(() => {});
+    return {
+      ok: false,
+      statusCode: 410,
+      error: "Este link de confirmação expirou. Volte ao Checkout e solicite um novo código ou link.",
+    };
+  }
+
+  if (data.status === "locked") {
+    return {
+      ok: false,
+      statusCode: 423,
+      error: "Esta solicitação foi bloqueada por excesso de tentativas. Solicite um novo link no Checkout.",
+    };
+  }
+
+  if (data.status !== "verified") {
+    const nowIso = new Date().toISOString();
+    await doc.ref.update({
+      status: "verified",
+      verifiedMethod: "verification_link",
+      verifiedAt: nowIso,
+      updatedAt: nowIso,
+    });
+  }
+
+  return {
+    ok: true,
+    maskedCustomerName: String(data.maskedCustomerName || "Cliente cadastrado"),
+    maskedDestination: String(data.maskedDestination || ""),
+    message:
+      "Titularidade confirmada com sucesso! Volte à aba do Checkout para continuar sua compra.",
+  };
+}
+
+export async function pollOwnershipChallengeStatus(params: {
+  challengeId: string;
+  pollSecret: string;
+  cpfCnpj: string;
+}): Promise<
+  | { ok: true; verified: true; ownershipVerificationToken: string; expiresAt: string }
+  | { ok: true; verified: false; status: "pending" | "expired" | "locked" }
+  | { ok: false; statusCode: number; error: string }
+> {
+  const challengeId = String(params.challengeId || "").trim();
+  const pollSecret = String(params.pollSecret || "").trim();
+  const cpfDigits = normalizeCpfCnpjDigits(params.cpfCnpj);
+
+  if (!challengeId || !/^ow_[a-f0-9]{32}$/.test(challengeId) || !pollSecret) {
+    return { ok: false, statusCode: 400, error: "Parâmetros de verificação inválidos." };
+  }
+  if (cpfDigits.length !== 11 && cpfDigits.length !== 14) {
+    return { ok: false, statusCode: 400, error: "CPF/CNPJ inválido." };
+  }
+
+  const snap = await dbAdmin.collection(COLLECTION_CHALLENGES).doc(challengeId).get();
+  if (!snap.exists) {
+    return { ok: false, statusCode: 404, error: "Solicitação de verificação não encontrada." };
+  }
+
+  const data = snap.data() as Record<string, any>;
+  const expectedPollHash = hashSecretValue(`${challengeId}:${pollSecret}`);
+  if (
+    !timingSafeHexEquals(expectedPollHash, String(data.pollSecretHash || "")) ||
+    !timingSafeHexEquals(String(data.cpfHash || ""), hashLookupValue(cpfDigits))
+  ) {
+    return { ok: false, statusCode: 403, error: "Sessão de verificação inválida." };
+  }
+
+  if (Date.now() > Number(data.expiresAtMs || 0)) {
+    return { ok: true, verified: false, status: "expired" };
+  }
+
+  if (data.status === "locked") {
+    return { ok: true, verified: false, status: "locked" };
+  }
+
+  if (data.status === "verified") {
+    const minted = issueOwnershipVerificationToken({
+      cpfCnpj: cpfDigits,
+      customerId: data.customerId,
+      method: (data.verifiedMethod as OwnershipVerificationMethod) || "verification_link",
+      challengeId,
+    });
+    return {
+      ok: true,
+      verified: true,
+      ownershipVerificationToken: minted.token,
+      expiresAt: minted.expiresAt,
+    };
+  }
+
+  return { ok: true, verified: false, status: "pending" };
+}

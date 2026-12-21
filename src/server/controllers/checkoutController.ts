@@ -42,6 +42,14 @@ import {
   resolveCustomerPendingBalancesFromDb,
 } from "../services/pendingBalanceService.js";
 import { roundCurrency2 } from "../../utils/pendingBalances.js";
+import {
+  createOwnershipVerificationChallenge,
+  pollOwnershipChallengeStatus,
+  verifyOwnershipChallengeCode,
+  verifyOwnershipChallengeLink,
+  verifyStrongOwnershipForRequest,
+  type OwnershipChallengeChannel,
+} from "../services/pendingOwnershipVerificationService.js";
 
 class CheckoutValidationError extends Error {
   statusCode: number;
@@ -417,7 +425,7 @@ export const checkoutController = {
         contact = "",
         currentOrderId = "",
         currentOrderCode = "",
-        ownershipPhoneLast4 = "",
+        ownershipVerificationToken = "",
       } = req.body || {};
 
       const safeCpf = typeof cpfCnpj === "string" ? cpfCnpj.slice(0, 32) : "";
@@ -425,16 +433,50 @@ export const checkoutController = {
       const safeContact = typeof contact === "string" ? contact.slice(0, 32) : "";
       const safeOrderId = typeof currentOrderId === "string" ? currentOrderId.slice(0, 80) : "";
       const safeOrderCode = typeof currentOrderCode === "string" ? currentOrderCode.slice(0, 80) : "";
-      const safeLast4 = typeof ownershipPhoneLast4 === "string" ? ownershipPhoneLast4.slice(0, 8) : "";
+      const safeOwnershipToken =
+        typeof ownershipVerificationToken === "string"
+          ? ownershipVerificationToken.trim().slice(0, 1024)
+          : "";
 
-      const lookup = await resolveCustomerPendingBalancesFromDb({
+      // Step 1: Identify customer & inspect whether open pending balances exist (never disclosing amounts yet)
+      let lookup = await resolveCustomerPendingBalancesFromDb({
         cpfCnpj: safeCpf,
         name: safeName,
         contact: safeContact,
         currentOrderId: safeOrderId,
         currentOrderCode: safeOrderCode,
-        ownershipPhoneLast4: safeLast4,
+        strongOwnershipVerified: false,
       });
+
+      let verificationMethod: string | undefined;
+      let issuedOwnershipToken: string | undefined;
+
+      // Step 2: ONLY if customer has open pending balances, evaluate strong ownership proof
+      // (authenticated Firebase session linked to customer OR signed verification token from code/link).
+      // Customers WITHOUT pending balances proceed immediately with zero login/challenge!
+      if (lookup.hasPendingBalances) {
+        const strongProof = await verifyStrongOwnershipForRequest({
+          req,
+          cpfCnpj: safeCpf,
+          ownershipVerificationToken: safeOwnershipToken,
+          registeredEmails: lookup.registeredEmails || [],
+          registeredAuthUids: lookup.registeredAuthUids || [],
+          matchedCustomerId: lookup.matchedCustomerId,
+        });
+
+        if (strongProof.verified) {
+          verificationMethod = strongProof.method;
+          issuedOwnershipToken = strongProof.issuedToken;
+          lookup = await resolveCustomerPendingBalancesFromDb({
+            cpfCnpj: safeCpf,
+            name: safeName,
+            contact: safeContact,
+            currentOrderId: safeOrderId,
+            currentOrderCode: safeOrderCode,
+            strongOwnershipVerified: true,
+          });
+        }
+      }
 
       // Flag legacy (no-CPF) possible matches for Admin review ONLY — never charge automatically
       if (lookup.possibleLegacyMatches.length > 0 && (safeCpf.replace(/\D/g, "").length === 11 || safeCpf.replace(/\D/g, "").length === 14)) {
@@ -453,7 +495,7 @@ export const checkoutController = {
         }
       }
 
-      // Never return internal possibleLegacyMatches or unverified amounts to guest clients
+      // Never return internal possibleLegacyMatches, raw registered contacts, or unverified amounts to clients
       res.status(200).json({
         success: true,
         status:
@@ -461,9 +503,13 @@ export const checkoutController = {
             ? "confirmed_clear"
             : lookup.status,
         ownershipConfirmed: lookup.ownershipConfirmed,
+        hasPendingBalances: lookup.hasPendingBalances,
         maskedCustomerName: lookup.maskedCustomerName || "",
         pendingOrders: lookup.ownershipConfirmed ? lookup.pendingOrders : [],
         pendingTotalAmount: lookup.ownershipConfirmed ? lookup.pendingTotalAmount : 0,
+        ...(lookup.verificationHints ? { verificationHints: lookup.verificationHints } : {}),
+        ...(verificationMethod ? { verificationMethod } : {}),
+        ...(issuedOwnershipToken ? { ownershipVerificationToken: issuedOwnershipToken } : {}),
         ...(lookup.message ? { message: lookup.message } : {}),
       });
     } catch (error: any) {
@@ -472,6 +518,190 @@ export const checkoutController = {
         success: false,
         error: "Não foi possível consultar pendências cadastrais no momento.",
       });
+    }
+  },
+
+  /**
+   * POST /api/checkout/pending-ownership/request-challenge
+   * Dispatches a 6-digit verification code and one-click confirmation link strictly
+   * to the customer's PREVIOUSLY REGISTERED contact (email or WhatsApp).
+   * Never returns the code or verification link in the HTTP response.
+   */
+  requestPendingOwnershipChallenge: async (req: Request, res: Response): Promise<void> => {
+    try {
+      const {
+        cpfCnpj = "",
+        name = "",
+        contact = "",
+        channel = "whatsapp",
+        currentOrderId = "",
+        currentOrderCode = "",
+      } = req.body || {};
+
+      const safeCpf = typeof cpfCnpj === "string" ? cpfCnpj.slice(0, 32) : "";
+      const safeName = typeof name === "string" ? name.slice(0, 140) : "";
+      const safeContact = typeof contact === "string" ? contact.slice(0, 32) : "";
+      const safeChannel: OwnershipChallengeChannel =
+        channel === "email" ? "email" : "whatsapp";
+
+      const lookup = await resolveCustomerPendingBalancesFromDb({
+        cpfCnpj: safeCpf,
+        name: safeName,
+        contact: safeContact,
+        currentOrderId: typeof currentOrderId === "string" ? currentOrderId.slice(0, 80) : "",
+        currentOrderCode: typeof currentOrderCode === "string" ? currentOrderCode.slice(0, 80) : "",
+        strongOwnershipVerified: false,
+      });
+
+      if (!lookup.hasPendingBalances) {
+        res.status(200).json({
+          success: true,
+          noPendingBalances: true,
+          message: "Nenhuma pendência em aberto foi encontrada para este CPF/CNPJ.",
+        });
+        return;
+      }
+
+      const challengeResult = await createOwnershipVerificationChallenge({
+        req,
+        cpfCnpj: safeCpf,
+        channel: safeChannel,
+        matchedCustomerId: lookup.matchedCustomerId,
+        matchedCustomerName: lookup.matchedCustomerName,
+        maskedCustomerName: lookup.maskedCustomerName,
+        registeredEmails: lookup.registeredEmails || [],
+        registeredPhones: lookup.registeredPhones || [],
+      });
+
+      if ("error" in challengeResult) {
+        res.status(challengeResult.statusCode).json({
+          success: false,
+          error: challengeResult.error,
+          ...(challengeResult.retryAfterSec ? { retryAfterSec: challengeResult.retryAfterSec } : {}),
+        });
+        return;
+      }
+
+      res.status(200).json({
+        success: true,
+        challengeId: challengeResult.challengeId,
+        pollSecret: challengeResult.pollSecret,
+        channel: challengeResult.channel,
+        maskedDestination: challengeResult.maskedDestination,
+        deliveryMode: challengeResult.deliveryMode,
+        expiresInSeconds: challengeResult.expiresInSeconds,
+        resendCooldownSeconds: challengeResult.resendCooldownSeconds,
+        message: challengeResult.message,
+      });
+    } catch (error: any) {
+      console.error("[checkoutController.requestPendingOwnershipChallenge] Error:", error);
+      res.status(500).json({
+        success: false,
+        error: "Não foi possível enviar o código de verificação no momento.",
+      });
+    }
+  },
+
+  /**
+   * POST /api/checkout/pending-ownership/verify-code
+   * Validates the 6-digit code sent to the previously registered contact and returns
+   * a signed, CPF-bound ownership proof token.
+   */
+  verifyPendingOwnershipCode: async (req: Request, res: Response): Promise<void> => {
+    try {
+      const { challengeId = "", code = "", cpfCnpj = "" } = req.body || {};
+      const result = await verifyOwnershipChallengeCode({
+        req,
+        challengeId: String(challengeId || ""),
+        code: String(code || ""),
+        cpfCnpj: String(cpfCnpj || ""),
+      });
+
+      if ("error" in result) {
+        res.status(result.statusCode).json({ success: false, error: result.error });
+        return;
+      }
+
+      res.status(200).json({
+        success: true,
+        ownershipVerificationToken: result.ownershipVerificationToken,
+        expiresAt: result.expiresAt,
+      });
+    } catch (error: any) {
+      console.error("[checkoutController.verifyPendingOwnershipCode] Error:", error);
+      res.status(500).json({ success: false, error: "Erro ao validar o código de verificação." });
+    }
+  },
+
+  /**
+   * POST /api/checkout/pending-ownership/verify-link
+   * Marks a verification challenge as confirmed when the customer opens the
+   * one-click link sent to their previously registered contact.
+   */
+  verifyPendingOwnershipLink: async (req: Request, res: Response): Promise<void> => {
+    try {
+      const rawToken =
+        typeof req.body?.token === "string"
+          ? req.body.token
+          : typeof req.query?.token === "string"
+            ? req.query.token
+            : "";
+
+      const result = await verifyOwnershipChallengeLink({ rawToken });
+      if ("error" in result) {
+        res.status(result.statusCode).json({ success: false, error: result.error });
+        return;
+      }
+
+      res.status(200).json({
+        success: true,
+        maskedCustomerName: result.maskedCustomerName,
+        maskedDestination: result.maskedDestination,
+        message: result.message,
+      });
+    } catch (error: any) {
+      console.error("[checkoutController.verifyPendingOwnershipLink] Error:", error);
+      res.status(500).json({ success: false, error: "Erro ao validar o link de confirmação." });
+    }
+  },
+
+  /**
+   * POST /api/checkout/pending-ownership/poll
+   * Allows the browser tab that originated the challenge (proving `pollSecret`)
+   * to collect the signed ownership token once the customer clicks the verification link.
+   */
+  pollPendingOwnershipChallenge: async (req: Request, res: Response): Promise<void> => {
+    try {
+      const { challengeId = "", pollSecret = "", cpfCnpj = "" } = req.body || {};
+      const result = await pollOwnershipChallengeStatus({
+        challengeId: String(challengeId || ""),
+        pollSecret: String(pollSecret || ""),
+        cpfCnpj: String(cpfCnpj || ""),
+      });
+
+      if ("error" in result) {
+        res.status(result.statusCode).json({ success: false, error: result.error });
+        return;
+      }
+
+      if ("ownershipVerificationToken" in result) {
+        res.status(200).json({
+          success: true,
+          verified: true,
+          ownershipVerificationToken: result.ownershipVerificationToken,
+          expiresAt: result.expiresAt,
+        });
+        return;
+      }
+
+      res.status(200).json({
+        success: true,
+        verified: false,
+        status: result.status,
+      });
+    } catch (error: any) {
+      console.error("[checkoutController.pollPendingOwnershipChallenge] Error:", error);
+      res.status(500).json({ success: false, error: "Erro ao consultar status da verificação." });
     }
   },
 
@@ -571,7 +801,7 @@ export const checkoutController = {
         observations = "",
         source = "catalog",
         idempotencyKey = "",
-        ownershipPhoneLast4 = "",
+        ownershipVerificationToken = "",
       } = req.body;
 
       const normalizedIdempotencyKey =
@@ -721,14 +951,50 @@ export const checkoutController = {
             : "";
 
       // Authoritative server-side customer identification & pending balances calculation
-      const pendingLookup = await resolveCustomerPendingBalancesFromDb({
+      // Stage 1: check if CPF/CNPJ has open pending balances
+      let pendingLookup = await resolveCustomerPendingBalancesFromDb({
         cpfCnpj: customerCpfCnpj,
         name: customerName,
         contact,
         currentOrderId: orderCode,
         currentOrderCode: orderCode,
-        ownershipPhoneLast4: typeof ownershipPhoneLast4 === "string" ? ownershipPhoneLast4 : "",
+        strongOwnershipVerified: false,
       });
+
+      // Stage 2: ONLY if open pending balances exist, enforce strong ownership proof
+      // (authenticated Firebase session linked to customer OR verified code/link token).
+      if (pendingLookup.hasPendingBalances) {
+        const strongProof = await verifyStrongOwnershipForRequest({
+          req,
+          cpfCnpj: customerCpfCnpj,
+          ownershipVerificationToken:
+            typeof ownershipVerificationToken === "string"
+              ? ownershipVerificationToken.trim()
+              : "",
+          registeredEmails: pendingLookup.registeredEmails || [],
+          registeredAuthUids: pendingLookup.registeredAuthUids || [],
+          matchedCustomerId: pendingLookup.matchedCustomerId,
+        });
+
+        if (!strongProof.verified && !isCallerAdmin) {
+          res.status(403).json({
+            success: false,
+            code: "OWNERSHIP_VERIFICATION_REQUIRED",
+            error:
+              "Confirme sua titularidade (pela conta autenticada vinculada ou código/link enviado ao contato previamente cadastrado) antes de finalizar a compra com pendências em aberto.",
+          });
+          return;
+        }
+
+        pendingLookup = await resolveCustomerPendingBalancesFromDb({
+          cpfCnpj: customerCpfCnpj,
+          name: customerName,
+          contact,
+          currentOrderId: orderCode,
+          currentOrderCode: orderCode,
+          strongOwnershipVerified: true,
+        });
+      }
 
       const resolvedPendingAmount =
         pendingLookup.status === "confirmed_with_pending" && pendingLookup.ownershipConfirmed
@@ -956,13 +1222,20 @@ export const checkoutController = {
         "settledByMpPaymentId",
         "settledAt",
         "possibleLegacyMatchAlert",
+        "reviewToken",
+        "reviewLinkCreatedAt",
+        "customerConfirmedAt",
+        "customerConfirmedBy",
+        "changeHistory",
+        "approvalStatus",
+        "currentVersion",
       ];
       for (const field of protectedFields) {
         delete sanitizedPatch[field];
       }
-      const requestedPhoneLast4 =
-        typeof req.body?.ownershipPhoneLast4 === "string"
-          ? req.body.ownershipPhoneLast4.trim()
+      const requestedOwnershipToken =
+        typeof req.body?.ownershipVerificationToken === "string"
+          ? req.body.ownershipVerificationToken.trim().slice(0, 1024)
           : "";
 
       // Enforce surprise card eligibility & anti-replay (uses central rule: paid for new orders, partial only for legacy)
@@ -1141,7 +1414,7 @@ export const checkoutController = {
         sanitizedPatch.customerName !== undefined ||
         sanitizedPatch.contact !== undefined ||
         sanitizedPatch.total !== undefined ||
-        requestedPhoneLast4.length === 4;
+        requestedOwnershipToken.length > 0;
 
       if (
         identityOrTotalTouched &&
@@ -1153,14 +1426,52 @@ export const checkoutController = {
         const nextContact = sanitizedPatch.contact ?? existingData.contact ?? "";
         const nextOrderTotal = Number(sanitizedPatch.total ?? existingData.total ?? 0);
 
-        const pendingLookup = await resolveCustomerPendingBalancesFromDb({
+        let pendingLookup = await resolveCustomerPendingBalancesFromDb({
           cpfCnpj: nextCpf,
           name: nextName,
           contact: nextContact,
           currentOrderId: orderId,
           currentOrderCode: existingData.code || orderId,
-          ownershipPhoneLast4: requestedPhoneLast4,
+          strongOwnershipVerified: false,
         });
+
+        if (pendingLookup.hasPendingBalances) {
+          const isCallerAdminForPending = await isRequestVerifiedAdmin(req);
+          const alreadyVerifiedSameCpf =
+            existingData.pendingBalanceOwnershipConfirmed === true &&
+            String(existingData.customerCpfCnpj || "").replace(/\D/g, "") ===
+              String(nextCpf || "").replace(/\D/g, "");
+
+          const strongProof = alreadyVerifiedSameCpf
+            ? { verified: true }
+            : await verifyStrongOwnershipForRequest({
+                req,
+                cpfCnpj: nextCpf,
+                ownershipVerificationToken: requestedOwnershipToken,
+                registeredEmails: pendingLookup.registeredEmails || [],
+                registeredAuthUids: pendingLookup.registeredAuthUids || [],
+                matchedCustomerId: pendingLookup.matchedCustomerId,
+              });
+
+          if (!strongProof.verified && !isCallerAdminForPending) {
+            res.status(403).json({
+              success: false,
+              code: "OWNERSHIP_VERIFICATION_REQUIRED",
+              error:
+                "Confirme sua titularidade (pela conta autenticada vinculada ou código/link enviado ao contato previamente cadastrado) antes de prosseguir com pendências em aberto.",
+            });
+            return;
+          }
+
+          pendingLookup = await resolveCustomerPendingBalancesFromDb({
+            cpfCnpj: nextCpf,
+            name: nextName,
+            contact: nextContact,
+            currentOrderId: orderId,
+            currentOrderCode: existingData.code || orderId,
+            strongOwnershipVerified: true,
+          });
+        }
 
         const nextPendingAmount =
           pendingLookup.status === "confirmed_with_pending" && pendingLookup.ownershipConfirmed

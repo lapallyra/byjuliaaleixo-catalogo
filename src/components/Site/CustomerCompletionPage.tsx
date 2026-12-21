@@ -245,13 +245,16 @@ export const CustomerCompletionPage: React.FC = () => {
       errs.contact = "Informe um WhatsApp válido com DDD.";
     }
 
-    const docCheck = validateCpfOrCnpj(values.cpfCnpj, values.personType);
-    if (!docCheck.valid) {
-      errs.cpfCnpj =
-        docCheck.error ||
-        (values.personType === "PJ"
-          ? "Informe um CNPJ válido com 14 dígitos."
-          : "Informe um CPF válido com 11 dígitos.");
+    const hasExistingDoc = Boolean(sessionInfo?.prefill?.hasValidDocumentOnFile);
+    if (!hasExistingDoc || values.cpfCnpj.trim().length > 0) {
+      const docCheck = validateCpfOrCnpj(values.cpfCnpj, values.personType);
+      if (!docCheck.valid) {
+        errs.cpfCnpj =
+          docCheck.error ||
+          (values.personType === "PJ"
+            ? "Informe um CNPJ válido com 14 dígitos."
+            : "Informe um CPF válido com 11 dígitos.");
+      }
     }
 
     if (!EMAIL_REGEX.test(values.email.trim())) {
@@ -624,13 +627,15 @@ export const CustomerCompletionPage: React.FC = () => {
                     <div className="flex items-center justify-between gap-2">
                       <label htmlFor="completion-cpfCnpj" className="text-sm font-medium text-[#1B2537]">
                         {values.personType === "PJ" ? "CNPJ" : "CPF"}{" "}
-                        <span className="text-rose-600">*</span>
+                        {!sessionInfo?.prefill.hasValidDocumentOnFile && (
+                          <span className="text-rose-600">*</span>
+                        )}
                       </label>
                       {isFieldPending("cpfCnpj") ? (
                         <span className="text-xs font-medium text-[#A88334]">Pendente</span>
-                      ) : (
-                        <span className="text-xs text-[#1B2537]/55">Confirmação obrigatória</span>
-                      )}
+                      ) : sessionInfo?.prefill.hasValidDocumentOnFile ? (
+                        <span className="text-xs text-emerald-700 font-medium">Já cadastrado</span>
+                      ) : null}
                     </div>
                     <input
                       id="completion-cpfCnpj"
@@ -639,17 +644,19 @@ export const CustomerCompletionPage: React.FC = () => {
                       value={values.cpfCnpj}
                       onChange={(e) => handleCpfCnpjChange(e.target.value)}
                       placeholder={
-                        values.personType === "PJ"
-                          ? "00.000.000/0000-00"
-                          : "000.000.000-00"
+                        sessionInfo?.prefill.hasValidDocumentOnFile
+                          ? "Deixe em branco para manter o documento atual"
+                          : values.personType === "PJ"
+                            ? "00.000.000/0000-00"
+                            : "000.000.000-00"
                       }
                       aria-invalid={Boolean(fieldErrors.cpfCnpj)}
                       className={getFieldClass("cpfCnpj")}
                     />
                     {sessionInfo?.prefill.hasValidDocumentOnFile && !fieldErrors.cpfCnpj && (
                       <p className="text-xs text-[#1B2537]/60">
-                        Por segurança, não exibimos o documento já salvo. Informe seu{" "}
-                        {values.personType === "PJ" ? "CNPJ" : "CPF"} para confirmar a atualização.
+                        Por segurança, não exibimos o documento já salvo. Deixe em branco para manter ou informe um novo{" "}
+                        {values.personType === "PJ" ? "CNPJ" : "CPF"} caso deseje atualizar.
                       </p>
                     )}
                     {fieldErrors.cpfCnpj && (

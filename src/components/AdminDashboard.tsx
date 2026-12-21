@@ -111,6 +111,10 @@ import { UsersTab } from "./Admin/UsersTab";
 import { BackupTab } from "./Admin/BackupTab";
 import { MigrationTab } from "./Admin/MigrationTab";
 import { OrderWizardModal } from "./Admin/OrderWizardModal";
+import {
+  OrderPostSaveShareModal,
+  type PostSaveShareOrderSummary,
+} from "./Admin/OrderPostSaveShareModal";
 import { CustomerFormPage } from "./Admin/CustomerFormPage";
 import { InsumoFormModal } from "./Admin/InsumoFormModal";
 import { PurchaseOrderForm } from "./Admin/PurchaseOrderForm";
@@ -267,6 +271,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
     handleSetTab("orders", { orderId: targetId });
   };
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
+  const [postSaveShareOrder, setPostSaveShareOrder] = useState<PostSaveShareOrderSummary | null>(null);
   const [tabError, setTabError] = useState<string | null>(null);
   const scrollContainerRef = React.useRef<HTMLDivElement>(null);
 
@@ -1174,6 +1179,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                             } catch (printErr) {
                               console.error("[PrintStation] Erro não bloqueante após salvar pedido teste:", printErr);
                             }
+                            setPostSaveShareOrder({
+                              id: createdTestOrder.id,
+                              code: createdTestOrder.code || createdTestOrder.id,
+                              customerName: createdTestOrder.customerName,
+                              contact: createdTestOrder.contact,
+                              reviewToken: createdTestOrder.reviewToken,
+                              total: createdTestOrder.total,
+                            });
                             return payload.orderId;
                           }
                         }
@@ -1187,19 +1200,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                           const orderCode = await saveSale(data);
                           playSuccessSound();
                           if (orderCode) {
+                            let createdOrder: Order = {
+                              ...data,
+                              id: orderCode,
+                              code: orderCode,
+                            } as Order;
                             try {
                               const fetchedOrder = await getOrderByCode(orderCode).catch(() => null);
-                              const createdOrder = fetchedOrder || ({
-                                ...data,
-                                id: orderCode,
-                                code: orderCode,
-                              } as Order);
+                              if (fetchedOrder) {
+                                createdOrder = fetchedOrder;
+                              }
                               if (shouldAutoPrintOrder(createdOrder, "admin")) {
                                 enqueuePrintJob(createdOrder, true);
                               }
                             } catch (printErr) {
                               console.error("[PrintStation] Erro não bloqueante após salvar pedido:", printErr);
                             }
+                            setPostSaveShareOrder({
+                              id: createdOrder.id || orderCode,
+                              code: createdOrder.code || orderCode,
+                              customerName: createdOrder.customerName || data.customerName,
+                              contact: createdOrder.contact || data.contact,
+                              reviewToken: createdOrder.reviewToken,
+                              total: createdOrder.total ?? data.total,
+                            });
                           }
                           return orderCode;
                         }
@@ -1289,24 +1313,45 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                             console.error("[PrintStation] Erro não bloqueante após salvar pedido teste:", printErr);
                           }
                           handleSetTab("orders");
+                          setPostSaveShareOrder({
+                            id: createdTestOrder.id,
+                            code: createdTestOrder.code || createdTestOrder.id,
+                            customerName: createdTestOrder.customerName,
+                            contact: createdTestOrder.contact,
+                            reviewToken: createdTestOrder.reviewToken,
+                            total: createdTestOrder.total,
+                          });
                           return payload.orderId;
                         }
                         const orderCode = await saveSale(data);
                         playSuccessSound();
                         if (orderCode) {
+                          let createdOrder: Order = {
+                            ...data,
+                            id: orderCode,
+                            code: orderCode,
+                          } as Order;
                           try {
                             const fetchedOrder = await getOrderByCode(orderCode).catch(() => null);
-                            const createdOrder = fetchedOrder || ({
-                              ...data,
-                              id: orderCode,
-                              code: orderCode,
-                            } as Order);
+                            if (fetchedOrder) {
+                              createdOrder = fetchedOrder;
+                            }
                             if (shouldAutoPrintOrder(createdOrder, "admin")) {
                               enqueuePrintJob(createdOrder, true);
                             }
                           } catch (printErr) {
                             console.error("[PrintStation] Erro não bloqueante após salvar pedido:", printErr);
                           }
+                          handleSetTab("orders");
+                          setPostSaveShareOrder({
+                            id: createdOrder.id || orderCode,
+                            code: createdOrder.code || orderCode,
+                            customerName: createdOrder.customerName || data.customerName,
+                            contact: createdOrder.contact || data.contact,
+                            reviewToken: createdOrder.reviewToken,
+                            total: createdOrder.total ?? data.total,
+                          });
+                          return orderCode;
                         }
                         handleSetTab("orders");
                         return orderCode;
@@ -1675,6 +1720,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
             </div>
           )}
         </AnimatePresence>
+        <OrderPostSaveShareModal
+          order={postSaveShareOrder}
+          onClose={() => setPostSaveShareOrder(null)}
+          onOpenOrderDetails={(orderId) => handleSetTab("orders", { orderId })}
+        />
       </main>
     </div>
     </AdminFormFocusProvider>

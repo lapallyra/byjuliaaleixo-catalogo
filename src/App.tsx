@@ -11,6 +11,8 @@ import { AppDialogProvider } from './components/AppDialogProvider';
 import { AdminApp } from './components/Admin/AdminApp';
 import { CustomerCompletionPage } from './components/Site/CustomerCompletionPage';
 import { PublicOrderTrackingPage } from './components/PublicOrderTrackingPage';
+import { OrderReviewPage } from './components/Site/OrderReviewPage';
+import { OwnershipVerificationLinkPage } from './components/Site/OwnershipVerificationLinkPage';
 
 function MainApp() {
   const isAdminDomain = checkIsAdminDomain();
@@ -20,6 +22,9 @@ function MainApp() {
       <Routes>
         <Route path="/completar-cadastro/:token" element={<CustomerCompletionPage />} />
         <Route path="/acompanhar/:code" element={<PublicOrderTrackingPage />} />
+        <Route path="/conferir-pedido/:code" element={<OrderReviewPage />} />
+        <Route path="/approval/:code" element={<OrderReviewPage />} />
+        <Route path="/confirmar-titularidade/:token" element={<OwnershipVerificationLinkPage />} />
         {isAdminDomain ? (
           <>
             <Route path="/admin/login" element={<Navigate to="/login" replace />} />

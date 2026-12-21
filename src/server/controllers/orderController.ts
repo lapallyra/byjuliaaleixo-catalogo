@@ -16,6 +16,11 @@ import {
   deriveDeliveryStatusForStage,
   normalizeProductionStage,
 } from "../../utils/orderMaterials.js";
+import {
+  appendOrderChangeHistory,
+  computeOrderChangeEntries,
+  createInitialOrderChangeEntry,
+} from "../../utils/orderChangeHistory.js";
 
 export const orderController = {
   /**
@@ -340,6 +345,24 @@ export const orderController = {
         // Prevent clients from accidentally overwriting server-authoritative stock flags
         delete payload.insumosDeducted;
         delete payload.stockControl;
+
+        // Compute & append structured Admin field-level change history (never overwrite)
+        const nextVersion = Math.max(1, Number(currentOrder.currentVersion || 1)) + 1;
+        const adminActorName =
+          String(updateData.updatedBy || (req as any).adminSession?.sub || "Admin").trim() || "Admin";
+        const adminDiffs = computeOrderChangeEntries(currentOrder, payload, {
+          actor: "admin",
+          actorName: adminActorName,
+          version: nextVersion,
+        });
+        if (adminDiffs.length > 0) {
+          const baseHistory =
+            Array.isArray(currentOrder.changeHistory) && currentOrder.changeHistory.length > 0
+              ? currentOrder.changeHistory
+              : [createInitialOrderChangeEntry(currentOrder, "admin", "Admin")];
+          payload.changeHistory = appendOrderChangeHistory(baseHistory, adminDiffs);
+          payload.currentVersion = nextVersion;
+        }
 
         transaction.update(orderRef, payload);
         updatedSnapshotData = { id, ...currentOrder, ...payload, _prevStatus: oldStatus, _newStatus: newStatus, _hadItemsUpdate: Array.isArray(updateData.items) };

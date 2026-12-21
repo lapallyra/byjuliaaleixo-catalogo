@@ -1,5 +1,6 @@
 import { auth } from "../lib/firebase";
 import type { CustomerMissingField } from "../utils/customerStatus";
+import { buildPublicUrlFromPath } from "../utils/publicDomain";
 
 export interface CreateCompletionLinkResponse {
   success: true;
@@ -79,33 +80,29 @@ export class CustomerCompletionApiError extends Error {
   }
 }
 
-async function resolveAdminBearerToken(adminToken?: string | null): Promise<string | null> {
-  if (adminToken && adminToken.trim()) {
-    return adminToken.trim();
-  }
+async function resolveAdminBearerToken(
+  adminToken?: string | null,
+  forceRefresh = false
+): Promise<string | null> {
   try {
     const currentUser = auth.currentUser;
     if (currentUser) {
-      return await currentUser.getIdToken();
+      const freshIdToken = await currentUser.getIdToken(forceRefresh);
+      if (freshIdToken && freshIdToken.trim()) {
+        return freshIdToken.trim();
+      }
     }
   } catch {
-    // ignore
+    // fallback to in-memory adminToken
+  }
+  if (adminToken && adminToken.trim()) {
+    return adminToken.trim();
   }
   return null;
 }
 
 export function buildPublicCompletionUrlFromPath(path: string, fallbackUrl?: string): string {
-  if (typeof window === "undefined") {
-    return fallbackUrl || `https://byjuliaaleixo.online${path}`;
-  }
-  const { hostname, protocol, origin } = window.location;
-  if (hostname === "admin.byjuliaaleixo.online") {
-    return `https://byjuliaaleixo.online${path}`;
-  }
-  if (hostname.startsWith("admin.")) {
-    return `${protocol}//${hostname.replace(/^admin\./, "")}${path}`;
-  }
-  return `${origin}${path}`;
+  return buildPublicUrlFromPath(path, fallbackUrl);
 }
 
 export function buildWhatsappCompletionText(customerName: string, url: string): string {
@@ -118,7 +115,7 @@ export const customerCompletionService = {
     customerId: string,
     adminToken?: string | null
   ): Promise<CreateCompletionLinkResponse> {
-    const token = await resolveAdminBearerToken(adminToken);
+    let token = await resolveAdminBearerToken(adminToken, false);
     if (!token) {
       throw new CustomerCompletionApiError(
         "Sessão administrativa expirada. Faça login novamente para gerar o link.",
@@ -127,16 +124,23 @@ export const customerCompletionService = {
       );
     }
 
-    const res = await fetch(
-      `/api/admin/customers/${encodeURIComponent(customerId)}/completion-link`,
-      {
+    const doRequest = (bearer: string) =>
+      fetch(`/api/admin/customers/${encodeURIComponent(customerId)}/completion-link`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
+          Authorization: `Bearer ${bearer}`,
         },
+      });
+
+    let res = await doRequest(token);
+    if (res.status === 401 && auth.currentUser) {
+      const refreshed = await resolveAdminBearerToken(null, true);
+      if (refreshed && refreshed !== token) {
+        token = refreshed;
+        res = await doRequest(token);
       }
-    );
+    }
 
     const payload = await res.json().catch(() => null);
     if (!res.ok || !payload?.success) {

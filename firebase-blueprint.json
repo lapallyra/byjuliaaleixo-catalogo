@@ -147,6 +147,13 @@
         "status": { "type": "string", "enum": ["pending", "confirmed", "shipped", "completed", "cancelled"] },
         "deliveryType": { "type": "string" },
         "paymentMethod": { "type": "string" },
+        "reviewToken": { "type": "string", "maxLength": 128 },
+        "reviewLinkCreatedAt": { "type": "string", "format": "date-time" },
+        "approvalStatus": { "type": "string", "enum": ["pending", "approved", "adjustments_requested"] },
+        "currentVersion": { "type": "number" },
+        "customerConfirmedAt": { "type": "string", "format": "date-time" },
+        "customerConfirmedBy": { "type": "string", "maxLength": 160 },
+        "changeHistory": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["customerName", "contact", "total", "companyId", "items", "status", "createdAt"]
@@ -605,6 +612,29 @@
         "settledAt": { "type": "string", "format": "date-time" }
       },
       "required": ["paymentId", "orderId", "transactionAmount", "settledAt"]
+    },
+    "PendingOwnershipChallenge": {
+      "title": "Pending Ownership Verification Challenge",
+      "description": "Server-only hashed verification challenges (6-digit OTP & one-click confirmation link) confirming customer ownership before disclosing or charging open pending balances",
+      "type": "object",
+      "properties": {
+        "cpfHash": { "type": "string", "maxLength": 128 },
+        "codeHash": { "type": "string", "maxLength": 128 },
+        "linkTokenHash": { "type": "string", "maxLength": 128 },
+        "pollSecretHash": { "type": "string", "maxLength": 128 },
+        "channel": { "type": "string", "enum": ["whatsapp", "email"] },
+        "maskedDestination": { "type": "string", "maxLength": 120 },
+        "maskedCustomerName": { "type": "string", "maxLength": 120 },
+        "matchedCustomerId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["pending", "verified", "locked", "expired"] },
+        "attempts": { "type": "number" },
+        "maxAttempts": { "type": "number" },
+        "createdAtMs": { "type": "number" },
+        "expiresAtMs": { "type": "number" },
+        "verifiedAtMs": { "type": "number" },
+        "verifiedVia": { "type": "string", "enum": ["code", "link"] }
+      },
+      "required": ["cpfHash", "codeHash", "linkTokenHash", "pollSecretHash", "channel", "status", "createdAtMs", "expiresAtMs"]
     }
   },
   "firestore": {
@@ -638,7 +668,11 @@
     },
     "/orders/{orderId}": {
       "schema": "Sale",
-      "description": "Processed orders"
+      "description": "Processed orders with customer review tokens and append-only changeHistory"
+    },
+    "/orders/{orderId}/versions/{versionId}": {
+      "schema": "Sale",
+      "description": "Immutable version snapshots preserved from order creation through customer confirmation"
     },
     "/insumos/{insumoId}": {
       "schema": "Insumo",
@@ -731,6 +765,10 @@
     "/payment_settlements/{settlementId}": {
       "schema": "PaymentSettlement",
       "description": "Server-only idempotency markers for atomic Mercado Pago payment settlement"
+    },
+    "/pending_ownership_challenges/{challengeId}": {
+      "schema": "PendingOwnershipChallenge",
+      "description": "Server-only hashed OTP and one-click link challenges for customer ownership confirmation"
     }
   }
 }
