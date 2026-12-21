@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Search, User as UserIcon, ShoppingBag } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../AuthProvider';
+import { getSiteSettings } from '../../services/firebaseService';
+import { SiteSettings } from '../../types';
 
 interface SiteHeaderProps {
   onOpenSearch?: () => void;
@@ -25,6 +27,40 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({ cartCount = 0, onCartCli
   const { user } = useAuth();
   const [searchCode, setSearchCode] = useState('');
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const [siteSettings, setSiteSettings] = useState<SiteSettings | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    getSiteSettings('madrinha').then((data) => {
+      if (active && data) {
+        setSiteSettings(data);
+        if (data.store_isotipo) {
+          let link: HTMLLinkElement | null = document.querySelector("link[rel*='icon']");
+          if (!link) {
+            link = document.createElement('link');
+            link.type = 'image/png';
+            link.rel = 'shortcut icon';
+            document.getElementsByTagName('head')[0].appendChild(link);
+          }
+          link.href = data.store_isotipo;
+
+          let appleLink: HTMLLinkElement | null = document.querySelector("link[rel='apple-touch-icon']");
+          if (!appleLink) {
+            appleLink = document.createElement('link');
+            appleLink.rel = 'apple-touch-icon';
+            document.getElementsByTagName('head')[0].appendChild(appleLink);
+          }
+          appleLink.href = data.store_isotipo;
+        }
+        if (!document.title || document.title === 'Ateliê dos Personalizados') {
+          document.title = data.store_name || 'Madrinha dos Personalizados';
+        }
+      }
+    }).catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const currentPath = location.pathname;
 
@@ -92,25 +128,44 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({ cartCount = 0, onCartCli
             </form>
           </div>
 
-          {/* Logotipo / Escrita Cursiva Nobre: "MADRINHA" */}
+          {/* Logotipo Principal ou Escrita Cursiva */}
           <div 
             onClick={() => navigate('/')}
-            className="flex flex-col items-center justify-center cursor-pointer group py-0.5 px-1"
+            className="flex flex-col items-center justify-center cursor-pointer group py-0.5 px-1 min-w-0"
             role="button"
             aria-label="Ir para a LandingPage Madrinha"
           >
-            <span
-              className="font-meaculpa text-[clamp(2.25rem,8vw,3.75rem)] text-[#0F2C59] leading-none tracking-wide text-center transition-all duration-300 group-hover:scale-[1.03] whitespace-nowrap"
-              style={{
-                fontFamily: "'Mea Culpa', cursive",
-                textShadow: '0 2px 18px rgba(212, 175, 55, 0.24)'
-              }}
-            >
-              Madrinha
-            </span>
-            <span className="text-[8px] sm:text-[9px] uppercase tracking-[0.26em] sm:tracking-[0.32em] text-[#9E7B3B] font-sans font-semibold -mt-0.5 sm:-mt-1">
-              dos Personalizados
-            </span>
+            {siteSettings?.store_logo ? (
+              <div className="flex items-center justify-center py-1">
+                <img
+                  src={siteSettings.store_logo}
+                  alt={siteSettings.store_name || "Madrinha dos Personalizados"}
+                  className="object-contain transition-transform duration-300 group-hover:scale-[1.02]"
+                  style={{
+                    maxHeight: window.innerWidth < 640 
+                      ? `${siteSettings.store_logo_mobile_height || 36}px` 
+                      : `${siteSettings.store_logo_desktop_height || 48}px`,
+                    width: 'auto'
+                  }}
+                  referrerPolicy="no-referrer"
+                />
+              </div>
+            ) : (
+              <>
+                <span
+                  className="font-meaculpa text-[clamp(2.25rem,8vw,3.75rem)] text-[#0F2C59] leading-none tracking-wide text-center transition-all duration-300 group-hover:scale-[1.03] whitespace-nowrap"
+                  style={{
+                    fontFamily: "'Mea Culpa', cursive",
+                    textShadow: '0 2px 18px rgba(212, 175, 55, 0.24)'
+                  }}
+                >
+                  Madrinha
+                </span>
+                <span className="text-[8px] sm:text-[9px] uppercase tracking-[0.26em] sm:tracking-[0.32em] text-[#9E7B3B] font-sans font-semibold -mt-0.5 sm:-mt-1">
+                  dos Personalizados
+                </span>
+              </>
+            )}
           </div>
 
           {/* Ações Rápidas no Topo (Direita) */}

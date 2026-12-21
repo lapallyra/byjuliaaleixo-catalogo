@@ -404,23 +404,52 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
               <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
                 {/* COLUNA ESQUERDA: Logos & Visual Assets */}
                 <div className="space-y-3">
-                  <div className="p-3 bg-slate-50/60 rounded-[10px] border border-dashed border-slate-200">
+                  <div className="p-3 bg-slate-50/60 rounded-[10px] border border-dashed border-slate-200 space-y-2">
                     <ImageUpload
-                      label="Logotipo Principal"
+                      label="Logotipo Principal (PNG transparente)"
                       path={`catalogos/${selectedAtelier}`}
                       currentUrl={settings.store_logo}
                       onUploadComplete={(url) => updateField("store_logo", url)}
                       onRemove={() => updateField("store_logo", "")}
                     />
+                    {settings.store_logo && (
+                      <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200/60">
+                        <div>
+                          <label className="text-[11px] font-medium text-[#64748B] block mb-1">Altura Desktop (px)</label>
+                          <input
+                            type="number"
+                            min="24"
+                            max="120"
+                            value={settings.store_logo_desktop_height || 48}
+                            onChange={(e) => updateField("store_logo_desktop_height", Number(e.target.value))}
+                            className="admin-form-input text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[11px] font-medium text-[#64748B] block mb-1">Altura Mobile (px)</label>
+                          <input
+                            type="number"
+                            min="20"
+                            max="80"
+                            value={settings.store_logo_mobile_height || 36}
+                            onChange={(e) => updateField("store_logo_mobile_height", Number(e.target.value))}
+                            className="admin-form-input text-xs"
+                          />
+                        </div>
+                      </div>
+                    )}
                   </div>
-                  <div className="p-3 bg-slate-50/60 rounded-[10px] border border-dashed border-slate-200">
+                  <div className="p-3 bg-slate-50/60 rounded-[10px] border border-dashed border-slate-200 space-y-1">
                     <ImageUpload
-                      label="Isotipo"
+                      label="Isotipo / Favicon (Recomendado 512×512px PNG)"
                       path={`catalogos/${selectedAtelier}/isotipo`}
                       currentUrl={settings.store_isotipo}
                       onUploadComplete={(url) => updateField("store_isotipo", url)}
                       onRemove={() => updateField("store_isotipo", "")}
                     />
+                    <p className="text-[11px] text-[#64748B]">
+                      Ícone das abas do navegador e PWA em todo o sistema.
+                    </p>
                   </div>
                   <div className="p-3 bg-slate-50/60 rounded-[10px] border border-dashed border-slate-200">
                     <ImageUpload

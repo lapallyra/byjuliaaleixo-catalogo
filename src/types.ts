@@ -991,6 +991,8 @@ export interface SiteSettings {
   // Additional fields for branding and config
   store_logo?: string;
   store_isotipo?: string;
+  store_logo_desktop_height?: number;
+  store_logo_mobile_height?: number;
   store_logo_scale?: number;
   store_logo_rotate?: number;
   store_logo_x?: number;
