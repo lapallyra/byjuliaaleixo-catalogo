@@ -2,7 +2,7 @@ import type { Request, Response } from "express";
 import { FieldValue } from "firebase-admin/firestore";
 import { MercadoPagoConfig, Preference, Payment } from "mercadopago";
 import { dbAdmin } from "../config/firebaseAdmin.js";
-import type { Order } from "../../types.js";
+import type { Order, PendingOrderBalanceItem, SettledPendingOrderRecord } from "../../types.js";
 import {
   calculateSignalBreakdown,
   isLegacySignalOrder,
@@ -11,8 +11,19 @@ import {
 } from "../../utils/orderRules.js";
 import { reserveOrderStockTx } from "../services/orderStockService.js";
 import { addProductionBusinessDaysISO } from "../../utils/productionLeadTime.js";
+import {
+  calculateOrderOpenBalance,
+  roundCurrency2,
+} from "../../utils/pendingBalances.js";
+import {
+  revalidateOrderPendingBalances,
+  syncCustomerPendingBalanceAfterSettlement,
+} from "../services/pendingBalanceService.js";
 
 import { OFFICIAL_COMPANY_ID } from "../../config/company.js";
+
+// Per-order mutex to prevent concurrent duplicate preference generation
+const inFlightPreferenceLocks = new Map<string, Promise<void>>();
 
 export class PaymentValidationError extends Error {
   statusCode: number;
@@ -193,7 +204,13 @@ async function locateOrderByReference(reference: string) {
 }
 
 /**
- * Idempotently applies an approved Mercado Pago payment (signal, full, or remaining) to Firestore.
+ * Idempotently applies an approved Mercado Pago payment (signal, full, consolidated with prior pending balances,
+ * or remaining) to Firestore inside a single atomic transaction.
+ * Guarantees:
+ * - Never settles any pending balance before official Mercado Pago approval
+ * - Revalidates each prior order's live balance inside the transaction
+ * - Protects against simultaneous/duplicate payments via `payment_settlements/mp_${paymentId}`
+ * - Writes deterministic non-duplicated finance entries atomically
  */
 export async function applyApprovedMercadoPagoPayment({
   orderDocId,
@@ -207,6 +224,7 @@ export async function applyApprovedMercadoPagoPayment({
   alreadyProcessed: boolean;
   phase: "signal" | "full" | "remaining";
   updatedOrder: Record<string, any>;
+  settledPendingOrders: SettledPendingOrderRecord[];
 }> {
   const paymentId = String(paymentDetails.id);
   const statusDetail = paymentDetails.status_detail || "accredited";
@@ -218,30 +236,41 @@ export async function applyApprovedMercadoPagoPayment({
   let outcomeAlreadyProcessed = false;
   let outcomePhase: "signal" | "full" | "remaining" = "full";
   let outcomeOrder: Record<string, any> = {};
-  let financeToInsert: Record<string, any> | null = null;
+  let outcomeSettledPending: SettledPendingOrderRecord[] = [];
   let auditDescription = "";
 
   const orderRef = dbAdmin.collection("orders").doc(orderDocId);
+  const settlementRef = dbAdmin.collection("payment_settlements").doc(`mp_${paymentId}`);
 
   await dbAdmin.runTransaction(async (transaction) => {
-    const snap = await transaction.get(orderRef);
+    // 1. All reads MUST happen before any writes in Firestore transactions
+    const [settlementSnap, snap] = await Promise.all([
+      transaction.get(settlementRef),
+      transaction.get(orderRef),
+    ]);
+
     if (!snap.exists) {
       throw new Error(`Pedido '${orderDocId}' não encontrado para confirmação.`);
     }
 
     const current = snap.data() as any;
     const webhookLogs = Array.isArray(current.webhookLogs) ? current.webhookLogs : [];
-    const alreadyProcessed = webhookLogs.some(
-      (log: any) => String(log.paymentId) === paymentId && log.approved === true
-    );
+    const alreadyProcessed =
+      settlementSnap.exists ||
+      webhookLogs.some(
+        (log: any) => String(log.paymentId) === paymentId && log.approved === true
+      );
 
     if (alreadyProcessed) {
       outcomeAlreadyProcessed = true;
       outcomeOrder = { id: snap.id, ...current };
+      outcomeSettledPending = Array.isArray(current.settledPendingOrders)
+        ? current.settledPendingOrders
+        : [];
       return;
     }
 
-    const total = Math.max(0, Number(current.total || 0));
+    const total = roundCurrency2(Math.max(0, Number(current.total || 0)));
     const productsTotal = getOrderProductsSubtotal(current);
     const signalBreakdown = calculateSignalBreakdown(productsTotal, total);
     const isLegacyOrder = isLegacySignalOrder(current);
@@ -271,16 +300,42 @@ export async function applyApprovedMercadoPagoPayment({
     if ((phase === "remaining" || phase === "full") && current.paymentStatus === "paid") {
       outcomeAlreadyProcessed = true;
       outcomeOrder = { id: snap.id, ...current };
+      outcomeSettledPending = Array.isArray(current.settledPendingOrders)
+        ? current.settledPendingOrders
+        : [];
       return;
     }
 
-    // Strict server-side validation: reference, currency, exact expected amount, and approved status
+    // Gather linked prior pending orders for consolidated full-payment orders
+    const rawPendingOrders: PendingOrderBalanceItem[] =
+      phase === "full" &&
+      current.pendingBalanceSettlementStatus !== "settled" &&
+      Array.isArray(current.pendingBalanceOrders)
+        ? current.pendingBalanceOrders.filter(
+            (p: any) => p && typeof p.orderId === "string" && p.orderId && p.orderId !== orderDocId
+          )
+        : [];
+
+    const expectedPendingTotal = roundCurrency2(
+      rawPendingOrders.reduce((sum, p) => sum + Math.max(0, Number(p.remainingAmount || 0)), 0)
+    );
+
+    // Read every prior pending order inside the SAME transaction before any write
+    const priorOrderRefsAndSnaps = await Promise.all(
+      rawPendingOrders.map(async (item) => {
+        const ref = dbAdmin.collection("orders").doc(item.orderId);
+        const priorSnap = await transaction.get(ref);
+        return { item, ref, priorSnap };
+      })
+    );
+
+    // Strict server-side validation: reference, currency, exact expected (consolidated) amount, and approved status
     const expectedAmount =
       phase === "remaining"
         ? resolveOrderRemainingAmount(current)
         : phase === "signal"
           ? signalBreakdown.signalValue
-          : Number(total.toFixed(2));
+          : roundCurrency2(total + expectedPendingTotal);
 
     const matchCheck = validateMercadoPagoPaymentMatch({
       orderDocId,
@@ -298,12 +353,154 @@ export async function applyApprovedMercadoPagoPayment({
     }
 
     const now = new Date();
-    const dateStr = now.toISOString().split("T")[0];
+    const nowIso = now.toISOString();
+    const dateStr = nowIso.split("T")[0];
     const timeStr = now.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+    const currentOrderCode = String(current.code || orderDocId);
     const existingPayments = Array.isArray(current.payments) ? [...current.payments] : [];
     const existingTimeline = Array.isArray(current.timeline) ? [...current.timeline] : [];
     const existingHistory = Array.isArray(current.history) ? [...current.history] : [];
 
+    // 2. Settle prior pending orders atomically (revalidating live balances inside TX)
+    const settledRecords: SettledPendingOrderRecord[] = [];
+    let totalSettledPendingAmount = 0;
+    let hadConcurrentConflict = false;
+
+    const releasablePendingStatuses = new Set([
+      "waiting_delivery_release",
+      "ready",
+      "waiting_remaining",
+      "packaging",
+    ]);
+    const preProductionPendingStatuses = new Set([
+      "waiting_payment",
+      "waiting_deposit",
+      "pending",
+    ]);
+
+    for (const { item, ref, priorSnap } of priorOrderRefsAndSnaps) {
+      if (!priorSnap.exists) {
+        hadConcurrentConflict = true;
+        settledRecords.push({
+          orderId: item.orderId,
+          code: item.code,
+          settledAmount: 0,
+          previousPaidAmount: item.paidAmount,
+          newPaidAmount: item.paidAmount,
+          originalTotal: item.originalTotal,
+          alreadySettledConcurrently: true,
+        });
+        continue;
+      }
+
+      const priorData = { id: priorSnap.id, ...(priorSnap.data() as any) };
+      const liveEval = calculateOrderOpenBalance(priorData);
+
+      if (!liveEval.isEligible || liveEval.remainingAmount <= 0.01) {
+        // Prior order was already settled concurrently — do NOT double-settle or duplicate revenue
+        hadConcurrentConflict = true;
+        settledRecords.push({
+          orderId: priorSnap.id,
+          code: String(priorData.code || item.code),
+          settledAmount: 0,
+          previousPaidAmount: liveEval.paidAmount,
+          newPaidAmount: liveEval.paidAmount,
+          originalTotal: liveEval.total || item.originalTotal,
+          alreadySettledConcurrently: true,
+        });
+        continue;
+      }
+
+      const settledAmt = liveEval.remainingAmount;
+      const newPriorPaid = roundCurrency2(Math.min(liveEval.total, liveEval.paidAmount + settledAmt));
+      const priorCode = String(priorData.code || item.code);
+      const priorStatusLower = String(priorData.status || "").toLowerCase();
+
+      let nextPriorStatus = priorData.status || "paid";
+      if (releasablePendingStatuses.has(priorStatusLower)) {
+        nextPriorStatus = "delivery";
+      } else if (preProductionPendingStatuses.has(priorStatusLower)) {
+        nextPriorStatus = "waiting_production";
+      }
+
+      const priorPayments = Array.isArray(priorData.payments) ? [...priorData.payments] : [];
+      const priorTimeline = Array.isArray(priorData.timeline) ? [...priorData.timeline] : [];
+      const priorHistory = Array.isArray(priorData.history) ? [...priorData.history] : [];
+
+      const priorPaymentNote = `Quitação consolidada via Pedido #${currentOrderCode} (Mercado Pago #${paymentId})`;
+      priorPayments.push({
+        id: `mp_${paymentId}_consolidated`,
+        date: dateStr,
+        amount: settledAmt,
+        method: "mercadopago",
+        notes: priorPaymentNote,
+      });
+
+      const priorTimelineDesc = `Saldo pendente de R$ ${settledAmt.toFixed(2).replace(".", ",")} quitado automaticamente no pagamento consolidado do Pedido #${currentOrderCode} (MP #${paymentId})`;
+      priorTimeline.push({
+        id: `mp_tl_settle_${paymentId}_${priorSnap.id}`,
+        date: dateStr,
+        time: timeStr,
+        description: priorTimelineDesc,
+        user: "Mercado Pago",
+        timestamp: Date.now(),
+      });
+
+      priorHistory.push({
+        status: nextPriorStatus,
+        timestamp: now,
+        updatedBy: "Mercado Pago",
+        notes: priorTimelineDesc,
+      });
+
+      transaction.update(ref, {
+        paymentStatus: "paid",
+        paidAmount: newPriorPaid,
+        remainingValue: 0,
+        remainingAmount: 0,
+        status: nextPriorStatus,
+        payments: priorPayments,
+        timeline: priorTimeline,
+        history: priorHistory,
+        settledByOrderId: orderDocId,
+        settledByOrderCode: currentOrderCode,
+        settledByMpPaymentId: paymentId,
+        settledAt: nowIso,
+        updatedAt: now,
+      });
+
+      // Deterministic finance record for this prior order's debt settlement (no duplicate revenue)
+      const priorFinanceRef = dbAdmin
+        .collection("finance")
+        .doc(`mp_${paymentId}_pending_${priorSnap.id}`);
+      transaction.set(priorFinanceRef, {
+        type: "revenue",
+        category: "Quitação de Pendência",
+        description: `Quitação de saldo pendente - Pedido #${priorCode} (via Pedido #${currentOrderCode})`,
+        value: settledAmt,
+        date: dateStr,
+        status: "paid",
+        paymentMethod: "mercadopago",
+        companyId: priorData.companyId || current.companyId || OFFICIAL_COMPANY_ID,
+        orderId: priorSnap.id,
+        consolidatedOrderId: orderDocId,
+        mpPaymentId: paymentId,
+        createdAt: now,
+      });
+
+      totalSettledPendingAmount = roundCurrency2(totalSettledPendingAmount + settledAmt);
+      settledRecords.push({
+        orderId: priorSnap.id,
+        code: priorCode,
+        settledAmount: settledAmt,
+        previousPaidAmount: liveEval.paidAmount,
+        newPaidAmount: newPriorPaid,
+        originalTotal: liveEval.total,
+        alreadySettledConcurrently: false,
+      });
+    }
+
+    // 3. Apply payment to the current order
     let paidIncrement = 0;
     let nextPaidAmount = total;
     let nextRemainingValue = 0;
@@ -313,18 +510,22 @@ export async function applyApprovedMercadoPagoPayment({
     let financeDesc = "";
     let timelineDesc = "";
 
+    const settledCodesSummary = settledRecords
+      .filter((r) => !r.alreadySettledConcurrently && r.settledAmount > 0)
+      .map((r) => `#${r.code} (R$ ${r.settledAmount.toFixed(2).replace(".", ",")})`)
+      .join(", ");
+
     if (phase === "signal") {
       paidIncrement = mpAmount > 0 ? Math.min(mpAmount, total) : signalBreakdown.signalValue;
-      // Preserve exact expected signal if MP rounded identically
       if (Math.abs(paidIncrement - signalBreakdown.signalValue) < 0.05) {
         paidIncrement = signalBreakdown.signalValue;
       }
-      nextPaidAmount = Number(paidIncrement.toFixed(2));
-      nextRemainingValue = Math.max(0, Number((total - nextPaidAmount).toFixed(2)));
+      nextPaidAmount = roundCurrency2(paidIncrement);
+      nextRemainingValue = roundCurrency2(Math.max(0, total - nextPaidAmount));
       nextPaymentStatus = nextRemainingValue <= 0.009 ? "paid" : "partial";
       nextStatus = "waiting_production";
       financeCategory = "Sinal de Pedido";
-      financeDesc = `Sinal via Mercado Pago - Pedido #${current.code || orderDocId}`;
+      financeDesc = `Sinal via Mercado Pago - Pedido #${currentOrderCode}`;
       timelineDesc = `Sinal de R$ ${nextPaidAmount.toFixed(2).replace(".", ",")} pago via Mercado Pago — pedido liberado para produção`;
       auditDescription = `Sinal aprovado (${sourceLabel} MP). ID: ${paymentId}. Valor: R$ ${nextPaidAmount.toFixed(2)}. Saldo restante: R$ ${nextRemainingValue.toFixed(2)}.`;
     } else if (phase === "remaining") {
@@ -334,10 +535,9 @@ export async function applyApprovedMercadoPagoPayment({
       if (expectedRemaining > 0 && Math.abs(paidIncrement - expectedRemaining) < 0.05) {
         paidIncrement = expectedRemaining;
       }
-      nextPaidAmount = Number(Math.max(total, previousPaid + paidIncrement).toFixed(2));
+      nextPaidAmount = roundCurrency2(Math.max(total, previousPaid + paidIncrement));
       nextRemainingValue = 0;
       nextPaymentStatus = "paid";
-      // Transition AGUARDANDO LIBERAÇÃO DE ENTREGA / PRONTO -> À CAMINHO ('delivery')
       const releasableStatuses = [
         "waiting_delivery_release",
         "ready",
@@ -350,35 +550,42 @@ export async function applyApprovedMercadoPagoPayment({
         ? "delivery"
         : current.status || "delivery";
       financeCategory = "Quitação de Parcela";
-      financeDesc = `Pagamento restante via Mercado Pago - Pedido #${current.code || orderDocId}`;
+      financeDesc = `Pagamento restante via Mercado Pago - Pedido #${currentOrderCode}`;
       timelineDesc = `Saldo restante de R$ ${paidIncrement.toFixed(2).replace(".", ",")} quitado via Mercado Pago — status atualizado para À Caminho`;
       auditDescription = `Pagamento restante aprovado (${sourceLabel} MP). ID: ${paymentId}. Valor: R$ ${paidIncrement.toFixed(2)}. Pedido movido para À Caminho.`;
     } else {
-      paidIncrement = mpAmount > 0 ? mpAmount : total;
-      if (total > 0 && Math.abs(paidIncrement - total) < 0.05) {
-        paidIncrement = total;
-      }
-      nextPaidAmount = Number(total.toFixed(2));
+      // Full payment for the current order: revenue & paidAmount recorded on THIS order equal ONLY `total`
+      // while prior order settlements are recorded separately on each prior order & finance doc (zero duplication)
+      paidIncrement = total;
+      nextPaidAmount = total;
       nextRemainingValue = 0;
       nextPaymentStatus = "paid";
       nextStatus = "waiting_production";
       financeCategory = "Venda de Produto";
-      financeDesc = `Pagamento integral via Mercado Pago - Pedido #${current.code || orderDocId}`;
-      timelineDesc = `Pagamento integral de R$ ${nextPaidAmount.toFixed(2).replace(".", ",")} aprovado via Mercado Pago — pedido liberado para produção`;
-      auditDescription = `Pagamento completo aprovado (${sourceLabel} MP). ID: ${paymentId}. Valor: R$ ${nextPaidAmount.toFixed(2)}.`;
+      financeDesc = settledCodesSummary
+        ? `Pagamento integral via Mercado Pago - Pedido #${currentOrderCode} (consolidado c/ pendências: ${settledCodesSummary})`
+        : `Pagamento integral via Mercado Pago - Pedido #${currentOrderCode}`;
+      timelineDesc = settledCodesSummary
+        ? `Pagamento consolidado de R$ ${roundCurrency2(total + totalSettledPendingAmount).toFixed(2).replace(".", ",")} aprovado via Mercado Pago (compra atual: R$ ${total.toFixed(2).replace(".", ",")} + pendências quitadas: ${settledCodesSummary}) — pedido liberado para produção`
+        : `Pagamento integral de R$ ${nextPaidAmount.toFixed(2).replace(".", ",")} aprovado via Mercado Pago — pedido liberado para produção`;
+      auditDescription = settledCodesSummary
+        ? `Pagamento consolidado aprovado (${sourceLabel} MP). ID: ${paymentId}. Pedido atual: R$ ${total.toFixed(2)}. Pendências quitadas: ${settledCodesSummary} (total MP: R$ ${mpAmount.toFixed(2)}).${hadConcurrentConflict ? " ATENÇÃO: uma ou mais pendências já haviam sido quitadas concorrentemente." : ""}`
+        : `Pagamento completo aprovado (${sourceLabel} MP). ID: ${paymentId}. Valor: R$ ${nextPaidAmount.toFixed(2)}.`;
     }
 
     existingPayments.push({
       id: `mp_${paymentId}`,
       date: dateStr,
-      amount: Number(paidIncrement.toFixed(2)),
+      amount: roundCurrency2(paidIncrement),
       method: "mercadopago",
       notes:
         phase === "signal"
           ? `Sinal Mercado Pago #${paymentId}`
           : phase === "remaining"
             ? `Saldo restante Mercado Pago #${paymentId}`
-            : `Pagamento integral Mercado Pago #${paymentId}`,
+            : settledCodesSummary
+              ? `Pagamento integral Mercado Pago #${paymentId} (consolidado com quitação de ${settledCodesSummary})`
+              : `Pagamento integral Mercado Pago #${paymentId}`,
     });
 
     existingTimeline.push({
@@ -404,7 +611,7 @@ export async function applyApprovedMercadoPagoPayment({
     if (shouldReleaseProduction) {
       existingProdHistory.push({
         stage: "aguardando_producao",
-        timestamp: now.toISOString(),
+        timestamp: nowIso,
         userId: "Mercado Pago",
         note: timelineDesc,
       });
@@ -421,6 +628,13 @@ export async function applyApprovedMercadoPagoPayment({
       shouldReleaseProduction && hasResolvedLeadDays
         ? addProductionBusinessDaysISO(dateStr, current.estimatedProductionDays)
         : "";
+
+    const nextSettlementStatus =
+      settledRecords.length > 0
+        ? hadConcurrentConflict
+          ? "partial_conflict"
+          : "settled"
+        : current.pendingBalanceSettlementStatus || "none";
 
     const updatePayload: Record<string, any> = {
       paymentStatus: nextPaymentStatus,
@@ -445,11 +659,19 @@ export async function applyApprovedMercadoPagoPayment({
       paidAmount: nextPaidAmount,
       remainingValue: nextRemainingValue,
       remainingAmount: nextRemainingValue,
+      pendingBalanceSettlementStatus: nextSettlementStatus,
+      ...(settledRecords.length > 0
+        ? {
+            pendingBalanceSettledAt: nowIso,
+            pendingBalanceSettledPaymentId: paymentId,
+            settledPendingOrders: settledRecords,
+          }
+        : {}),
       status: nextStatus,
       ...(shouldReleaseProduction
         ? {
             productionStage: "aguardando_producao",
-            productionStatusUpdatedAt: now.toISOString(),
+            productionStatusUpdatedAt: nowIso,
             productionStatusHistory: existingProdHistory,
             deliveryStatus: current.deliveryStatus || "pendente",
             productionStartDate: current.productionStartDate || dateStr,
@@ -474,20 +696,41 @@ export async function applyApprovedMercadoPagoPayment({
         phase,
         action: "approved",
         statusDetail,
-        amount: paidIncrement,
-        receivedAt: now.toISOString(),
+        amount: mpAmount > 0 ? mpAmount : roundCurrency2(paidIncrement + totalSettledPendingAmount),
+        currentOrderAmount: paidIncrement,
+        settledPendingAmount: totalSettledPendingAmount,
+        settledOrderIds: settledRecords.map((r) => r.orderId),
+        receivedAt: nowIso,
         approved: true,
         source: sourceLabel,
       }),
     };
 
+    // Write global idempotency settlement record + current order + deterministic finance record atomically
+    transaction.set(settlementRef, {
+      paymentId,
+      orderDocId,
+      orderCode: currentOrderCode,
+      phase,
+      mpAmount,
+      currentOrderAmount: paidIncrement,
+      settledPendingAmount: totalSettledPendingAmount,
+      settledOrderIds: settledRecords.map((r) => r.orderId),
+      hadConcurrentConflict,
+      source: sourceLabel,
+      createdAt: now,
+    });
+
     transaction.update(orderRef, updatePayload);
 
-    financeToInsert = {
+    const currentFinanceRef = dbAdmin
+      .collection("finance")
+      .doc(`mp_${paymentId}_order_${orderDocId}`);
+    transaction.set(currentFinanceRef, {
       type: "revenue",
       category: financeCategory,
       description: financeDesc,
-      value: Number(paidIncrement.toFixed(2)),
+      value: roundCurrency2(paidIncrement),
       date: dateStr,
       status: "paid",
       paymentMethod: "mercadopago",
@@ -495,12 +738,13 @@ export async function applyApprovedMercadoPagoPayment({
       orderId: orderDocId,
       mpPaymentId: paymentId,
       createdAt: now,
-    };
+    });
 
     outcomeOrder = { id: snap.id, ...current, ...updatePayload };
+    outcomeSettledPending = settledRecords;
   });
 
-  if (!outcomeAlreadyProcessed && financeToInsert) {
+  if (!outcomeAlreadyProcessed) {
     // Centralized stock reservation integration (idempotent — prevents double reservations/deductions)
     if (["waiting_production", "production"].includes(String(outcomeOrder.status || ""))) {
       try {
@@ -530,7 +774,14 @@ export async function applyApprovedMercadoPagoPayment({
       }
     }
 
-    await dbAdmin.collection("finance").add(financeToInsert);
+    // Recompute customer's live pendingBalance field after settlement
+    if (outcomeOrder.customerCpfCnpj || outcomeOrder.customerId || outcomeOrder.pendingBalanceCustomerId) {
+      await syncCustomerPendingBalanceAfterSettlement({
+        customerId: outcomeOrder.pendingBalanceCustomerId || outcomeOrder.customerId,
+        cpfCnpj: outcomeOrder.customerCpfCnpj,
+      });
+    }
+
     await dbAdmin.collection("audit_logs").add({
       module: "Pedidos",
       action: `${sourceLabel} Mercado Pago (Aprovado)`,
@@ -545,6 +796,7 @@ export async function applyApprovedMercadoPagoPayment({
     alreadyProcessed: outcomeAlreadyProcessed,
     phase: outcomePhase,
     updatedOrder: outcomeOrder,
+    settledPendingOrders: outcomeSettledPending,
   };
 }
 
@@ -633,161 +885,242 @@ export const paymentController = {
       const encodedOrderId = encodeURIComponent(orderDocId);
       const orderCode = orderData.code || orderDocId;
 
-      let chargeAmount = 0;
-      let preferenceItems: any[] = [];
-      let externalReference = orderCode;
-      let backUrls: { success: string; failure: string; pending: string };
-      let effectivePhase: "full" | "remaining" = "full";
-      let orderUpdatePatch: Record<string, any> = {};
-
-      if (isRemainingPhase) {
-        const remainingValue = resolveOrderRemainingAmount(orderData);
-        if (remainingValue <= 0) {
-          res.status(400).json({
-            success: false,
-            error: "Este pedido já está com o pagamento integral quitado.",
-          });
-          return;
-        }
-
-        effectivePhase = "remaining";
-        chargeAmount = Number(remainingValue.toFixed(2));
-        externalReference = `${orderCode}__remaining`;
-        preferenceItems = [
-          {
-            id: `${orderCode}_remaining`,
-            title: `Saldo Restante - Pedido #${orderCode}`,
-            quantity: 1,
-            unit_price: chargeAmount,
-            currency_id: "BRL",
-          },
-        ];
-
-        const slug = orderData.remainingPaymentSlug || orderCode;
-        const encodedSlug = encodeURIComponent(slug);
-        backUrls = {
-          success: `${safeOrigin}/pagamento-restante/${encodedSlug}?payment_status=approved&order_id=${encodedOrderId}`,
-          failure: `${safeOrigin}/pagamento-restante/${encodedSlug}?payment_status=failed&order_id=${encodedOrderId}`,
-          pending: `${safeOrigin}/pagamento-restante/${encodedSlug}?payment_status=pending&order_id=${encodedOrderId}`,
-        };
-      } else {
-        effectivePhase = "full";
-        chargeAmount = Number(totalValue.toFixed(2));
-        externalReference = orderCode;
-        preferenceItems = [
-          {
-            id: `${orderCode}_full`,
-            title: `Pedido #${orderCode} - Pagamento Integral`,
-            quantity: 1,
-            unit_price: chargeAmount,
-            currency_id: "BRL",
-          },
-        ];
-        orderUpdatePatch = {
-          paymentModality: "full",
-          paymentMode: "full",
-          hasSignal: false,
-          signalValue: 0,
-          productsTotal,
-          fullPaymentConditionAccepted: true,
-          remainingValue: chargeAmount,
-          remainingAmount: chargeAmount,
-        };
-
-        backUrls = {
-          success: `${safeOrigin}/checkout/${encodedOrderId}?payment_status=approved&order_id=${encodedOrderId}`,
-          failure: `${safeOrigin}/checkout/${encodedOrderId}?payment_status=rejected&order_id=${encodedOrderId}`,
-          pending: `${safeOrigin}/checkout/${encodedOrderId}?payment_status=pending&order_id=${encodedOrderId}`,
-        };
-      }
-
-      // Reuse active Mercado Pago preference for the exact same order, phase, and amount
-      const canReusePreference =
-        !forceNewPreference &&
-        Boolean(orderData.mpPreferenceId) &&
-        Boolean(orderData.mpInitPoint) &&
-        orderData.mpPreferencePhase === effectivePhase &&
-        Math.abs(Number(orderData.mpPreferenceAmount || 0) - chargeAmount) < 0.01 &&
-        orderData.mpLastPaymentStatus !== "rejected" &&
-        orderData.mpLastPaymentStatus !== "cancelled";
-
-      if (canReusePreference) {
-        res.status(200).json({
-          success: true,
-          reused: true,
-          preferenceId: orderData.mpPreferenceId,
-          initPoint: orderData.mpInitPoint,
-          chargeAmount,
-          paymentPhase: effectivePhase,
-          externalReference,
-          message: "Preferência de pagamento existente recuperada com sucesso.",
+      // Guard against concurrent double-clicks / simultaneous preference creation for the same order
+      const lockKey = `${orderDocId}:${isRemainingPhase ? "remaining" : "full"}`;
+      if (inFlightPreferenceLocks.has(lockKey)) {
+        res.status(409).json({
+          success: false,
+          code: "PAYMENT_IN_PROGRESS",
+          error: "Já existe uma solicitação de pagamento em andamento para este pedido. Aguarde alguns instantes.",
         });
         return;
       }
 
-      const accessToken = await resolveMpAccessToken(orderData.companyId || OFFICIAL_COMPANY_ID);
-      const client = new MercadoPagoConfig({ accessToken });
-      const mpPreference = new Preference(client);
-
-      const parsedSuccessUrl = new URL(backUrls.success);
-      const isPublicHttpsBackUrl =
-        parsedSuccessUrl.protocol === "https:" &&
-        !["localhost", "127.0.0.1", "0.0.0.0"].includes(parsedSuccessUrl.hostname);
-
-      const preferenceData = {
-        body: {
-          items: preferenceItems,
-          external_reference: externalReference,
-          payer: {
-            name: orderData.customerName,
-            email: orderData.customerEmail || "cliente@exemplo.com",
-          },
-          back_urls: backUrls,
-          ...(isPublicHttpsBackUrl ? { auto_return: "approved" as const } : {}),
-          metadata: {
-            orderId: orderDocId,
-            orderCode,
-            companyId: orderData.companyId || OFFICIAL_COMPANY_ID,
-            payment_phase: effectivePhase,
-            payment_modality: effectivePhase === "remaining" ? "signal" : "full",
-            charge_amount: chargeAmount,
-          },
-        },
-      };
-
-      console.log(
-        `[paymentController.createPreference] Creating MP preference for '${orderDocId}' (${effectivePhase}) amount R$ ${chargeAmount}...`
-      );
-      const result = await mpPreference.create(preferenceData);
-
-      if (!result.init_point) {
-        throw new Error("O Mercado Pago não retornou um link de pagamento (initPoint) válido.");
-      }
-
-      await dbAdmin
-        .collection("orders")
-        .doc(orderDocId)
-        .update({
-          ...orderUpdatePatch,
-          mpPreferenceId: result.id || "",
-          mpInitPoint: result.init_point,
-          mpPreferenceAmount: chargeAmount,
-          mpPreferencePhase: effectivePhase,
-          mpPreferenceCreatedAt: new Date().toISOString(),
-          mpExternalReference: externalReference,
-          updatedAt: new Date(),
-        });
-
-      res.status(200).json({
-        success: true,
-        reused: false,
-        preferenceId: result.id,
-        initPoint: result.init_point,
-        chargeAmount,
-        paymentPhase: effectivePhase,
-        externalReference,
-        message: "Preferência de pagamento criada com sucesso.",
+      let releaseLock: () => void = () => {};
+      const lockPromise = new Promise<void>((resolve) => {
+        releaseLock = resolve;
       });
+      inFlightPreferenceLocks.set(lockKey, lockPromise);
+
+      try {
+        let chargeAmount = 0;
+        let currentOrderTotal = roundCurrency2(totalValue);
+        let pendingBalanceAmount = 0;
+        let pendingBalanceOrders: PendingOrderBalanceItem[] = [];
+        let pendingBalancesChanged = false;
+        let preferenceItems: any[] = [];
+        let externalReference = orderCode;
+        let backUrls: { success: string; failure: string; pending: string };
+        let effectivePhase: "full" | "remaining" = "full";
+        let orderUpdatePatch: Record<string, any> = {};
+
+        if (isRemainingPhase) {
+          const remainingValue = resolveOrderRemainingAmount(orderData);
+          if (remainingValue <= 0) {
+            res.status(400).json({
+              success: false,
+              error: "Este pedido já está com o pagamento integral quitado.",
+            });
+            return;
+          }
+
+          effectivePhase = "remaining";
+          chargeAmount = roundCurrency2(remainingValue);
+          externalReference = `${orderCode}__remaining`;
+          preferenceItems = [
+            {
+              id: `${orderCode}_remaining`,
+              title: `Saldo Restante - Pedido #${orderCode}`,
+              quantity: 1,
+              unit_price: chargeAmount,
+              currency_id: "BRL",
+            },
+          ];
+
+          const slug = orderData.remainingPaymentSlug || orderCode;
+          const encodedSlug = encodeURIComponent(slug);
+          backUrls = {
+            success: `${safeOrigin}/pagamento-restante/${encodedSlug}?payment_status=approved&order_id=${encodedOrderId}`,
+            failure: `${safeOrigin}/pagamento-restante/${encodedSlug}?payment_status=failed&order_id=${encodedOrderId}`,
+            pending: `${safeOrigin}/pagamento-restante/${encodedSlug}?payment_status=pending&order_id=${encodedOrderId}`,
+          };
+        } else {
+          effectivePhase = "full";
+
+          // Live server-side revalidation of all prior pending balances right before generating MP charge
+          const revalidated = await revalidateOrderPendingBalances(orderDocId, orderData);
+          currentOrderTotal = revalidated.currentOrderTotal;
+          pendingBalanceAmount = revalidated.pendingBalanceAmount;
+          pendingBalanceOrders = revalidated.pendingBalanceOrders;
+          pendingBalancesChanged = revalidated.changed;
+          chargeAmount = revalidated.consolidatedTotal;
+
+          externalReference = orderCode;
+          if (pendingBalanceAmount > 0 && pendingBalanceOrders.length > 0) {
+            const pendingCodesLabel = pendingBalanceOrders.map((p) => `#${p.code}`).join(", ");
+            preferenceItems = [
+              {
+                id: `${orderCode}_current`,
+                title: `Pedido #${orderCode} - Compra Atual`,
+                quantity: 1,
+                unit_price: currentOrderTotal,
+                currency_id: "BRL",
+              },
+              {
+                id: `${orderCode}_pending`,
+                title: `Pendências Anteriores (${pendingCodesLabel})`.slice(0, 250),
+                quantity: 1,
+                unit_price: pendingBalanceAmount,
+                currency_id: "BRL",
+              },
+            ];
+          } else {
+            preferenceItems = [
+              {
+                id: `${orderCode}_full`,
+                title: `Pedido #${orderCode} - Pagamento Integral`,
+                quantity: 1,
+                unit_price: chargeAmount,
+                currency_id: "BRL",
+              },
+            ];
+          }
+
+          orderUpdatePatch = {
+            paymentModality: "full",
+            paymentMode: "full",
+            hasSignal: false,
+            signalValue: 0,
+            productsTotal,
+            fullPaymentConditionAccepted: true,
+            remainingValue: currentOrderTotal,
+            remainingAmount: currentOrderTotal,
+            pendingBalanceAmount,
+            pendingBalanceOrders,
+            consolidatedTotal: chargeAmount,
+            pendingBalanceOwnershipConfirmed: revalidated.ownershipConfirmed,
+            pendingBalanceSettlementStatus: pendingBalanceAmount > 0 ? "pending" : "none",
+            ...(revalidated.matchedCustomerId
+              ? { pendingBalanceCustomerId: revalidated.matchedCustomerId }
+              : {}),
+            ...(revalidated.matchedCustomerName
+              ? { pendingBalanceCustomerName: revalidated.matchedCustomerName }
+              : {}),
+          };
+
+          backUrls = {
+            success: `${safeOrigin}/checkout/${encodedOrderId}?payment_status=approved&order_id=${encodedOrderId}`,
+            failure: `${safeOrigin}/checkout/${encodedOrderId}?payment_status=rejected&order_id=${encodedOrderId}`,
+            pending: `${safeOrigin}/checkout/${encodedOrderId}?payment_status=pending&order_id=${encodedOrderId}`,
+          };
+        }
+
+        // Reuse active Mercado Pago preference ONLY if order, phase, live pending balances, and amount match identically
+        const canReusePreference =
+          !forceNewPreference &&
+          !pendingBalancesChanged &&
+          Boolean(orderData.mpPreferenceId) &&
+          Boolean(orderData.mpInitPoint) &&
+          orderData.mpPreferencePhase === effectivePhase &&
+          Math.abs(Number(orderData.mpPreferenceAmount || 0) - chargeAmount) < 0.01 &&
+          orderData.mpLastPaymentStatus !== "rejected" &&
+          orderData.mpLastPaymentStatus !== "cancelled";
+
+        if (canReusePreference) {
+          res.status(200).json({
+            success: true,
+            reused: true,
+            preferenceId: orderData.mpPreferenceId,
+            initPoint: orderData.mpInitPoint,
+            chargeAmount,
+            currentOrderTotal,
+            pendingBalanceAmount,
+            pendingBalanceOrders,
+            consolidatedTotal: chargeAmount,
+            balancesUpdated: false,
+            paymentPhase: effectivePhase,
+            externalReference,
+            message: "Preferência de pagamento existente recuperada com sucesso.",
+          });
+          return;
+        }
+
+        const accessToken = await resolveMpAccessToken(orderData.companyId || OFFICIAL_COMPANY_ID);
+        const client = new MercadoPagoConfig({ accessToken });
+        const mpPreference = new Preference(client);
+
+        const parsedSuccessUrl = new URL(backUrls.success);
+        const isPublicHttpsBackUrl =
+          parsedSuccessUrl.protocol === "https:" &&
+          !["localhost", "127.0.0.1", "0.0.0.0"].includes(parsedSuccessUrl.hostname);
+
+        const preferenceData = {
+          body: {
+            items: preferenceItems,
+            external_reference: externalReference,
+            payer: {
+              name: orderData.customerName,
+              email: orderData.customerEmail || "cliente@exemplo.com",
+            },
+            back_urls: backUrls,
+            ...(isPublicHttpsBackUrl ? { auto_return: "approved" as const } : {}),
+            metadata: {
+              orderId: orderDocId,
+              orderCode,
+              companyId: orderData.companyId || OFFICIAL_COMPANY_ID,
+              payment_phase: effectivePhase,
+              payment_modality: effectivePhase === "remaining" ? "signal" : "full",
+              charge_amount: chargeAmount,
+              current_order_total: currentOrderTotal,
+              pending_balance_amount: pendingBalanceAmount,
+              pending_order_ids: pendingBalanceOrders.map((p) => p.orderId).join(","),
+              consolidated_total: chargeAmount,
+            },
+          },
+        };
+
+        console.log(
+          `[paymentController.createPreference] Creating MP preference for '${orderDocId}' (${effectivePhase}) current R$ ${currentOrderTotal} + pending R$ ${pendingBalanceAmount} = consolidated R$ ${chargeAmount}...`
+        );
+        const result = await mpPreference.create(preferenceData);
+
+        if (!result.init_point) {
+          throw new Error("O Mercado Pago não retornou um link de pagamento (initPoint) válido.");
+        }
+
+        await dbAdmin
+          .collection("orders")
+          .doc(orderDocId)
+          .update({
+            ...orderUpdatePatch,
+            mpPreferenceId: result.id || "",
+            mpInitPoint: result.init_point,
+            mpPreferenceAmount: chargeAmount,
+            mpPreferencePhase: effectivePhase,
+            mpPreferenceCreatedAt: new Date().toISOString(),
+            mpExternalReference: externalReference,
+            updatedAt: new Date(),
+          });
+
+        res.status(200).json({
+          success: true,
+          reused: false,
+          preferenceId: result.id,
+          initPoint: result.init_point,
+          chargeAmount,
+          currentOrderTotal,
+          pendingBalanceAmount,
+          pendingBalanceOrders,
+          consolidatedTotal: chargeAmount,
+          balancesUpdated: pendingBalancesChanged,
+          paymentPhase: effectivePhase,
+          externalReference,
+          message: "Preferência de pagamento criada com sucesso.",
+        });
+      } finally {
+        inFlightPreferenceLocks.delete(lockKey);
+        releaseLock();
+      }
     } catch (error: any) {
       console.error("[paymentController.createPreference] Error Caught:", error);
       const status = error.status || error.response?.status || 500;

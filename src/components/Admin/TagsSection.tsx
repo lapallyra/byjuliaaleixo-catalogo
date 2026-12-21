@@ -29,26 +29,37 @@ export const TagsSection: React.FC<TagsSectionProps> = ({ tags, onChange }) => {
   };
 
   return (
-    <div className="space-y-4 pt-4 border-t border-[#E5E5EA]">
-      <h5 className="text-[10px] font-extrabold uppercase tracking-widest text-[#cca062] flex items-center justify-between">
-        Tags Comerciais
-      </h5>
-      <div className="flex gap-2 mb-2">
+    <div className="space-y-3 pt-3 border-t border-slate-200/80">
+      <span className="admin-form-label mb-0">Tags comerciais</span>
+      <div className="admin-field-with-action">
         <input
           type="text"
           value={newTagName}
           onChange={(e) => setNewTagName(e.target.value)}
-          placeholder="Nova tag"
-          className="flex-1 bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl px-3 py-1.5 text-xs outline-none"
+          placeholder="Nova tag..."
+          className="admin-form-input flex-1"
         />
-        <button type="button" onClick={addTag} className="bg-[#1C1C1E] text-white p-2 rounded-xl"><Plus size={14} /></button>
+        <button
+          type="button"
+          onClick={addTag}
+          className="admin-btn-primary h-[38px] px-3.5 rounded-[10px] inline-flex items-center justify-center gap-1 cursor-pointer shrink-0"
+        >
+          <Plus size={16} />
+        </button>
       </div>
       <div className="flex flex-wrap gap-2">
         {safeTags.map((tag, idx) => (
-          <div key={tag.id || idx} className="bg-indigo-50 text-indigo-700 px-2 py-1 rounded-full text-[10px] font-bold flex items-center gap-1">
-            <Tag size={10} />
-            {tag.name}
-            <button type="button" onClick={() => removeTag(tag.id)}><Trash2 size={10} /></button>
+          <div key={tag.id || idx} className="bg-indigo-50 text-indigo-700 px-2.5 py-1 rounded-[8px] border border-indigo-200/70 text-[12px] font-medium flex items-center gap-1.5">
+            <Tag size={12} />
+            <span>{tag.name}</span>
+            <button
+              type="button"
+              onClick={() => removeTag(tag.id)}
+              className="hover:text-rose-600 cursor-pointer"
+              aria-label={`Remover tag ${tag.name}`}
+            >
+              <Trash2 size={12} />
+            </button>
           </div>
         ))}
       </div>

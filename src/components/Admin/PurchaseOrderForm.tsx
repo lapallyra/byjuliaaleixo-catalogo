@@ -21,6 +21,10 @@ import {
   AdminFormActions,
   focusFirstFormError,
 } from "./AdminFormPageShell";
+import {
+  getComponentProductionMode,
+  isManufacturedComponent,
+} from "../../utils/insumoPricing";
 
 interface PurchaseOrderFormProps {
   companyId?: CompanyId;
@@ -226,11 +230,18 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
     }
   };
 
-  const filteredInsumos = internalInsumos.filter(
-    (i) =>
-      (i.name || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (i.category || "").toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const filteredInsumos = internalInsumos.filter((i) => {
+    if (i.isActive === false) return false;
+    if (isManufacturedComponent(i) && getComponentProductionMode(i) === "sob_encomenda") {
+      return false;
+    }
+    const q = searchTerm.toLowerCase();
+    return (
+      (i.name || "").toLowerCase().includes(q) ||
+      (i.category || "").toLowerCase().includes(q) ||
+      (i.code || "").toLowerCase().includes(q)
+    );
+  });
 
   return (
     <AdminFormPageShell
@@ -259,7 +270,7 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
           icon={<Truck size={16} strokeWidth={1.75} />}
           tint="rose"
         >
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3">
             <div>
               <label htmlFor="purchase-supplier" className="admin-form-label">
                 Fornecedor <span className="text-rose-500">*</span>
@@ -291,7 +302,7 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
 
             <div>
               <span className="admin-form-label">Resumo rápido</span>
-              <div className="h-[42px] px-3.5 rounded-[12px] border border-slate-200/80 bg-slate-50/75 flex items-center justify-between text-[14px]">
+              <div className="h-[42px] px-3 rounded-[10px] border border-slate-200/80 bg-slate-50/75 flex items-center justify-between text-[13px]">
                 <span className="text-[#64748B]">
                   {items.length} {items.length === 1 ? "item selecionado" : "itens selecionados"}
                 </span>
@@ -326,39 +337,35 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
               </p>
             </div>
           ) : (
-            <div className="w-full overflow-x-auto rounded-[12px] border border-slate-200/80 bg-white">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-slate-200/80 bg-slate-50/70">
-                    <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B]">
-                      Item
-                    </th>
-                    <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B] w-32">
-                      Quantidade
-                    </th>
-                    <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B] w-36">
-                      Preço unitário (R$)
-                    </th>
-                    <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B] w-32 text-right">
-                      Subtotal
-                    </th>
-                    <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B] w-16 text-right">
-                      Ação
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {items.map((item) => (
-                    <tr key={item.insumoId} className="hover:bg-slate-50/50">
-                      <td className="px-3.5 py-2.5">
-                        <span className="text-[14px] font-medium text-[#1E293B]">
+            <>
+              {/* Mobile cards */}
+              <div className="md:hidden space-y-2.5">
+                {items.map((item) => (
+                  <div
+                    key={item.insumoId}
+                    className="p-3 rounded-[12px] border border-slate-200/80 bg-white space-y-2.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-[13px] font-semibold text-[#1B2537] truncate">
                           {item.name}
-                        </span>
-                        <span className="block text-[12px] text-[#64748B]">
+                        </p>
+                        <p className="text-[12px] text-[#64748B]">
                           Unidade: {item.unit}
-                        </span>
-                      </td>
-                      <td className="px-3.5 py-2.5">
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => removeItem(item.insumoId)}
+                        aria-label="Remover item"
+                        className="w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-[#64748B] hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer shrink-0"
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="admin-form-label">Quantidade</label>
                         <input
                           type="number"
                           min="1"
@@ -369,8 +376,9 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
                           }
                           className="admin-form-input text-center tabular-nums"
                         />
-                      </td>
-                      <td className="px-3.5 py-2.5">
+                      </div>
+                      <div>
+                        <label className="admin-form-label">Preço unit. (R$)</label>
                         <input
                           type="number"
                           min="0"
@@ -381,25 +389,94 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
                           }
                           className="admin-form-input tabular-nums"
                         />
-                      </td>
-                      <td className="px-3.5 py-2.5 text-right text-[14px] font-semibold text-[#1E293B] tabular-nums">
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-[13px]">
+                      <span className="text-[#64748B]">Subtotal</span>
+                      <span className="font-semibold text-[#0F2C59] tabular-nums">
                         {formatCurrency(item.totalPrice)}
-                      </td>
-                      <td className="px-3.5 py-2.5 text-right">
-                        <button
-                          type="button"
-                          onClick={() => removeItem(item.insumoId)}
-                          aria-label="Remover item"
-                          className="w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-[#64748B] hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </td>
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop table */}
+              <div className="hidden md:block w-full overflow-x-auto rounded-[12px] border border-slate-200/80 bg-white">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200/80 bg-slate-50/70">
+                      <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B]">
+                        Item
+                      </th>
+                      <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B] w-32">
+                        Quantidade
+                      </th>
+                      <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B] w-36">
+                        Preço unitário (R$)
+                      </th>
+                      <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B] w-32 text-right">
+                        Subtotal
+                      </th>
+                      <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B] w-16 text-right">
+                        Ação
+                      </th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {items.map((item) => (
+                      <tr key={item.insumoId} className="hover:bg-slate-50/50">
+                        <td className="px-3.5 py-2.5">
+                          <span className="text-[13px] font-medium text-[#1B2537]">
+                            {item.name}
+                          </span>
+                          <span className="block text-[12px] text-[#64748B]">
+                            Unidade: {item.unit}
+                          </span>
+                        </td>
+                        <td className="px-3.5 py-2.5">
+                          <input
+                            type="number"
+                            min="1"
+                            step="any"
+                            value={item.quantity}
+                            onChange={(e) =>
+                              updateItemQty(item.insumoId, Number(e.target.value))
+                            }
+                            className="admin-form-input text-center tabular-nums"
+                          />
+                        </td>
+                        <td className="px-3.5 py-2.5">
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={item.unitPrice}
+                            onChange={(e) =>
+                              updateItemPrice(item.insumoId, Number(e.target.value))
+                            }
+                            className="admin-form-input tabular-nums"
+                          />
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right text-[13px] font-semibold text-[#0F2C59] tabular-nums">
+                          {formatCurrency(item.totalPrice)}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right">
+                          <button
+                            type="button"
+                            onClick={() => removeItem(item.insumoId)}
+                            aria-label="Remover item"
+                            className="w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-[#64748B] hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </AdminFormSection>
 
@@ -424,16 +501,16 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
             {filteredInsumos.map((insumo) => {
               const selected = items.find((i) => i.insumoId === insumo.id);
               return (
                 <div
                   key={insumo.id}
-                  className="px-3.5 py-3 rounded-[12px] border border-slate-200/80 bg-white flex items-center justify-between gap-3 hover:border-pink-200/80 transition-colors"
+                  className="p-3 rounded-[12px] border border-slate-200/80 bg-white flex items-center justify-between gap-2.5 hover:border-[#0F2C59]/30 transition-colors"
                 >
                   <div className="min-w-0">
-                    <p className="text-[14px] font-medium text-[#1E293B] truncate">
+                    <p className="text-[13px] font-medium text-[#1B2537] truncate">
                       {insumo.name}
                     </p>
                     <p className="text-[12px] text-[#64748B] mt-0.5 tabular-nums">
@@ -444,13 +521,13 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
                   <button
                     type="button"
                     onClick={() => addItem(insumo)}
-                    className={`h-[34px] px-3 rounded-[10px] text-[12px] font-medium flex items-center gap-1 shrink-0 cursor-pointer transition-colors ${
+                    className={`min-h-[38px] h-[38px] px-3 rounded-[10px] text-[13px] font-medium flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
                       selected
-                        ? "bg-pink-50 text-[#DB2777] border border-pink-200/80"
-                        : "admin-btn-secondary text-[#1E293B]"
+                        ? "bg-[#0F2C59]/10 text-[#0F2C59] border border-[#0F2C59]/25 font-semibold"
+                        : "admin-btn-secondary text-[#1B2537]"
                     }`}
                   >
-                    <Plus size={14} />
+                    <Plus size={16} />
                     <span>{selected ? `+1 (${selected.quantity})` : "Adicionar"}</span>
                   </button>
                 </div>

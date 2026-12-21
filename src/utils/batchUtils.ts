@@ -45,32 +45,23 @@ export const suggestBatches = (orders: Order[], products: Product[]): Partial<Pr
   return suggestions;
 };
 
-export const consolidateBatchInsumos = (batchOrders: Order[], products: Product[], insumos: Componente[]) => {
-  const consolidated: Record<string, { insumoId: string, quantity: number, name: string, unit: string }> = {};
+import { calculateOrderMaterialRequirements } from './orderMaterials';
 
-  batchOrders.forEach(order => {
-    order.items.forEach(item => {
-      const product = products.find(p => p.id === (item.productId || item.id));
-      if (product?.insumos) {
-        product.insumos.forEach(pInsumo => {
-          const insumo = insumos.find(i => i.id === pInsumo.insumoId);
-          if (insumo) {
-            const totalNeeded = pInsumo.quantity * item.quantity;
-            if (consolidated[insumo.id]) {
-              consolidated[insumo.id].quantity += totalNeeded;
-            } else {
-              consolidated[insumo.id] = {
-                insumoId: insumo.id,
-                quantity: totalNeeded,
-                name: insumo.name,
-                unit: insumo.unit
-              };
-            }
-          }
-        });
-      }
-    });
+export const consolidateBatchInsumos = (
+  batchOrders: Order[],
+  products: Product[],
+  insumos: Componente[]
+) => {
+  const allItems = batchOrders.flatMap((order) => order.items || []);
+  const evaluation = calculateOrderMaterialRequirements(allItems, {
+    products,
+    insumos,
   });
 
-  return Object.values(consolidated);
+  return evaluation.materials.map((m) => ({
+    insumoId: m.insumoId,
+    quantity: m.requiredQty,
+    name: m.name,
+    unit: m.unit,
+  }));
 };

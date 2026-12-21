@@ -1,27 +1,24 @@
 import React, { useState, useRef } from 'react';
 import Papa from 'papaparse';
-import { 
-  FileUp, 
-  FileDown, 
-  Download, 
-  X, 
-  AlertTriangle, 
-  CheckCircle2, 
-  Upload, 
-  RefreshCw, 
-  AlertOctagon, 
-  PlusCircle, 
-  Copy, 
-  TrendingUp, 
-  Database,
-  ArrowRight
+import {
+  FileUp,
+  FileDown,
+  Download,
+  X,
+  AlertTriangle,
+  CheckCircle2,
+  Upload,
+  RefreshCw,
+  AlertOctagon,
+  Copy,
+  Database
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { db } from '../../lib/firebase';
-import { collection, query, where, getDocs, doc } from 'firebase/firestore';
+import { collection, query, getDocs, doc } from 'firebase/firestore';
 import { addCustomer, updateCustomer, recalculateCustomerIndicators } from '../../services/firebaseService';
 import { createAuditLog } from '../../services/auditService';
-import { CompanyId, AuditActionType } from '../../types';
+import { CompanyId } from '../../types';
 import { OFFICIAL_COMPANY_ID, isOfficialOperationRecord } from '../../config/company';
 import { calculateCustomerStatus } from '../../utils/customerStatus';
 
@@ -33,13 +30,11 @@ interface CSVHandlerProps {
   companyId?: CompanyId;
 }
 
-export const CSVHandler: React.FC<CSVHandlerProps> = ({ moduleName, data, fields, onImport, companyId }) => {
+export const CSVHandler: React.FC<CSVHandlerProps> = ({ moduleName, data, fields, onImport }) => {
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [dragActive, setDragActive] = useState(false);
 
-  // Pre-validation and Preview state
-  const [parsedRows, setParsedRows] = useState<any[]>([]);
   const [validationReport, setValidationReport] = useState<{
     total: number;
     validCount: number;
@@ -50,15 +45,12 @@ export const CSVHandler: React.FC<CSVHandlerProps> = ({ moduleName, data, fields
     validRows: any[];
   } | null>(null);
 
-  // Duplicate configuration policy
   const [duplicatePolicy, setDuplicatePolicy] = useState<'update' | 'ignore' | 'create'>('update');
 
-  // Importing active state
   const [isImporting, setIsImporting] = useState(false);
   const [processedCount, setProcessedCount] = useState(0);
   const [currentProcessingName, setCurrentProcessingName] = useState('');
 
-  // Final Report state
   const [finalReport, setFinalReport] = useState<{
     imported: number;
     updated: number;
@@ -68,7 +60,6 @@ export const CSVHandler: React.FC<CSVHandlerProps> = ({ moduleName, data, fields
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Download template CSV file
   const downloadTemplate = () => {
     const csv = Papa.unparse([fields]);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -79,7 +70,6 @@ export const CSVHandler: React.FC<CSVHandlerProps> = ({ moduleName, data, fields
     link.click();
   };
 
-  // Export current data list to CSV
   const exportCSV = () => {
     const csv = Papa.unparse(data);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -90,23 +80,19 @@ export const CSVHandler: React.FC<CSVHandlerProps> = ({ moduleName, data, fields
     link.click();
   };
 
-  // Validation rules
-  const validateRow = (row: any, lineNum: number) => {
+  const validateRow = (row: any) => {
     const errors: string[] = [];
 
-    // 1. Mandatory Name
     const name = (row.name || '').trim();
     if (!name) {
       errors.push('Nome é obrigatório');
     }
 
-    // 2. Mandatory Phone/Contact
     const contact = (row.contact || '').trim();
     if (!contact) {
       errors.push('Telefone/Contato está vazio');
     }
 
-    // 3. Email verification
     const email = (row.email || '').trim();
     if (email) {
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -115,7 +101,6 @@ export const CSVHandler: React.FC<CSVHandlerProps> = ({ moduleName, data, fields
       }
     }
 
-    // 4. CPF/CNPJ validation
     const cpfCnpj = (row.cpfCnpj || '').trim();
     if (cpfCnpj) {
       const digits = cpfCnpj.replace(/\D/g, '');
@@ -129,7 +114,6 @@ export const CSVHandler: React.FC<CSVHandlerProps> = ({ moduleName, data, fields
     return errors;
   };
 
-  // Duplicate finder helper
   const findDuplicateInList = (row: any, existingCustomers: any[]) => {
     const cleanPhone = (p?: string) => p ? p.replace(/\D/g, '') : '';
     const cleanCpfCnpj = (c?: string) => c ? c.replace(/\D/g, '') : '';
@@ -140,19 +124,15 @@ export const CSVHandler: React.FC<CSVHandlerProps> = ({ moduleName, data, fields
     const rowEmail = (row.email || '').toLowerCase().trim();
 
     for (const cust of existingCustomers) {
-      // Priority 1: customerId / code
       if (rowId && (cust.id === rowId || cust.code === rowId)) {
         return cust;
       }
-      // Priority 2: CPF/CNPJ
       if (rowCpf && cleanCpfCnpj(cust.cpfCnpj) === rowCpf) {
         return cust;
       }
-      // Priority 3: WhatsApp/Telefone
       if (rowPhone && cleanPhone(cust.contact) === rowPhone) {
         return cust;
       }
-      // Priority 4: E-mail
       if (rowEmail && cust.email && cust.email.toLowerCase().trim() === rowEmail) {
         return cust;
       }
@@ -160,13 +140,12 @@ export const CSVHandler: React.FC<CSVHandlerProps> = ({ moduleName, data, fields
     return null;
   };
 
-  // Run in-memory pre-validation on all parsed lines
   const runPreValidation = async (rows: any[]) => {
     try {
       const q = query(collection(db, 'customers'));
       const snap = await getDocs(q);
       const existingCustomers = snap.docs
-        .map(doc => ({ id: doc.id, ...doc.data() }))
+        .map(docSnap => ({ id: docSnap.id, ...docSnap.data() }))
         .filter(c => isOfficialOperationRecord(c));
 
       const errors: { line: number; name: string; message: string }[] = [];
@@ -178,8 +157,8 @@ export const CSVHandler: React.FC<CSVHandlerProps> = ({ moduleName, data, fields
       let validCount = 0;
 
       rows.forEach((row, idx) => {
-        const lineNum = idx + 2; // header is row 1
-        const rowErrors = validateRow(row, lineNum);
+        const lineNum = idx + 2;
+        const rowErrors = validateRow(row);
         const name = row.name || `Linha ${lineNum}`;
 
         if (rowErrors.length > 0) {
@@ -249,13 +228,11 @@ export const CSVHandler: React.FC<CSVHandlerProps> = ({ moduleName, data, fields
       header: true,
       skipEmptyLines: true,
       complete: (results) => {
-        setParsedRows(results.data);
         runPreValidation(results.data);
       }
     });
   };
 
-  // Run the batch import sequentially
   const startImport = async () => {
     if (!validationReport) return;
     const targetCompanyId: CompanyId = OFFICIAL_COMPANY_ID;
@@ -266,7 +243,7 @@ export const CSVHandler: React.FC<CSVHandlerProps> = ({ moduleName, data, fields
     let successCreated = 0;
     let successUpdated = 0;
     let ignoredCount = 0;
-    let errorCount = validationReport.errorCount; // Already counted rows with pre-validation errors
+    let errorCount = validationReport.errorCount;
 
     const totalToProcess = validationReport.validRows.length;
 
@@ -301,13 +278,11 @@ export const CSVHandler: React.FC<CSVHandlerProps> = ({ moduleName, data, fields
 
             await updateCustomer(existingId, updatedData);
 
-            // Recalculate indicators from database orders
             const custRef = doc(db, 'customers', existingId);
             await recalculateCustomerIndicators(custRef, targetCompanyId);
 
             successUpdated++;
           } else {
-            // policy 'create'
             const autoStatus = calculateCustomerStatus(row, []).status;
             const newCustId = await addCustomer(
               {
@@ -336,7 +311,6 @@ export const CSVHandler: React.FC<CSVHandlerProps> = ({ moduleName, data, fields
             successCreated++;
           }
         } else {
-          // New Customer
           const autoStatus = calculateCustomerStatus(row, []).status;
           const newCustId = await addCustomer(
             {
@@ -370,7 +344,6 @@ export const CSVHandler: React.FC<CSVHandlerProps> = ({ moduleName, data, fields
       }
     }
 
-    // Register all CSV actions in System Auditoria
     try {
       await createAuditLog(
         'Clientes',
@@ -400,99 +373,100 @@ export const CSVHandler: React.FC<CSVHandlerProps> = ({ moduleName, data, fields
     });
 
     setIsImporting(false);
-
-    // Call onImport with empty array to trigger client-side reloads without running sequential loops
     onImport([]);
   };
 
   const handleCloseModal = () => {
     setIsImportModalOpen(false);
     setFile(null);
-    setParsedRows([]);
     setValidationReport(null);
     setFinalReport(null);
   };
 
   return (
     <>
-      <div className="flex gap-2">
-        <button 
-          onClick={downloadTemplate} 
-          className="flex items-center gap-2 px-4 py-3 bg-slate-50 text-slate-500 rounded-xl hover:bg-slate-100 transition-all border border-slate-200 text-[9px] uppercase font-black tracking-widest cursor-pointer active:scale-95 shadow-sm border-b-[3px] border-b-slate-200"
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={downloadTemplate}
+          className="admin-btn-secondary"
           id="btn-download-csv-template"
         >
-          <Download size={14} /> Modelo
+          <Download size={16} /> Modelo
         </button>
-        <button 
-          onClick={exportCSV} 
-          className="flex items-center gap-2 px-4 py-3 bg-slate-50 text-slate-500 rounded-xl hover:bg-slate-100 transition-all border border-slate-200 text-[9px] uppercase font-black tracking-widest cursor-pointer active:scale-95 shadow-sm border-b-[3px] border-b-slate-200"
+        <button
+          type="button"
+          onClick={exportCSV}
+          className="admin-btn-secondary"
           id="btn-export-csv"
         >
-          <FileDown size={14} /> Exportar
+          <FileDown size={16} /> Exportar
         </button>
-        <button 
-          onClick={() => setIsImportModalOpen(true)} 
-          className="flex items-center gap-2 px-4 py-3 bg-pink-700 text-white rounded-xl hover:bg-pink-800 transition-all border border-pink-600 text-[9px] uppercase font-black tracking-widest cursor-pointer active:scale-95 shadow-md border-b-[3px] border-b-pink-800"
+        <button
+          type="button"
+          onClick={() => setIsImportModalOpen(true)}
+          className="admin-btn-primary"
           id="btn-import-csv-trigger"
         >
-          <FileUp size={14} /> Importar
+          <FileUp size={16} /> Importar
         </button>
       </div>
 
       <AnimatePresence>
         {isImportModalOpen && (
-          <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.95, y: 15 }} 
-              animate={{ opacity: 1, scale: 1, y: 0 }} 
-              exit={{ opacity: 0, scale: 0.95, y: 15 }}
-              className="bg-white rounded-3xl p-8 max-w-lg w-full shadow-2xl border border-slate-100 max-h-[90vh] overflow-y-auto flex flex-col"
+          <div className="fixed inset-0 z-[200] flex items-center justify-center p-3 sm:p-4 bg-[#0F2C59]/45 backdrop-blur-xs">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 10 }}
+              className="admin-glass-elevated bg-white rounded-[12px] p-4 max-w-lg w-full max-h-[90vh] overflow-y-auto flex flex-col space-y-3"
               id="csv-import-modal-container"
             >
-              <div className="flex items-center justify-between border-b border-slate-100 pb-4 mb-6">
+              <div className="flex items-start justify-between border-b border-slate-100 pb-3 gap-3">
                 <div>
-                  <h3 className="text-sm font-black uppercase text-slate-800 tracking-wider">
-                    Importação Inteligente de {moduleName}
+                  <h3 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59]">
+                    Importação de {moduleName}
                   </h3>
-                  <p className="text-[10px] text-slate-400 font-bold mt-1 uppercase tracking-wider">
-                    Processamento seguro em lotes e prevenção de duplicidades
+                  <p className="text-[12px] text-[#64748B]">
+                    Processamento em lotes e prevenção de duplicidades
                   </p>
                 </div>
-                <button 
-                  onClick={handleCloseModal} 
-                  className="p-2 hover:bg-slate-100 rounded-full text-slate-400 hover:text-slate-600 transition-all cursor-pointer"
+                <button
+                  type="button"
+                  onClick={handleCloseModal}
+                  className="admin-btn-ghost admin-btn-compact shrink-0"
                   id="csv-import-close-btn"
                 >
-                  <X size={18} />
+                  <X size={16} />
                 </button>
               </div>
 
               {/* 1. Drag & Drop File Upload Stage */}
               {!validationReport && !isImporting && !finalReport && (
-                <div 
+                <div
                   onDragEnter={handleDrag}
                   onDragOver={handleDrag}
                   onDragLeave={handleDrag}
                   onDrop={handleDrop}
-                  className={`border-2 border-dashed rounded-2xl p-10 text-center transition-all ${
-                    dragActive ? 'border-pink-500 bg-pink-50/55' : 'border-slate-200 hover:border-pink-300'
-                  } cursor-pointer flex flex-col items-center justify-center min-h-[220px]`}
+                  className={`border-2 border-dashed rounded-[12px] p-6 text-center transition-all ${
+                    dragActive ? 'border-[#0F2C59] bg-[#0F2C59]/5' : 'border-slate-200 hover:border-[#0F2C59]/40'
+                  } cursor-pointer flex flex-col items-center justify-center min-h-[180px]`}
                   onClick={() => fileInputRef.current?.click()}
                   id="csv-drag-drop-zone"
                 >
-                  <Upload className="mx-auto text-slate-400 mb-4 animate-bounce" size={32} />
-                  <span className="text-[11px] font-bold text-slate-600 uppercase tracking-widest block mb-1">
+                  <Upload className="mx-auto text-[#0F2C59] mb-2" size={24} />
+                  <span className="text-[13px] font-semibold text-[#1B2537] block mb-1">
                     Arraste e solte seu arquivo CSV aqui
                   </span>
-                  <span className="text-[9px] text-slate-400 uppercase tracking-widest font-extrabold">
+                  <span className="text-[12px] text-[#64748B]">
                     ou clique para procurar no dispositivo
                   </span>
-                  <input 
-                    type="file" 
-                    ref={fileInputRef} 
-                    className="hidden" 
-                    accept=".csv" 
-                    onChange={handleFileChange} 
+                  <input
+                    type="file"
+                    ref={fileInputRef}
+                    className="hidden"
+                    accept=".csv"
+                    onChange={handleFileChange}
                     id="csv-file-input-field"
                   />
                 </div>
@@ -500,97 +474,97 @@ export const CSVHandler: React.FC<CSVHandlerProps> = ({ moduleName, data, fields
 
               {/* 2. Pre-Import Review Stage */}
               {validationReport && !isImporting && !finalReport && (
-                <div className="space-y-6 flex-1 flex flex-col" id="csv-preview-report-view">
-                  <div className="bg-slate-50 border border-slate-100 rounded-2xl p-5 space-y-4">
-                    <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                      <span className="text-[10px] font-extrabold text-slate-500 uppercase tracking-widest">Resumo do Arquivo</span>
-                      <span className="text-xs font-black text-slate-800 font-mono">{file?.name}</span>
+                <div className="space-y-3 flex-1 flex flex-col" id="csv-preview-report-view">
+                  <div className="bg-slate-50 border border-slate-200/80 rounded-[10px] p-3 space-y-2.5">
+                    <div className="flex items-center justify-between border-b border-slate-200 pb-2 gap-2">
+                      <span className="text-[12px] font-medium text-[#64748B]">Arquivo</span>
+                      <span className="text-[12px] font-semibold text-[#0F2C59] font-mono truncate">{file?.name}</span>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-3">
-                      <div className="bg-white p-3 rounded-xl border border-slate-100 flex items-center gap-3 shadow-sm">
-                        <Database className="text-blue-500" size={18} />
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div className="bg-white p-2.5 rounded-[10px] border border-slate-200/80 flex items-center gap-2.5">
+                        <Database className="text-[#0F2C59] shrink-0" size={16} />
                         <div>
-                          <p className="text-[9px] font-extrabold text-slate-400 uppercase tracking-wider">Total de Registros</p>
-                          <p className="text-sm font-black text-slate-800 font-mono">{validationReport.total}</p>
+                          <p className="text-[12px] text-[#64748B]">Total</p>
+                          <p className="text-[16px] font-semibold text-[#1B2537] font-mono">{validationReport.total}</p>
                         </div>
                       </div>
-                      <div className="bg-white p-3 rounded-xl border border-slate-100 flex items-center gap-3 shadow-sm">
-                        <CheckCircle2 className="text-emerald-500" size={18} />
+                      <div className="bg-white p-2.5 rounded-[10px] border border-slate-200/80 flex items-center gap-2.5">
+                        <CheckCircle2 className="text-emerald-600 shrink-0" size={16} />
                         <div>
-                          <p className="text-[9px] font-extrabold text-slate-400 uppercase tracking-wider">Novos Válidos</p>
-                          <p className="text-sm font-black text-emerald-600 font-mono">{validationReport.validCount}</p>
+                          <p className="text-[12px] text-[#64748B]">Novos Válidos</p>
+                          <p className="text-[16px] font-semibold text-emerald-700 font-mono">{validationReport.validCount}</p>
                         </div>
                       </div>
-                      <div className="bg-white p-3 rounded-xl border border-slate-100 flex items-center gap-3 shadow-sm">
-                        <Copy className="text-amber-500" size={18} />
+                      <div className="bg-white p-2.5 rounded-[10px] border border-slate-200/80 flex items-center gap-2.5">
+                        <Copy className="text-amber-600 shrink-0" size={16} />
                         <div>
-                          <p className="text-[9px] font-extrabold text-slate-400 uppercase tracking-wider">Duplicatas Detectadas</p>
-                          <p className="text-sm font-black text-amber-600 font-mono">{validationReport.duplicateCount}</p>
+                          <p className="text-[12px] text-[#64748B]">Duplicatas</p>
+                          <p className="text-[16px] font-semibold text-amber-700 font-mono">{validationReport.duplicateCount}</p>
                         </div>
                       </div>
-                      <div className="bg-white p-3 rounded-xl border border-slate-100 flex items-center gap-3 shadow-sm">
-                        <AlertOctagon className="text-rose-500" size={18} />
+                      <div className="bg-white p-2.5 rounded-[10px] border border-slate-200/80 flex items-center gap-2.5">
+                        <AlertOctagon className="text-rose-600 shrink-0" size={16} />
                         <div>
-                          <p className="text-[9px] font-extrabold text-slate-400 uppercase tracking-wider">Registros com Erro</p>
-                          <p className="text-sm font-black text-rose-600 font-mono">{validationReport.errorCount}</p>
+                          <p className="text-[12px] text-[#64748B]">Erros</p>
+                          <p className="text-[16px] font-semibold text-rose-700 font-mono">{validationReport.errorCount}</p>
                         </div>
                       </div>
                     </div>
                   </div>
 
-                  {/* Duplicate Policy Choice */}
                   {validationReport.duplicateCount > 0 && (
-                    <div className="bg-amber-50/50 border border-amber-100 rounded-2xl p-4" id="csv-duplicate-policy-section">
-                      <label className="text-[10px] font-extrabold text-amber-800 uppercase tracking-widest block mb-2">
+                    <div className="bg-amber-50/60 border border-amber-200 rounded-[10px] p-3" id="csv-duplicate-policy-section">
+                      <label className="admin-form-label text-amber-900">
                         Tratamento de Duplicidades
                       </label>
-                      <select 
+                      <select
                         value={duplicatePolicy}
                         onChange={(e) => setDuplicatePolicy(e.target.value as any)}
-                        className="w-full bg-white border border-amber-200 text-slate-700 text-xs font-bold py-2.5 px-3 rounded-xl focus:outline-none focus:ring-1 focus:ring-amber-400"
+                        className="admin-form-select"
                         id="csv-duplicate-policy-select"
                       >
                         <option value="update">Atualizar cadastro existente (Recomendado)</option>
                         <option value="ignore">Ignorar registros duplicados</option>
                         <option value="create">Criar novos cadastros duplicados</option>
                       </select>
-                      <p className="text-[9px] text-amber-600 font-medium mt-1.5 uppercase tracking-wider">
+                      <p className="text-[12px] text-amber-800 mt-1.5">
                         A comparação prioriza ID/Código, CPF/CNPJ, WhatsApp/Telefone e E-mail.
                       </p>
                     </div>
                   )}
 
-                  {/* Pre-validation Errors Listing */}
                   {validationReport.errors.length > 0 && (
-                    <div className="border border-rose-100 rounded-2xl p-4 bg-rose-50/30 flex-1 max-h-[150px] overflow-y-auto" id="csv-validation-errors-section">
-                      <div className="flex items-center gap-2 mb-2">
+                    <div className="border border-rose-200 rounded-[10px] p-3 bg-rose-50/40 max-h-36 overflow-y-auto" id="csv-validation-errors-section">
+                      <div className="flex items-center gap-2 mb-1.5">
                         <AlertTriangle className="text-rose-600" size={16} />
-                        <span className="text-[10px] font-extrabold text-rose-950 uppercase tracking-widest">
+                        <span className="text-[13px] font-semibold text-rose-900">
                           Detalhes dos Registros Inválidos
                         </span>
                       </div>
-                      <div className="space-y-1 text-left font-mono text-[9px] text-rose-800">
+                      <div className="space-y-1 text-left font-mono text-[12px] text-rose-800">
                         {validationReport.errors.map((err, i) => (
-                          <div key={i} className="border-b border-rose-100/50 pb-1">
-                            <span className="font-extrabold">Linha {err.line}:</span> <span className="font-bold text-rose-950">{err.name}</span> — <span className="italic">{err.message}</span>
+                          <div key={i} className="border-b border-rose-100 pb-1">
+                            <span className="font-semibold">Linha {err.line}:</span> {err.name} — {err.message}
                           </div>
                         ))}
                       </div>
                     </div>
                   )}
 
-                  <div className="flex gap-3 pt-4 border-t border-slate-100 mt-auto">
-                    <button 
+                  <div className="flex gap-2.5 pt-3 border-t border-slate-100 mt-auto">
+                    <button
+                      type="button"
                       onClick={() => setValidationReport(null)}
-                      className="flex-1 py-3 bg-slate-50 hover:bg-slate-100 text-slate-500 font-black rounded-xl uppercase text-[10px] tracking-widest transition-all border border-slate-200 border-b-[3px]"
+                      className="admin-btn-secondary flex-1 justify-center"
                       id="csv-back-to-upload-btn"
                     >
                       Voltar
                     </button>
-                    <button 
+                    <button
+                      type="button"
                       onClick={startImport}
-                      className="flex-1 py-3 bg-pink-700 hover:bg-pink-800 text-white font-black rounded-xl uppercase text-[10px] tracking-widest transition-all shadow-md active:scale-95 border-b-[3px] border-b-pink-800"
+                      className="admin-btn-primary flex-1 justify-center"
                       id="csv-confirm-import-btn"
                     >
                       Iniciar Importação
@@ -601,78 +575,79 @@ export const CSVHandler: React.FC<CSVHandlerProps> = ({ moduleName, data, fields
 
               {/* 3. Progressive Batch Importing Progress Stage */}
               {isImporting && (
-                <div className="py-10 text-center space-y-6" id="csv-importing-progress-view">
+                <div className="py-6 text-center space-y-4" id="csv-importing-progress-view">
                   <div className="flex justify-center">
-                    <RefreshCw className="animate-spin text-pink-700" size={36} />
+                    <RefreshCw className="animate-spin text-[#0F2C59]" size={28} />
                   </div>
                   <div>
-                    <h4 className="text-xs font-black uppercase text-slate-800 tracking-wider">
+                    <h4 className="text-[14px] font-semibold text-[#0F2C59]">
                       Processando Dados no Banco
                     </h4>
-                    <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-1">
+                    <p className="text-[12px] text-[#64748B] mt-0.5">
                       Gravando sequencialmente para evitar sobrecarga...
                     </p>
                   </div>
 
-                  <div className="space-y-2">
-                    <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden shadow-inner">
-                      <motion.div 
-                        className="bg-pink-700 h-full rounded-full"
+                  <div className="space-y-1.5">
+                    <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden">
+                      <motion.div
+                        className="bg-[#0F2C59] h-full rounded-full"
                         initial={{ width: 0 }}
                         animate={{ width: `${Math.round((processedCount / (validationReport?.validRows.length || 1)) * 100)}%` }}
                         transition={{ duration: 0.1 }}
                       />
                     </div>
-                    <div className="flex justify-between text-[10px] text-slate-500 font-black uppercase tracking-wider">
+                    <div className="flex justify-between text-[12px] text-[#64748B] font-medium">
                       <span>{processedCount} de {validationReport?.validRows.length}</span>
                       <span>{Math.round((processedCount / (validationReport?.validRows.length || 1)) * 100)}%</span>
                     </div>
                   </div>
 
-                  <div className="bg-slate-50 border border-slate-100 p-3 rounded-xl inline-flex items-center gap-2 max-w-full">
-                    <span className="text-[8px] font-extrabold text-slate-400 uppercase tracking-widest">Atual:</span>
-                    <span className="text-[10px] text-slate-700 font-bold truncate max-w-[200px]">{currentProcessingName}</span>
+                  <div className="bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-[10px] inline-flex items-center gap-2 max-w-full">
+                    <span className="text-[12px] text-[#64748B]">Atual:</span>
+                    <span className="text-[12px] text-[#1B2537] font-semibold truncate max-w-[200px]">{currentProcessingName}</span>
                   </div>
                 </div>
               )}
 
               {/* 4. Final Import Summary Report Stage */}
               {finalReport && (
-                <div className="space-y-6" id="csv-final-report-view">
-                  <div className="text-center space-y-2">
-                    <div className="inline-flex items-center justify-center p-3 bg-emerald-50 text-emerald-600 rounded-full mb-2 border border-emerald-100 shadow-sm">
-                      <CheckCircle2 size={32} />
+                <div className="space-y-3" id="csv-final-report-view">
+                  <div className="text-center space-y-1.5">
+                    <div className="inline-flex items-center justify-center p-2.5 bg-emerald-50 text-emerald-600 rounded-[12px] border border-emerald-200">
+                      <CheckCircle2 size={24} />
                     </div>
-                    <h4 className="text-xs font-black uppercase text-slate-800 tracking-wider">
-                      Importação Concluída com Sucesso!
+                    <h4 className="text-[16px] font-semibold text-[#0F2C59]">
+                      Importação Concluída
                     </h4>
-                    <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">
+                    <p className="text-[12px] text-[#64748B]">
                       O banco de dados do CRM foi sincronizado
                     </p>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="bg-emerald-50/50 border border-emerald-100 p-4 rounded-2xl shadow-sm text-center">
-                      <p className="text-[9px] font-extrabold text-emerald-800 uppercase tracking-widest mb-1">Importados (Criados)</p>
-                      <p className="text-2xl font-black text-emerald-700 font-mono">{finalReport.imported}</p>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="bg-emerald-50/50 border border-emerald-200 p-3 rounded-[10px] text-center">
+                      <p className="text-[12px] font-medium text-emerald-800 mb-0.5">Importados</p>
+                      <p className="text-[20px] font-semibold text-emerald-700 font-mono">{finalReport.imported}</p>
                     </div>
-                    <div className="bg-blue-50/50 border border-blue-100 p-4 rounded-2xl shadow-sm text-center">
-                      <p className="text-[9px] font-extrabold text-blue-800 uppercase tracking-widest mb-1">Atualizados (Mesclados)</p>
-                      <p className="text-2xl font-black text-blue-700 font-mono">{finalReport.updated}</p>
+                    <div className="bg-blue-50/50 border border-blue-200 p-3 rounded-[10px] text-center">
+                      <p className="text-[12px] font-medium text-blue-800 mb-0.5">Atualizados</p>
+                      <p className="text-[20px] font-semibold text-blue-700 font-mono">{finalReport.updated}</p>
                     </div>
-                    <div className="bg-slate-50 border border-slate-100 p-4 rounded-2xl shadow-sm text-center">
-                      <p className="text-[9px] font-extrabold text-slate-500 uppercase tracking-widest mb-1">Ignorados (Duplicados)</p>
-                      <p className="text-2xl font-black text-slate-600 font-mono">{finalReport.ignored}</p>
+                    <div className="bg-slate-50 border border-slate-200 p-3 rounded-[10px] text-center">
+                      <p className="text-[12px] font-medium text-[#64748B] mb-0.5">Ignorados</p>
+                      <p className="text-[20px] font-semibold text-[#1B2537] font-mono">{finalReport.ignored}</p>
                     </div>
-                    <div className="bg-rose-50/50 border border-rose-100 p-4 rounded-2xl shadow-sm text-center">
-                      <p className="text-[9px] font-extrabold text-rose-800 uppercase tracking-widest mb-1">Erros de Linha</p>
-                      <p className="text-2xl font-black text-rose-700 font-mono">{finalReport.errors}</p>
+                    <div className="bg-rose-50/50 border border-rose-200 p-3 rounded-[10px] text-center">
+                      <p className="text-[12px] font-medium text-rose-800 mb-0.5">Erros</p>
+                      <p className="text-[20px] font-semibold text-rose-700 font-mono">{finalReport.errors}</p>
                     </div>
                   </div>
 
-                  <button 
+                  <button
+                    type="button"
                     onClick={handleCloseModal}
-                    className="w-full py-3 bg-[#1C1C1E] hover:bg-black text-white font-black rounded-xl uppercase text-[10px] tracking-widest transition-all border-b-[3px] border-b-black mt-4 cursor-pointer"
+                    className="admin-btn-primary w-full justify-center"
                     id="csv-conclude-import-btn"
                   >
                     Concluir
@@ -686,3 +661,4 @@ export const CSVHandler: React.FC<CSVHandlerProps> = ({ moduleName, data, fields
     </>
   );
 };
+

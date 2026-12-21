@@ -38,6 +38,12 @@ import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
 import { AdminFormPageShell } from './AdminFormPageShell';
 import { appConfirm, appToast } from '../AppDialogProvider';
 import { openExternalUrl } from '../../lib/openExternal';
+import { calculateProductProductionCapacity } from '../../utils/orderMaterials';
+import { calculateInsumoLineCost } from '../../lib/finance';
+import {
+  expandStockRequirementsDetailedForItem,
+  getEffectiveInsumoUnitCost,
+} from '../../utils/insumoPricing';
 
 interface AuditoriaTabProps {
   companyId?: CompanyId;
@@ -225,23 +231,32 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
         const matchingProduct = products.find(p => p.id === prdId);
         const name = matchingProduct?.product_name || item.product_name;
         
-        // Cost calculations
+        // Cost calculations (recursive for sob_encomenda and unit-converted)
         let matCost = 0;
-        if (matchingProduct?.insumos) {
-          matchingProduct.insumos.forEach(req => {
-            const ins = rawInsumos.find(i => i.id === req.insumoId);
-            if (ins) {
-              const reduction = req.quantity * item.quantity;
-              matCost += (ins.unitValue || 0) * req.quantity;
-              
-              // track material consumption
-              if (!materialConsMap[ins.id]) {
-                materialConsMap[ins.id] = { qty: 0, name: ins.name, unit: ins.unit };
+        const recipe = matchingProduct?.insumos || item.insumos || [];
+        recipe.forEach(req => {
+          const ins = rawInsumos.find(i => i.id === req.insumoId);
+          if (ins) {
+            matCost += calculateInsumoLineCost(req, ins, rawInsumos);
+            const expanded = expandStockRequirementsDetailedForItem(
+              req.insumoId,
+              req.quantity * (item.quantity || 1),
+              req.unit,
+              rawInsumos
+            );
+            expanded.forEach(exp => {
+              const leafIns = rawInsumos.find(i => i.id === exp.insumoId);
+              if (!materialConsMap[exp.insumoId]) {
+                materialConsMap[exp.insumoId] = {
+                  qty: 0,
+                  name: leafIns?.name || 'Material',
+                  unit: leafIns?.unit || exp.unit
+                };
               }
-              materialConsMap[ins.id].qty += reduction;
-            }
-          });
-        }
+              materialConsMap[exp.insumoId].qty += exp.quantity;
+            });
+          }
+        });
 
         const price = item.retail_price || 0;
         const profitPerUnit = price - matCost;
@@ -299,12 +314,12 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
   // Product Viability Ranking calculation
   const viabilityRanking = useMemo(() => {
     return products.map(product => {
-      // Calculate materials cost
+      // Calculate materials cost recursively with unit conversion
       let materialsCost = 0;
       product.insumos?.forEach(req => {
         const ins = rawInsumos.find(i => i.id === req.insumoId);
         if (ins) {
-          materialsCost += (ins.unitValue || 0) * req.quantity;
+          materialsCost += calculateInsumoLineCost(req, ins, rawInsumos);
         }
       });
 
@@ -353,25 +368,14 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
   const potentialProductionList = useMemo(() => {
     const list: { name: string; brand: string; maxUnits: number; potentialRevenue: number; potentialProfit: number }[] = [];
     
-    // Filter to products containing technical specifications
-    const specsProducts = products.filter(p => p.insumos && p.insumos.length > 0);
+    // Filter to products containing technical specifications or kit compositions
+    const specsProducts = products.filter(
+      p => (p.insumos && p.insumos.length > 0) || (p.isKit && p.kitItems && p.kitItems.length > 0)
+    );
     
     specsProducts.forEach(product => {
-      let maxUnits = Infinity;
-      
-      product.insumos?.forEach(req => {
-        const ins = rawInsumos.find(i => i.id === req.insumoId);
-        if (!ins || ins.quantity <= 0) {
-          maxUnits = 0;
-        } else {
-          const possible = Math.floor(ins.quantity / req.quantity);
-          if (possible < maxUnits) {
-            maxUnits = possible;
-          }
-        }
-      });
-
-      if (maxUnits === Infinity) maxUnits = 0;
+      const capacity = calculateProductProductionCapacity(product, rawInsumos, products);
+      const maxUnits = capacity.hasRecipe ? capacity.maxUnits : 0;
 
       // Find retail price and compute potential revenue & profit
       const price = product.retail_price || 0;
@@ -408,14 +412,15 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
     let totalMaterialCost = 0;
     const items = (selectedProduct.insumos || []).map(req => {
       const ins = rawInsumos.find(i => i.id === req.insumoId);
-      const cost = ins ? (ins.unitValue || 0) * req.quantity : 0;
+      const cost = ins ? calculateInsumoLineCost(req, ins, rawInsumos) : 0;
       totalMaterialCost += cost;
+      const effectiveUnitCost = ins ? getEffectiveInsumoUnitCost(ins, rawInsumos) : 0;
       return {
         id: req.insumoId,
         name: ins?.name || 'Material Desconhecido',
         unit: ins?.unit || 'unid',
         reqQty: req.quantity,
-        unitCost: ins?.unitValue || 0,
+        unitCost: effectiveUnitCost,
         totalCost: cost,
         stockQty: ins?.quantity || 0
       };
@@ -450,12 +455,12 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
     const prd = products.find(p => p.id === selectedSimProduct) || products[0];
     if (!prd) return null;
 
-    // Materials cost calculation
+    // Materials cost calculation (recursive with unit conversion)
     let materialsCost = 0;
     prd.insumos?.forEach(req => {
       const ins = rawInsumos.find(i => i.id === req.insumoId);
       if (ins) {
-        materialsCost += (ins.unitValue || 0) * req.quantity;
+        materialsCost += calculateInsumoLineCost(req, ins, rawInsumos);
       }
     });
 
@@ -746,29 +751,29 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
         subtitle="Cadastro técnico para composição de custos e engenharia"
         breadcrumb={editingMaterial?.id ? "Auditoria / Editar Material" : "Auditoria / Novo Material"}
         onBack={() => setIsMaterialModalOpen(false)}
-        icon={<Package size={18} />}
+        icon={<Package size={16} />}
       >
-        <div className="w-full bg-white rounded-2xl sm:rounded-3xl border border-[#E5E5EA] shadow-sm p-4 sm:p-6 md:p-8">
-          <form onSubmit={handleSaveMaterial} className="space-y-5">
+        <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 w-full">
+          <form onSubmit={handleSaveMaterial} className="space-y-3">
             <div>
-              <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Nome do Material/Insumo *</label>
+              <label className="admin-form-label">Nome do Material/Insumo *</label>
               <input
                 type="text"
                 required
                 placeholder="Ex: Papel 75g"
                 value={editingMaterial?.name || ''}
                 onChange={(e) => setEditingMaterial(prev => ({ ...prev, name: e.target.value }))}
-                className="w-full bg-[#F5F5F7] border border-[#E5E5EA] text-xs rounded-xl px-4 py-3 outline-none uppercase font-bold"
+                className="admin-form-input"
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
               <div>
-                <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Unidade de Compra *</label>
+                <label className="admin-form-label">Unidade de Compra *</label>
                 <select
                   value={editingMaterial?.unit || 'pct'}
                   onChange={(e) => setEditingMaterial(prev => ({ ...prev, unit: e.target.value as any }))}
-                  className="w-full bg-[#F5F5F7] border border-[#E5E5EA] text-xs rounded-xl px-4 py-3 outline-none font-bold uppercase"
+                  className="admin-form-select"
                 >
                   <option value="pct">Pacote (pct)</option>
                   <option value="unid">Unidades (unid)</option>
@@ -777,73 +782,73 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
                 </select>
               </div>
               <div>
-                <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Categoria</label>
+                <label className="admin-form-label">Categoria</label>
                 <input
                   type="text"
                   placeholder="Ex: Papéis"
                   value={editingMaterial?.category || ''}
                   onChange={(e) => setEditingMaterial(prev => ({ ...prev, category: e.target.value }))}
-                  className="w-full bg-[#F5F5F7] border border-[#E5E5EA] text-xs rounded-xl px-4 py-3 outline-none uppercase font-bold"
+                  className="admin-form-input"
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
               <div>
-                <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Preço Pago Total (R$)</label>
+                <label className="admin-form-label">Preço Pago Total (R$)</label>
                 <input
                   type="number"
                   step="0.01"
                   placeholder="0.00"
                   value={editingMaterial?.costPrice || ''}
                   onChange={(e) => setEditingMaterial(prev => ({ ...prev, costPrice: parseFloat(e.target.value) || 0 }))}
-                  className="w-full bg-[#F5F5F7] border border-[#E5E5EA] text-xs rounded-xl px-4 py-3 outline-none font-bold"
+                  className="admin-form-input"
                 />
               </div>
               <div>
-                <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Quantidade de Compra</label>
+                <label className="admin-form-label">Quantidade de Compra</label>
                 <input
                   type="number"
                   placeholder="500"
                   value={editingMaterial?.quantity || ''}
                   onChange={(e) => setEditingMaterial(prev => ({ ...prev, quantity: parseFloat(e.target.value) || 0 }))}
-                  className="w-full bg-[#F5F5F7] border border-[#E5E5EA] text-xs rounded-xl px-4 py-3 outline-none font-bold"
+                  className="admin-form-input"
                 />
               </div>
             </div>
 
             <div>
-              <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Estoque Mínimo Crítico (Aviso)</label>
+              <label className="admin-form-label">Estoque Mínimo Crítico (Aviso)</label>
               <input
                 type="number"
                 placeholder="20"
                 value={editingMaterial?.criticalLimit || ''}
                 onChange={(e) => setEditingMaterial(prev => ({ ...prev, criticalLimit: parseFloat(e.target.value) || 0 }))}
-                className="w-full bg-[#F5F5F7] border border-[#E5E5EA] text-xs rounded-xl px-4 py-3 outline-none font-bold"
+                className="admin-form-input"
               />
             </div>
 
             <div>
-              <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Observações escritas</label>
+              <label className="admin-form-label">Observações escritas</label>
               <textarea
                 placeholder="Especifique dimensões, gramatura, etc."
                 value={editingMaterial?.description || ''}
                 onChange={(e) => setEditingMaterial(prev => ({ ...prev, description: e.target.value }))}
-                className="w-full bg-[#F5F5F7] border border-[#E5E5EA] text-xs rounded-xl px-4 py-3 outline-none h-24"
+                className="admin-form-textarea min-h-[88px]"
               />
             </div>
 
-            <div className="flex flex-wrap gap-3 justify-end pt-4 border-t border-[#E5E5EA]">
+            <div className="flex flex-wrap gap-2.5 justify-end pt-3 border-t border-slate-200/70">
               <button
                 type="button"
                 onClick={() => setIsMaterialModalOpen(false)}
-                className="px-5 py-3 border border-[#E5E5EA] text-[#8E8E93] rounded-xl text-[10px] font-medium uppercase tracking-wider hover:bg-[#F5F5F7] transition-colors cursor-pointer"
+                className="admin-btn-secondary"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
-                className="px-6 py-3 bg-[#0F2C59] text-white rounded-xl text-[10px] font-medium uppercase tracking-wider hover:bg-[#091d3d] transition-all cursor-pointer"
+                className="admin-btn-primary"
               >
                 Salvar Material
               </button>
@@ -861,77 +866,77 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
         subtitle="Parceiro de suprimentos e condições comerciais"
         breadcrumb={editingSupplier?.id ? "Auditoria / Editar Fornecedor" : "Auditoria / Novo Fornecedor"}
         onBack={() => setIsSupplierModalOpen(false)}
-        icon={<Briefcase size={18} />}
+        icon={<Briefcase size={16} />}
       >
-        <div className="w-full bg-white rounded-2xl sm:rounded-3xl border border-[#E5E5EA] shadow-sm p-4 sm:p-6 md:p-8">
-          <form onSubmit={handleSaveSupplier} className="space-y-5">
+        <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 w-full">
+          <form onSubmit={handleSaveSupplier} className="space-y-3">
             <div>
-              <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Nome do Fornecedor *</label>
+              <label className="admin-form-label">Nome do Fornecedor *</label>
               <input
                 type="text"
                 required
                 placeholder="Ex: Kalunga Distribuidores"
                 value={editingSupplier?.name || ''}
                 onChange={(e) => setEditingSupplier(prev => ({ ...prev, name: e.target.value }))}
-                className="w-full bg-[#F5F5F7] border border-[#E5E5EA] text-xs rounded-xl px-4 py-3 outline-none uppercase font-bold"
+                className="admin-form-input"
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
               <div>
-                <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Tipo de Insumos fornecidos</label>
+                <label className="admin-form-label">Tipo de Insumos fornecidos</label>
                 <input
                   type="text"
                   placeholder="Ex: Papelaria"
                   value={editingSupplier?.type || ''}
                   onChange={(e) => setEditingSupplier(prev => ({ ...prev, type: e.target.value }))}
-                  className="w-full bg-[#F5F5F7] border border-[#E5E5EA] text-xs rounded-xl px-4 py-3 outline-none uppercase font-bold"
+                  className="admin-form-input"
                 />
               </div>
               <div>
-                <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Contato do Fornecedor</label>
+                <label className="admin-form-label">Contato do Fornecedor</label>
                 <input
                   type="text"
                   placeholder="Ex: sac@kalunga.com"
                   value={editingSupplier?.contact || ''}
                   onChange={(e) => setEditingSupplier(prev => ({ ...prev, contact: e.target.value }))}
-                  className="w-full bg-[#F5F5F7] border border-[#E5E5EA] text-xs rounded-xl px-4 py-3 outline-none font-bold"
+                  className="admin-form-input"
                 />
               </div>
             </div>
 
             <div>
-              <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Desconto Padrão Aplicado (%)</label>
+              <label className="admin-form-label">Desconto Padrão Aplicado (%)</label>
               <input
                 type="number"
                 placeholder="5"
                 value={editingSupplier?.defaultDiscount ?? ''}
                 onChange={(e) => setEditingSupplier(prev => ({ ...prev, defaultDiscount: parseFloat(e.target.value) || 0 }))}
-                className="w-full bg-[#F5F5F7] border border-[#E5E5EA] text-xs rounded-xl px-4 py-3 outline-none font-bold"
+                className="admin-form-input"
               />
             </div>
 
             <div>
-              <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Histórico e Observações</label>
+              <label className="admin-form-label">Histórico e Observações</label>
               <textarea
                 placeholder="Especifique canais de compra favoritos ou prazos de entrega..."
                 value={editingSupplier?.notes || ''}
                 onChange={(e) => setEditingSupplier(prev => ({ ...prev, notes: e.target.value }))}
-                className="w-full bg-[#F5F5F7] border border-[#E5E5EA] text-xs rounded-xl px-4 py-3 outline-none h-24"
+                className="admin-form-textarea min-h-[88px]"
               />
             </div>
 
-            <div className="flex flex-wrap gap-3 justify-end pt-4 border-t border-[#E5E5EA]">
+            <div className="flex flex-wrap gap-2.5 justify-end pt-3 border-t border-slate-200/70">
               <button
                 type="button"
                 onClick={() => setIsSupplierModalOpen(false)}
-                className="px-5 py-3 border border-[#E5E5EA] text-[#8E8E93] rounded-xl text-[10px] font-medium uppercase tracking-wider hover:bg-[#F5F5F7] transition-colors cursor-pointer"
+                className="admin-btn-secondary"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
-                className="px-6 py-3 bg-[#0F2C59] text-white rounded-xl text-[10px] font-medium uppercase tracking-wider hover:bg-[#091d3d] transition-all cursor-pointer"
+                className="admin-btn-primary"
               >
                 Salvar Fornecedor
               </button>
@@ -943,33 +948,36 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
   }
 
   return (
-    <div className="bg-[#F5F5F7] text-[#1C1C1E] space-y-8 ">
+    <div className="text-[#1B2537] space-y-4 pb-4">
       {/* Dynamic Header */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white/70 backdrop-blur-md border border-[#E5E5EA] p-6 rounded-2xl shadow-sm">
-        <div>
-          <h2 className="text-xl font-medium text-slate-900 tracking-normal flex items-center gap-2">
-            📂 Auditoria e Engenharia
+      <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3">
+        <div className="min-w-0">
+          <h2 className="text-[clamp(1.125rem,2vw,1.25rem)] font-semibold text-[#0F2C59] tracking-tight whitespace-nowrap">
+            Auditoria e Engenharia
           </h2>
-          <p className="text-xs font-bold text-[#8E8E93] tracking-normal mt-1">
+          <p className="text-[12px] text-[#64748B] mt-0.5">
             Centro de Custos, Viabilidade e Aproveitamento de Materiais
           </p>
         </div>
-        
+
         {/* Interactive Period Selector and Atelier Filter */}
-        <div className="flex flex-wrap items-center gap-3">
-          {/* Atelier Badge */}
-          <div className="bg-[#0F2C59]/5 border border-[#D4AF37]/30 text-[10px] font-bold uppercase tracking-wider rounded-xl px-4 py-2.5 text-[#0F2C59] flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="bg-[#0F2C59]/5 border border-[#D4AF37]/40 text-[12px] font-medium rounded-[10px] px-3 min-h-[38px] text-[#0F2C59] flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-[#D4AF37]" />
             Madrinha dos Personalizados
           </div>
 
-          {/* Period selection */}
-          <div className="flex items-center bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl p-1 gap-1">
+          <div className="admin-view-switch flex-wrap">
             {(['7d', '30d', '90d', 'custom'] as const).map((p) => (
               <button
                 key={p}
+                type="button"
                 onClick={() => setSelectedPeriod(p)}
-                className={`px-3 py-1.5 rounded-lg text-[9px] font-medium uppercase tracking-wider transition-all ${selectedPeriod === p ? 'bg-[#1C1C1E] text-white shadow' : 'text-[#8E8E93] hover:text-[#1C1C1E]'}`}
+                className={`admin-view-toggle-btn !min-h-[34px] !h-[34px] px-3 text-[12px] font-medium cursor-pointer ${
+                  selectedPeriod === p
+                    ? 'bg-[#0F2C59] text-white shadow-sm'
+                    : 'text-[#475569] hover:text-[#0F2C59]'
+                }`}
               >
                 {p === '7d' ? '7 Dias' : p === '30d' ? '30 Dias' : p === '90d' ? '90 Dias' : 'Personalizado'}
               </button>
@@ -977,19 +985,19 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
           </div>
 
           {selectedPeriod === 'custom' && (
-            <div className="flex items-center gap-2 animate-in slide-in-from-right-3 duration-200">
-              <input 
-                type="date" 
-                value={customStartDate} 
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="date"
+                value={customStartDate}
                 onChange={(e) => setCustomStartDate(e.target.value)}
-                className="bg-[#F5F5F7] border border-[#E5E5EA] text-[10px] rounded-xl px-2 py-2 outline-none font-semibold"
+                className="admin-form-input w-auto !min-h-[38px] !h-[38px] text-[12px]"
               />
-              <span className="text-xs text-[#8E8E93] font-bold">Até</span>
-              <input 
-                type="date" 
-                value={customEndDate} 
+              <span className="text-[12px] text-[#64748B]">até</span>
+              <input
+                type="date"
+                value={customEndDate}
                 onChange={(e) => setCustomEndDate(e.target.value)}
-                className="bg-[#F5F5F7] border border-[#E5E5EA] text-[10px] rounded-xl px-2 py-2 outline-none font-semibold"
+                className="admin-form-input w-auto !min-h-[38px] !h-[38px] text-[12px]"
               />
             </div>
           )}
@@ -997,7 +1005,7 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
       </div>
 
       {/* Primary auditoria submenu bar */}
-      <div className="flex overflow-x-auto gap-2 pb-2 scrollbar-none border-b border-[#E5E5EA]">
+      <div className="flex overflow-x-auto gap-2 pb-1 border-b border-slate-200/70">
         {[
           { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
           { id: 'materials', label: 'Materiais (Estoque)', icon: Package },
@@ -1009,6 +1017,7 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
         ].map((sub) => (
           <button
             key={sub.id}
+            type="button"
             onClick={() => {
               setActiveSubmenu(sub.id as any);
               if (sub.id === 'formulas' && products.length > 0 && !selectedProductIdForFormula) {
@@ -1021,9 +1030,11 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
                 setSelectedProductIdForReport(products[0].id);
               }
             }}
-            className={`flex items-center gap-2 px-5 py-3 rounded-2xl text-[10px] font-medium uppercase tracking-wider whitespace-nowrap transition-all border ${activeSubmenu === sub.id ? 'bg-[#1C1C1E] border-[#1C1C1E] text-white shadow-lg' : 'bg-white border-[#E5E5EA] text-[#8E8E93] hover:text-[#1C1C1E] hover:bg-[#F5F5F7]'}`}
+            className={`admin-filter-chip whitespace-nowrap shrink-0 ${
+              activeSubmenu === sub.id ? 'admin-filter-chip-active' : ''
+            }`}
           >
-            <sub.icon size={14} />
+            <sub.icon size={15} />
             {sub.label}
           </button>
         ))}
@@ -1033,65 +1044,63 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
       <AnimatePresence mode="wait">
         <motion.div
           key={activeSubmenu}
-          initial={{ opacity: 0, y: 10 }}
+          initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -10 }}
-          transition={{ duration: 0.3 }}
+          exit={{ opacity: 0, y: -8 }}
+          transition={{ duration: 0.2 }}
         >
           {activeSubmenu === 'dashboard' && (
-            <div className="space-y-8 animate-in fade-in duration-300">
-              
+            <div className="space-y-4">
               {/* Stat grid indicators */}
-              <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-4 gap-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 {[
-                  { title: "Estoque Investido", value: formatCurrency(dashboardStats.totalInvestedInMaterials), desc: "Investimento total histórico em compras", icon: DollarSign, color: "text-[#C6A664] bg-[#C6A664]/5 border-[#C6A664]/20" },
-                  { title: "Valor do Estoque Atual", value: formatCurrency(dashboardStats.totalCurrentStockValue), desc: "Valoração atual baseada no custo unitário", icon: Package, color: "text-emerald-700 bg-emerald-50 border-emerald-100" },
-                  { title: "Receita no Período", value: formatCurrency(dashboardStats.revenue), desc: "Soma de faturamentos de pedidos ativos", icon: TrendingUp, color: "text-sky-700 bg-sky-50 border-sky-100" },
-                  { title: "Custos do Período", value: formatCurrency(dashboardStats.costs), desc: "Insumos consumidos + variáveis de atelier", icon: Briefcase, color: "text-rose-700 bg-rose-50 border-rose-100" },
-                  { title: "Lucro Estimado", value: formatCurrency(dashboardStats.netProfit), desc: "Diferença líquida do período", icon: CheckCircle, color: "text-indigo-700 bg-indigo-50 border-indigo-100" },
-                  { title: "ROI Calculado", value: `${dashboardStats.roi.toFixed(1)}%`, desc: "Percentual de retorno sobre custos", icon: Percent, color: "text-teal-700 bg-teal-50 border-teal-100" },
-                  { title: "Produto Mais Vendido", value: dashboardStats.topSelling, desc: "Maior saída de estoque", icon: Box, color: "text-amber-700 bg-amber-50 border-amber-100" },
-                  { title: "Insumo Mais Consumido", value: dashboardStats.topMaterial, desc: "Maior desgaste operacional", icon: Layers, color: "text-fuchsia-700 bg-fuchsia-50 border-fuchsia-100" }
+                  { title: "Estoque Investido", value: formatCurrency(dashboardStats.totalInvestedInMaterials), desc: "Investimento total histórico em compras", icon: DollarSign, iconTone: "text-[#A88334] bg-amber-50" },
+                  { title: "Valor do Estoque Atual", value: formatCurrency(dashboardStats.totalCurrentStockValue), desc: "Valoração atual pelo custo unitário", icon: Package, iconTone: "text-emerald-700 bg-emerald-50" },
+                  { title: "Receita no Período", value: formatCurrency(dashboardStats.revenue), desc: "Soma de faturamentos ativos", icon: TrendingUp, iconTone: "text-sky-700 bg-sky-50" },
+                  { title: "Custos do Período", value: formatCurrency(dashboardStats.costs), desc: "Insumos consumidos + variáveis", icon: Briefcase, iconTone: "text-rose-700 bg-rose-50" },
+                  { title: "Lucro Estimado", value: formatCurrency(dashboardStats.netProfit), desc: "Diferença líquida do período", icon: CheckCircle, iconTone: "text-[#0F2C59] bg-[#0F2C59]/10" },
+                  { title: "ROI Calculado", value: `${dashboardStats.roi.toFixed(1)}%`, desc: "Percentual de retorno sobre custos", icon: Percent, iconTone: "text-teal-700 bg-teal-50" },
+                  { title: "Produto Mais Vendido", value: dashboardStats.topSelling, desc: "Maior saída de estoque", icon: Box, iconTone: "text-[#A88334] bg-amber-50" },
+                  { title: "Insumo Mais Consumido", value: dashboardStats.topMaterial, desc: "Maior desgaste operacional", icon: Layers, iconTone: "text-[#0F2C59] bg-[#0F2C59]/10" }
                 ].map((s, idx) => (
-                  <div key={idx} className={`p-6 rounded-2xl border bg-white ${s.color} hover:scale-[1.02] hover:shadow-md transition-all shadow-sm`}>
-                    <div className="flex justify-between items-start">
-                      <div className="space-y-1">
-                        <span className="text-[10px] font-medium uppercase text-[#8E8E93] tracking-widest">{s.title}</span>
-                        <div className="text-xl font-medium text-slate-900 tracking-tight">{s.value}</div>
+                  <div key={idx} className="admin-glass-surface rounded-[12px] p-3 sm:p-4">
+                    <div className="flex justify-between items-start gap-2">
+                      <div className="min-w-0">
+                        <span className="text-[12px] font-medium text-[#64748B] block">{s.title}</span>
+                        <div className="text-[18px] font-semibold text-[#0F2C59] mt-0.5 truncate tabular-nums">{s.value}</div>
                       </div>
-                      <div className="p-3 bg-white rounded-2xl border border-transparent self-center">
+                      <div className={`p-2 rounded-[10px] shrink-0 ${s.iconTone}`}>
                         <s.icon size={16} />
                       </div>
                     </div>
-                    <div className="text-[9px] font-semibold text-[#8E8E93] uppercase tracking-wide mt-3">{s.desc}</div>
+                    <div className="text-[12px] text-[#64748B] mt-2">{s.desc}</div>
                   </div>
                 ))}
               </div>
 
-              {/* Conversion Flow Diagram (Estoque Comprado -> Lucro) */}
-              <div className="bg-white border border-[#E5E5EA] rounded-2xl p-8 space-y-8 shadow-sm">
+              {/* Conversion Flow Diagram */}
+              <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3">
                 <div>
-                  <h3 className="text-sm font-medium text-slate-900 tracking-normal">🔄 Conversão e Fluxo de Produção</h3>
-                  <p className="text-[10px] font-bold text-[#8E8E93] tracking-normal mt-1">Transformação física do valor focado na jornada de material a lucro</p>
+                  <h3 className="text-[16px] font-semibold text-[#0F2C59] whitespace-nowrap">Conversão e Fluxo de Produção</h3>
+                  <p className="text-[12px] text-[#64748B] mt-0.5">Transformação física do valor focado na jornada de material a lucro</p>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-4 gap-6 relative">
-                  {/* Flow items */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 relative">
                   {[
-                    { step: "1. Estoque Comprado", title: "Investimento em Matéria Prima", val: formatCurrency(dashboardStats.totalInvestedInMaterials), dsc: "Insumos importados ou comprados sob demanda.", color: "border-amber-200 bg-amber-50/50" },
-                    { step: "2. Estoque Transformado", title: "Fórmulas & Processamento", val: formatCurrency(dashboardStats.totalCurrentStockValue), dsc: "Insumos associados a fichas e convertidos em produtos.", color: "border-[#E5E5EA] bg-[#F5F5F7]" },
-                    { step: "3. Faturamento de Vendas", title: "Atari de Ativos Vendidos", val: formatCurrency(dashboardStats.revenue), dsc: "Recursos adquiridos de pedidos entregues.", color: "border-sky-200 bg-sky-50/50" },
-                    { step: "4. Lucro Gerado", title: "Valor Líquido Realizado", val: formatCurrency(dashboardStats.netProfit), dsc: "Sobras absolutas e saudáveis de atelier.", color: "border-emerald-200 bg-emerald-50/50" }
+                    { step: "1. Estoque Comprado", title: "Investimento em Matéria Prima", val: formatCurrency(dashboardStats.totalInvestedInMaterials), dsc: "Insumos comprados sob demanda.", color: "border-amber-200/80 bg-amber-50/40" },
+                    { step: "2. Estoque Transformado", title: "Fórmulas & Processamento", val: formatCurrency(dashboardStats.totalCurrentStockValue), dsc: "Insumos convertidos em produtos.", color: "border-slate-200/80 bg-slate-50/70" },
+                    { step: "3. Faturamento de Vendas", title: "Ativos Vendidos", val: formatCurrency(dashboardStats.revenue), dsc: "Recursos de pedidos ativos.", color: "border-sky-200/80 bg-sky-50/40" },
+                    { step: "4. Lucro Gerado", title: "Valor Líquido Realizado", val: formatCurrency(dashboardStats.netProfit), dsc: "Sobras líquidas do ateliê.", color: "border-emerald-200/80 bg-emerald-50/40" }
                   ].map((fl, fidx) => (
-                    <div key={fidx} className={`p-6 rounded-2xl border ${fl.color} relative space-y-3`}>
-                      <span className="text-[9px] font-medium uppercase text-[#8E8E93] tracking-wider block">{fl.step}</span>
-                      <div className="text-xs font-medium text-slate-900 leading-tight">{fl.title}</div>
-                      <div className="text-lg font-medium text-slate-900">{fl.val}</div>
-                      <p className="text-[10px] font-semibold text-slate-500">{fl.dsc}</p>
-                      
+                    <div key={fidx} className={`p-3 rounded-[10px] border ${fl.color} relative space-y-1.5`}>
+                      <span className="text-[12px] font-medium text-[#64748B] block">{fl.step}</span>
+                      <div className="text-[13px] font-semibold text-[#0F2C59] leading-tight">{fl.title}</div>
+                      <div className="text-[18px] font-semibold text-[#0F2C59] tabular-nums">{fl.val}</div>
+                      <p className="text-[12px] text-[#64748B]">{fl.dsc}</p>
+
                       {fidx < 3 && (
-                        <div className="hidden md:flex absolute -right-4 top-1/2 -translate-y-1/2 z-10 w-8 h-8 rounded-full bg-white border border-[#E5E5EA] items-center justify-center text-[#D1D1D6]">
-                          <ArrowRight size={14} />
+                        <div className="hidden lg:flex absolute -right-3.5 top-1/2 -translate-y-1/2 z-10 w-6 h-6 rounded-full bg-white border border-slate-200 items-center justify-center text-[#0F2C59] shadow-sm">
+                          <ArrowRight size={12} />
                         </div>
                       )}
                     </div>
@@ -1100,40 +1109,63 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
               </div>
 
               {/* Potencial de Faturamento */}
-              <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-                
-                {/* Potential indicators */}
-                <div className="xl:col-span-2 bg-white border border-[#E5E5EA] rounded-2xl p-8 space-y-6 shadow-sm">
+              <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+                <div className="xl:col-span-2 admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3">
                   <div>
-                    <h3 className="text-sm font-medium text-slate-900 tracking-normal">💰 Potencial de Faturamento Imediato</h3>
-                    <p className="text-[10px] font-bold text-[#8E8E93] tracking-normal mt-1">Estimado baseado estritamente na matéria-prima e insumos hoje disponíveis no inventário físico</p>
+                    <h3 className="text-[16px] font-semibold text-[#0F2C59] whitespace-nowrap">Potencial de Faturamento Imediato</h3>
+                    <p className="text-[12px] text-[#64748B] mt-0.5">Estimado baseado nos insumos hoje disponíveis no inventário físico</p>
                   </div>
 
-                  <div className="overflow-x-auto max-h-[350px] scrollbar-hide border border-[#E5E5EA] rounded-2xl">
-                    <table className="w-full text-left text-xs">
-                      <thead className="bg-[#F5F5F7] border-b border-[#E5E5EA] text-[9px] font-medium uppercase tracking-wider text-[#8E8E93]">
+                  {/* Mobile list */}
+                  <div className="md:hidden space-y-2 max-h-[340px] overflow-y-auto">
+                    {potentialProductionList.length > 0 ? (
+                      potentialProductionList.map((pot, idx) => (
+                        <div key={idx} className="p-3 rounded-[10px] border border-slate-200/80 bg-slate-50/60 space-y-1.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <span className="text-[13px] font-semibold text-[#0F2C59]">{pot.name}</span>
+                            <span className="text-[12px] font-semibold text-[#0F2C59] bg-white px-2 py-0.5 rounded-[6px] border border-slate-200 shrink-0">
+                              {pot.maxUnits} un
+                            </span>
+                          </div>
+                          <div className="flex justify-between text-[12px]">
+                            <span className="text-[#64748B]">Receita: <strong className="text-[#A88334]">{formatCurrency(pot.potentialRevenue)}</strong></span>
+                            <span className="text-[#64748B]">Lucro: <strong className="text-emerald-700">{formatCurrency(pot.potentialProfit)}</strong></span>
+                          </div>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="p-6 text-center text-[13px] text-[#64748B]">
+                        Nenhuma ficha cadastrada com insumos suficientes para predição.
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Desktop table */}
+                  <div className="hidden md:block overflow-x-auto max-h-[340px] border border-slate-200/80 rounded-[10px]">
+                    <table className="w-full text-left text-[13px]">
+                      <thead className="bg-slate-50/90 border-b border-slate-200/80 text-[12px] font-semibold text-[#475569]">
                         <tr>
-                          <th className="px-5 py-4">Produto</th>
-                          <th className="px-5 py-4">Madrinha</th>
-                          <th className="px-5 py-4 text-center">Unid. Possíveis</th>
-                          <th className="px-5 py-4 text-right">Potencial de Receita</th>
-                          <th className="px-5 py-4 text-right">Potencial de Lucro</th>
+                          <th className="px-3 py-2.5">Produto</th>
+                          <th className="px-3 py-2.5">Madrinha</th>
+                          <th className="px-3 py-2.5 text-center">Unid. Possíveis</th>
+                          <th className="px-3 py-2.5 text-right">Potencial de Receita</th>
+                          <th className="px-3 py-2.5 text-right">Potencial de Lucro</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#E5E5EA] font-semibold">
+                      <tbody className="divide-y divide-slate-200/60">
                         {potentialProductionList.length > 0 ? (
                           potentialProductionList.map((pot, idx) => (
-                            <tr key={idx} className="hover:bg-[#F5F5F7]/50 transition-colors">
-                              <td className="px-5 py-4 text-slate-900 font-semibold uppercase">{pot.name}</td>
-                              <td className="px-5 py-4 text-[10px] text-[#8E8E93] font-bold uppercase">{pot.brand}</td>
-                              <td className="px-5 py-4 text-center text-slate-900 font-medium">{pot.maxUnits} un</td>
-                              <td className="px-5 py-4 text-right text-[#C6A664] font-medium">{formatCurrency(pot.potentialRevenue)}</td>
-                              <td className="px-5 py-4 text-right text-emerald-700 font-medium">{formatCurrency(pot.potentialProfit)}</td>
+                            <tr key={idx} className="hover:bg-slate-50/70 transition-colors">
+                              <td className="px-3 py-2.5 text-[#1B2537] font-medium">{pot.name}</td>
+                              <td className="px-3 py-2.5 text-[12px] text-[#64748B]">{pot.brand}</td>
+                              <td className="px-3 py-2.5 text-center text-[#0F2C59] font-semibold tabular-nums">{pot.maxUnits} un</td>
+                              <td className="px-3 py-2.5 text-right text-[#A88334] font-semibold font-mono tabular-nums">{formatCurrency(pot.potentialRevenue)}</td>
+                              <td className="px-3 py-2.5 text-right text-emerald-700 font-semibold font-mono tabular-nums">{formatCurrency(pot.potentialProfit)}</td>
                             </tr>
                           ))
                         ) : (
                           <tr>
-                            <td colSpan={5} className="px-5 py-8 text-center text-[#8E8E93] font-bold tracking-normal">
+                            <td colSpan={5} className="px-4 py-8 text-center text-[#64748B]">
                               Nenhuma ficha cadastrada com insumos suficientes para predição.
                             </td>
                           </tr>
@@ -1142,118 +1174,167 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
                     </table>
                   </div>
 
-                  <div className="bg-[#F5F5F7] border border-[#E5E5EA] rounded-2xl p-5 flex items-center gap-4">
-                    <Info size={18} className="text-[#C6A664] flex-shrink-0" />
-                    <p className="text-[10px] font-bold uppercase tracking-wide leading-relaxed text-[#1C1C1E]">
-                      A quantidade limite de fabricação de cada item é controlada automaticamente pelo menor multiplicador de insumos hoje em estoque. Complete as fichas técnicas dos produtos para calibrações mais exatas.
+                  <div className="bg-slate-50/80 border border-slate-200/70 rounded-[10px] p-3 flex items-center gap-3">
+                    <Info size={16} className="text-[#A88334] shrink-0" />
+                    <p className="text-[12px] leading-relaxed text-[#475569]">
+                      A quantidade limite de fabricação de cada item é controlada automaticamente pelo menor multiplicador de insumos hoje em estoque.
                     </p>
                   </div>
                 </div>
 
                 {/* Total Strategic Summary Box */}
-                <div className="bg-slate-900 text-[#F5F5F7] rounded-2xl p-8 flex flex-col justify-between shadow-xl">
-                  <div className="space-y-4">
-                    <div className="inline-block bg-[#C6A664] text-slate-900 text-[8px] font-medium tracking-normal px-3 py-1 rounded-full">
+                <div className="bg-gradient-to-br from-[#0F2C59] to-[#1B2537] text-white rounded-[12px] p-3 sm:p-4 flex flex-col justify-between shadow-sm">
+                  <div className="space-y-2.5">
+                    <div className="inline-block bg-[#D4AF37] text-[#0F2C59] text-[12px] font-semibold px-2.5 py-0.5 rounded-[8px]">
                       Resumo Tático de Giro
                     </div>
-                    <h3 className="text-lg font-medium tracking-normal italic">VALOR TRANSFORMÁVEL</h3>
-                    <p className="text-[11px] text-slate-300 font-medium leading-relaxed">
-                      Seu estoque possui materiais com alto potencial inovador e capacidade ociosa de montagem. Transformando todo o seu inventário disponível hoje no mix sugerido, você pode destravar faturamentos expressivos.
+                    <h3 className="text-[16px] font-semibold whitespace-nowrap">Valor Transformável</h3>
+                    <p className="text-[12px] text-white/80 leading-relaxed">
+                      Transformando todo o inventário disponível hoje no mix sugerido, você destrava o faturamento abaixo.
                     </p>
                   </div>
 
-                  <div className="space-y-5 my-8">
+                  <div className="space-y-3 my-4">
                     <div>
-                      <span className="text-[9px] uppercase font-medium text-slate-400 tracking-widest">FATURAMENTO PREVISTO ACUMULADO</span>
-                      <div className="text-3xl font-medium text-[#C6A664] mt-1">
+                      <span className="text-[12px] text-white/70">Faturamento Previsto Acumulado</span>
+                      <div className="text-[22px] font-semibold text-[#D4AF37] mt-0.5 font-mono tabular-nums">
                         {formatCurrency(potentialProductionList.reduce((acc, current) => acc + current.potentialRevenue, 0))}
                       </div>
                     </div>
                     <div>
-                      <span className="text-[9px] uppercase font-medium text-slate-400 tracking-widest">LUCRO ESTIMADO ACUMULADO</span>
-                      <div className="text-2xl font-medium text-emerald-400 mt-1">
+                      <span className="text-[12px] text-white/70">Lucro Estimado Acumulado</span>
+                      <div className="text-[20px] font-semibold text-emerald-300 mt-0.5 font-mono tabular-nums">
                         {formatCurrency(potentialProductionList.reduce((acc, current) => acc + current.potentialProfit, 0))}
                       </div>
                     </div>
                   </div>
 
-                  <div className="border-t border-white/15 pt-5 flex items-center justify-between text-[10px] font-medium uppercase text-slate-400 tracking-wider">
-                    <span>Gargalo Crítico</span>
-                    <span className="text-rose-400 font-semibold uppercase">Papel Fotográfico</span>
+                  <div className="border-t border-white/15 pt-3 flex items-center justify-between text-[12px]">
+                    <span className="text-white/75">Gargalo Crítico</span>
+                    <span className="text-rose-300 font-semibold">Papel Fotográfico</span>
                   </div>
                 </div>
               </div>
-
             </div>
           )}
 
           {activeSubmenu === 'materials' && (
-            <div className="bg-white border border-[#E5E5EA] rounded-2xl p-8 space-y-6 shadow-sm animate-in fade-in duration-300">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <h3 className="text-sm font-medium text-slate-900 tracking-normal font-semibold">📌 Auditoria de Insumos & Cadastro de Custos</h3>
-                  <p className="text-[10px] font-bold text-[#8E8E93] tracking-normal mt-1">Gerencie embalagens, folhas, insumos e custos agregados com cálculo autônomo por unidade operacional</p>
+                  <h3 className="text-[16px] font-semibold text-[#0F2C59] whitespace-nowrap">Auditoria de Insumos & Custos</h3>
+                  <p className="text-[12px] text-[#64748B] mt-0.5">Gerencie embalagens, folhas e insumos com cálculo por unidade operacional</p>
                 </div>
                 <button
+                  type="button"
                   onClick={() => {
                     setEditingMaterial({});
                     setIsMaterialModalOpen(true);
                   }}
-                  className="flex items-center gap-2 px-5 py-3 bg-[#1C1C1E] text-white rounded-xl text-[10px] font-medium uppercase tracking-wider shadow hover:bg-black transition-all cursor-pointer self-start sm:self-center"
+                  className="admin-btn-primary self-start sm:self-center"
                 >
-                  <Plus size={14} /> Cadastrar Insumo
+                  <Plus size={16} /> Cadastrar Insumo
                 </button>
               </div>
 
-              <div className="overflow-x-auto border border-[#E5E5EA] rounded-2xl font-medium">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-[#F5F5F7] border-b border-[#E5E5EA] text-[9px] font-medium uppercase tracking-wider text-[#8E8E93]">
+              {/* Mobile cards */}
+              <div className="md:hidden space-y-2.5">
+                {rawInsumos.map((insumo, idx) => {
+                  const costPerUnit = insumo.unitValue || (insumo.costPrice / (insumo.quantity || 1));
+                  const isLow = insumo.quantity <= (insumo.criticalLimit || 10);
+                  return (
+                    <div key={insumo.id || idx} className="p-3 rounded-[10px] border border-slate-200/80 bg-slate-50/60 space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="text-[12px] font-mono text-[#64748B]">{insumo.code || 'INS-GP'}</span>
+                          <p className="text-[13px] font-semibold text-[#0F2C59] truncate">{insumo.name}</p>
+                        </div>
+                        <span className={`px-2 py-0.5 rounded-[8px] text-[12px] font-medium border shrink-0 ${
+                          isLow ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        }`}>
+                          {isLow ? 'Repor' : 'Estável'}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 text-[12px]">
+                        <div>
+                          <span className="text-[#64748B] block">Qtd.</span>
+                          <strong className="text-[#1B2537]">{insumo.quantity} {insumo.unit || 'pct'}</strong>
+                        </div>
+                        <div>
+                          <span className="text-[#64748B] block">Custo</span>
+                          <strong className="text-[#1B2537] font-mono">{formatCurrency(insumo.costPrice || 0)}</strong>
+                        </div>
+                        <div>
+                          <span className="text-[#64748B] block">Unitário</span>
+                          <strong className="text-[#0F2C59] font-mono">{formatCurrency(costPerUnit)}</strong>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingMaterial(insumo);
+                          setIsMaterialModalOpen(true);
+                        }}
+                        className="admin-btn-secondary w-full !min-h-[34px] !h-[34px] text-[12px]"
+                      >
+                        <Edit size={14} /> Editar Insumo
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop table */}
+              <div className="hidden md:block overflow-x-auto border border-slate-200/80 rounded-[10px]">
+                <table className="w-full text-left text-[13px]">
+                  <thead className="bg-slate-50/90 border-b border-slate-200/80 text-[12px] font-semibold text-[#475569]">
                     <tr>
-                      <th className="px-5 py-4">Código</th>
-                      <th className="px-5 py-4">Material</th>
-                      <th className="px-5 py-4">Unid. de Compra</th>
-                      <th className="px-5 py-4 text-center">Quantidade Total</th>
-                      <th className="px-5 py-4 text-right">Preço de Custo</th>
-                      <th className="px-5 py-4 text-right">Custo / Unidade Real</th>
-                      <th className="px-5 py-4 text-center">Status Estoque</th>
-                      <th className="px-5 py-4 text-right">Ações</th>
+                      <th className="px-3 py-2.5">Código</th>
+                      <th className="px-3 py-2.5">Material</th>
+                      <th className="px-3 py-2.5">Unid.</th>
+                      <th className="px-3 py-2.5 text-center">Qtd. Total</th>
+                      <th className="px-3 py-2.5 text-right">Preço de Custo</th>
+                      <th className="px-3 py-2.5 text-right">Custo / Unid.</th>
+                      <th className="px-3 py-2.5 text-center">Status</th>
+                      <th className="px-3 py-2.5 text-right">Ações</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#E5E5EA] font-semibold">
+                  <tbody className="divide-y divide-slate-200/60">
                     {rawInsumos.map((insumo, idx) => {
                       const costPerUnit = insumo.unitValue || (insumo.costPrice / (insumo.quantity || 1));
                       const isLow = insumo.quantity <= (insumo.criticalLimit || 10);
-                      
+
                       return (
-                        <tr key={insumo.id || idx} className="hover:bg-[#F5F5F7]/50 transition-colors">
-                          <td className="px-5 py-4 font-mono text-[10px] text-slate-500">{insumo.code || 'INS-GP'}</td>
-                          <td className="px-5 py-4">
-                            <div className="font-semibold text-slate-900 uppercase">{insumo.name}</div>
-                            {insumo.description && <div className="text-[10px] text-[#8E8E93] font-medium">{insumo.description}</div>}
+                        <tr key={insumo.id || idx} className="hover:bg-slate-50/70 transition-colors">
+                          <td className="px-3 py-2.5 font-mono text-[12px] text-[#64748B]">{insumo.code || 'INS-GP'}</td>
+                          <td className="px-3 py-2.5">
+                            <div className="font-semibold text-[#1B2537]">{insumo.name}</div>
+                            {insumo.description && <div className="text-[12px] text-[#64748B]">{insumo.description}</div>}
                           </td>
-                          <td className="px-5 py-4 text-[10px] text-slate-500 font-bold uppercase">{insumo.unit || 'pct'}</td>
-                          <td className="px-5 py-4 text-center text-slate-900 font-semibold">{insumo.quantity}</td>
-                          <td className="px-5 py-4 text-right font-bold">{formatCurrency(insumo.costPrice || 0)}</td>
-                          <td className="px-5 py-4 text-right font-medium text-slate-900 hover:scale-105 transition-transform">
-                            {formatCurrency(costPerUnit)} <span className="text-[8px] font-bold text-[#8E8E93] uppercase">/{insumo.unit}</span>
+                          <td className="px-3 py-2.5 text-[12px] text-[#64748B] uppercase">{insumo.unit || 'pct'}</td>
+                          <td className="px-3 py-2.5 text-center text-[#0F2C59] font-semibold tabular-nums">{insumo.quantity}</td>
+                          <td className="px-3 py-2.5 text-right font-mono tabular-nums">{formatCurrency(insumo.costPrice || 0)}</td>
+                          <td className="px-3 py-2.5 text-right font-semibold text-[#0F2C59] font-mono tabular-nums">
+                            {formatCurrency(costPerUnit)} <span className="text-[12px] text-[#64748B] font-normal">/{insumo.unit}</span>
                           </td>
-                          <td className="px-5 py-4 text-center">
-                            <span className={`inline-block px-3 py-1 rounded-full text-[8.5px] font-medium uppercase tracking-wider ${isLow ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-150'}`}>
+                          <td className="px-3 py-2.5 text-center">
+                            <span className={`inline-block px-2.5 py-0.5 rounded-[8px] text-[12px] font-medium border ${
+                              isLow ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            }`}>
                               {isLow ? 'Repor' : 'Estável'}
                             </span>
                           </td>
-                          <td className="px-5 py-4 text-right">
-                            <div className="flex justify-end items-center gap-1.5">
-                              <button
-                                onClick={() => {
-                                  setEditingMaterial(insumo);
-                                  setIsMaterialModalOpen(true);
-                                }}
-                                className="flex items-center gap-1.5 px-3 py-1.5 border border-[#E5E5EA] text-[#8E8E93] hover:text-[#1C1C1E] rounded-lg hover:bg-[#F5F5F7] transition-all cursor-pointer text-[9px] font-medium tracking-normal"
-                              >
-                                <Edit size={12} /> Editar
-                              </button>
-                            </div>
+                          <td className="px-3 py-2.5 text-right">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingMaterial(insumo);
+                                setIsMaterialModalOpen(true);
+                              }}
+                              className="admin-btn-secondary !min-h-[34px] !h-[34px] px-2.5 text-[12px] inline-flex"
+                            >
+                              <Edit size={14} /> Editar
+                            </button>
                           </td>
                         </tr>
                       );
@@ -1265,66 +1346,69 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
           )}
 
           {activeSubmenu === 'suppliers' && (
-            <div className="bg-white border border-[#E5E5EA] rounded-2xl p-8 space-y-6 shadow-sm animate-in fade-in duration-300">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <h3 className="text-sm font-medium text-slate-900 tracking-normal font-semibold">🤝 Diretório de Fornecedores de Papelaria</h3>
-                  <p className="text-[10px] font-bold text-[#8E8E93] tracking-normal mt-1">Contato direto, canais de suporte e taxas de desconto aplicadas a insumos rústicos ou de atacado</p>
+                  <h3 className="text-[16px] font-semibold text-[#0F2C59] whitespace-nowrap">Diretório de Fornecedores</h3>
+                  <p className="text-[12px] text-[#64748B] mt-0.5">Contato direto, canais de suporte e taxas de desconto aplicadas</p>
                 </div>
                 <button
+                  type="button"
                   onClick={() => {
                     setEditingSupplier({});
                     setIsSupplierModalOpen(true);
                   }}
-                  className="flex items-center gap-2 px-5 py-3 bg-[#1C1C1E] text-white rounded-xl text-[10px] font-medium uppercase tracking-wider shadow hover:bg-black transition-all cursor-pointer self-start sm:self-center"
+                  className="admin-btn-primary self-start sm:self-center"
                 >
-                  <Plus size={14} /> Cadastrar Fornecedor
+                  <Plus size={16} /> Cadastrar Fornecedor
                 </button>
               </div>
 
               {isSuppliersLoading ? (
-                <div className="flex justify-center p-12 text-[#8E8E93]">Carregando fornecedores...</div>
+                <div className="flex justify-center p-8 text-[13px] text-[#64748B]">Carregando fornecedores...</div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   {filteredSuppliers.map((sup) => (
-                    <div key={sup.id} className="p-6 bg-[#F5F5F7] border border-[#E5E5EA] rounded-2xl hover:shadow-md transition-shadow relative space-y-4">
-                      
-                      <div className="flex justify-between items-start">
-                        <div className="space-y-1">
-                          <span className="text-[8px] bg-[#C6A664]/10 border border-[#C6A664]/30 text-[#C6A664] px-2.5 py-1 rounded-full font-medium tracking-normal">{sup.type}</span>
-                          <h4 className="text-[13px] font-medium uppercase text-slate-900 tracking-tight mt-1">{sup.name}</h4>
-                          <span className="text-[10px] text-[#8E8E93] font-bold block">Contato: {sup.contact}</span>
+                    <div key={sup.id} className="p-3 sm:p-4 bg-slate-50/75 border border-slate-200/80 rounded-[10px] space-y-2.5">
+                      <div className="flex justify-between items-start gap-2">
+                        <div className="min-w-0 space-y-1">
+                          <span className="inline-block text-[12px] bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#A88334] px-2.5 py-0.5 rounded-[8px] font-medium">
+                            {sup.type}
+                          </span>
+                          <h4 className="text-[15px] font-semibold text-[#0F2C59] truncate">{sup.name}</h4>
+                          <span className="text-[12px] text-[#64748B] block">Contato: {sup.contact}</span>
                         </div>
-                        <div className="flex items-center gap-1.5 bg-[#4a4444]/5 text-[#4a4444] px-3 py-1.5 rounded-full border border-[#F5F5F7] text-[9.5px] font-medium">
+                        <div className="bg-white text-[#0F2C59] px-2.5 py-1 rounded-[8px] border border-slate-200 text-[12px] font-semibold shrink-0">
                           {sup.defaultDiscount}% Desc.
                         </div>
                       </div>
 
-                      <p className="text-[10.5px] text-[#1C1C1E] font-medium leading-relaxed italic">
+                      <p className="text-[12px] text-[#475569] leading-relaxed italic">
                         "{sup.notes || 'Nenhuma observação ou histórico cadastrado'}"
                       </p>
 
-                      <div className="flex justify-between items-center pt-2 border-t border-[#E5E5EA]/60 text-[9px] font-medium uppercase text-[#8E8E93]">
+                      <div className="flex flex-wrap justify-between items-center gap-2 pt-2 border-t border-slate-200/70 text-[12px] text-[#64748B]">
                         <span>Histórico de Compras Ativo</span>
                         <div className="flex gap-2">
                           <button
+                            type="button"
                             onClick={() => {
                               setEditingSupplier(sup);
                               setIsSupplierModalOpen(true);
                             }}
-                            className="flex items-center gap-1.5 px-3 py-1.5 border border-[#E5E5EA] text-[#8E8E93] hover:text-[#1C1C1E] hover:bg-white rounded-lg transition-colors cursor-pointer text-[9px] font-medium tracking-normal"
+                            className="admin-btn-secondary !min-h-[34px] !h-[34px] px-2.5 text-[12px]"
                           >
-                            <Edit size={11} /> Editar
+                            <Edit size={13} /> Editar
                           </button>
                           <button
+                            type="button"
                             onClick={() => handleDeleteSupplier(sup.id)}
-                            className="flex items-center gap-1.5 px-3 py-1.5 border border-red-200 text-red-500 hover:text-white hover:bg-red-500 rounded-lg transition-all cursor-pointer text-[9px] font-medium tracking-normal"
+                            className="admin-btn-secondary !min-h-[34px] !h-[34px] px-2.5 text-[12px] text-rose-600 border-rose-200 hover:bg-rose-50"
                           >
-                            <Trash2 size={11} /> Excluir
+                            <Trash2 size={13} /> Excluir
                           </button>
                         </div>
                       </div>
-
                     </div>
                   ))}
                 </div>
@@ -1333,78 +1417,83 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
           )}
 
           {activeSubmenu === 'formulas' && (
-            <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 animate-in fade-in duration-300">
-              
+            <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
               {/* Left Selector List */}
-              <div className="bg-white border border-[#E5E5EA] rounded-2xl p-6 space-y-4 shadow-sm h-fit">
+              <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3 h-fit">
                 <div>
-                  <h3 className="text-xs font-medium text-slate-800 tracking-normal">📋 Engenharia de Produtos</h3>
-                  <p className="text-[9px] font-bold text-[#8E8E93] tracking-normal mt-0.5">Selecione o produto de catálogo para avaliar ou reformular sua Ficha Técnica</p>
+                  <h3 className="text-[16px] font-semibold text-[#0F2C59] whitespace-nowrap">Engenharia de Produtos</h3>
+                  <p className="text-[12px] text-[#64748B] mt-0.5">Selecione o produto para avaliar sua Ficha Técnica</p>
                 </div>
-                
-                <div className="flex flex-col gap-1.5 max-h-[450px] overflow-y-auto scrollbar-hide pr-1">
+
+                <div className="flex flex-col gap-1.5 max-h-[420px] overflow-y-auto pr-1">
                   {products.map((p) => (
                     <button
                       key={p.id}
+                      type="button"
                       onClick={() => setSelectedProductIdForFormula(p.id)}
-                      className={`flex justify-between items-center p-3 rounded-xl border text-left text-xs font-semibold uppercase tracking-tight transition-all ${selectedProductIdForFormula === p.id || (!selectedProductIdForFormula && products[0]?.id === p.id) ? 'bg-[#1C1C1E] border-[#1C1C1E] text-white shadow' : 'bg-[#F5F5F7] border-[#E5E5EA] text-[#1C1C1E] hover:bg-white'}`}
+                      className={`flex justify-between items-center p-2.5 rounded-[10px] border text-left text-[13px] font-medium transition-colors cursor-pointer ${
+                        selectedProductIdForFormula === p.id || (!selectedProductIdForFormula && products[0]?.id === p.id)
+                          ? 'bg-[#0F2C59] border-[#0F2C59] text-white shadow-sm'
+                          : 'bg-slate-50/75 border-slate-200/80 text-[#1B2537] hover:bg-white'
+                      }`}
                     >
-                      <span className="truncate max-w-[150px] font-semibold">{p.product_name}</span>
-                      <span className="font-bold text-[10px]">{formatCurrency(p.retail_price)}</span>
+                      <span className="truncate pr-2">{p.product_name}</span>
+                      <span className="font-mono font-semibold text-[12px] shrink-0">{formatCurrency(p.retail_price)}</span>
                     </button>
                   ))}
                 </div>
               </div>
 
-              {/* Right Formula View & Formulate */}
-              <div className="xl:col-span-2 bg-white border border-[#E5E5EA] rounded-2xl p-8 space-y-8 shadow-sm">
+              {/* Right Formula View */}
+              <div className="xl:col-span-2 admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-4">
                 {selectedProduct ? (
-                  <div className="space-y-6">
-                    <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 pb-5 border-b border-dashed border-[#E5E5EA]">
-                      <div>
-                        <span className="text-[8px] bg-[#F5F5F7] border border-[#E5E5EA] text-slate-400 font-mono tracking-widest rounded-lg px-2 py-1">ID: {selectedProduct.id.substring(0,8).toUpperCase()}</span>
-                        <h4 className="text-[15px] font-medium uppercase text-slate-900 tracking-tight mt-1.5">{selectedProduct.product_name}</h4>
-                        <span className="text-[9.5px] font-bold text-[#8E8E93] tracking-normal mt-0.5 block">Pertence a: {brandNames[selectedProduct.company]}</span>
+                  <div className="space-y-4">
+                    <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 pb-3 border-b border-slate-200/70">
+                      <div className="min-w-0">
+                        <span className="text-[12px] bg-slate-100 border border-slate-200 text-[#64748B] font-mono rounded-[6px] px-2 py-0.5">
+                          ID: {selectedProduct.id.substring(0, 8).toUpperCase()}
+                        </span>
+                        <h4 className="text-[16px] font-semibold text-[#0F2C59] mt-1 truncate">{selectedProduct.product_name}</h4>
+                        <span className="text-[12px] text-[#64748B] block">Pertence a: {brandNames[selectedProduct.company]}</span>
                       </div>
 
-                      {/* Financial KPI values in real-time */}
-                      <div className="flex gap-4">
-                        <div className="p-4 bg-teal-50/50 border border-teal-100 rounded-2xl text-center min-w-[90px]">
-                          <span className="text-[8px] uppercase font-medium text-teal-600 tracking-widest">Margem</span>
-                          <div className="text-base font-medium text-teal-700 mt-1">{selectedProductFormulaDetails?.margin.toFixed(0)}%</div>
+                      <div className="grid grid-cols-3 gap-2.5 shrink-0">
+                        <div className="p-2.5 bg-teal-50/70 border border-teal-200/80 rounded-[10px] text-center min-w-[82px]">
+                          <span className="text-[12px] text-teal-700 block">Margem</span>
+                          <div className="text-[16px] font-semibold text-teal-800">{selectedProductFormulaDetails?.margin.toFixed(0)}%</div>
                         </div>
-                        <div className="p-4 bg-emerald-50/50 border border-emerald-100 rounded-2xl text-center min-w-[90px]">
-                          <span className="text-[8px] uppercase font-medium text-emerald-600 tracking-widest">Lucros Unit.</span>
-                          <div className="text-base font-medium text-emerald-700 mt-1">{formatCurrency(selectedProductFormulaDetails?.profit || 0)}</div>
+                        <div className="p-2.5 bg-emerald-50/70 border border-emerald-200/80 rounded-[10px] text-center min-w-[82px]">
+                          <span className="text-[12px] text-emerald-700 block">Lucro</span>
+                          <div className="text-[16px] font-semibold text-emerald-800 font-mono">{formatCurrency(selectedProductFormulaDetails?.profit || 0)}</div>
                         </div>
-                        <div className="p-4 bg-[#C6A664]/10 border border-[#C6A664]/20 rounded-2xl text-center min-w-[90px]">
-                          <span className="text-[8px] uppercase font-medium text-[#C6A664] tracking-widest">Custo Real</span>
-                          <div className="text-base font-medium text-slate-950 mt-1">{formatCurrency(selectedProductFormulaDetails?.totalCost || 0)}</div>
+                        <div className="p-2.5 bg-amber-50/70 border border-amber-200/80 rounded-[10px] text-center min-w-[82px]">
+                          <span className="text-[12px] text-[#A88334] block">Custo</span>
+                          <div className="text-[16px] font-semibold text-[#0F2C59] font-mono">{formatCurrency(selectedProductFormulaDetails?.totalCost || 0)}</div>
                         </div>
                       </div>
                     </div>
 
-                    <div className="space-y-4">
-                      <h4 className="text-[11px] font-medium uppercase text-slate-800 tracking-widest flex items-center gap-1.5">
-                        📦 Lista de Materiais da Ficha Técnica (Consumo Físico)
+                    <div className="space-y-2.5">
+                      <h4 className="text-[14px] font-semibold text-[#0F2C59]">
+                        Lista de Materiais da Ficha Técnica (Consumo Físico)
                       </h4>
 
-                      <div className="border border-[#E5E5EA] rounded-xl overflow-hidden font-medium">
-                        <table className="w-full text-left text-xs">
-                          <tbody className="divide-y divide-[#E5E5EA]">
+                      <div className="border border-slate-200/80 rounded-[10px] overflow-x-auto">
+                        <table className="w-full text-left text-[13px]">
+                          <tbody className="divide-y divide-slate-200/60">
                             {selectedProductFormulaDetails?.items.map((it, iIdx) => (
-                              <tr key={iIdx} className="hover:bg-[#F5F5F7]/55 transition-colors">
-                                <td className="px-5 py-3 font-semibold text-slate-900 uppercase">{it.name}</td>
-                                <td className="px-5 py-3 text-[#8E8E93] font-bold uppercase">{it.unit}</td>
-                                <td className="px-5 py-3 text-slate-900 font-semibold">{it.reqQty} unidades sugeridas</td>
-                                <td className="px-5 py-3 text-right text-slate-600">{formatCurrency(it.unitCost)} /unid</td>
-                                <td className="px-5 py-3 text-right font-medium text-slate-900">{formatCurrency(it.totalCost)}</td>
+                              <tr key={iIdx} className="hover:bg-slate-50/70 transition-colors">
+                                <td className="px-3 py-2.5 font-medium text-[#1B2537]">{it.name}</td>
+                                <td className="px-3 py-2.5 text-[#64748B] uppercase text-[12px]">{it.unit}</td>
+                                <td className="px-3 py-2.5 text-[#0F2C59] font-medium">{it.reqQty} unid.</td>
+                                <td className="px-3 py-2.5 text-right text-[#64748B] font-mono">{formatCurrency(it.unitCost)} /unid</td>
+                                <td className="px-3 py-2.5 text-right font-semibold text-[#0F2C59] font-mono">{formatCurrency(it.totalCost)}</td>
                               </tr>
                             ))}
                             {(!selectedProductFormulaDetails?.items.length) && (
                               <tr>
-                                <td colSpan={5} className="px-5 py-6 text-center text-[#8E8E93] tracking-normal text-[9.5px] font-medium leading-relaxed">
-                                  ⚠️ Nenhuma matéria-prima ou material foi associado a este produto no Cadastro Técnico. Vá em "Produtos", edite o item e inclua os insumos em sua Ficha Técnica!
+                                <td colSpan={5} className="px-4 py-6 text-center text-[#64748B] text-[13px]">
+                                  Nenhuma matéria-prima associada a este produto no Cadastro Técnico.
                                 </td>
                               </tr>
                             )}
@@ -1414,17 +1503,17 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
                     </div>
 
                     {/* Operational Variables simulation adjusters */}
-                    <div className="bg-[#F5F5F7] border border-[#E5E5EA] rounded-2xl p-6 space-y-4">
-                      <h4 className="text-[10px] font-medium uppercase text-slate-800 tracking-widest">⚙️ Custos Operacionais e Margem do Produto</h4>
-                      <p className="text-[10px] uppercase font-semibold text-slate-500 leading-normal mb-1">Ajuste os valores operacionais para as simulações estratégicas e viabilidades deste modelo comercial:</p>
-                      
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div className="bg-slate-50/80 border border-slate-200/80 rounded-[10px] p-3 sm:p-4 space-y-2.5">
+                      <h4 className="text-[14px] font-semibold text-[#0F2C59]">Custos Operacionais e Margem do Produto</h4>
+                      <p className="text-[12px] text-[#64748B]">Ajuste os valores operacionais para simulações estratégicas:</p>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
                         <div>
-                          <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Mão de obra por un. (R$)</label>
-                          <input 
-                            type="number" 
+                          <label className="admin-form-label">Mão de obra por un. (R$)</label>
+                          <input
+                            type="number"
                             step="0.5"
-                            value={operationalCosts[selectedProduct.id]?.labor ?? 5.0} 
+                            value={operationalCosts[selectedProduct.id]?.labor ?? 5.0}
                             onChange={(e) => {
                               const val = Math.max(0, parseFloat(e.target.value) || 0);
                               setOperationalCosts(prev => ({
@@ -1436,15 +1525,15 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
                                 }
                               }));
                             }}
-                            className="w-full bg-white border border-[#E5E5EA] text-xs font-bold rounded-xl px-3 py-2 outline-none"
+                            className="admin-form-input"
                           />
                         </div>
                         <div>
-                          <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Custo de Embalagem (R$)</label>
-                          <input 
-                            type="number" 
+                          <label className="admin-form-label">Custo de Embalagem (R$)</label>
+                          <input
+                            type="number"
                             step="0.5"
-                            value={operationalCosts[selectedProduct.id]?.package ?? 2.0} 
+                            value={operationalCosts[selectedProduct.id]?.package ?? 2.0}
                             onChange={(e) => {
                               const val = Math.max(0, parseFloat(e.target.value) || 0);
                               setOperationalCosts(prev => ({
@@ -1456,15 +1545,15 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
                                 }
                               }));
                             }}
-                            className="w-full bg-white border border-[#E5E5EA] text-xs font-bold rounded-xl px-3 py-2 outline-none"
+                            className="admin-form-input"
                           />
                         </div>
                         <div>
-                          <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block mb-1.5">Impostos e Taxas (%)</label>
-                          <input 
-                            type="number" 
+                          <label className="admin-form-label">Impostos e Taxas (%)</label>
+                          <input
+                            type="number"
                             step="0.5"
-                            value={operationalCosts[selectedProduct.id]?.extraTax ?? 6.0} 
+                            value={operationalCosts[selectedProduct.id]?.extraTax ?? 6.0}
                             onChange={(e) => {
                               const val = Math.max(0, parseFloat(e.target.value) || 0);
                               setOperationalCosts(prev => ({
@@ -1476,149 +1565,166 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
                                 }
                               }));
                             }}
-                            className="w-full bg-white border border-[#E5E5EA] text-xs font-bold rounded-xl px-3 py-2 outline-none"
+                            className="admin-form-input"
                           />
                         </div>
                       </div>
                     </div>
-
                   </div>
                 ) : (
-                  <div className="text-center p-12 text-[#8E8E93] uppercase font-bold tracking-wider">Nenhum produto selecionado</div>
+                  <div className="text-center p-8 text-[#64748B] text-[13px]">Nenhum produto selecionado</div>
                 )}
               </div>
-
             </div>
           )}
 
           {activeSubmenu === 'simulator' && (
-            <div className="bg-white border border-[#E5E5EA] rounded-2xl p-8 space-y-6 shadow-sm animate-in fade-in duration-300">
-              
-              {/* Header and Select Controls */}
-              <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6 pb-6 border-b border-[#E5E5EA]">
+            <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-4">
+              <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3 pb-3 border-b border-slate-200/70">
                 <div>
-                  <h3 className="text-sm font-medium text-slate-900 tracking-normal">📋 Resumo Executivo de Viabilidade</h3>
-                  <p className="text-[10px] font-bold text-[#8E8E93] tracking-normal mt-1">Visão geral unificada dos indicadores financeiros e logísticos cruciais para o produto selecionado</p>
+                  <h3 className="text-[16px] font-semibold text-[#0F2C59] whitespace-nowrap">Resumo Executivo de Viabilidade</h3>
+                  <p className="text-[12px] text-[#64748B] mt-0.5">Visão geral dos indicadores financeiros e logísticos do produto selecionado</p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-4">
-                  {/* Select product */}
-                  <div className="space-y-1">
-                    <span className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-wider block">Escolha o Produto</span>
-                    <select
-                      value={selectedSimProduct}
-                      onChange={(e) => setSelectedSimProduct(e.target.value)}
-                      className="bg-[#F5F5F7] border border-[#E5E5EA] text-xs rounded-xl px-3 py-2 outline-none font-bold uppercase"
-                    >
-                      {products.map(p => (
-                        <option key={p.id} value={p.id}>{p.product_name}</option>
-                      ))}
-                    </select>
-                  </div>
+                <div className="w-full lg:w-72">
+                  <label className="admin-form-label">Escolha o Produto</label>
+                  <select
+                    value={selectedSimProduct}
+                    onChange={(e) => setSelectedSimProduct(e.target.value)}
+                    className="admin-form-select"
+                  >
+                    {products.map(p => (
+                      <option key={p.id} value={p.id}>{p.product_name}</option>
+                    ))}
+                  </select>
                 </div>
               </div>
 
               {executiveSummaryResult ? (
-                <div className="grid grid-cols-1 sm:grid-cols-5 gap-6 pt-2">
-                  
-                  {/* Preço Final */}
-                  <div className="p-6 bg-slate-50 border border-slate-200/60 rounded-2xl flex flex-col justify-between">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                  <div className="p-3 sm:p-4 bg-slate-50/80 border border-slate-200/80 rounded-[10px] flex flex-col justify-between">
                     <div>
-                      <span className="text-[8px] font-black uppercase tracking-widest text-[#8E8E93] block">Preço Final</span>
-                      <div className="text-xl font-black text-slate-900 mt-2">
+                      <span className="text-[12px] text-[#64748B] block">Preço Final</span>
+                      <div className="text-[18px] font-semibold text-[#0F2C59] mt-1 font-mono tabular-nums">
                         {formatCurrency(executiveSummaryResult.salePrice)}
                       </div>
                     </div>
-                    <p className="text-[9px] text-[#8E8E93] uppercase font-bold tracking-wider mt-3">Valor de Venda Unitário</p>
+                    <p className="text-[12px] text-[#64748B] mt-2">Valor de venda unitário</p>
                   </div>
 
-                  {/* Custo Total */}
-                  <div className="p-6 bg-slate-50 border border-slate-200/60 rounded-2xl flex flex-col justify-between">
+                  <div className="p-3 sm:p-4 bg-slate-50/80 border border-slate-200/80 rounded-[10px] flex flex-col justify-between">
                     <div>
-                      <span className="text-[8px] font-black uppercase tracking-widest text-[#8E8E93] block">Custo Total</span>
-                      <div className="text-xl font-black text-slate-900 mt-2">
+                      <span className="text-[12px] text-[#64748B] block">Custo Total</span>
+                      <div className="text-[18px] font-semibold text-[#0F2C59] mt-1 font-mono tabular-nums">
                         {formatCurrency(executiveSummaryResult.totalCost)}
                       </div>
                     </div>
-                    <p className="text-[9px] text-[#8E8E93] uppercase font-bold tracking-wider mt-3">Insumos + Custos Operacionais</p>
+                    <p className="text-[12px] text-[#64748B] mt-2">Insumos + Operacional</p>
                   </div>
 
-                  {/* Lucro Estimado */}
-                  <div className="p-6 bg-emerald-50/50 border border-emerald-100 rounded-2xl flex flex-col justify-between">
+                  <div className="p-3 sm:p-4 bg-emerald-50/70 border border-emerald-200/80 rounded-[10px] flex flex-col justify-between">
                     <div>
-                      <span className="text-[8px] font-black uppercase tracking-widest text-emerald-600 block">Lucro Estimado</span>
-                      <div className="text-xl font-black text-emerald-800 mt-2">
+                      <span className="text-[12px] text-emerald-700 block">Lucro Estimado</span>
+                      <div className="text-[18px] font-semibold text-emerald-800 mt-1 font-mono tabular-nums">
                         {formatCurrency(executiveSummaryResult.profit)}
                       </div>
                     </div>
-                    <p className="text-[9px] text-emerald-600 uppercase font-bold tracking-wider mt-3">Margem Líquida Unitária</p>
+                    <p className="text-[12px] text-emerald-700 mt-2">Margem líquida unitária</p>
                   </div>
 
-                  {/* Margem de Lucro */}
-                  <div className="p-6 bg-sky-50/50 border border-sky-100 rounded-2xl flex flex-col justify-between">
+                  <div className="p-3 sm:p-4 bg-sky-50/70 border border-sky-200/80 rounded-[10px] flex flex-col justify-between">
                     <div>
-                      <span className="text-[8px] font-black uppercase tracking-widest text-sky-600 block">Margem de Lucro</span>
-                      <div className="text-xl font-black text-sky-800 mt-2">
+                      <span className="text-[12px] text-sky-700 block">Margem de Lucro</span>
+                      <div className="text-[18px] font-semibold text-sky-800 mt-1 font-mono tabular-nums">
                         {executiveSummaryResult.margin.toFixed(1)}%
                       </div>
                     </div>
-                    <p className="text-[9px] text-sky-600 uppercase font-bold tracking-wider mt-3">Rentabilidade do Item</p>
+                    <p className="text-[12px] text-sky-700 mt-2">Rentabilidade do item</p>
                   </div>
 
-                  {/* Tempo de Produção */}
-                  <div className="p-6 bg-amber-50/50 border border-amber-100 rounded-2xl flex flex-col justify-between">
+                  <div className="p-3 sm:p-4 bg-amber-50/70 border border-amber-200/80 rounded-[10px] flex flex-col justify-between col-span-2 sm:col-span-1">
                     <div>
-                      <span className="text-[8px] font-black uppercase tracking-widest text-amber-700 block">Tempo de Produção</span>
-                      <div className="text-xl font-black text-amber-800 mt-2">
+                      <span className="text-[12px] text-[#A88334] block">Tempo de Produção</span>
+                      <div className="text-[18px] font-semibold text-[#0F2C59] mt-1 tabular-nums">
                         {executiveSummaryResult.productionTime} {executiveSummaryResult.productionTime === 1 ? 'Dia' : 'Dias'}
                       </div>
                     </div>
-                    <p className="text-[9px] text-amber-700 uppercase font-bold tracking-wider mt-3">Tempo Médio Estimado</p>
+                    <p className="text-[12px] text-[#A88334] mt-2">Tempo médio estimado</p>
                   </div>
-
                 </div>
               ) : (
-                <div className="text-center p-12 text-[#8E8E93]">Insira produtos para gerar o resumo executivo.</div>
+                <div className="text-center p-8 text-[#64748B] text-[13px]">Insira produtos para gerar o resumo executivo.</div>
               )}
-
             </div>
           )}
 
           {activeSubmenu === 'viability' && (
-            <div className="bg-white border border-[#E5E5EA] rounded-2xl p-8 space-y-6 shadow-sm animate-in fade-in duration-300">
+            <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3">
               <div>
-                <h3 className="text-sm font-medium text-slate-900 tracking-normal font-semibold">🟢 Viabilidade Comercial e Ranking Automático</h3>
-                <p className="text-[10px] font-bold text-[#8E8E93] tracking-normal mt-1">Classificação de rentabilidade por margem líquida com base em insumos vivos e cadastros operacionais</p>
+                <h3 className="text-[16px] font-semibold text-[#0F2C59] whitespace-nowrap">Viabilidade Comercial e Ranking</h3>
+                <p className="text-[12px] text-[#64748B] mt-0.5">Classificação de rentabilidade por margem líquida</p>
               </div>
 
-              <div className="overflow-x-auto border border-[#E5E5EA] rounded-2xl font-medium">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-[#F5F5F7] border-b border-[#E5E5EA] text-[9px] font-medium uppercase tracking-wider text-[#8E8E93]">
+              {/* Mobile cards */}
+              <div className="md:hidden space-y-2.5">
+                {viabilityRanking.map((item, idx) => (
+                  <div key={item.id} className="p-3 rounded-[10px] border border-slate-200/80 bg-slate-50/60 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="text-[12px] font-mono text-[#64748B]">#{idx + 1}º • {brandNames[item.company]}</span>
+                        <p className="text-[13px] font-semibold text-[#0F2C59] truncate">{item.product_name}</p>
+                      </div>
+                      <span className={`px-2 py-0.5 rounded-[8px] text-[12px] border shrink-0 ${item.scoreColor}`}>
+                        {item.classification}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 text-[12px]">
+                      <div>
+                        <span className="text-[#64748B] block">Venda</span>
+                        <strong className="font-mono text-[#1B2537]">{formatCurrency(item.retail_price)}</strong>
+                      </div>
+                      <div>
+                        <span className="text-[#64748B] block">Lucro</span>
+                        <strong className="font-mono text-emerald-700">{formatCurrency(item.profit)}</strong>
+                      </div>
+                      <div>
+                        <span className="text-[#64748B] block">Margem</span>
+                        <strong className="font-mono text-[#0F2C59]">{item.margin.toFixed(1)}%</strong>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop table */}
+              <div className="hidden md:block overflow-x-auto border border-slate-200/80 rounded-[10px]">
+                <table className="w-full text-left text-[13px]">
+                  <thead className="bg-slate-50/90 border-b border-slate-200/80 text-[12px] font-semibold text-[#475569]">
                     <tr>
-                      <th className="px-5 py-4">Ranking</th>
-                      <th className="px-5 py-4">Produto</th>
-                      <th className="px-5 py-4">Madrinha</th>
-                      <th className="px-5 py-4 text-right">Custo Insumos</th>
-                      <th className="px-5 py-4 text-right">Custo Unit. Total</th>
-                      <th className="px-5 py-4 text-right">Preço de Venda</th>
-                      <th className="px-5 py-4 text-right font-medium">Lucro Unitário</th>
-                      <th className="px-5 py-4 text-right">Margem Líquida</th>
-                      <th className="px-5 py-4 text-center">Classificação</th>
+                      <th className="px-3 py-2.5">Rank</th>
+                      <th className="px-3 py-2.5">Produto</th>
+                      <th className="px-3 py-2.5">Madrinha</th>
+                      <th className="px-3 py-2.5 text-right">Insumos</th>
+                      <th className="px-3 py-2.5 text-right">Custo Unit.</th>
+                      <th className="px-3 py-2.5 text-right">Venda</th>
+                      <th className="px-3 py-2.5 text-right">Lucro Unit.</th>
+                      <th className="px-3 py-2.5 text-right">Margem</th>
+                      <th className="px-3 py-2.5 text-center">Classificação</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#E5E5EA] font-semibold">
+                  <tbody className="divide-y divide-slate-200/60">
                     {viabilityRanking.map((item, idx) => (
-                      <tr key={item.id} className="hover:bg-[#F5F5F7]/50 transition-colors">
-                        <td className="px-5 py-4 font-mono font-medium text-slate-500 text-center w-12">{idx + 1}º</td>
-                        <td className="px-5 py-4 font-semibold text-slate-900 uppercase">{item.product_name}</td>
-                        <td className="px-5 py-4 text-[10px] text-[#8E8E93] font-bold uppercase">{brandNames[item.company]}</td>
-                        <td className="px-5 py-4 text-right">{formatCurrency(item.materialsCost)}</td>
-                        <td className="px-5 py-4 text-right">{formatCurrency(item.totalCost)}</td>
-                        <td className="px-5 py-4 text-right">{formatCurrency(item.retail_price)}</td>
-                        <td className="px-5 py-4 text-right text-emerald-700 font-medium">{formatCurrency(item.profit)}</td>
-                        <td className="px-5 py-4 text-right text-slate-900 font-semibold">{item.margin.toFixed(1)}%</td>
-                        <td className="px-5 py-4 text-center">
-                          <span className={`inline-block px-3 py-1.5 rounded-full text-[8px] font-medium tracking-normal border ${item.scoreColor}`}>
+                      <tr key={item.id} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="px-3 py-2.5 font-mono text-[#64748B] text-center w-12">{idx + 1}º</td>
+                        <td className="px-3 py-2.5 font-medium text-[#1B2537]">{item.product_name}</td>
+                        <td className="px-3 py-2.5 text-[12px] text-[#64748B]">{brandNames[item.company]}</td>
+                        <td className="px-3 py-2.5 text-right font-mono tabular-nums">{formatCurrency(item.materialsCost)}</td>
+                        <td className="px-3 py-2.5 text-right font-mono tabular-nums">{formatCurrency(item.totalCost)}</td>
+                        <td className="px-3 py-2.5 text-right font-mono tabular-nums">{formatCurrency(item.retail_price)}</td>
+                        <td className="px-3 py-2.5 text-right text-emerald-700 font-semibold font-mono tabular-nums">{formatCurrency(item.profit)}</td>
+                        <td className="px-3 py-2.5 text-right text-[#0F2C59] font-semibold font-mono tabular-nums">{item.margin.toFixed(1)}%</td>
+                        <td className="px-3 py-2.5 text-center">
+                          <span className={`inline-block px-2.5 py-0.5 rounded-[8px] text-[12px] font-medium border ${item.scoreColor}`}>
                             {item.classification}
                           </span>
                         </td>
@@ -1631,19 +1737,19 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
           )}
 
           {activeSubmenu === 'reports' && (
-            <div className="bg-white border border-[#E5E5EA] rounded-2xl p-8 space-y-6 shadow-sm animate-in fade-in duration-300">
+            <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3">
               <div>
-                <h3 className="text-sm font-medium text-slate-900 tracking-normal">📝 Emissão do Relatório Administrativo Integral (PDF)</h3>
-                <p className="text-[10px] font-bold text-[#8E8E93] tracking-normal mt-1">Gere relatórios gerenciais estruturados em PDF para apresentar aos madrinhas e controlar os custos operacionais</p>
+                <h3 className="text-[16px] font-semibold text-[#0F2C59] whitespace-nowrap">Emissão do Relatório Integral (PDF)</h3>
+                <p className="text-[12px] text-[#64748B] mt-0.5">Gere relatórios gerenciais estruturados em PDF para controlar os custos operacionais</p>
               </div>
 
-              <div className="flex flex-col md:flex-row items-center gap-6 p-6 bg-[#F5F5F7] border border-[#E5E5EA] rounded-2xl w-full max-w-2xl">
-                <div className="space-y-1 flex-1">
-                  <label className="text-[8.5px] font-medium uppercase text-[#8E8E93] tracking-widest block">Escolha o Modelo de Produto</label>
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-3 p-3 sm:p-4 bg-slate-50/75 border border-slate-200/80 rounded-[10px] w-full max-w-2xl">
+                <div className="flex-1 min-w-0">
+                  <label className="admin-form-label">Escolha o Modelo de Produto</label>
                   <select
                     value={selectedProductIdForReport}
                     onChange={(e) => setSelectedProductIdForReport(e.target.value)}
-                    className="w-full bg-white border border-[#E5E5EA] text-xs font-bold rounded-xl px-4 py-3 outline-none uppercase cursor-pointer"
+                    className="admin-form-select"
                   >
                     {products.map(p => (
                       <option key={p.id} value={p.id}>{p.product_name}</option>
@@ -1652,8 +1758,9 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
                 </div>
 
                 <button
+                  type="button"
                   onClick={() => handleGeneratePDF(selectedProductIdForReport)}
-                  className="flex items-center gap-2 px-6 py-4 bg-[#C6A664] text-white rounded-xl text-[10px] font-medium uppercase tracking-wider shadow-md hover:bg-[#b09054] transition-all cursor-pointer self-end w-full md:w-auto justify-center"
+                  className="admin-btn-primary shrink-0"
                 >
                   <FileDown size={16} /> Emitir Relatório PDF
                 </button>
@@ -1662,7 +1769,6 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
           )}
         </motion.div>
       </AnimatePresence>
-
     </div>
   );
 };

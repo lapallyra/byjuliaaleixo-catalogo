@@ -11,8 +11,11 @@ import {
   ScanBarcode,
   ChevronDown,
   RotateCcw,
+  AlertTriangle,
+  CheckCircle2,
+  X,
 } from "lucide-react";
-import { Order, CompanyId, Product, Insumo, Customer } from "../../types";
+import { Order, CompanyId, Product, Insumo, Customer, PendingDebtReviewAlert } from "../../types";
 import { OrderCard, OrderStatusPresentation } from "./OrderCard";
 import { OrderDetailsView } from "./OrderDetailsView";
 import { OrderFormModal } from "./OrderFormModal";
@@ -20,6 +23,7 @@ import { OrderWizardModal } from "./OrderWizardModal";
 import { OrderReceiptModal } from "./OrderReceiptModal";
 import { exportActiveOrdersVerificationPDF } from "../../utils/pdfGenerator";
 import { appConfirm, appToast } from "../AppDialogProvider";
+import { getAdminAuthHeaders } from "../../utils/adminAuthHeader";
 
 interface OrdersTabProps {
   orders: Order[];
@@ -110,6 +114,60 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
       window.removeEventListener("trigger-close-modals", handleClose);
     };
   }, [onNavigateNewOrder]);
+
+  // Legacy customer (no-CPF) pending balance review alerts
+  const [legacyAlerts, setLegacyAlerts] = useState<PendingDebtReviewAlert[]>([]);
+  const [legacyAlertsExpanded, setLegacyAlertsExpanded] = useState(true);
+  const [updatingAlertId, setUpdatingAlertId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const loadAlerts = async () => {
+      try {
+        const headers = (await getAdminAuthHeaders()) as Record<string, string>;
+        if (!headers.Authorization) return;
+        const res = await fetch("/api/admin/pending-debt-alerts", { headers });
+        const data = await res.json().catch(() => null);
+        if (active && res.ok && data?.success && Array.isArray(data.alerts)) {
+          setLegacyAlerts(data.alerts.filter((a: PendingDebtReviewAlert) => a.status === "pending_review"));
+        }
+      } catch {
+        // non-blocking admin banner
+      }
+    };
+    loadAlerts();
+    return () => {
+      active = false;
+    };
+  }, [orders.length]);
+
+  const handleUpdateLegacyAlert = async (alertId: string, status: "resolved" | "dismissed") => {
+    setUpdatingAlertId(alertId);
+    try {
+      const headers = await getAdminAuthHeaders();
+      const res = await fetch(`/api/admin/pending-debt-alerts/${encodeURIComponent(alertId)}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          ...headers,
+        },
+        body: JSON.stringify({ status }),
+      });
+      if (res.ok) {
+        setLegacyAlerts((prev) => prev.filter((a) => a.id !== alertId));
+        appToast(
+          status === "resolved" ? "Alerta marcado como conferido." : "Alerta dispensado.",
+          "success"
+        );
+      } else {
+        appToast("Não foi possível atualizar o alerta.", "error");
+      }
+    } catch {
+      appToast("Erro ao atualizar alerta de conferência.", "error");
+    } finally {
+      setUpdatingAlertId(null);
+    }
+  };
 
   // Selection Logic
   const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([]);
@@ -465,6 +523,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
         isPage={true}
         editingOrder={editingOrder}
         products={products}
+        insumos={insumos}
         companyId={companyId}
         onClose={() => {
           setIsFormModalOpen(false);
@@ -484,6 +543,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
       <OrderWizardModal
         isPage={true}
         products={products}
+        insumos={insumos}
         customers={customers}
         companyId={companyId}
         initialCustomerId={initialCustomerId}
@@ -573,9 +633,9 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
   return (
     <div className="w-full flex flex-col gap-3.5 animate-in fade-in duration-200 relative z-0">
       {/* Compact Header */}
-      <div className="admin-glass-surface rounded-[16px] px-4 py-3.5 sm:px-5 sm:py-4 shrink-0">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <h1 className="text-[20px] font-semibold not-italic text-[#1E293B] tracking-[-0.02em] leading-tight whitespace-nowrap">
+      <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 shrink-0">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+          <h1 className="text-[clamp(1.125rem,2vw,1.25rem)] font-semibold not-italic text-[#1E293B] tracking-[-0.02em] leading-tight whitespace-nowrap">
             Centro de pedidos
           </h1>
 
@@ -671,25 +731,25 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
         </div>
       )}
 
-      {/* 4 Compact Horizontal KPI Mini Cards (4 cols desktop, 2x2 tablet/mobile) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      {/* 4 Compact Horizontal KPI Mini Cards */}
+      <div className="admin-grid-kpi">
         {kpiCards.map((item) => {
           const Icon = item.icon;
           return (
             <div
               key={item.label}
-              className={`admin-orders-kpi ${item.toneClass} px-3.5 sm:px-4 flex items-center justify-between gap-2.5 min-w-0`}
+              className={`admin-orders-kpi ${item.toneClass} px-3 sm:px-4 flex items-center justify-between gap-2.5 min-w-0`}
             >
               <div className="min-w-0 flex flex-col justify-center">
                 <span className="text-[12px] font-medium text-[#64748B] truncate leading-snug">
                   {item.label}
                 </span>
-                <span className="text-[20px] font-semibold text-[#1E293B] tabular-nums leading-tight mt-1">
+                <span className="text-[20px] font-semibold text-[#1E293B] tabular-nums leading-tight mt-0.5">
                   {item.value}
                 </span>
               </div>
-              <div className="w-9 h-9 rounded-[11px] admin-icon-orb flex items-center justify-center shrink-0">
-                <Icon size={18} strokeWidth={1.65} className={item.iconClass} />
+              <div className="w-9 h-9 rounded-[10px] admin-icon-orb flex items-center justify-center shrink-0">
+                <Icon size={16} strokeWidth={1.65} className={item.iconClass} />
               </div>
             </div>
           );
@@ -697,7 +757,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
       </div>
 
       {/* Search & Filters Card */}
-      <div className="admin-glass-surface rounded-[16px] p-3.5 sm:p-4 flex flex-col gap-2.5 shrink-0">
+      <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col gap-2.5 shrink-0">
         {/* Linha 1: Pesquisar pedido | Ordenação | Responsável | Prioridade */}
         <div className="flex flex-col lg:flex-row lg:items-center gap-2 w-full">
           <div className="relative flex-1 min-w-0">
@@ -799,18 +859,100 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
         </div>
       </div>
 
+      {/* Alertas de possível vínculo com cadastro antigo sem CPF/CNPJ (não cobrado automaticamente) */}
+      {legacyAlerts.length > 0 && (
+        <div className="rounded-[12px] border border-amber-300 bg-amber-50/90 p-3 sm:p-4 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-amber-950">
+              <AlertTriangle size={16} className="text-amber-700 shrink-0" />
+              <span className="text-[13px] font-semibold">
+                Conferência manual de pendências ({legacyAlerts.length}{" "}
+                {legacyAlerts.length === 1 ? "alerta" : "alertas"})
+              </span>
+              <span className="text-[12px] text-amber-800 hidden sm:inline">
+                · Cadastros antigos sem CPF/CNPJ não são cobrados automaticamente no checkout
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setLegacyAlertsExpanded((v) => !v)}
+              className="text-[12px] font-medium text-amber-900 hover:underline cursor-pointer"
+            >
+              {legacyAlertsExpanded ? "Recolher" : "Ver detalhes"}
+            </button>
+          </div>
+
+          {legacyAlertsExpanded && (
+            <div className="space-y-2">
+              {legacyAlerts.map((alert) => (
+                <div
+                  key={alert.id}
+                  className="bg-white rounded-[10px] border border-amber-200/80 p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-[12px]"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <p className="text-[#1E293B] font-semibold">
+                      Checkout: {alert.checkoutCustomerName} ({alert.checkoutCustomerCpfCnpj} ·{" "}
+                      {alert.checkoutCustomerPhone})
+                      {alert.checkoutOrderCode ? ` · Pedido #${alert.checkoutOrderCode}` : ""}
+                    </p>
+                    <p className="text-amber-900">
+                      Possível vínculo com cadastro antigo sem CPF:{" "}
+                      <strong>{alert.matchedCustomerName}</strong>
+                      {alert.matchedCustomerPhone ? ` (${alert.matchedCustomerPhone})` : ""} —{" "}
+                      <strong className="tabular-nums">
+                        R$ {Number(alert.pendingTotalAmount || 0).toFixed(2).replace(".", ",")}
+                      </strong>{" "}
+                      em aberto ({(alert.pendingOrders || []).map((p) => `#${p.code}`).join(", ")})
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {alert.checkoutOrderId && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedOrderId(alert.checkoutOrderId!)}
+                        className="h-[34px] px-3 rounded-[8px] border border-slate-200 bg-white hover:bg-slate-50 text-[#0F2C59] text-[12px] font-medium cursor-pointer"
+                      >
+                        Abrir pedido
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={updatingAlertId === alert.id}
+                      onClick={() => handleUpdateLegacyAlert(alert.id, "resolved")}
+                      className="h-[34px] px-3 rounded-[8px] bg-[#0F2C59] hover:bg-[#163B75] text-white text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <CheckCircle2 size={14} />
+                      <span>Conferido</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={updatingAlertId === alert.id}
+                      onClick={() => handleUpdateLegacyAlert(alert.id, "dismissed")}
+                      title="Dispensar alerta"
+                      className="h-[34px] px-2.5 rounded-[8px] border border-slate-200 bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-600 cursor-pointer disabled:opacity-50"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Orders List Area */}
       <div className="w-full relative z-0">
         {filteredOrders.length === 0 ? (
-          <div className="admin-glass-surface rounded-[16px] py-10 px-5 flex flex-col items-center justify-center text-center">
-            <div className="w-11 h-11 rounded-[12px] admin-icon-orb flex items-center justify-center mb-3">
+          <div className="admin-glass-surface rounded-[12px] py-8 px-4 flex flex-col items-center justify-center text-center">
+            <div className="w-10 h-10 rounded-[10px] admin-icon-orb flex items-center justify-center mb-2.5">
               {orders.length === 0 ? (
-                <Package size={20} strokeWidth={1.65} className="text-[#64748B]" />
+                <Package size={18} strokeWidth={1.65} className="text-[#64748B]" />
               ) : (
-                <Search size={20} strokeWidth={1.65} className="text-[#64748B]" />
+                <Search size={18} strokeWidth={1.65} className="text-[#64748B]" />
               )}
             </div>
-            <p className="text-[14px] font-medium text-[#1E293B]">
+            <p className="text-[13px] font-medium text-[#1E293B]">
               {orders.length === 0 ? "Nenhum pedido cadastrado." : "Nenhum pedido encontrado."}
             </p>
             {orders.length > 0 && hasActiveFilters && (
@@ -821,16 +963,16 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
                 <button
                   type="button"
                   onClick={handleClearFilters}
-                  className="admin-filter-chip mt-3.5 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="admin-filter-chip mt-3 inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <RotateCcw size={15} strokeWidth={1.65} />
+                  <RotateCcw size={16} strokeWidth={1.65} />
                   <span>Limpar filtros</span>
                 </button>
               </>
             )}
           </div>
         ) : (
-          <div className="flex flex-col gap-3 w-full pb-20">
+          <div className={`flex flex-col gap-3 w-full ${selectedOrderIds.length > 0 ? "pb-16" : "pb-2"}`}>
             {/* Repositioned Select-All Toolbar above Orders List */}
             <div className="flex flex-wrap items-center justify-between gap-2 px-1">
               <label className="inline-flex items-center gap-2 text-[13px] font-medium text-[#475569] cursor-pointer select-none">
@@ -892,7 +1034,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
             </div>
 
             {/* Pagination Controls */}
-            <div className="admin-glass-surface rounded-[16px] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="admin-glass-surface rounded-[12px] p-3 sm:px-4 flex flex-wrap items-center justify-between gap-2.5">
               <div className="text-[12px] text-[#64748B] tabular-nums">
                 Exibindo {(currentPage - 1) * rowsPerPage + 1}–
                 {Math.min(currentPage * rowsPerPage, filteredOrders.length)} de{" "}

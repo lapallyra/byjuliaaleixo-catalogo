@@ -19,32 +19,35 @@ export const OrderPrintA6Modal: React.FC<OrderPrintA6ModalProps> = ({ order, onC
   return (
     <div className="fixed inset-0 z-[300] bg-white print:bg-white flex flex-col items-center overflow-y-auto">
       {/* Action buttons (hidden when printing) */}
-      <div className="w-full flex justify-between items-center p-4 print:hidden bg-slate-100 border-b border-slate-200">
+      <div className="w-full flex justify-between items-center p-3 print:hidden bg-[#FAF8F5] border-b border-slate-200 gap-2">
         <div className="flex gap-2">
-           <button 
-             onClick={() => setView("A6")}
-             className={`px-4 py-2 rounded font-bold uppercase text-xs tracking-widest ${view === "A6" ? "bg-slate-900 text-white" : "bg-white text-slate-700 border border-slate-300"}`}
-           >
-             Cupom A6
-           </button>
-           <button 
-             onClick={() => setView("LABEL")}
-             className={`px-4 py-2 rounded font-bold uppercase text-xs tracking-widest ${view === "LABEL" ? "bg-slate-900 text-white" : "bg-white text-slate-700 border border-slate-300"}`}
-           >
-             Etiqueta Prod.
-           </button>
+          <button
+            type="button"
+            onClick={() => setView("A6")}
+            className={view === "A6" ? "admin-btn-primary" : "admin-btn-secondary"}
+          >
+            Cupom A6
+          </button>
+          <button
+            type="button"
+            onClick={() => setView("LABEL")}
+            className={view === "LABEL" ? "admin-btn-primary" : "admin-btn-secondary"}
+          >
+            Etiqueta Prod.
+          </button>
         </div>
-        <button 
+        <button
+          type="button"
           onClick={onClose}
-          className="px-4 py-2 bg-rose-500 text-white rounded font-bold uppercase text-xs tracking-widest"
+          className="admin-btn-danger"
         >
           Fechar
         </button>
       </div>
 
       {view === "LABEL" ? (
-        <div className="p-8">
-           <OrderProductionLabel order={order} />
+        <div className="p-4">
+          <OrderProductionLabel order={order} />
         </div>
       ) : (
         /* Cupom Não Fiscal Printable Area */

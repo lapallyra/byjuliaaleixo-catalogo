@@ -951,35 +951,36 @@ body {
    ========================================================================== */
 :root:has(.admin-wrapper),
 :root:has(.admin-login-wrapper) {
-  --admin-bg-primary: #FFFFFF;
-  --admin-surface-glass: rgba(255, 255, 255, 0.84);
-  --admin-surface-glass-strong: rgba(255, 255, 255, 0.94);
-  --admin-surface-glass-subtle: rgba(248, 250, 252, 0.72);
-  --admin-glass-border: rgba(226, 232, 240, 0.85);
-  --admin-glass-border-lit: rgba(255, 255, 255, 0.96);
-  --admin-reflection-pink: rgba(244, 114, 182, 0.14);
-  --admin-reflection-lilac: rgba(192, 132, 252, 0.13);
-  --admin-reflection-sky: rgba(125, 211, 252, 0.15);
+  --admin-bg-primary: #FAF8F5;
+  --admin-surface-glass: rgba(255, 255, 255, 0.90);
+  --admin-surface-glass-strong: rgba(255, 255, 255, 0.96);
+  --admin-surface-glass-subtle: rgba(250, 248, 245, 0.85);
+  --admin-glass-border: rgba(226, 232, 240, 0.88);
+  --admin-glass-border-lit: rgba(255, 255, 255, 0.98);
+  --admin-reflection-pink: rgba(212, 175, 55, 0.14);
+  --admin-reflection-lilac: rgba(15, 44, 89, 0.08);
+  --admin-reflection-sky: rgba(15, 44, 89, 0.06);
   --admin-glass-blur: blur(14px);
-  --admin-text-primary: #1E293B;
+  --admin-text-primary: #1B2537;
   --admin-text-secondary: #64748B;
   --admin-text-muted: #94A3B8;
-  --admin-accent-rose: #DB2777;
-  --admin-accent-lilac: #8B5CF6;
-  --admin-accent-sky: #0284C7;
-  --admin-radius-card: 16px;
-  --admin-radius-control: 12px;
+  --admin-accent-rose: #0F2C59;
+  --admin-accent-lilac: #A88334;
+  --admin-accent-sky: #0F2C59;
+  --admin-radius-card: 12px;
+  --admin-radius-control: 10px;
   --admin-control-height: 42px;
+  --admin-button-height: 38px;
   --admin-shadow-soft:
-    0 8px 28px -10px rgba(15, 23, 42, 0.06),
-    0 2px 8px -2px rgba(15, 23, 42, 0.03),
-    inset 0 1px 0 rgba(255, 255, 255, 0.96);
+    0 6px 20px -10px rgba(15, 44, 89, 0.07),
+    0 2px 6px -2px rgba(15, 23, 42, 0.03),
+    inset 0 1px 0 rgba(255, 255, 255, 0.98);
   --admin-shadow-elevated:
-    0 14px 36px -12px rgba(15, 23, 42, 0.09),
-    0 4px 14px -4px rgba(244, 114, 182, 0.12),
+    0 12px 30px -12px rgba(15, 44, 89, 0.11),
+    0 4px 12px -4px rgba(212, 175, 55, 0.14),
     inset 0 1px 0 rgba(255, 255, 255, 1);
   --admin-shadow-control:
-    0 2px 8px -2px rgba(15, 23, 42, 0.05),
+    0 2px 6px -2px rgba(15, 23, 42, 0.04),
     inset 0 1px 0 rgba(255, 255, 255, 0.95);
 }
 
@@ -987,8 +988,8 @@ html:has(.admin-wrapper),
 body:has(.admin-wrapper),
 html:has(.admin-login-wrapper),
 body:has(.admin-login-wrapper) {
-  background-color: #FFFFFF !important;
-  color: #1E293B !important;
+  background-color: #FAF8F5 !important;
+  color: #1B2537 !important;
 }
 
 .admin-wrapper,
@@ -1016,7 +1017,7 @@ body:has(.admin-login-wrapper) {
 /* Pure white / transparent structural layout backgrounds (no colored blobs or heavy gradients) */
 .admin-wrapper main,
 .admin-wrapper .admin-main-stage {
-  background-color: #FFFFFF !important;
+  background-color: #FAF8F5 !important;
   background-image: none !important;
 }
 
@@ -1026,7 +1027,7 @@ body:has(.admin-login-wrapper) {
 .admin-wrapper .bg-\[\#FDF8F5\],
 .admin-wrapper .bg-\[\#FAF8F5\],
 .admin-wrapper .bg-\[\#F5F5F7\] {
-  background-color: rgba(248, 250, 252, 0.68) !important;
+  background-color: rgba(250, 248, 245, 0.78) !important;
 }
 
 @media screen {
@@ -1071,10 +1072,10 @@ body:has(.admin-login-wrapper) {
 }
 
 .admin-wrapper .clean-3d-card:hover {
-  border-color: rgba(244, 114, 182, 0.24) !important;
+  border-color: rgba(15, 44, 89, 0.22) !important;
   box-shadow:
-    0 14px 34px -12px rgba(15, 23, 42, 0.08),
-    0 4px 14px -4px rgba(192, 132, 252, 0.12),
+    0 14px 34px -12px rgba(15, 44, 89, 0.09),
+    0 4px 14px -4px rgba(212, 175, 55, 0.12),
     0 1px 0 0 rgba(255, 255, 255, 1) inset !important;
 }
 
@@ -1086,28 +1087,28 @@ body:has(.admin-login-wrapper) {
 .admin-glass-tint-rose {
   background: linear-gradient(
     145deg,
-    rgba(255, 255, 255, 0.95) 0%,
-    rgba(253, 242, 248, 0.72) 100%
+    rgba(255, 255, 255, 0.96) 0%,
+    rgba(252, 249, 243, 0.88) 100%
   ) !important;
-  border-color: rgba(244, 114, 182, 0.24) !important;
+  border-color: rgba(212, 175, 55, 0.28) !important;
 }
 
 .admin-glass-tint-lilac {
   background: linear-gradient(
     145deg,
-    rgba(255, 255, 255, 0.95) 0%,
-    rgba(245, 243, 255, 0.75) 100%
+    rgba(255, 255, 255, 0.96) 0%,
+    rgba(243, 236, 223, 0.65) 100%
   ) !important;
-  border-color: rgba(192, 132, 252, 0.26) !important;
+  border-color: rgba(212, 175, 55, 0.26) !important;
 }
 
 .admin-glass-tint-sky {
   background: linear-gradient(
     145deg,
-    rgba(255, 255, 255, 0.95) 0%,
-    rgba(240, 249, 255, 0.78) 100%
+    rgba(255, 255, 255, 0.96) 0%,
+    rgba(240, 245, 252, 0.82) 100%
   ) !important;
-  border-color: rgba(125, 211, 252, 0.3) !important;
+  border-color: rgba(15, 44, 89, 0.20) !important;
 }
 
 /* Discreet 3D glass icon container */
@@ -1115,13 +1116,13 @@ body:has(.admin-login-wrapper) {
   background: linear-gradient(
     145deg,
     rgba(255, 255, 255, 0.98) 0%,
-    rgba(253, 242, 248, 0.78) 48%,
-    rgba(240, 249, 255, 0.82) 100%
+    rgba(250, 248, 245, 0.92) 55%,
+    rgba(243, 236, 223, 0.72) 100%
   );
-  border: 1px solid rgba(226, 232, 240, 0.85);
+  border: 1px solid rgba(212, 175, 55, 0.30);
   box-shadow:
-    0 6px 16px -6px rgba(15, 23, 42, 0.08),
-    0 2px 6px -2px rgba(244, 114, 182, 0.12),
+    0 6px 16px -6px rgba(15, 44, 89, 0.09),
+    0 2px 6px -2px rgba(212, 175, 55, 0.14),
     inset 0 1px 1px rgba(255, 255, 255, 1);
 }
 
@@ -1153,25 +1154,26 @@ body:has(.admin-login-wrapper) {
 
 /* ==========================================================================
    TYPOGRAPHY HIERARCHY & NATURAL CASE
-   - Page title: 24px semibold
-   - Section title: 16px semibold
-   - Body & buttons: 14px
+   - Page title: 20px semibold (single-line responsive clamp)
+   - Section title: 16px semibold (single-line)
+   - Labels & Buttons: 13px
    - Helper text: 12px
-   - Inputs: 16px
+   - Inputs: 14px desktop / 16px mobile
    ========================================================================== */
 .admin-wrapper h1 {
-  color: #1E293B !important;
+  color: #0F2C59 !important;
   font-weight: 600 !important;
-  font-size: 24px;
+  font-size: clamp(1.125rem, 2vw, 1.25rem);
   line-height: 1.25;
   letter-spacing: -0.02em;
   text-transform: none !important;
   text-shadow: none !important;
+  white-space: nowrap;
 }
 
 .admin-wrapper h2,
 .admin-wrapper h3 {
-  color: #1E293B !important;
+  color: #0F2C59 !important;
   font-weight: 600 !important;
   font-size: 16px;
   line-height: 1.35;
@@ -1183,7 +1185,7 @@ body:has(.admin-login-wrapper) {
 .admin-wrapper h4,
 .admin-wrapper h5,
 .admin-wrapper h6 {
-  color: #1E293B !important;
+  color: #0F2C59 !important;
   font-weight: 600 !important;
   text-transform: none !important;
   text-shadow: none !important;
@@ -1193,11 +1195,14 @@ body:has(.admin-login-wrapper) {
 .admin-wrapper .text-gray-900,
 .admin-wrapper .text-\[\#1C1C1E\],
 .admin-wrapper .text-\[\#1F1F1F\],
-.admin-wrapper .text-\[\#0F2C59\],
 .admin-wrapper .text-\[\#1B2537\],
 .admin-wrapper .text-slate-800,
 .admin-wrapper .text-gray-800 {
-  color: #1E293B !important;
+  color: #1B2537 !important;
+}
+
+.admin-wrapper .text-\[\#0F2C59\] {
+  color: #0F2C59 !important;
 }
 
 .admin-wrapper .text-slate-700,
@@ -1210,11 +1215,14 @@ body:has(.admin-login-wrapper) {
 .admin-wrapper .text-slate-500,
 .admin-wrapper .text-gray-500,
 .admin-wrapper .text-\[\#8E8E93\],
-.admin-wrapper .text-\[\#A88334\],
 .admin-wrapper .text-slate-400,
 .admin-wrapper .text-gray-400,
 .admin-wrapper .text-\[\#AEAEB2\] {
   color: #64748B !important;
+}
+
+.admin-wrapper .text-\[\#A88334\] {
+  color: #A88334 !important;
 }
 
 /* Remove excessive ALL-CAPS shouting across Admin controls, labels & headers */
@@ -1241,10 +1249,10 @@ body:has(.admin-login-wrapper) {
 .admin-wrapper aside button.inactive-tab-btn {
   background: transparent !important;
   border: 1px solid transparent !important;
-  border-radius: 12px !important;
-  min-height: 40px;
+  border-radius: 10px !important;
+  min-height: 34px;
   color: #475569 !important;
-  font-size: 14px !important;
+  font-size: 13px !important;
   font-weight: 500 !important;
   box-shadow: none !important;
   transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1) !important;
@@ -1254,14 +1262,14 @@ body:has(.admin-login-wrapper) {
 .admin-wrapper aside button.inactive-tab-btn:hover {
   background: linear-gradient(
     135deg,
-    rgba(255, 255, 255, 0.94) 0%,
-    rgba(253, 242, 248, 0.55) 60%,
-    rgba(240, 249, 255, 0.55) 100%
+    rgba(255, 255, 255, 0.96) 0%,
+    rgba(250, 248, 245, 0.85) 60%,
+    rgba(243, 236, 223, 0.45) 100%
   ) !important;
-  border-color: rgba(226, 232, 240, 0.85) !important;
-  color: #1E293B !important;
+  border-color: rgba(212, 175, 55, 0.32) !important;
+  color: #0F2C59 !important;
   transform: none !important;
-  box-shadow: 0 3px 10px -4px rgba(15, 23, 42, 0.06) !important;
+  box-shadow: 0 3px 10px -4px rgba(15, 44, 89, 0.08) !important;
 }
 
 .admin-wrapper aside button.admin-nav-active,
@@ -1270,32 +1278,32 @@ body:has(.admin-login-wrapper) {
   background: linear-gradient(
     135deg,
     rgba(255, 255, 255, 0.98) 0%,
-    rgba(253, 242, 248, 0.92) 56%,
-    rgba(245, 243, 255, 0.86) 100%
+    rgba(252, 249, 243, 0.95) 56%,
+    rgba(243, 236, 223, 0.82) 100%
   ) !important;
-  border: 1px solid rgba(244, 114, 182, 0.36) !important;
-  border-radius: 12px !important;
-  min-height: 40px;
-  color: #1E293B !important;
-  font-size: 14px !important;
+  border: 1px solid rgba(212, 175, 55, 0.48) !important;
+  border-radius: 10px !important;
+  min-height: 34px;
+  color: #0F2C59 !important;
+  font-size: 13px !important;
   font-weight: 600 !important;
   box-shadow:
-    0 8px 20px -8px rgba(236, 72, 153, 0.22),
-    0 2px 6px -2px rgba(15, 23, 42, 0.05),
+    0 6px 16px -8px rgba(15, 44, 89, 0.16),
+    0 2px 6px -2px rgba(212, 175, 55, 0.18),
     inset 0 1px 0 rgba(255, 255, 255, 1) !important;
 }
 
 .admin-wrapper aside button.admin-nav-active span,
 .admin-wrapper aside button.active-tab-btn span,
 .admin-wrapper button.active-tab-btn span {
-  color: #1E293B !important;
+  color: #0F2C59 !important;
 }
 
 .admin-wrapper aside button.admin-nav-active svg,
 .admin-wrapper aside button.active-tab-btn svg,
 .admin-wrapper button.active-tab-btn svg {
-  color: #DB2777 !important;
-  stroke: #DB2777 !important;
+  color: #0F2C59 !important;
+  stroke: #0F2C59 !important;
 }
 
 /* Unboxed sidebar category trigger */
@@ -1304,7 +1312,7 @@ body:has(.admin-login-wrapper) {
   border: none !important;
   box-shadow: none !important;
   border-radius: 10px !important;
-  min-height: 32px !important;
+  min-height: 30px !important;
   color: #64748B !important;
   font-size: 12px !important;
   font-weight: 600 !important;
@@ -1321,10 +1329,10 @@ body:has(.admin-login-wrapper) {
 .admin-wrapper aside button.admin-nav-logout {
   background: rgba(255, 255, 255, 0.72) !important;
   border: 1px solid rgba(226, 232, 240, 0.85) !important;
-  border-radius: 12px !important;
-  min-height: 40px !important;
+  border-radius: 10px !important;
+  min-height: 36px !important;
   color: #64748B !important;
-  font-size: 14px !important;
+  font-size: 13px !important;
   font-weight: 500 !important;
   box-shadow: var(--admin-shadow-control) !important;
 }
@@ -1337,7 +1345,7 @@ body:has(.admin-login-wrapper) {
 }
 
 /* ==========================================================================
-   STANDARDIZED BUTTONS (40–44px height, 12px radius, Liquid Glass depth)
+   STANDARDIZED BUTTONS (38px desktop / 44px mobile touch, 10px radius, 13px font)
    ========================================================================== */
 .admin-wrapper button:not(.admin-switch-track):not(.admin-btn-compact) {
   background: linear-gradient(
@@ -1348,7 +1356,7 @@ body:has(.admin-login-wrapper) {
   border: 1px solid rgba(226, 232, 240, 0.9) !important;
   border-radius: var(--admin-radius-control) !important;
   color: #1E293B !important;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 500 !important;
   text-shadow: none !important;
   box-shadow: var(--admin-shadow-control) !important;
@@ -1364,15 +1372,14 @@ body:has(.admin-login-wrapper) {
   background: linear-gradient(
     135deg,
     rgba(255, 255, 255, 1) 0%,
-    rgba(253, 242, 248, 0.55) 60%,
-    rgba(240, 249, 255, 0.55) 100%
+    rgba(252, 249, 243, 0.88) 100%
   ) !important;
-  border-color: rgba(203, 213, 225, 0.95) !important;
-  color: #0F172A !important;
+  border-color: rgba(212, 175, 55, 0.45) !important;
+  color: #0F2C59 !important;
   transform: translateY(-1px) !important;
   box-shadow:
-    0 6px 16px -6px rgba(15, 23, 42, 0.08),
-    0 2px 6px -2px rgba(244, 114, 182, 0.1),
+    0 6px 16px -6px rgba(15, 44, 89, 0.1),
+    0 2px 6px -2px rgba(212, 175, 55, 0.14),
     inset 0 1px 0 rgba(255, 255, 255, 1) !important;
 }
 
@@ -1380,7 +1387,7 @@ body:has(.admin-login-wrapper) {
   transform: translateY(0) scale(0.99) !important;
 }
 
-/* Primary CTA Buttons (Design System + Legacy Primary Variants) */
+/* Primary CTA Buttons (Design System #0F2C59 Royal Navy) */
 .admin-wrapper button.admin-btn-primary,
 .admin-login-wrapper button.admin-btn-primary,
 .admin-wrapper button.bg-\[\#1C1C1E\],
@@ -1393,15 +1400,15 @@ body:has(.admin-login-wrapper) {
 .admin-wrapper button.bg-blue-600 {
   background: linear-gradient(
     135deg,
-    #1E293B 0%,
-    #334155 100%
+    #0F2C59 0%,
+    #183D78 100%
   ) !important;
-  border: 1px solid rgba(30, 41, 59, 0.9) !important;
+  border: 1px solid rgba(15, 44, 89, 0.92) !important;
   color: #FFFFFF !important;
   box-shadow:
-    0 8px 20px -8px rgba(15, 23, 42, 0.32),
-    0 2px 8px -2px rgba(244, 114, 182, 0.16),
-    inset 0 1px 0 rgba(255, 255, 255, 0.18) !important;
+    0 8px 20px -8px rgba(15, 44, 89, 0.38),
+    0 2px 8px -2px rgba(212, 175, 55, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.20) !important;
 }
 
 .admin-wrapper button.admin-btn-primary:hover:not(:disabled),
@@ -1416,14 +1423,14 @@ body:has(.admin-login-wrapper) {
 .admin-wrapper button.bg-blue-600:hover:not(:disabled) {
   background: linear-gradient(
     135deg,
-    #0F172A 0%,
-    #1E293B 100%
+    #0B2144 0%,
+    #0F2C59 100%
   ) !important;
   color: #FFFFFF !important;
   box-shadow:
-    0 10px 24px -8px rgba(15, 23, 42, 0.38),
-    0 4px 12px -4px rgba(192, 132, 252, 0.22),
-    inset 0 1px 0 rgba(255, 255, 255, 0.24) !important;
+    0 10px 24px -8px rgba(15, 44, 89, 0.44),
+    0 4px 12px -4px rgba(212, 175, 55, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.26) !important;
 }
 
 .admin-wrapper button.admin-btn-primary svg,
@@ -1486,12 +1493,12 @@ body:has(.admin-login-wrapper) {
 .admin-wrapper button.admin-tab-item-active {
   background: linear-gradient(
     135deg,
-    rgba(255, 255, 255, 0.98) 0%,
-    rgba(253, 242, 248, 0.88) 100%
+    rgba(255, 255, 255, 0.99) 0%,
+    rgba(252, 249, 243, 0.94) 100%
   ) !important;
-  border: 1px solid rgba(244, 114, 182, 0.32) !important;
-  color: #1E293B !important;
-  box-shadow: 0 4px 12px -4px rgba(236, 72, 153, 0.18), inset 0 1px 0 rgba(255, 255, 255, 1) !important;
+  border: 1px solid rgba(212, 175, 55, 0.45) !important;
+  color: #0F2C59 !important;
+  box-shadow: 0 4px 12px -4px rgba(15, 44, 89, 0.14), inset 0 1px 0 rgba(255, 255, 255, 1) !important;
 }
 
 .admin-wrapper button.admin-tab-item-idle {
@@ -1502,14 +1509,14 @@ body:has(.admin-login-wrapper) {
 
 /* Checkbox & Switch */
 .admin-check-active {
-  background: linear-gradient(135deg, #EC4899 0%, #A855F7 100%);
-  border-color: rgba(236, 72, 153, 0.65);
-  box-shadow: 0 4px 10px -3px rgba(236, 72, 153, 0.35);
+  background: linear-gradient(135deg, #0F2C59 0%, #183D78 100%);
+  border-color: rgba(15, 44, 89, 0.85);
+  box-shadow: 0 4px 10px -3px rgba(15, 44, 89, 0.32);
 }
 
 .admin-switch-checked {
-  background: linear-gradient(135deg, #F472B6 0%, #C084FC 100%) !important;
-  border-color: rgba(236, 72, 153, 0.35) !important;
+  background: linear-gradient(135deg, #0F2C59 0%, #1E4785 100%) !important;
+  border-color: rgba(15, 44, 89, 0.65) !important;
 }
 
 .admin-switch-unchecked {
@@ -1518,7 +1525,7 @@ body:has(.admin-login-wrapper) {
 }
 
 /* ==========================================================================
-   FORM CONTROLS (16px font, 42px height, 12px radius, translucent glass)
+   FORM CONTROLS (42px height desktop, 44px+16px mobile, 10px radius)
    ========================================================================== */
 .admin-field-control,
 .admin-wrapper input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
@@ -1532,7 +1539,7 @@ body:has(.admin-login-wrapper) {
   border: 1px solid rgba(203, 213, 225, 0.85) !important;
   border-radius: var(--admin-radius-control) !important;
   color: #1E293B !important;
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 400 !important;
   box-shadow:
     0 1px 2px rgba(15, 23, 42, 0.03),
@@ -1542,7 +1549,30 @@ body:has(.admin-login-wrapper) {
 
 .admin-wrapper input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
 .admin-wrapper select {
-  min-height: 40px;
+  min-height: 42px;
+}
+
+@media (max-width: 767px) {
+  .admin-wrapper input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
+  .admin-wrapper textarea,
+  .admin-wrapper select,
+  .admin-wrapper [role="dialog"] input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  .admin-wrapper [role="dialog"] textarea,
+  .admin-wrapper [role="dialog"] select {
+    font-size: 16px !important;
+  }
+
+  .admin-wrapper input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
+  .admin-wrapper select {
+    min-height: 44px !important;
+  }
+
+  .admin-wrapper button.admin-btn-base,
+  .admin-wrapper button.admin-btn-primary,
+  .admin-wrapper button.admin-btn-secondary,
+  .admin-wrapper button.admin-btn-danger {
+    min-height: 44px;
+  }
 }
 
 .admin-wrapper input.admin-search-input {
@@ -1564,10 +1594,10 @@ body:has(.admin-login-wrapper) {
 .admin-wrapper textarea:focus,
 .admin-wrapper select:focus {
   background-color: #FFFFFF !important;
-  border-color: rgba(244, 114, 182, 0.65) !important;
+  border-color: rgba(15, 44, 89, 0.58) !important;
   box-shadow:
-    0 0 0 3px rgba(244, 114, 182, 0.14),
-    0 2px 8px -2px rgba(192, 132, 252, 0.12) !important;
+    0 0 0 3px rgba(15, 44, 89, 0.10),
+    0 2px 8px -2px rgba(212, 175, 55, 0.14) !important;
   outline: none !important;
 }
 
@@ -1579,18 +1609,18 @@ body:has(.admin-login-wrapper) {
 
 .admin-wrapper input[type="checkbox"],
 .admin-wrapper input[type="radio"] {
-  accent-color: #DB2777;
+  accent-color: #0F2C59;
 }
 
 /* Glass Search Pill Wrapper */
 .admin-glass-search {
   background: linear-gradient(
     135deg,
-    rgba(255, 255, 255, 0.92) 0%,
-    rgba(248, 250, 252, 0.84) 100%
+    rgba(255, 255, 255, 0.94) 0%,
+    rgba(250, 248, 245, 0.88) 100%
   );
   border: 1px solid rgba(226, 232, 240, 0.9);
-  border-radius: 12px;
+  border-radius: 10px;
   box-shadow:
     0 2px 10px -4px rgba(15, 23, 42, 0.05),
     inset 0 1px 0 rgba(255, 255, 255, 1);
@@ -1599,18 +1629,18 @@ body:has(.admin-login-wrapper) {
 
 .admin-glass-search:focus-within {
   background: #FFFFFF;
-  border-color: rgba(244, 114, 182, 0.55);
+  border-color: rgba(15, 44, 89, 0.55);
   box-shadow:
-    0 0 0 3px rgba(244, 114, 182, 0.13),
-    0 6px 18px -6px rgba(125, 211, 252, 0.16);
+    0 0 0 3px rgba(15, 44, 89, 0.10),
+    0 6px 18px -6px rgba(212, 175, 55, 0.16);
 }
 
 /* ==========================================================================
-   TABLES (Clean Glass Table Styling)
+   TABLES (Clean Compact Glass Table Styling)
    ========================================================================== */
 .admin-wrapper table {
   border-collapse: separate !important;
-  border-spacing: 0 4px !important;
+  border-spacing: 0 3px !important;
 }
 
 .admin-wrapper table thead tr th {
@@ -1618,31 +1648,33 @@ body:has(.admin-login-wrapper) {
   color: #64748B !important;
   font-size: 12px !important;
   font-weight: 600 !important;
+  padding: 8px 12px;
   border-bottom: 1px solid rgba(226, 232, 240, 0.85) !important;
 }
 
 .admin-wrapper table tbody tr td {
-  background-color: rgba(255, 255, 255, 0.88) !important;
+  background-color: rgba(255, 255, 255, 0.9) !important;
   border-top: 1px solid rgba(241, 245, 249, 0.9) !important;
   border-bottom: 1px solid rgba(226, 232, 240, 0.72) !important;
   color: #1E293B !important;
-  font-size: 14px;
+  font-size: 13px;
+  padding: 10px 12px;
 }
 
 .admin-wrapper table tbody tr td:first-child {
   border-left: 1px solid rgba(226, 232, 240, 0.72) !important;
-  border-top-left-radius: 12px !important;
-  border-bottom-left-radius: 12px !important;
+  border-top-left-radius: 10px !important;
+  border-bottom-left-radius: 10px !important;
 }
 
 .admin-wrapper table tbody tr td:last-child {
   border-right: 1px solid rgba(226, 232, 240, 0.72) !important;
-  border-top-right-radius: 12px !important;
-  border-bottom-right-radius: 12px !important;
+  border-top-right-radius: 10px !important;
+  border-bottom-right-radius: 10px !important;
 }
 
 .admin-wrapper table tbody tr:hover td {
-  background-color: rgba(253, 242, 248, 0.34) !important;
+  background-color: rgba(250, 248, 245, 0.72) !important;
 }
 
 /* Subtle Badges */
@@ -1732,9 +1764,9 @@ body:has(.admin-login-wrapper) {
    ========================================================================== */
 .admin-wrapper button.admin-quick-card {
   position: relative;
-  min-height: 68px !important;
-  height: 68px !important;
-  border-radius: 16px !important;
+  min-height: 64px !important;
+  height: 64px !important;
+  border-radius: 12px !important;
   backdrop-filter: blur(14px) saturate(135%);
   -webkit-backdrop-filter: blur(14px) saturate(135%);
   border: 1px solid rgba(226, 232, 240, 0.86) !important;
@@ -1749,7 +1781,7 @@ body:has(.admin-login-wrapper) {
 
 @media (min-width: 1024px) {
   .admin-wrapper button.admin-quick-card {
-    height: 72px !important;
+    height: 68px !important;
   }
 }
 
@@ -1847,7 +1879,7 @@ body:has(.admin-login-wrapper) {
   backdrop-filter: blur(14px) saturate(125%);
   -webkit-backdrop-filter: blur(14px) saturate(125%);
   border: 1px solid rgba(226, 232, 240, 0.78) !important;
-  border-radius: 14px !important;
+  border-radius: 12px !important;
   box-shadow:
     0 6px 22px -12px rgba(15, 23, 42, 0.06),
     0 1px 4px -1px rgba(15, 23, 42, 0.025),
@@ -1951,32 +1983,31 @@ body:has(.admin-login-wrapper) {
     inset 0 1px 0 rgba(255, 255, 255, 1) !important;
 }
 
-/* Pink Glass + Button for Daily Checklist */
+/* Royal Navy / Gold Glass + Button for Daily Checklist */
 .admin-wrapper button.admin-btn-pink-glass {
   background: linear-gradient(
     145deg,
-    rgba(244, 114, 182, 0.92) 0%,
-    rgba(236, 72, 153, 0.92) 55%,
-    rgba(192, 132, 252, 0.88) 100%
+    #0F2C59 0%,
+    #183D78 100%
   ) !important;
-  border: 1px solid rgba(255, 255, 255, 0.65) !important;
+  border: 1px solid rgba(212, 175, 55, 0.45) !important;
   color: #FFFFFF !important;
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   box-shadow:
-    0 8px 18px -6px rgba(236, 72, 153, 0.40),
-    0 2px 6px -2px rgba(192, 132, 252, 0.24),
-    inset 0 1px 1px rgba(255, 255, 255, 0.58) !important;
+    0 8px 18px -6px rgba(15, 44, 89, 0.34),
+    0 2px 6px -2px rgba(212, 175, 55, 0.22),
+    inset 0 1px 1px rgba(255, 255, 255, 0.35) !important;
   transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease !important;
 }
 
 .admin-wrapper button.admin-btn-pink-glass:hover:not(:disabled) {
   transform: translateY(-1px) !important;
-  filter: brightness(1.03);
+  filter: brightness(1.04);
   box-shadow:
-    0 12px 22px -6px rgba(236, 72, 153, 0.48),
-    0 4px 10px -2px rgba(192, 132, 252, 0.28),
-    inset 0 1px 1px rgba(255, 255, 255, 0.72) !important;
+    0 12px 22px -6px rgba(15, 44, 89, 0.42),
+    0 4px 10px -2px rgba(212, 175, 55, 0.28),
+    inset 0 1px 1px rgba(255, 255, 255, 0.48) !important;
 }
 
 .admin-wrapper button.admin-btn-pink-glass:active:not(:disabled) {
@@ -1998,8 +2029,8 @@ body:has(.admin-login-wrapper) {
 }
 
 .admin-wrapper button.admin-checklist-toggle-checked {
-  background: linear-gradient(135deg, #EC4899 0%, #C084FC 100%) !important;
-  border: 1px solid rgba(236, 72, 153, 0.55) !important;
+  background: linear-gradient(135deg, #0F2C59 0%, #183D78 100%) !important;
+  border: 1px solid rgba(15, 44, 89, 0.72) !important;
   color: #FFFFFF !important;
 }
 
@@ -2008,19 +2039,19 @@ body:has(.admin-login-wrapper) {
 }
 
 .admin-wrapper button.admin-checklist-toggle-idle {
-  background: rgba(255, 255, 255, 0.92) !important;
+  background: rgba(255, 255, 255, 0.94) !important;
   border: 1px solid rgba(203, 213, 225, 0.95) !important;
   color: transparent !important;
 }
 
 .admin-wrapper button.admin-checklist-toggle-idle:hover {
-  border-color: rgba(244, 114, 182, 0.75) !important;
+  border-color: rgba(15, 44, 89, 0.65) !important;
 }
 
 /* Order Row Clickable Card inside Active Orders */
 .admin-wrapper button.admin-order-row {
-  background: rgba(255, 255, 255, 0.86) !important;
-  border: 1px solid rgba(226, 232, 240, 0.78) !important;
+  background: rgba(255, 255, 255, 0.90) !important;
+  border: 1px solid rgba(226, 232, 240, 0.85) !important;
   border-radius: 12px !important;
   box-shadow: 0 2px 8px -4px rgba(15, 23, 42, 0.04) !important;
   min-height: 54px !important;
@@ -2028,9 +2059,9 @@ body:has(.admin-login-wrapper) {
 }
 
 .admin-wrapper button.admin-order-row:hover {
-  background: rgba(255, 255, 255, 0.98) !important;
-  border-color: rgba(244, 114, 182, 0.34) !important;
-  box-shadow: 0 8px 18px -10px rgba(219, 39, 119, 0.16) !important;
+  background: rgba(255, 255, 255, 0.99) !important;
+  border-color: rgba(212, 175, 55, 0.48) !important;
+  box-shadow: 0 8px 18px -10px rgba(15, 44, 89, 0.14) !important;
   transform: translateY(-1px) !important;
 }
 
@@ -2046,7 +2077,7 @@ body:has(.admin-login-wrapper) {
   font-weight: 500 !important;
   letter-spacing: 0 !important;
   text-transform: none !important;
-  background: rgba(255, 255, 255, 0.92) !important;
+  background: rgba(255, 255, 255, 0.94) !important;
   border: 1px solid rgba(226, 232, 240, 0.9) !important;
   color: #475569 !important;
   box-shadow:
@@ -2057,8 +2088,8 @@ body:has(.admin-login-wrapper) {
 
 .admin-wrapper button.admin-filter-chip:hover:not(:disabled) {
   background: rgba(255, 255, 255, 1) !important;
-  border-color: rgba(244, 114, 182, 0.36) !important;
-  color: #1E293B !important;
+  border-color: rgba(212, 175, 55, 0.46) !important;
+  color: #0F2C59 !important;
   transform: none !important;
 }
 
@@ -2069,26 +2100,26 @@ body:has(.admin-login-wrapper) {
 .admin-wrapper button.admin-filter-chip-active {
   background: linear-gradient(
     135deg,
-    rgba(255, 255, 255, 0.98) 0%,
-    rgba(253, 242, 248, 0.92) 100%
+    rgba(255, 255, 255, 0.99) 0%,
+    rgba(252, 249, 243, 0.95) 100%
   ) !important;
-  border: 1px solid rgba(244, 114, 182, 0.44) !important;
-  color: #1E293B !important;
+  border: 1px solid rgba(15, 44, 89, 0.42) !important;
+  color: #0F2C59 !important;
   box-shadow:
-    0 6px 16px -8px rgba(219, 39, 119, 0.24),
-    0 2px 6px -2px rgba(15, 23, 42, 0.04),
+    0 6px 16px -8px rgba(15, 44, 89, 0.18),
+    0 2px 6px -2px rgba(212, 175, 55, 0.14),
     inset 0 1px 0 rgba(255, 255, 255, 1) !important;
 }
 
 .admin-wrapper button.admin-filter-chip-active svg {
-  color: #DB2777 !important;
+  color: #0F2C59 !important;
 }
 
 .admin-view-switch {
   height: 38px;
   padding: 3px;
   border-radius: 10px;
-  background: rgba(248, 250, 252, 0.92);
+  background: rgba(250, 248, 245, 0.92);
   border: 1px solid rgba(226, 232, 240, 0.9);
   box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.03);
 }
@@ -2111,31 +2142,31 @@ body:has(.admin-login-wrapper) {
 }
 
 .admin-wrapper button.admin-view-toggle-btn:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.75) !important;
-  color: #1E293B !important;
+  background: rgba(255, 255, 255, 0.85) !important;
+  color: #0F2C59 !important;
   transform: none !important;
   box-shadow: none !important;
 }
 
 .admin-wrapper button.admin-view-toggle-btn:hover:not(:disabled) svg {
-  color: #1E293B !important;
+  color: #0F2C59 !important;
 }
 
 .admin-wrapper button.admin-view-toggle-btn-active {
   background: linear-gradient(
     135deg,
     rgba(255, 255, 255, 1) 0%,
-    rgba(253, 242, 248, 0.92) 100%
+    rgba(252, 249, 243, 0.96) 100%
   ) !important;
-  border-color: rgba(244, 114, 182, 0.38) !important;
-  color: #DB2777 !important;
+  border-color: rgba(212, 175, 55, 0.45) !important;
+  color: #0F2C59 !important;
   box-shadow:
-    0 3px 10px -4px rgba(219, 39, 119, 0.22),
+    0 3px 10px -4px rgba(15, 44, 89, 0.16),
     inset 0 1px 0 rgba(255, 255, 255, 1) !important;
 }
 
 .admin-wrapper button.admin-view-toggle-btn-active svg {
-  color: #DB2777 !important;
+  color: #0F2C59 !important;
 }
 
 .admin-wrapper select.admin-filter-select {
@@ -2146,8 +2177,8 @@ body:has(.admin-login-wrapper) {
   font-weight: 500 !important;
   letter-spacing: 0 !important;
   text-transform: none !important;
-  color: #1E293B !important;
-  background-color: rgba(255, 255, 255, 0.94) !important;
+  color: #1B2537 !important;
+  background-color: rgba(255, 255, 255, 0.96) !important;
   border: 1px solid rgba(226, 232, 240, 0.9) !important;
   box-shadow:
     0 2px 6px -3px rgba(15, 23, 42, 0.04),
@@ -2156,7 +2187,7 @@ body:has(.admin-login-wrapper) {
 }
 
 .admin-wrapper select.admin-filter-select:hover {
-  border-color: rgba(244, 114, 182, 0.4) !important;
+  border-color: rgba(15, 44, 89, 0.36) !important;
 }
 
 .admin-wrapper input.admin-product-search {
@@ -2181,39 +2212,37 @@ body:has(.admin-login-wrapper) {
   text-transform: none !important;
   background: linear-gradient(
     135deg,
-    rgba(255, 255, 255, 0.94) 0%,
-    rgba(253, 242, 248, 0.94) 48%,
-    rgba(252, 231, 243, 0.94) 100%
+    #0F2C59 0%,
+    #183D78 100%
   ) !important;
-  border: 1px solid rgba(244, 114, 182, 0.48) !important;
-  color: #9D174D !important;
+  border: 1px solid rgba(15, 44, 89, 0.9) !important;
+  color: #FFFFFF !important;
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   box-shadow:
-    0 8px 18px -8px rgba(219, 39, 119, 0.28),
-    0 2px 6px -2px rgba(244, 114, 182, 0.14),
-    inset 0 1px 0 rgba(255, 255, 255, 1) !important;
+    0 8px 18px -8px rgba(15, 44, 89, 0.34),
+    0 2px 6px -2px rgba(212, 175, 55, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
   transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease, background 0.16s ease !important;
 }
 
 .admin-wrapper button.admin-orders-cta-rose:hover:not(:disabled) {
   background: linear-gradient(
     135deg,
-    rgba(255, 255, 255, 0.98) 0%,
-    rgba(252, 231, 243, 0.96) 55%,
-    rgba(249, 168, 212, 0.42) 100%
+    #0B2144 0%,
+    #0F2C59 100%
   ) !important;
-  border-color: rgba(236, 72, 153, 0.62) !important;
-  color: #831843 !important;
+  border-color: rgba(212, 175, 55, 0.52) !important;
+  color: #FFFFFF !important;
   transform: translateY(-1px) !important;
   box-shadow:
-    0 10px 22px -8px rgba(219, 39, 119, 0.34),
-    0 3px 8px -2px rgba(244, 114, 182, 0.18),
-    inset 0 1px 0 rgba(255, 255, 255, 1) !important;
+    0 10px 22px -8px rgba(15, 44, 89, 0.42),
+    0 3px 8px -2px rgba(212, 175, 55, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28) !important;
 }
 
 .admin-wrapper button.admin-orders-cta-rose svg {
-  color: #DB2777 !important;
+  color: #D4AF37 !important;
 }
 
 .admin-wrapper input.admin-orders-search {
@@ -2231,9 +2260,9 @@ body:has(.admin-login-wrapper) {
 
 .admin-wrapper .admin-orders-kpi {
   position: relative;
-  min-height: 76px;
-  height: 76px;
-  border-radius: 16px;
+  min-height: 70px;
+  height: 70px;
+  border-radius: 12px;
   backdrop-filter: blur(14px) saturate(130%);
   -webkit-backdrop-filter: blur(14px) saturate(130%);
   box-shadow:
@@ -2268,11 +2297,11 @@ body:has(.admin-login-wrapper) {
 }
 
 .admin-wrapper .admin-orders-card {
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.96) 0%, rgba(255, 255, 255, 0.88) 70%, rgba(253, 248, 252, 0.86) 100%);
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.98) 0%, rgba(252, 249, 243, 0.88) 100%);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border: 1px solid rgba(226, 232, 240, 0.88);
-  border-radius: 16px;
+  border-radius: 12px;
   box-shadow:
     0 6px 20px -12px rgba(15, 23, 42, 0.08),
     0 2px 6px -3px rgba(15, 23, 42, 0.03),
@@ -2281,19 +2310,19 @@ body:has(.admin-login-wrapper) {
 }
 
 .admin-wrapper .admin-orders-card:hover {
-  border-color: rgba(244, 114, 182, 0.34);
+  border-color: rgba(212, 175, 55, 0.45);
   box-shadow:
-    0 12px 26px -14px rgba(15, 23, 42, 0.1),
-    0 4px 12px -6px rgba(244, 114, 182, 0.14),
+    0 12px 26px -14px rgba(15, 44, 89, 0.12),
+    0 4px 12px -6px rgba(212, 175, 55, 0.14),
     inset 0 1px 0 rgba(255, 255, 255, 1);
   transform: translateY(-1px);
 }
 
 .admin-wrapper .admin-orders-card-selected {
-  border-color: rgba(244, 114, 182, 0.65) !important;
+  border-color: rgba(15, 44, 89, 0.65) !important;
   box-shadow:
-    0 0 0 2px rgba(244, 114, 182, 0.2),
-    0 10px 22px -12px rgba(219, 39, 119, 0.2) !important;
+    0 0 0 2px rgba(15, 44, 89, 0.14),
+    0 10px 22px -12px rgba(15, 44, 89, 0.2) !important;
 }
 
 .admin-wrapper button.admin-orders-menu-trigger {
@@ -2311,7 +2340,7 @@ body:has(.admin-login-wrapper) {
 .admin-wrapper button.admin-orders-menu-trigger:hover {
   background: rgba(248, 250, 252, 0.95) !important;
   border-color: rgba(226, 232, 240, 0.85) !important;
-  color: #1E293B !important;
+  color: #0F2C59 !important;
   transform: none !important;
   box-shadow: none !important;
 }
@@ -2330,8 +2359,8 @@ body:has(.admin-login-wrapper) {
 }
 
 .admin-wrapper button.admin-orders-menu-item:hover {
-  background: rgba(253, 242, 248, 0.7) !important;
-  color: #1E293B !important;
+  background: rgba(250, 248, 245, 0.95) !important;
+  color: #0F2C59 !important;
   transform: none !important;
   box-shadow: none !important;
 }
@@ -2430,8 +2459,8 @@ body:has(.admin-login-wrapper) {
 .admin-wrapper .admin-wizard-field {
   min-height: 42px !important;
   height: 42px !important;
-  border-radius: 12px !important;
-  font-size: 16px !important;
+  border-radius: 10px !important;
+  font-size: 14px !important;
   font-weight: 400 !important;
   color: #1E293B !important;
   background: rgba(255, 255, 255, 0.96) !important;
@@ -2444,10 +2473,10 @@ body:has(.admin-login-wrapper) {
 
 .admin-wrapper .admin-wizard-field:focus {
   background: #FFFFFF !important;
-  border-color: rgba(244, 114, 182, 0.68) !important;
+  border-color: rgba(15, 44, 89, 0.62) !important;
   box-shadow:
-    0 0 0 3px rgba(244, 114, 182, 0.14),
-    0 2px 8px -2px rgba(192, 132, 252, 0.12) !important;
+    0 0 0 3px rgba(15, 44, 89, 0.10),
+    0 2px 8px -2px rgba(212, 175, 55, 0.14) !important;
 }
 
 .admin-wrapper .admin-wizard-field-error {
@@ -2458,10 +2487,10 @@ body:has(.admin-login-wrapper) {
 .admin-wrapper textarea.admin-wizard-textarea {
   min-height: 84px !important;
   height: auto !important;
-  border-radius: 12px !important;
-  font-size: 16px !important;
+  border-radius: 10px !important;
+  font-size: 14px !important;
   font-weight: 400 !important;
-  color: #1E293B !important;
+  color: #1B2537 !important;
   background: rgba(255, 255, 255, 0.96) !important;
   border: 1px solid rgba(203, 213, 225, 0.88) !important;
   box-shadow:
@@ -2472,76 +2501,73 @@ body:has(.admin-login-wrapper) {
 .admin-wrapper .admin-wizard-summary {
   background: linear-gradient(
     150deg,
-    rgba(255, 255, 255, 0.97) 0%,
-    rgba(255, 255, 255, 0.91) 62%,
-    rgba(253, 242, 248, 0.72) 100%
+    rgba(255, 255, 255, 0.98) 0%,
+    rgba(252, 249, 243, 0.92) 100%
   ) !important;
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(226, 232, 240, 0.9) !important;
-  border-radius: 16px;
+  border: 1px solid rgba(212, 175, 55, 0.30) !important;
+  border-radius: 12px;
   box-shadow:
-    0 10px 28px -14px rgba(15, 23, 42, 0.08),
-    0 2px 8px -3px rgba(244, 114, 182, 0.09),
+    0 10px 28px -14px rgba(15, 44, 89, 0.08),
+    0 2px 8px -3px rgba(212, 175, 55, 0.12),
     inset 0 1px 0 rgba(255, 255, 255, 1) !important;
 }
 
 .admin-wrapper button.admin-wizard-submit-rose {
-  min-height: 42px !important;
-  height: 42px !important;
-  padding: 0 18px !important;
-  border-radius: 12px !important;
+  min-height: 38px !important;
+  height: 38px !important;
+  padding: 0 16px !important;
+  border-radius: 10px !important;
   font-size: 13px !important;
   font-weight: 500 !important;
   letter-spacing: 0 !important;
   text-transform: none !important;
   background: linear-gradient(
     135deg,
-    rgba(255, 255, 255, 0.95) 0%,
-    rgba(253, 242, 248, 0.96) 44%,
-    rgba(252, 231, 243, 0.96) 100%
+    #0F2C59 0%,
+    #183D78 100%
   ) !important;
-  border: 1px solid rgba(244, 114, 182, 0.52) !important;
-  color: #9D174D !important;
+  border: 1px solid rgba(15, 44, 89, 0.92) !important;
+  color: #FFFFFF !important;
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   box-shadow:
-    0 10px 20px -10px rgba(219, 39, 119, 0.32),
-    0 2px 6px -2px rgba(244, 114, 182, 0.16),
-    inset 0 1px 0 rgba(255, 255, 255, 1) !important;
+    0 10px 20px -10px rgba(15, 44, 89, 0.36),
+    0 2px 6px -2px rgba(212, 175, 55, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
   transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease, background 0.16s ease !important;
 }
 
 .admin-wrapper button.admin-wizard-submit-rose:hover:not(:disabled) {
   background: linear-gradient(
     135deg,
-    rgba(255, 255, 255, 0.98) 0%,
-    rgba(252, 231, 243, 0.98) 54%,
-    rgba(249, 168, 212, 0.48) 100%
+    #0B2144 0%,
+    #0F2C59 100%
   ) !important;
-  border-color: rgba(236, 72, 153, 0.68) !important;
-  color: #831843 !important;
+  border-color: rgba(212, 175, 55, 0.56) !important;
+  color: #FFFFFF !important;
   transform: translateY(-1px) !important;
   box-shadow:
-    0 12px 24px -10px rgba(219, 39, 119, 0.38),
-    0 3px 8px -2px rgba(244, 114, 182, 0.2),
-    inset 0 1px 0 rgba(255, 255, 255, 1) !important;
+    0 12px 24px -10px rgba(15, 44, 89, 0.44),
+    0 3px 8px -2px rgba(212, 175, 55, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28) !important;
 }
 
 .admin-wrapper button.admin-wizard-submit-rose svg {
-  color: #DB2777 !important;
+  color: #D4AF37 !important;
 }
 
 .admin-wrapper button.admin-wizard-btn-secondary {
-  min-height: 42px !important;
-  height: 42px !important;
+  min-height: 38px !important;
+  height: 38px !important;
   padding: 0 14px !important;
-  border-radius: 12px !important;
+  border-radius: 10px !important;
   font-size: 13px !important;
   font-weight: 500 !important;
   letter-spacing: 0 !important;
   text-transform: none !important;
-  background: rgba(255, 255, 255, 0.94) !important;
+  background: rgba(255, 255, 255, 0.96) !important;
   border: 1px solid rgba(226, 232, 240, 0.92) !important;
   color: #334155 !important;
   box-shadow:
@@ -2551,17 +2577,17 @@ body:has(.admin-login-wrapper) {
 
 .admin-wrapper button.admin-wizard-btn-secondary:hover:not(:disabled) {
   background: #FFFFFF !important;
-  border-color: rgba(244, 114, 182, 0.42) !important;
-  color: #1E293B !important;
+  border-color: rgba(212, 175, 55, 0.48) !important;
+  color: #0F2C59 !important;
   transform: none !important;
 }
 
 .admin-wrapper button.admin-wizard-option {
-  min-height: 42px !important;
-  border-radius: 12px !important;
+  min-height: 38px !important;
+  border-radius: 10px !important;
   font-size: 13px !important;
   font-weight: 500 !important;
-  background: rgba(255, 255, 255, 0.9) !important;
+  background: rgba(255, 255, 255, 0.94) !important;
   border: 1px solid rgba(226, 232, 240, 0.9) !important;
   color: #475569 !important;
   box-shadow: none !important;
@@ -2571,7 +2597,7 @@ body:has(.admin-login-wrapper) {
 .admin-wrapper button.admin-wizard-option:hover:not(:disabled) {
   background: #FFFFFF !important;
   border-color: rgba(203, 213, 225, 0.95) !important;
-  color: #1E293B !important;
+  color: #0F2C59 !important;
   transform: none !important;
   box-shadow: none !important;
 }
@@ -2579,18 +2605,18 @@ body:has(.admin-login-wrapper) {
 .admin-wrapper button.admin-wizard-option-active {
   background: linear-gradient(
     135deg,
-    rgba(255, 255, 255, 0.98) 0%,
-    rgba(253, 242, 248, 0.92) 100%
+    rgba(255, 255, 255, 0.99) 0%,
+    rgba(252, 249, 243, 0.95) 100%
   ) !important;
-  border-color: rgba(244, 114, 182, 0.48) !important;
-  color: #1E293B !important;
+  border-color: rgba(15, 44, 89, 0.48) !important;
+  color: #0F2C59 !important;
   box-shadow:
-    0 6px 14px -8px rgba(219, 39, 119, 0.24),
+    0 6px 14px -8px rgba(15, 44, 89, 0.18),
     inset 0 1px 0 rgba(255, 255, 255, 1) !important;
 }
 
 .admin-wrapper button.admin-wizard-option-active svg {
-  color: #DB2777 !important;
+  color: #0F2C59 !important;
 }
 
 .admin-wrapper button.admin-wizard-icon-btn {
@@ -2608,8 +2634,8 @@ body:has(.admin-login-wrapper) {
 
 .admin-wrapper button.admin-wizard-icon-btn:hover:not(:disabled) {
   background: #FFFFFF !important;
-  border-color: rgba(244, 114, 182, 0.4) !important;
-  color: #1E293B !important;
+  border-color: rgba(15, 44, 89, 0.4) !important;
+  color: #0F2C59 !important;
   transform: none !important;
   box-shadow: none !important;
 }
@@ -2630,7 +2656,7 @@ body:has(.admin-login-wrapper) {
 }
 
 .admin-wrapper button.admin-wizard-dropdown-row:hover {
-  background: rgba(253, 242, 248, 0.55) !important;
+  background: rgba(250, 248, 245, 0.9) !important;
   transform: none !important;
   box-shadow: none !important;
 }
@@ -2656,9 +2682,8 @@ body:has(.admin-login-wrapper) {
 .admin-wrapper .admin-form-header {
   background: linear-gradient(
     90deg,
-    rgba(255, 255, 255, 0.96) 0%,
-    rgba(253, 242, 248, 0.42) 55%,
-    rgba(245, 243, 255, 0.35) 100%
+    rgba(255, 255, 255, 0.98) 0%,
+    rgba(252, 249, 243, 0.88) 100%
   );
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
@@ -2673,7 +2698,7 @@ body:has(.admin-login-wrapper) {
 .admin-wrapper .admin-form-band-rose {
   background: linear-gradient(
     180deg,
-    rgba(253, 242, 248, 0.32) 0%,
+    rgba(252, 249, 243, 0.55) 0%,
     rgba(255, 255, 255, 0.98) 60%
   );
 }
@@ -2714,9 +2739,9 @@ body:has(.admin-login-wrapper) {
   height: 42px !important;
   min-height: 42px !important;
   padding: 0 12px !important;
-  border-radius: 12px !important;
+  border-radius: 10px !important;
   font-family: "Poppins", sans-serif !important;
-  font-size: 16px !important;
+  font-size: 14px !important;
   font-weight: 400 !important;
   color: #1E293B !important;
   background: rgba(255, 255, 255, 0.96) !important;
@@ -2726,13 +2751,25 @@ body:has(.admin-login-wrapper) {
   transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease !important;
 }
 
+@media (max-width: 767px) {
+  .admin-wrapper .admin-form-input,
+  .admin-wrapper .admin-form-select {
+    min-height: 44px !important;
+    height: 44px !important;
+    font-size: 16px !important;
+  }
+  .admin-wrapper .admin-form-textarea {
+    font-size: 16px !important;
+  }
+}
+
 .admin-wrapper .admin-form-textarea {
   width: 100%;
-  min-height: 88px !important;
+  min-height: 84px !important;
   padding: 10px 12px !important;
-  border-radius: 12px !important;
+  border-radius: 10px !important;
   font-family: "Poppins", sans-serif !important;
-  font-size: 16px !important;
+  font-size: 14px !important;
   font-weight: 400 !important;
   line-height: 1.45 !important;
   color: #1E293B !important;
@@ -2746,9 +2783,9 @@ body:has(.admin-login-wrapper) {
 .admin-wrapper .admin-form-input:focus,
 .admin-wrapper .admin-form-select:focus,
 .admin-wrapper .admin-form-textarea:focus {
-  border-color: rgba(219, 39, 119, 0.52) !important;
+  border-color: rgba(15, 44, 89, 0.62) !important;
   box-shadow:
-    0 0 0 3px rgba(244, 114, 182, 0.16),
+    0 0 0 3px rgba(15, 44, 89, 0.11),
     inset 0 1px 0 rgba(255, 255, 255, 1) !important;
   background: #FFFFFF !important;
 }
@@ -2767,7 +2804,98 @@ body:has(.admin-login-wrapper) {
   background: linear-gradient(
     180deg,
     rgba(255, 255, 255, 0.96) 0%,
-    rgba(248, 250, 252, 0.7) 100%
+    rgba(250, 248, 245, 0.78) 100%
   );
 }
+
+/* ==========================================================================
+   CONTAINER-QUERY RESPONSIVE GRIDS & INLINE ACTION ALIGNMENT
+   Adapts directly to effective available width (sidebar expanded/collapsed,
+   125% zoom, tablet, mobile) rather than raw viewport assumptions.
+   ========================================================================== */
+.admin-stage-container {
+  container-type: inline-size;
+  container-name: admin-stage;
+  min-width: 0;
+  overflow-x: clip;
+}
+
+.admin-wrapper .admin-grid-fields {
+  display: grid;
+  gap: 10px 12px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@container admin-stage (min-width: 520px) {
+  .admin-wrapper .admin-grid-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container admin-stage (min-width: 840px) {
+  .admin-wrapper .admin-grid-fields {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container admin-stage (min-width: 1120px) {
+  .admin-wrapper .admin-grid-fields {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.admin-wrapper .admin-grid-kpi {
+  display: grid;
+  gap: 10px 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@container admin-stage (max-width: 359px) {
+  .admin-wrapper .admin-grid-kpi {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container admin-stage (min-width: 820px) {
+  .admin-wrapper .admin-grid-kpi {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.admin-wrapper .admin-grid-cards {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@container admin-stage (min-width: 620px) {
+  .admin-wrapper .admin-grid-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container admin-stage (min-width: 1020px) {
+  .admin-wrapper .admin-grid-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.admin-wrapper .admin-field-with-action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.admin-wrapper .admin-field-with-action > :first-child {
+  flex: 1 1 0%;
+  min-width: 0;
+}
+
+.admin-wrapper .admin-field-with-action > button,
+.admin-wrapper .admin-field-with-action > .shrink-0 {
+  flex: 0 0 auto;
+}
+
 

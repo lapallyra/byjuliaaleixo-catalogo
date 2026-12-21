@@ -117,9 +117,9 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
       </div>
 
       {isOpen && query.trim() && (
-        <div className="admin-glass-surface admin-glass-elevated absolute top-full mt-2 right-0 w-[min(22rem,calc(100vw-2rem))] rounded-[16px] z-50 p-2">
+        <div className="admin-glass-surface admin-glass-elevated absolute top-full mt-2 right-0 w-[min(22rem,calc(100vw-2rem))] rounded-[12px] z-50 p-2">
           {results.length === 0 ? (
-            <div className="text-[13px] text-[#64748B] p-4 text-center">
+            <div className="text-[13px] text-[#64748B] p-3 text-center">
               Nenhum resultado encontrado.
             </div>
           ) : (
@@ -128,7 +128,7 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
                 <button
                   key={`${r.type}-${r.id}-${i}`}
                   type="button"
-                  className="admin-btn-compact admin-btn-ghost w-full flex items-center justify-between p-2.5 hover:bg-pink-50/40 rounded-[12px] cursor-pointer transition-colors text-left"
+                  className="admin-btn-compact admin-btn-ghost w-full flex items-center justify-between p-2.5 hover:bg-[#0F2C59]/5 rounded-[10px] cursor-pointer transition-colors text-left"
                   onClick={() => {
                     onResultClick(r.type, r.id);
                     setIsOpen(false);
@@ -137,10 +137,10 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
                 >
                   <div className="flex items-center gap-2.5 overflow-hidden min-w-0">
                     <div className="admin-icon-orb w-8 h-8 rounded-[10px] flex items-center justify-center shrink-0">
-                      <r.icon size={15} strokeWidth={1.6} className="text-[#1E293B]" />
+                      <r.icon size={15} strokeWidth={1.6} className="text-[#0F2C59]" />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="text-[13px] font-medium text-[#1E293B] truncate">
+                      <div className="text-[13px] font-medium text-[#1B2537] truncate">
                         {r.title}
                       </div>
                       <div className="text-[12px] text-[#64748B] truncate">
@@ -149,7 +149,7 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0 ml-2">
-                    <span className="text-[12px] font-medium text-[#DB2777]">Abrir</span>
+                    <span className="text-[12px] font-semibold text-[#0F2C59]">Abrir</span>
                   </div>
                 </button>
               ))}

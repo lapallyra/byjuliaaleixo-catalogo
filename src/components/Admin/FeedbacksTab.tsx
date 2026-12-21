@@ -179,128 +179,132 @@ export const FeedbacksTab: React.FC<FeedbacksTabProps> = ({ feedbacks = [] }) =>
   }
 
   return (
-    <div className="space-y-8 w-full pb-12">
-      {/* Title Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-2xl font-black text-slate-900 uppercase tracking-widest flex items-center gap-3">
-            <Star className="text-amber-500 fill-amber-500" size={24} />
-            Feedback de Clientes
-          </h2>
-          <p className="text-[10px] uppercase font-black text-[#A09898] tracking-widest mt-1">
-            Parede de Amor - Todos os feedbacks e depoimentos do WhatsApp
-          </p>
+    <div className="admin-stage-container space-y-4 w-full">
+      {/* Cabeçalho */}
+      <header className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="admin-icon-orb w-10 h-10 rounded-[10px] flex items-center justify-center shrink-0 text-[#A88334]">
+            <Star size={16} />
+          </div>
+          <div className="min-w-0">
+            <h1 className="text-[clamp(1.125rem,2vw,1.25rem)] font-semibold text-[#0F2C59] whitespace-nowrap truncate">
+              Feedback de Clientes
+            </h1>
+            <p className="text-[12px] text-[#64748B] truncate">
+              Parede de Amor — depoimentos e avaliações recebidos pelo WhatsApp
+            </p>
+          </div>
         </div>
-        
+
         <button
+          type="button"
           onClick={() => setIsModalOpen(true)}
-          className="flex items-center gap-2 px-6 py-3 bg-amber-500 text-white rounded-2xl font-black text-[10px] uppercase tracking-widest hover:bg-amber-600 transition-all shadow-lg shadow-amber-500/20 active:scale-95"
+          className="admin-btn-primary w-full sm:w-auto shrink-0"
         >
           <Plus size={16} />
-          Novo Depoimento (WhatsApp)
+          Novo Depoimento
         </button>
-      </div>
+      </header>
 
-      {/* Metrics Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-        <div className="bg-white border border-[#F0E6D2] rounded-3xl p-6 shadow-sm flex items-center gap-4">
-          <div className="w-12 h-12 rounded-2xl bg-amber-500/15 flex items-center justify-center text-amber-500">
-            <Star className="fill-amber-500" size={20} />
+      {/* Indicadores */}
+      <div className="admin-grid-kpi">
+        <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex items-center gap-3">
+          <div className="admin-icon-orb w-10 h-10 rounded-[10px] flex items-center justify-center shrink-0 text-[#A88334]">
+            <Star size={16} />
           </div>
-          <div>
-            <span className="text-[10px] uppercase font-bold text-[#A09898] tracking-widest block">Média Geral</span>
-            <span className="text-2xl font-black text-slate-900">{averageStars} / 5.0</span>
+          <div className="min-w-0">
+            <span className="text-[12px] font-medium text-[#64748B] block">Média geral</span>
+            <span className="text-[20px] font-semibold text-[#0F2C59] leading-tight">{averageStars} / 5.0</span>
           </div>
         </div>
 
-        <div className="bg-white border border-[#F0E6D2] rounded-3xl p-6 shadow-sm flex items-center gap-4">
-          <div className="w-12 h-12 rounded-2xl bg-[#D48C8C]/15 flex items-center justify-center text-[#D48C8C]">
-            <MessageSquare size={20} />
+        <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex items-center gap-3">
+          <div className="admin-icon-orb w-10 h-10 rounded-[10px] flex items-center justify-center shrink-0 text-[#0F2C59]">
+            <MessageSquare size={16} />
           </div>
-          <div>
-            <span className="text-[10px] uppercase font-bold text-[#A09898] tracking-widest block font-medium">Total de Avaliações</span>
-            <span className="text-2xl font-black text-slate-900">{totalCount} avaliações</span>
+          <div className="min-w-0">
+            <span className="text-[12px] font-medium text-[#64748B] block">Total de avaliações</span>
+            <span className="text-[20px] font-semibold text-[#0F2C59] leading-tight">{totalCount} avaliações</span>
           </div>
         </div>
       </div>
 
-      {/* Grid of Feedbacks */}
+      {/* Grade de Depoimentos */}
       {feedbacks.length === 0 ? (
-        <div className="bg-white border border-[#F0E6D2] rounded-3xl p-12 text-center">
-          <p className="text-xs uppercase font-black text-[#A09898] tracking-widest">Nenhum feedback recebido ainda.</p>
+        <div className="admin-glass-surface rounded-[12px] p-6 text-center">
+          <p className="text-[13px] font-medium text-[#64748B]">Nenhum feedback recebido ainda.</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {feedbacks.map((fb, idx) => (
-            <div 
+            <div
               key={fb.id || idx}
-              className="bg-white border border-[#F0E6D2] rounded-3xl p-6 shadow-xs relative overflow-hidden transition-all hover:shadow-md"
+              className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col gap-3 transition-shadow hover:shadow-md"
             >
-              <div className="absolute top-0 right-0 w-24 h-24 bg-amber-500/5 rounded-bl-full pointer-events-none" />
-              
-              <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center gap-3">
-                  <span className="font-serif text-sm font-semibold text-slate-800 uppercase tracking-wider">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="text-[14px] font-semibold text-[#0F2C59] truncate">
                     {fb.name || "Anônimo"}
                   </span>
-                  
+
                   <button
+                    type="button"
                     onClick={() => toggleStatus(fb.id, fb.status)}
-                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[8px] font-black uppercase tracking-widest transition-all ${
-                      fb.status === 'approved' 
-                        ? 'bg-emerald-50 text-emerald-600 border border-emerald-100 hover:bg-emerald-100' 
-                        : 'bg-slate-100 text-slate-400 border border-slate-200 hover:bg-slate-200'
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[10px] text-[12px] font-medium transition-colors border shrink-0 ${
+                      fb.status === 'approved'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                        : 'bg-slate-50 text-[#64748B] border-slate-200 hover:bg-slate-100'
                     }`}
                   >
                     {fb.status === 'approved' ? (
                       <>
-                        <CheckCircle2 size={10} />
+                        <CheckCircle2 size={14} />
                         Validado
                       </>
                     ) : (
                       <>
-                        <AlertCircle size={10} />
+                        <AlertCircle size={14} />
                         Pendente
                       </>
                     )}
                   </button>
                 </div>
-                
-                <div className="flex items-center gap-2">
-                  <span className="text-[9px] uppercase font-black text-[#A09898] tracking-widest">
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-[12px] text-[#64748B]">
                     {getFormattedDate(fb.createdAt)}
                   </span>
-                  <button 
+                  <button
+                    type="button"
                     onClick={() => handleDelete(fb.id)}
-                    className="p-1.5 text-slate-200 hover:text-red-500 transition-colors"
+                    className="w-8 h-8 rounded-[10px] border border-slate-200 bg-white text-slate-400 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 flex items-center justify-center transition-colors"
                     title="Excluir"
                   >
-                    <Trash2 size={12} />
+                    <Trash2 size={15} />
                   </button>
                 </div>
               </div>
 
-              {/* Star Rating Display */}
-              <div className="flex gap-1 mb-3 text-amber-400">
+              {/* Avaliação */}
+              <div className="flex gap-1">
                 {Array.from({ length: 5 }).map((_, i) => (
-                  <Star 
-                    key={i} 
-                    size={14} 
-                    fill={i < (fb.stars || 5) ? "#cca062" : "none"} 
-                    className={i < (fb.stars || 5) ? "text-[#cca062]" : "text-gray-200"} 
+                  <Star
+                    key={i}
+                    size={15}
+                    fill={i < (fb.stars || 5) ? "#D4AF37" : "none"}
+                    className={i < (fb.stars || 5) ? "text-[#D4AF37]" : "text-slate-200"}
                   />
                 ))}
               </div>
 
-              {/* Message */}
-              <p className="text-xs text-slate-600 leading-relaxed font-sans whitespace-pre-line bg-slate-50/50 rounded-2xl p-4 border border-dashed border-[#F0E6D2]/60">
+              {/* Mensagem */}
+              <p className="text-[13px] text-[#1B2537] leading-relaxed whitespace-pre-line bg-slate-50/80 rounded-[10px] p-3 border border-slate-200/80">
                 "{fb.text}"
               </p>
             </div>
           ))}
         </div>
       )}
-
     </div>
   );
 };

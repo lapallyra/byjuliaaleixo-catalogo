@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
-import { Order, Product, CompanyId, OrderOperationType, OrderPayment, CheckoutAddon } from "../../types";
-import { subscribeToAddons } from "../../services/firebaseService";
+import { Order, Product, CompanyId, OrderOperationType, OrderPayment, CheckoutAddon, Insumo } from "../../types";
+import { subscribeToAddons, subscribeToInsumos } from "../../services/firebaseService";
 import { OrderItemAddonsSelector } from "../OrderItemAddonsSelector";
 import {
   computeOrderItemTotals,
@@ -8,6 +8,8 @@ import {
   getLinkedAddonsForProduct,
   normalizeSelectedAddonsForItem,
 } from "../../utils/addons";
+import { calculateOrderMaterialRequirements } from "../../utils/orderMaterials";
+import { OrderMaterialSummaryPanel } from "./OrderMaterialSummaryPanel";
 import { WholesaleTiersTable } from "../WholesaleTiersTable";
 import { WholesalePersonalizationListEditor } from "../WholesalePersonalizationListEditor";
 import {
@@ -66,6 +68,7 @@ import { formatCep } from "../../utils/address";
 export interface OrderFormModalProps {
   editingOrder: Partial<Order> | null;
   products: Product[];
+  insumos?: Insumo[];
   companyId: string;
   onClose: () => void;
   onSave: (data: Partial<Order>) => void;
@@ -76,6 +79,7 @@ export interface OrderFormModalProps {
 export const OrderFormModal: React.FC<OrderFormModalProps> = ({
   editingOrder,
   products,
+  insumos: propInsumos,
   onClose,
   onSave,
 }) => {
@@ -88,6 +92,7 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
 
   const [items, setItems] = useState<any[]>(() => asArray(editingOrder?.items));
   const [allAddons, setAllAddons] = useState<CheckoutAddon[]>([]);
+  const [subscribedInsumos, setSubscribedInsumos] = useState<Insumo[]>([]);
 
   useEffect(() => {
     const unsub = subscribeToAddons((data) => {
@@ -95,6 +100,16 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
     });
     return () => unsub();
   }, []);
+
+  useEffect(() => {
+    if (propInsumos) return;
+    const unsub = subscribeToInsumos((data) => {
+      setSubscribedInsumos((data || []) as Insumo[]);
+    });
+    return () => unsub();
+  }, [propInsumos]);
+
+  const effectiveInsumos = propInsumos ?? subscribedInsumos;
   const [shipping, setShipping] = useState(() => asNumber(editingOrder?.shippingCost, 0));
   const [discount, setDiscount] = useState(() => asNumber(editingOrder?.discount, 0));
   const [payments, setPayments] = useState<OrderPayment[]>(() => {
@@ -193,6 +208,17 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
   const orderLeadTime = React.useMemo(
     () => calculateOrderProductionLeadTime(items, products),
     [items, products]
+  );
+
+  const materialEvaluation = React.useMemo(
+    () =>
+      calculateOrderMaterialRequirements(items, {
+        products,
+        insumos: effectiveInsumos,
+        addons: allAddons,
+        excludeOwnReservedItems: editingOrder?.stockControl?.reservedItems,
+      }),
+    [items, products, effectiveInsumos, allAddons, editingOrder?.stockControl?.reservedItems]
   );
   const hasCustomLeadTime =
     customLeadTimeDays.trim() !== "" &&
@@ -615,7 +641,7 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                     setOperationType(op.id as OrderOperationType);
                     clearError("investmentPurpose");
                   }}
-                  className={`h-[42px] px-3 rounded-[12px] text-[13px] font-medium border transition-all cursor-pointer ${
+                  className={`h-[38px] px-3 rounded-[10px] text-[13px] font-medium border transition-all cursor-pointer ${
                     operationType === op.id
                       ? "admin-wizard-option-active"
                       : "bg-white border-slate-200/85 text-[#475569] hover:border-pink-200"
@@ -627,7 +653,7 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
             </div>
 
             {operationType === "investment" && (
-              <div className="mt-3 p-3.5 rounded-[12px] bg-violet-50/65 border border-violet-200/75 space-y-2.5">
+              <div className="mt-3 p-3 rounded-[12px] bg-violet-50/65 border border-violet-200/75 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label htmlFor="order-edit-investment" className="admin-form-label !mb-0 text-violet-950">
                     Finalidade do investimento <span className="text-rose-500">*</span>
@@ -1039,7 +1065,7 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                       onClick={() => void lookupCep(deliveryCep, true)}
                       disabled={cepLoading}
                       title="Buscar endereço pelo CEP"
-                      className="admin-btn-secondary h-[42px] px-3 rounded-[12px] inline-flex items-center justify-center shrink-0 cursor-pointer"
+                      className="admin-btn-secondary h-[38px] px-3 rounded-[10px] inline-flex items-center justify-center shrink-0 cursor-pointer"
                     >
                       {cepLoading ? <Loader2 size={15} className="animate-spin" /> : <Search size={15} />}
                     </button>
@@ -1488,6 +1514,15 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
               Nenhum produto selecionado neste pedido.
             </div>
           )}
+
+          {items.length > 0 && (
+            <div className="pt-3">
+              <OrderMaterialSummaryPanel
+                evaluation={materialEvaluation}
+                variant="compact"
+              />
+            </div>
+          )}
         </AdminFormSection>
 
         {/* 4. Personalização do Pedido */}
@@ -1653,9 +1688,9 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
               <button
                 type="button"
                 onClick={handleAddPayment}
-                className="admin-btn-secondary w-full h-[42px] rounded-[12px] text-[13px] font-medium flex items-center justify-center gap-1.5 cursor-pointer"
+                className="admin-btn-secondary w-full h-[38px] rounded-[10px] text-[13px] font-medium flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <Plus size={15} />
+                <Plus size={16} />
                 <span>Adicionar</span>
               </button>
             </div>
@@ -1739,7 +1774,7 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
           )}
 
           {/* Discreet financial summary strip */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 p-3.5 rounded-[14px] border border-slate-200/80 bg-slate-50/55">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 p-3 rounded-[12px] border border-slate-200/80 bg-slate-50/55">
             <div>
               <span className="text-[11px] font-medium text-[#64748B] block">Subtotal</span>
               <span className="text-[15px] font-semibold text-[#1E293B] tabular-nums">

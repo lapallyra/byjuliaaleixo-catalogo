@@ -24,6 +24,7 @@ import type {
   ComponentProductionMode,
   CompanyId,
   InsumoTaxonomy,
+  InsumoTaxonomyScope,
   InsumoUnit,
   PurchasePackageType,
 } from "../../types";
@@ -40,6 +41,7 @@ import {
   areUnitsCompatible,
   calculateComponentRecipeCost,
   calculateInsumoUnitCost,
+  categoryMatchesTaxonomyScope,
   CONSUMPTION_UNIT_OPTIONS,
   EMPTY_INSUMO_TAXONOMY,
   formatMeasureQuantity,
@@ -276,22 +278,46 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
     setSubcategoryName((prev) => resolved.subcategoryName || prev);
   }, [editing, isEditing, taxonomy]);
 
+  const taxonomyScope: InsumoTaxonomyScope =
+    isManufactured || classification === "componente" ? "componente" : "insumo";
+  const isMadeToOrderComponent = isManufactured && productionMode === "sob_encomenda";
+
+  const clearIncompatibleTaxonomyOnScopeChange = (nextScope: InsumoTaxonomyScope) => {
+    if (!categoryId) return;
+    const matchedCat = taxonomy.categories.find((c) => c.id === categoryId);
+    if (matchedCat && !categoryMatchesTaxonomyScope(matchedCat, nextScope, safeExisting)) {
+      setCategoryId("");
+      setCategoryName("");
+      setSubcategoryId("");
+      setSubcategoryName("");
+    }
+  };
+
   const categoryOptions = useMemo(
     () =>
       getSortedInsumoCategories(taxonomy, {
         onlyActive: true,
-        includeId: categoryId || null,
+        scope: taxonomyScope,
+        existingItems: safeExisting,
+        includeId:
+          isEditing && editing?.categoryId && categoryId === editing.categoryId
+            ? categoryId
+            : null,
       }),
-    [taxonomy, categoryId]
+    [taxonomy, taxonomyScope, safeExisting, isEditing, editing?.categoryId, categoryId]
   );
 
   const subcategoryOptions = useMemo(
     () =>
       getInsumoSubcategoriesForCategory(taxonomy, categoryId || null, {
         onlyActive: true,
-        includeId: subcategoryId || null,
+        scope: taxonomyScope,
+        includeId:
+          isEditing && editing?.subcategoryId && subcategoryId === editing.subcategoryId
+            ? subcategoryId
+            : null,
       }),
-    [taxonomy, categoryId, subcategoryId]
+    [taxonomy, categoryId, taxonomyScope, isEditing, editing?.subcategoryId, subcategoryId]
   );
 
   const compatibleContentUnitOptions = useMemo(
@@ -425,16 +451,24 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
     clearError("packagesPurchased");
     clearError("quantityPerPackage");
     clearError("totalPurchaseValue");
+    clearError("availableStock");
+    clearError("minQuantity");
     if (nextValue) {
       setClassification("componente");
+      clearIncompatibleTaxonomyOnScopeChange("componente");
       if (!isEditing && !hasManualStockOverride) {
         setAvailableStockStr("0");
         setHasManualStockOverride(true);
       }
     } else {
+      const nextClassification =
+        !isEditing && editing?.classification !== "componente" ? "insumo" : classification;
       if (!isEditing && editing?.classification !== "componente") {
         setClassification("insumo");
       }
+      clearIncompatibleTaxonomyOnScopeChange(
+        nextClassification === "componente" ? "componente" : "insumo"
+      );
     }
   };
 
@@ -519,10 +553,11 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
   };
 
   const handleCreateCategoryInline = async (newName: string) => {
-    const created = await createInsumoCategory(newName, taxonomy);
+    const created = await createInsumoCategory(newName, taxonomy, taxonomyScope);
+    const scopeLabel = taxonomyScope === "componente" ? "componente" : "insumo";
     orchestrator.dispatchEvent({
       type: "FEEDBACK",
-      message: `Categoria de insumo "${created.name}" cadastrada com sucesso.`,
+      message: `Categoria de ${scopeLabel} "${created.name}" cadastrada com sucesso.`,
       priority: "MEDIUM",
       customerName: "",
       productName: "",
@@ -536,10 +571,16 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
     if (!categoryId) {
       throw new Error("Selecione ou crie uma categoria antes de cadastrar uma subcategoria.");
     }
-    const created = await createInsumoSubcategory(categoryId, newName, taxonomy);
+    const created = await createInsumoSubcategory(
+      categoryId,
+      newName,
+      taxonomy,
+      taxonomyScope
+    );
+    const scopeLabel = taxonomyScope === "componente" ? "componente" : "insumo";
     orchestrator.dispatchEvent({
       type: "FEEDBACK",
-      message: `Subcategoria de insumo "${created.name}" cadastrada com sucesso.`,
+      message: `Subcategoria de ${scopeLabel} "${created.name}" cadastrada com sucesso.`,
       priority: "MEDIUM",
       customerName: "",
       productName: "",
@@ -608,12 +649,14 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
       }
     }
 
-    if (!Number.isFinite(availableStockNum) || availableStockNum < 0) {
-      nextErrors.availableStock = "A quantidade disponível em estoque não pode ser negativa.";
-    }
+    if (!isMadeToOrderComponent) {
+      if (!Number.isFinite(availableStockNum) || availableStockNum < 0) {
+        nextErrors.availableStock = "A quantidade disponível em estoque não pode ser negativa.";
+      }
 
-    if (!Number.isFinite(minQuantityNum) || minQuantityNum < 0) {
-      nextErrors.minQuantity = "O estoque mínimo não pode ser negativo.";
+      if (!Number.isFinite(minQuantityNum) || minQuantityNum < 0) {
+        nextErrors.minQuantity = "O estoque mínimo não pode ser negativo.";
+      }
     }
 
     if (availableAsAddon) {
@@ -652,14 +695,14 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
         subcategory: subcategoryName.trim(),
         subcategoryId: subcategoryId || "",
         unit: consumptionUnit,
-        quantity: roundDecimalPrecision(availableStockNum, 4),
-        minQuantity: roundDecimalPrecision(minQuantityNum, 4),
-        criticalLimit: roundDecimalPrecision(minQuantityNum, 4),
+        quantity: isMadeToOrderComponent ? 0 : roundDecimalPrecision(availableStockNum, 4),
+        minQuantity: isMadeToOrderComponent ? 0 : roundDecimalPrecision(minQuantityNum, 4),
+        criticalLimit: isMadeToOrderComponent ? 0 : roundDecimalPrecision(minQuantityNum, 4),
         availableAsAddon,
         addonSalePrice: availableAsAddon
           ? roundDecimalPrecision(addonSalePriceNum, 2)
           : 0,
-        location: location.trim(),
+        location: isMadeToOrderComponent ? "" : location.trim(),
         supplier: isManufactured ? "" : supplier.trim(),
         isActive: editing?.isActive ?? true,
         companyId: isEditing
@@ -757,7 +800,7 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
         <span className="hidden sm:inline-flex items-center gap-1.5 h-[32px] px-3 rounded-[10px] border border-slate-200/80 bg-slate-50/80 text-[12px] font-mono font-medium text-[#475569] whitespace-nowrap">
           {existingCode ? (
             <>
-              <Tag size={13} className="text-[#DB2777]" />
+              <Tag size={13} className="text-[#0F2C59]" />
               {existingCode}
             </>
           ) : (
@@ -789,9 +832,9 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
           tint="rose"
         >
           {/* Switch principal: É um componente fabricado? */}
-          <div className="mb-4 p-3.5 rounded-[14px] border border-slate-200/80 bg-white/90 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="mb-3 p-3 rounded-[12px] border border-slate-200/80 bg-white/90 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
             <div className="min-w-0">
-              <span className="text-[13.5px] font-semibold text-[#1E293B] block">
+              <span className="text-[13px] font-semibold text-[#1B2537] block">
                 É um componente fabricado?
               </span>
               <span className="text-[12px] text-[#64748B] block mt-0.5">
@@ -804,16 +847,16 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
             <div
               role="group"
               aria-label="É um componente fabricado?"
-              className="inline-flex items-center p-1 rounded-[12px] bg-slate-100 border border-slate-200/70 shrink-0 self-start sm:self-center"
+              className="inline-flex items-center p-1 rounded-[10px] bg-slate-100 border border-slate-200/70 shrink-0 self-start sm:self-center"
             >
               <button
                 type="button"
                 aria-pressed={!isManufactured}
                 onClick={() => handleToggleManufactured(false)}
-                className={`h-[34px] px-4 rounded-[9px] text-[13px] font-medium transition-all cursor-pointer whitespace-nowrap ${
+                className={`min-h-[38px] h-[38px] px-4 rounded-[8px] text-[13px] font-medium transition-all cursor-pointer whitespace-nowrap ${
                   !isManufactured
                     ? "bg-white text-[#0F2C59] shadow-xs border border-slate-200/70"
-                    : "text-[#64748B] hover:text-[#1E293B]"
+                    : "text-[#64748B] hover:text-[#1B2537]"
                 }`}
               >
                 Não
@@ -822,10 +865,10 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                 type="button"
                 aria-pressed={isManufactured}
                 onClick={() => handleToggleManufactured(true)}
-                className={`h-[34px] px-4 rounded-[9px] text-[13px] font-medium transition-all cursor-pointer whitespace-nowrap ${
+                className={`min-h-[38px] h-[38px] px-4 rounded-[8px] text-[13px] font-medium transition-all cursor-pointer whitespace-nowrap ${
                   isManufactured
-                    ? "bg-pink-500 text-white shadow-xs"
-                    : "text-[#64748B] hover:text-[#1E293B]"
+                    ? "bg-[#0F2C59] text-white shadow-xs"
+                    : "text-[#64748B] hover:text-[#1B2537]"
                 }`}
               >
                 Sim
@@ -833,7 +876,7 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 sm:gap-3">
             {/* Nome */}
             <div className="md:col-span-6">
               <label htmlFor="input-insumo-name" className="admin-form-label">
@@ -908,7 +951,7 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
               </div>
             )}
 
-            {/* Categoria (independente de Produtos) */}
+            {/* Categoria (isolada por tipo: Insumo vs Componente) */}
             <div className={isManufactured ? "md:col-span-4" : "md:col-span-3"}>
               <TaxonomyCombobox
                 id="input-insumo-category"
@@ -918,9 +961,15 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                 selectedName={categoryName}
                 placeholder="Selecione ou crie..."
                 createPlaceholder={
-                  isManufactured ? "Ex: Flores, Caixas, Laços..." : "Ex: Fitas, Papéis, Colas..."
+                  taxonomyScope === "componente"
+                    ? "Ex: Flores, Caixas, Laços..."
+                    : "Ex: Fitas, Papéis, Colas..."
                 }
-                createButtonTitle="Nova categoria de estoque"
+                createButtonTitle={
+                  taxonomyScope === "componente"
+                    ? "Nova categoria de componente"
+                    : "Nova categoria de insumo"
+                }
                 onSelect={(opt) => {
                   if (!opt) {
                     setCategoryId("");
@@ -941,7 +990,7 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
               />
             </div>
 
-            {/* Subcategoria (independente de Produtos) */}
+            {/* Subcategoria (isolada por tipo: Insumo vs Componente) */}
             <div className={isManufactured ? "md:col-span-4" : "md:col-span-3"}>
               <TaxonomyCombobox
                 id="input-insumo-subcategory"
@@ -953,9 +1002,15 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                 disabled={!categoryId}
                 disabledHint="Selecione a categoria primeiro"
                 createPlaceholder={
-                  isManufactured ? "Ex: Cetim, Cartonada..." : "Ex: Cetim, Gorgurão, Offset..."
+                  taxonomyScope === "componente"
+                    ? "Ex: Cetim, Cartonada..."
+                    : "Ex: Cetim, Gorgurão, Offset..."
                 }
-                createButtonTitle="Nova subcategoria de estoque"
+                createButtonTitle={
+                  taxonomyScope === "componente"
+                    ? "Nova subcategoria de componente"
+                    : "Nova subcategoria de insumo"
+                }
                 onSelect={(opt) => {
                   if (!opt) {
                     setSubcategoryId("");
@@ -999,7 +1054,7 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
 
           {/* Complementary operational metadata */}
           {!isManufactured ? (
-            <div className="mt-4 pt-3.5 border-t border-slate-200/60 grid grid-cols-1 md:grid-cols-12 gap-3.5">
+            <div className="mt-3 pt-3 border-t border-slate-200/60 grid grid-cols-1 md:grid-cols-12 gap-2.5 sm:gap-3">
               <div className="md:col-span-4">
                 <label htmlFor="input-insumo-classification" className="admin-form-label">
                   Uso principal no estoque
@@ -1007,9 +1062,13 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                 <select
                   id="input-insumo-classification"
                   value={classification}
-                  onChange={(e) =>
-                    setClassification(e.target.value as "insumo" | "componente")
-                  }
+                  onChange={(e) => {
+                    const nextVal = e.target.value as "insumo" | "componente";
+                    setClassification(nextVal);
+                    clearIncompatibleTaxonomyOnScopeChange(
+                      nextVal === "componente" ? "componente" : "insumo"
+                    );
+                  }}
                   className="admin-form-select"
                 >
                   <option value="insumo">Insumo / Matéria-prima</option>
@@ -1054,34 +1113,38 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
               </div>
             </div>
           ) : (
-            <div className="mt-4 pt-3.5 border-t border-slate-200/60">
+            <div className="mt-3 pt-3 border-t border-slate-200/60">
               <span className="admin-form-label">Modo de produção e baixa no estoque</span>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3">
                 <button
                   type="button"
                   aria-pressed={productionMode === "estoque"}
-                  onClick={() => setProductionMode("estoque")}
-                  className={`p-3.5 rounded-[12px] border text-left transition-all cursor-pointer flex items-start gap-3 ${
+                  onClick={() => {
+                    setProductionMode("estoque");
+                    clearError("availableStock");
+                    clearError("minQuantity");
+                  }}
+                  className={`p-3 rounded-[12px] border text-left transition-all cursor-pointer flex items-start gap-2.5 ${
                     productionMode === "estoque"
-                      ? "border-pink-400 bg-pink-50/50 ring-2 ring-pink-200/50"
+                      ? "border-[#0F2C59]/45 bg-[#0F2C59]/5 ring-2 ring-[#0F2C59]/10"
                       : "border-slate-200/85 bg-white hover:border-slate-300"
                   }`}
                 >
                   <div
-                    className={`w-8 h-8 rounded-[9px] flex items-center justify-center shrink-0 mt-0.5 ${
+                    className={`w-8 h-8 rounded-[10px] flex items-center justify-center shrink-0 mt-0.5 ${
                       productionMode === "estoque"
-                        ? "bg-pink-500 text-white"
+                        ? "bg-[#0F2C59] text-white"
                         : "bg-slate-100 text-slate-500"
                     }`}
                   >
                     <Box size={16} />
                   </div>
                   <div className="min-w-0">
-                    <span className="text-[13.5px] font-semibold text-[#1E293B] block">
+                    <span className="text-[13px] font-semibold text-[#1B2537] block">
                       Produzido antecipadamente (estoque)
                     </span>
                     <span className="text-[12px] text-[#64748B] block mt-0.5 leading-snug">
-                      Na venda do produto, dá baixa apenas neste componente pronto — sem descontar os insumos duas vezes.
+                      Mantém estoque físico pronto e dá baixa apenas neste componente, sem descontar insumos duas vezes.
                     </span>
                   </div>
                 </button>
@@ -1089,28 +1152,32 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                 <button
                   type="button"
                   aria-pressed={productionMode === "sob_encomenda"}
-                  onClick={() => setProductionMode("sob_encomenda")}
-                  className={`p-3.5 rounded-[12px] border text-left transition-all cursor-pointer flex items-start gap-3 ${
+                  onClick={() => {
+                    setProductionMode("sob_encomenda");
+                    clearError("availableStock");
+                    clearError("minQuantity");
+                  }}
+                  className={`p-3 rounded-[12px] border text-left transition-all cursor-pointer flex items-start gap-2.5 ${
                     productionMode === "sob_encomenda"
-                      ? "border-indigo-400 bg-indigo-50/50 ring-2 ring-indigo-200/50"
+                      ? "border-[#A88334]/55 bg-[#D4AF37]/10 ring-2 ring-[#D4AF37]/20"
                       : "border-slate-200/85 bg-white hover:border-slate-300"
                   }`}
                 >
                   <div
-                    className={`w-8 h-8 rounded-[9px] flex items-center justify-center shrink-0 mt-0.5 ${
+                    className={`w-8 h-8 rounded-[10px] flex items-center justify-center shrink-0 mt-0.5 ${
                       productionMode === "sob_encomenda"
-                        ? "bg-indigo-500 text-white"
+                        ? "bg-[#A88334] text-white"
                         : "bg-slate-100 text-slate-500"
                     }`}
                   >
                     <Factory size={16} />
                   </div>
                   <div className="min-w-0">
-                    <span className="text-[13.5px] font-semibold text-[#1E293B] block">
+                    <span className="text-[13px] font-semibold text-[#1B2537] block">
                       Sob encomenda
                     </span>
                     <span className="text-[12px] text-[#64748B] block mt-0.5 leading-snug">
-                      Na venda do produto, expande a receita e dá baixa diretamente nos insumos e subcomponentes usados.
+                      Funciona apenas como receita de fabricação: sem estoque físico próprio, expandindo insumos na produção.
                     </span>
                   </div>
                 </button>
@@ -1128,8 +1195,8 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
               tint="sky"
             >
               {/* Rendimento e unidade */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3.5 mb-4">
-                <div className="lg:col-span-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 sm:gap-3 mb-3">
+                <div className={isMadeToOrderComponent ? "lg:col-span-6" : "lg:col-span-4"}>
                   <label htmlFor="input-component-yield" className="admin-form-label">
                     Quantidade produzida por receita <span className="text-rose-500">*</span>
                   </label>
@@ -1155,7 +1222,7 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                   )}
                 </div>
 
-                <div className="lg:col-span-4">
+                <div className={isMadeToOrderComponent ? "lg:col-span-6" : "lg:col-span-4"}>
                   <label htmlFor="input-component-unit" className="admin-form-label">
                     Unidade de consumo do componente <span className="text-rose-500">*</span>
                   </label>
@@ -1175,20 +1242,22 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                   </select>
                 </div>
 
-                <div className="lg:col-span-4">
-                  <label htmlFor="input-component-location" className="admin-form-label flex items-center gap-1">
-                    <MapPin size={13} className="text-[#64748B]" />
-                    Localização no estoque
-                  </label>
-                  <input
-                    id="input-component-location"
-                    type="text"
-                    placeholder="Ex: Caixa Organizadora 2"
-                    value={location}
-                    onChange={(e) => setLocation(e.target.value)}
-                    className="admin-form-input"
-                  />
-                </div>
+                {!isMadeToOrderComponent && (
+                  <div className="lg:col-span-4">
+                    <label htmlFor="input-component-location" className="admin-form-label flex items-center gap-1">
+                      <MapPin size={13} className="text-[#64748B]" />
+                      Localização no estoque
+                    </label>
+                    <input
+                      id="input-component-location"
+                      type="text"
+                      placeholder="Ex: Caixa Organizadora 2"
+                      value={location}
+                      onChange={(e) => setLocation(e.target.value)}
+                      className="admin-form-input"
+                    />
+                  </div>
+                )}
               </div>
 
               {/* Searchable picker para adicionar insumos e outros componentes */}
@@ -1224,73 +1293,84 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                     ) : (
                       <ul className="divide-y divide-slate-100">
                         {pickerCandidates.map(
-                          ({ item, wouldCycle, alreadyAdded, unitCost, manufactured }) => (
-                            <li key={item.id}>
-                              <button
-                                type="button"
-                                disabled={wouldCycle}
-                                onClick={() => handleAddCompositionItem(item)}
-                                className={`w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-3 transition-colors ${
-                                  wouldCycle
-                                    ? "bg-rose-50/40 text-slate-400 cursor-not-allowed"
-                                    : alreadyAdded
-                                    ? "bg-slate-50/70 hover:bg-slate-100/70 cursor-pointer"
-                                    : "hover:bg-pink-50/50 cursor-pointer"
-                                }`}
-                              >
-                                <div className="min-w-0">
-                                  <div className="flex items-center gap-1.5 flex-wrap">
-                                    <span className="text-[13px] font-semibold text-[#1E293B] truncate">
-                                      {item.name}
-                                    </span>
-                                    {item.code && (
-                                      <span className="font-mono text-[10.5px] px-1.5 py-0.5 rounded bg-slate-100 text-[#475569]">
-                                        {item.code}
+                          ({ item, wouldCycle, alreadyAdded, unitCost, manufactured }) => {
+                            const isComponentItem =
+                              manufactured || item.classification === "componente";
+                            const typeLabel = manufactured
+                              ? getComponentProductionMode(item) === "sob_encomenda"
+                                ? "Componente • Sob enc."
+                                : "Componente • Estoque"
+                              : isComponentItem
+                              ? "Componente"
+                              : "Insumo";
+
+                            return (
+                              <li key={item.id}>
+                                <button
+                                  type="button"
+                                  disabled={wouldCycle}
+                                  onClick={() => handleAddCompositionItem(item)}
+                                  className={`w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-3 transition-colors ${
+                                    wouldCycle
+                                      ? "bg-rose-50/40 text-slate-400 cursor-not-allowed"
+                                      : alreadyAdded
+                                      ? "bg-slate-50/70 hover:bg-slate-100/70 cursor-pointer"
+                                      : "hover:bg-[#0F2C59]/5 cursor-pointer"
+                                  }`}
+                                >
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <span className="text-[13px] font-semibold text-[#1E293B] truncate">
+                                        {item.name}
                                       </span>
-                                    )}
-                                    <span
-                                      className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
-                                        manufactured
-                                          ? "bg-indigo-50 text-indigo-700"
-                                          : "bg-teal-50 text-teal-700"
-                                      }`}
-                                    >
-                                      {manufactured ? "Fabricado" : "Insumo"}
-                                    </span>
-                                    {wouldCycle && (
-                                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-rose-100 text-rose-700">
-                                        <ShieldAlert size={10} />
-                                        Ciclo bloqueado
+                                      {item.code && (
+                                        <span className="font-mono text-[10.5px] px-1.5 py-0.5 rounded bg-slate-100 text-[#475569]">
+                                          {item.code}
+                                        </span>
+                                      )}
+                                      <span
+                                        className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
+                                          isComponentItem
+                                            ? "bg-indigo-50 text-indigo-700"
+                                            : "bg-teal-50 text-teal-700"
+                                        }`}
+                                      >
+                                        {typeLabel}
                                       </span>
-                                    )}
-                                    {alreadyAdded && !wouldCycle && (
-                                      <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-amber-50 text-amber-700">
-                                        Já adicionado
+                                      {wouldCycle && (
+                                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-rose-100 text-rose-700">
+                                          <ShieldAlert size={10} />
+                                          Ciclo bloqueado
+                                        </span>
+                                      )}
+                                      {alreadyAdded && !wouldCycle && (
+                                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-amber-50 text-amber-700">
+                                          Já adicionado
+                                        </span>
+                                      )}
+                                    </div>
+                                    {(item.category || item.description) && (
+                                      <span className="text-[11.5px] text-[#64748B] block truncate mt-0.5">
+                                        {[item.category, item.subcategory, item.description]
+                                          .filter(Boolean)
+                                          .join(" › ")}
                                       </span>
                                     )}
                                   </div>
-                                  {(item.category || item.description) && (
-                                    <span className="text-[11.5px] text-[#64748B] block truncate mt-0.5">
-                                      {[item.category, item.subcategory, item.description]
-                                        .filter(Boolean)
-                                        .join(" › ")}
+                                  <div className="text-right shrink-0">
+                                    <span className="text-[12.5px] font-mono font-semibold text-[#1E293B] block tabular-nums">
+                                      {formatUnitCost(unitCost)}/{getUnitShortLabel(item.unit)}
                                     </span>
-                                  )}
-                                </div>
-                                <div className="text-right shrink-0">
-                                  <span className="text-[12.5px] font-mono font-semibold text-[#1E293B] block tabular-nums">
-                                    {formatUnitCost(unitCost)}/{getUnitShortLabel(item.unit)}
-                                  </span>
-                                  {!wouldCycle && (
-                                    <span className="inline-flex items-center gap-0.5 text-[11px] font-medium text-[#DB2777]">
-                                      <Plus size={11} />
-                                      Adicionar
-                                    </span>
-                                  )}
-                                </div>
-                              </button>
-                            </li>
-                          )
+                                    {!wouldCycle && (
+                                      <span className="inline-flex items-center gap-0.5 text-[11px] font-medium text-[#0F2C59]">
+                                        <Plus size={11} /> Adicionar
+                                      </span>
+                                    )}
+                                  </div>
+                                </button>
+                              </li>
+                            );
+                          }
                         )}
                       </ul>
                     )}
@@ -1300,82 +1380,65 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
 
               {/* Tabela de itens da composição */}
               {compositionRows.length > 0 ? (
-                <div className="w-full overflow-x-auto rounded-[12px] border border-slate-200/80 bg-white">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="border-b border-slate-200/80 bg-slate-50/75">
-                        <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B]">
-                          Item da composição
-                        </th>
-                        <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B] w-28 text-center">
-                          Quantidade
-                        </th>
-                        <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B] w-32">
-                          Unidade
-                        </th>
-                        <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B] w-36 text-right">
-                          Custo / unid.
-                        </th>
-                        <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B] w-28 text-right">
-                          Subtotal
-                        </th>
-                        <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B] w-12 text-right">
-                          Ação
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {compositionRows.map((row, idx) => {
-                        const child = safeExisting.find((c) => c.id === row.insumoId);
-                        const lineCalc = recipeCalc.lines.find(
-                          (l) => l.insumoId === row.insumoId
-                        );
-                        const targetUnit = normalizeInsumoUnit(child?.unit || row.unit);
-                        const compatUnits = getCompatibleContentUnits(targetUnit);
-                        const needsConversionHint =
-                          lineCalc?.convertedQuantity !== null &&
-                          lineCalc?.convertedQuantity !== undefined &&
-                          normalizeInsumoUnit(row.unit) !== targetUnit;
+                <>
+                  {/* Mobile cards */}
+                  <div className="md:hidden space-y-2.5">
+                    {compositionRows.map((row, idx) => {
+                      const child = safeExisting.find((c) => c.id === row.insumoId);
+                      const lineCalc = recipeCalc.lines.find(
+                        (l) => l.insumoId === row.insumoId
+                      );
+                      const targetUnit = normalizeInsumoUnit(child?.unit || row.unit);
+                      const compatUnits = getCompatibleContentUnits(targetUnit);
+                      const needsConversionHint =
+                        lineCalc?.convertedQuantity !== null &&
+                        lineCalc?.convertedQuantity !== undefined &&
+                        normalizeInsumoUnit(row.unit) !== targetUnit;
 
-                        return (
-                          <tr
-                            key={`${row.insumoId}-${idx}`}
-                            className={
-                              lineCalc?.error ? "bg-rose-50/40" : "hover:bg-slate-50/50"
-                            }
-                          >
-                            <td className="px-3.5 py-2.5">
+                      return (
+                        <div
+                          key={`${row.insumoId}-m-${idx}`}
+                          className={`p-3 rounded-[12px] border border-slate-200/80 space-y-2.5 ${
+                            lineCalc?.error ? "bg-rose-50/40 border-rose-200" : "bg-white"
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
                               <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="text-[13px] font-semibold text-[#1E293B]">
+                                <span className="text-[13px] font-semibold text-[#1B2537]">
                                   {child?.name || lineCalc?.name || "Item não encontrado"}
                                 </span>
                                 {child?.code && (
-                                  <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-[#475569]">
+                                  <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-100 text-[#475569]">
                                     {child.code}
-                                  </span>
-                                )}
-                                {child && isManufacturedComponent(child) && (
-                                  <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700">
-                                    Fabricado
                                   </span>
                                 )}
                               </div>
                               {lineCalc?.error && (
-                                <p className="text-[11.5px] text-rose-600 mt-0.5 flex items-center gap-1">
+                                <p className="text-[12px] text-rose-600 mt-0.5 flex items-center gap-1">
                                   <AlertCircle size={12} className="shrink-0" />
                                   {lineCalc.error}
                                 </p>
                               )}
                               {needsConversionHint && !lineCalc?.error && (
-                                <p className="text-[11px] text-[#64748B] mt-0.5 tabular-nums">
-                                  Equivale a{" "}
-                                  {formatMeasureQuantity(lineCalc!.convertedQuantity!)}{" "}
-                                  {getUnitShortLabel(targetUnit)}
+                                <p className="text-[12px] text-[#64748B] mt-0.5 tabular-nums">
+                                  Equivale a {formatMeasureQuantity(lineCalc!.convertedQuantity!)} {getUnitShortLabel(targetUnit)}
                                 </p>
                               )}
-                            </td>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveCompositionRow(idx)}
+                              aria-label="Remover item da composição"
+                              className="w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-[#64748B] hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer shrink-0"
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
 
-                            <td className="px-3.5 py-2.5">
+                          <div className="grid grid-cols-2 gap-2.5">
+                            <div>
+                              <label className="admin-form-label">Quantidade</label>
                               <input
                                 type="number"
                                 step="any"
@@ -1389,9 +1452,9 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                                 }
                                 className="admin-form-input text-center tabular-nums"
                               />
-                            </td>
-
-                            <td className="px-3.5 py-2.5">
+                            </div>
+                            <div>
+                              <label className="admin-form-label">Unidade</label>
                               <select
                                 aria-label={`Unidade de ${child?.name || "item"}`}
                                 value={row.unit}
@@ -1400,7 +1463,7 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                                     unit: e.target.value as InsumoUnit,
                                   })
                                 }
-                                className="admin-form-select text-[13px]"
+                                className="admin-form-select"
                               >
                                 {compatUnits.map((u) => (
                                   <option key={u.value} value={u.value}>
@@ -1408,39 +1471,165 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                                   </option>
                                 ))}
                               </select>
-                            </td>
+                            </div>
+                          </div>
 
-                            <td className="px-3.5 py-2.5 text-right">
-                              <span className="text-[12.5px] font-mono text-[#64748B] tabular-nums">
-                                {formatUnitCost(lineCalc?.unitCost || 0)}/
-                                {getUnitShortLabel(targetUnit)}
-                              </span>
-                            </td>
+                          <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-[12px]">
+                            <span className="text-[#64748B] font-mono tabular-nums">
+                              {formatUnitCost(lineCalc?.unitCost || 0)}/{getUnitShortLabel(targetUnit)}
+                            </span>
+                            <span className="font-semibold text-[#0F2C59] font-mono text-[13px] tabular-nums">
+                              {formatCurrency(lineCalc?.subtotal || 0)}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
 
-                            <td className="px-3.5 py-2.5 text-right">
-                              <span className="text-[13px] font-mono font-semibold text-[#1E293B] tabular-nums">
-                                {formatCurrency(lineCalc?.subtotal || 0)}
-                              </span>
-                            </td>
+                  {/* Desktop table */}
+                  <div className="hidden md:block w-full overflow-x-auto rounded-[12px] border border-slate-200/80 bg-white">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-slate-200/80 bg-slate-50/75">
+                          <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B]">
+                            Item da composição
+                          </th>
+                          <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B] w-28 text-center">
+                            Quantidade
+                          </th>
+                          <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B] w-32">
+                            Unidade
+                          </th>
+                          <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B] w-36 text-right">
+                            Custo / unid.
+                          </th>
+                          <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B] w-28 text-right">
+                            Subtotal
+                          </th>
+                          <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B] w-12 text-right">
+                            Ação
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {compositionRows.map((row, idx) => {
+                          const child = safeExisting.find((c) => c.id === row.insumoId);
+                          const lineCalc = recipeCalc.lines.find(
+                            (l) => l.insumoId === row.insumoId
+                          );
+                          const targetUnit = normalizeInsumoUnit(child?.unit || row.unit);
+                          const compatUnits = getCompatibleContentUnits(targetUnit);
+                          const needsConversionHint =
+                            lineCalc?.convertedQuantity !== null &&
+                            lineCalc?.convertedQuantity !== undefined &&
+                            normalizeInsumoUnit(row.unit) !== targetUnit;
 
-                            <td className="px-3.5 py-2.5 text-right">
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveCompositionRow(idx)}
-                                aria-label="Remover item da composição"
-                                className="w-8 h-8 rounded-[9px] inline-flex items-center justify-center text-[#64748B] hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                              >
-                                <Trash2 size={15} />
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                          return (
+                            <tr
+                              key={`${row.insumoId}-${idx}`}
+                              className={
+                                lineCalc?.error ? "bg-rose-50/40" : "hover:bg-slate-50/50"
+                              }
+                            >
+                              <td className="px-3.5 py-2.5">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="text-[13px] font-semibold text-[#1B2537]">
+                                    {child?.name || lineCalc?.name || "Item não encontrado"}
+                                  </span>
+                                  {child?.code && (
+                                    <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-100 text-[#475569]">
+                                      {child.code}
+                                    </span>
+                                  )}
+                                  {child && isManufacturedComponent(child) && (
+                                    <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-[#0F2C59]/8 text-[#0F2C59]">
+                                      Fabricado
+                                    </span>
+                                  )}
+                                </div>
+                                {lineCalc?.error && (
+                                  <p className="text-[12px] text-rose-600 mt-0.5 flex items-center gap-1">
+                                    <AlertCircle size={12} className="shrink-0" />
+                                    {lineCalc.error}
+                                  </p>
+                                )}
+                                {needsConversionHint && !lineCalc?.error && (
+                                  <p className="text-[12px] text-[#64748B] mt-0.5 tabular-nums">
+                                    Equivale a{" "}
+                                    {formatMeasureQuantity(lineCalc!.convertedQuantity!)}{" "}
+                                    {getUnitShortLabel(targetUnit)}
+                                  </p>
+                                )}
+                              </td>
+
+                              <td className="px-3.5 py-2.5">
+                                <input
+                                  type="number"
+                                  step="any"
+                                  min="0.0001"
+                                  aria-label={`Quantidade de ${child?.name || "item"}`}
+                                  value={row.quantityStr}
+                                  onChange={(e) =>
+                                    handleUpdateCompositionRow(idx, {
+                                      quantityStr: e.target.value,
+                                    })
+                                  }
+                                  className="admin-form-input text-center tabular-nums"
+                                />
+                              </td>
+
+                              <td className="px-3.5 py-2.5">
+                                <select
+                                  aria-label={`Unidade de ${child?.name || "item"}`}
+                                  value={row.unit}
+                                  onChange={(e) =>
+                                    handleUpdateCompositionRow(idx, {
+                                      unit: e.target.value as InsumoUnit,
+                                    })
+                                  }
+                                  className="admin-form-select text-[13px]"
+                                >
+                                  {compatUnits.map((u) => (
+                                    <option key={u.value} value={u.value}>
+                                      {u.shortLabel}
+                                    </option>
+                                  ))}
+                                </select>
+                              </td>
+
+                              <td className="px-3.5 py-2.5 text-right">
+                                <span className="text-[12px] font-mono text-[#64748B] tabular-nums">
+                                  {formatUnitCost(lineCalc?.unitCost || 0)}/
+                                  {getUnitShortLabel(targetUnit)}
+                                </span>
+                              </td>
+
+                              <td className="px-3.5 py-2.5 text-right">
+                                <span className="text-[13px] font-mono font-semibold text-[#1B2537] tabular-nums">
+                                  {formatCurrency(lineCalc?.subtotal || 0)}
+                                </span>
+                              </td>
+
+                              <td className="px-3.5 py-2.5 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveCompositionRow(idx)}
+                                  aria-label="Remover item da composição"
+                                  className="w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-[#64748B] hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                                >
+                                  <Trash2 size={16} />
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
               ) : (
-                <div className="py-7 px-4 rounded-[12px] border border-dashed border-slate-200/90 bg-slate-50/40 text-center">
+                <div className="py-6 px-4 rounded-[12px] border border-dashed border-slate-200/90 bg-slate-50/40 text-center">
                   <p className="text-[13px] text-[#64748B]">
                     Use o campo de pesquisa acima para adicionar insumos e componentes a esta receita.
                   </p>
@@ -1456,7 +1645,7 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
 
               {/* Resumo automático do cálculo da receita */}
               <div
-                className={`mt-4 p-3.5 rounded-[14px] border transition-colors ${
+                className={`mt-3 p-3 rounded-[12px] border transition-colors ${
                   recipeCalc.isValid
                     ? "border-slate-200/80 bg-white/85"
                     : compositionRows.length === 0
@@ -1465,41 +1654,41 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                 }`}
               >
                 {recipeCalc.isValid ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
                     <div className="flex flex-col gap-0.5">
                       <span className="text-[12px] font-medium text-[#64748B] flex items-center gap-1.5">
                         <CheckCircle2 size={13} className="text-emerald-600" />
                         Custo total da composição
                       </span>
-                      <span className="text-[15px] font-semibold text-[#1E293B] tabular-nums">
+                      <span className="text-[15px] font-semibold text-[#1B2537] tabular-nums">
                         {formatCurrency(recipeCalc.totalCompositionCost)}
                       </span>
-                      <span className="text-[11.5px] text-[#64748B]">
+                      <span className="text-[12px] text-[#64748B]">
                         Soma multinível de {recipeCalc.lines.length}{" "}
                         {recipeCalc.lines.length === 1 ? "item" : "itens"}
                       </span>
                     </div>
 
-                    <div className="flex flex-col gap-0.5 sm:border-l sm:border-slate-200/75 sm:pl-3.5">
+                    <div className="flex flex-col gap-0.5 sm:border-l sm:border-slate-200/75 sm:pl-3">
                       <span className="text-[12px] font-medium text-[#64748B]">
                         Rendimento da receita
                       </span>
-                      <span className="text-[15px] font-semibold text-[#1E293B] tabular-nums">
+                      <span className="text-[15px] font-semibold text-[#1B2537] tabular-nums">
                         {formatMeasureQuantity(recipeCalc.recipeYield)} {consumptionShort}
                       </span>
-                      <span className="text-[11.5px] text-[#64748B]">
+                      <span className="text-[12px] text-[#64748B]">
                         Total produzido por lote
                       </span>
                     </div>
 
-                    <div className="flex flex-col gap-0.5 sm:border-l sm:border-slate-200/75 sm:pl-3.5">
+                    <div className="flex flex-col gap-0.5 sm:border-l sm:border-slate-200/75 sm:pl-3">
                       <span className="text-[12px] font-medium text-[#64748B]">
                         Custo unitário calculado automaticamente
                       </span>
-                      <span className="text-[17px] font-semibold text-[#DB2777] tabular-nums">
+                      <span className="text-[16px] font-semibold text-[#0F2C59] tabular-nums">
                         {formatUnitCost(recipeCalc.unitCost)} / {consumptionShort}
                       </span>
-                      <span className="text-[11.5px] text-[#64748B]">
+                      <span className="text-[12px] text-[#64748B]">
                         Total ÷ quantidade produzida
                       </span>
                     </div>
@@ -1529,80 +1718,90 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                   </div>
                 )}
               </div>
+              {isMadeToOrderComponent && (
+                <div className="mt-3 px-3 py-2.5 rounded-[10px] border border-[#D4AF37]/35 bg-[#FCF9F3] text-[12px] text-[#475569] flex items-center gap-2">
+                  <Factory size={14} className="text-[#A88334] shrink-0" />
+                  <span>
+                    Receita sob encomenda: não mantém estoque físico próprio, estoque mínimo nem localização — o consumo dos insumos é calculado automaticamente em cada pedido.
+                  </span>
+                </div>
+              )}
             </AdminFormSection>
 
-            {/* Estoque do componente fabricado (sem movimentação automática ao salvar) */}
-            <AdminFormSection
-              title="Estoque do componente"
-              icon={<Calculator size={16} strokeWidth={1.75} />}
-              tint="neutral"
-            >
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                <div>
-                  <label htmlFor="input-insumo-available-stock" className="admin-form-label">
-                    Quantidade atual em estoque ({consumptionShort})
-                  </label>
-                  <input
-                    id="input-insumo-available-stock"
-                    type="number"
-                    step="any"
-                    min="0"
-                    aria-invalid={Boolean(errors.availableStock)}
-                    placeholder="0"
-                    value={availableStockStr}
-                    onChange={(e) => {
-                      clearError("availableStock");
-                      setHasManualStockOverride(true);
-                      setAvailableStockStr(e.target.value);
-                    }}
-                    className={`admin-form-input tabular-nums ${
-                      errors.availableStock ? "admin-form-input-error" : ""
-                    }`}
-                  />
-                  {errors.availableStock && (
-                    <p className="text-[12px] text-rose-600 mt-1">{errors.availableStock}</p>
-                  )}
-                </div>
+            {/* Estoque do componente fabricado (oculto quando sob encomenda) */}
+            {!isMadeToOrderComponent && (
+              <AdminFormSection
+                title="Estoque do componente"
+                icon={<Calculator size={16} strokeWidth={1.75} />}
+                tint="neutral"
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
+                  <div>
+                    <label htmlFor="input-insumo-available-stock" className="admin-form-label">
+                      Quantidade atual em estoque ({consumptionShort})
+                    </label>
+                    <input
+                      id="input-insumo-available-stock"
+                      type="number"
+                      step="any"
+                      min="0"
+                      aria-invalid={Boolean(errors.availableStock)}
+                      placeholder="0"
+                      value={availableStockStr}
+                      onChange={(e) => {
+                        clearError("availableStock");
+                        setHasManualStockOverride(true);
+                        setAvailableStockStr(e.target.value);
+                      }}
+                      className={`admin-form-input tabular-nums ${
+                        errors.availableStock ? "admin-form-input-error" : ""
+                      }`}
+                    />
+                    {errors.availableStock && (
+                      <p className="text-[12px] text-rose-600 mt-1">{errors.availableStock}</p>
+                    )}
+                  </div>
 
-                <div>
-                  <label htmlFor="input-insumo-min-quantity" className="admin-form-label">
-                    Estoque mínimo ({consumptionShort})
-                  </label>
-                  <input
-                    id="input-insumo-min-quantity"
-                    type="number"
-                    step="any"
-                    min="0"
-                    aria-invalid={Boolean(errors.minQuantity)}
-                    placeholder="0"
-                    value={minQuantityStr}
-                    onChange={(e) => {
-                      clearError("minQuantity");
-                      setMinQuantityStr(e.target.value);
-                    }}
-                    className={`admin-form-input tabular-nums ${
-                      errors.minQuantity ? "admin-form-input-error" : ""
-                    }`}
-                  />
-                  {errors.minQuantity && (
-                    <p className="text-[12px] text-rose-600 mt-1">{errors.minQuantity}</p>
-                  )}
-                </div>
+                  <div>
+                    <label htmlFor="input-insumo-min-quantity" className="admin-form-label">
+                      Estoque mínimo ({consumptionShort})
+                    </label>
+                    <input
+                      id="input-insumo-min-quantity"
+                      type="number"
+                      step="any"
+                      min="0"
+                      aria-invalid={Boolean(errors.minQuantity)}
+                      placeholder="0"
+                      value={minQuantityStr}
+                      onChange={(e) => {
+                        clearError("minQuantity");
+                        setMinQuantityStr(e.target.value);
+                      }}
+                      className={`admin-form-input tabular-nums ${
+                        errors.minQuantity ? "admin-form-input-error" : ""
+                      }`}
+                    />
+                    {errors.minQuantity && (
+                      <p className="text-[12px] text-rose-600 mt-1">{errors.minQuantity}</p>
+                    )}
+                  </div>
 
-                <div>
-                  <span className="admin-form-label">Valor em estoque</span>
-                  <div className="h-[42px] px-3.5 rounded-[12px] border border-slate-200/80 bg-slate-50/75 flex items-center justify-between text-[14px] font-semibold text-[#1E293B] tabular-nums">
-                    <span>{formatCurrency(totalStockValue)}</span>
-                    <span className="text-[11.5px] font-normal text-[#64748B]">
-                      estimado
-                    </span>
+                  <div>
+                    <span className="admin-form-label">Valor em estoque</span>
+                    <div className="h-[42px] px-3 rounded-[10px] border border-slate-200/80 bg-slate-50/75 flex items-center justify-between text-[13px] font-semibold text-[#1B2537] tabular-nums">
+                      <span>{formatCurrency(totalStockValue)}</span>
+                      <span className="text-[12px] font-normal text-[#64748B]">
+                        estimado
+                      </span>
+                    </div>
                   </div>
                 </div>
-              </div>
-              <p className="text-[12px] text-[#64748B] mt-2.5">
-                Salvar ou editar a composição não movimenta o estoque automaticamente. Use as ações de entrada e saída na tela de Estoque para registrar lotes produzidos.
-              </p>
-            </AdminFormSection>
+                <p className="text-[12px] text-[#64748B] mt-2.5">
+                  Salvar ou editar a composição não movimenta o estoque automaticamente. Use as ações de entrada e saída na tela de Estoque para registrar lotes produzidos.
+                </p>
+              </AdminFormSection>
+            )}
           </>
         ) : (
           <AdminFormSection
@@ -1610,7 +1809,7 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
             icon={<Calculator size={16} strokeWidth={1.75} />}
             tint="sky"
           >
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 sm:gap-3">
               {/* Quantidade de embalagens adquiridas */}
               <div className="lg:col-span-3">
                 <label htmlFor="input-insumo-packages" className="admin-form-label">
@@ -1757,7 +1956,7 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                           setAvailableStockStr(String(costCalc.totalConsumptionUnits));
                           setHasManualStockOverride(false);
                         }}
-                        className="text-[11.5px] font-medium text-[#DB2777] hover:underline mb-1.5 cursor-pointer"
+                        className="text-[12px] font-medium text-[#0F2C59] hover:underline mb-1.5 cursor-pointer"
                       >
                         Usar total comprado ({formatMeasureQuantity(costCalc.totalConsumptionUnits)}{" "}
                         {consumptionShort})
@@ -1815,23 +2014,23 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
 
             {/* Automatic conversion & unit cost feedback strip */}
             <div
-              className={`mt-4 p-3.5 rounded-[14px] border transition-colors ${
+              className={`mt-3 p-3 rounded-[12px] border transition-colors ${
                 costCalc.isValid
                   ? "border-slate-200/80 bg-white/85"
                   : "border-rose-200 bg-rose-50/60"
               }`}
             >
               {costCalc.isValid ? (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
                   <div className="flex flex-col gap-0.5">
                     <span className="text-[12px] font-medium text-[#64748B] flex items-center gap-1.5">
                       <CheckCircle2 size={13} className="text-emerald-600" />
                       Total convertido na compra
                     </span>
-                    <span className="text-[15px] font-semibold text-[#1E293B] tabular-nums">
+                    <span className="text-[15px] font-semibold text-[#1B2537] tabular-nums">
                       {formatMeasureQuantity(costCalc.totalConsumptionUnits)} {consumptionShort}
                     </span>
-                    <span className="text-[11.5px] text-[#64748B] tabular-nums">
+                    <span className="text-[12px] text-[#64748B] tabular-nums">
                       {formatMeasureQuantity(packagesPurchasedNum)} ×{" "}
                       {formatMeasureQuantity(quantityPerPackageNum)} {contentShort}
                       {costCalc.conversionFactor !== 1
@@ -1840,26 +2039,26 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                     </span>
                   </div>
 
-                  <div className="flex flex-col gap-0.5 sm:border-l sm:border-slate-200/75 sm:pl-3.5">
+                  <div className="flex flex-col gap-0.5 sm:border-l sm:border-slate-200/75 sm:pl-3">
                     <span className="text-[12px] font-medium text-[#64748B]">
                       Custo por unidade de consumo
                     </span>
-                    <span className="text-[17px] font-semibold text-[#DB2777] tabular-nums">
+                    <span className="text-[16px] font-semibold text-[#0F2C59] tabular-nums">
                       {formatUnitCost(costCalc.unitCost)} / {consumptionShort}
                     </span>
-                    <span className="text-[11.5px] text-[#64748B]">
+                    <span className="text-[12px] text-[#64748B]">
                       Alimentado na ficha técnica e precificação
                     </span>
                   </div>
 
-                  <div className="flex flex-col gap-0.5 sm:border-l sm:border-slate-200/75 sm:pl-3.5">
+                  <div className="flex flex-col gap-0.5 sm:border-l sm:border-slate-200/75 sm:pl-3">
                     <span className="text-[12px] font-medium text-[#64748B]">
                       Valor patrimonial disponível
                     </span>
-                    <span className="text-[15px] font-semibold text-[#1E293B] tabular-nums">
+                    <span className="text-[15px] font-semibold text-[#1B2537] tabular-nums">
                       {formatCurrency(totalStockValue)}
                     </span>
-                    <span className="text-[11.5px] text-[#64748B] tabular-nums">
+                    <span className="text-[12px] text-[#64748B] tabular-nums">
                       {formatMeasureQuantity(Number.isFinite(availableStockNum) ? availableStockNum : 0)}{" "}
                       {consumptionShort} em estoque
                     </span>
@@ -1884,7 +2083,7 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
           icon={<Sparkles size={16} strokeWidth={1.75} />}
           tint="lilac"
         >
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 items-start">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 sm:gap-3 items-start">
             <div className="md:col-span-6">
               <span className="admin-form-label">Disponível como adicional?</span>
               <button
@@ -1898,16 +2097,16 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                     clearError("addonSalePrice");
                   }
                 }}
-                className="w-full h-[42px] px-3.5 rounded-[12px] border border-slate-200/85 bg-white flex items-center justify-between gap-3 cursor-pointer hover:border-pink-200 transition-colors"
+                className="w-full h-[42px] px-3 rounded-[10px] border border-slate-200/85 bg-white flex items-center justify-between gap-3 cursor-pointer hover:border-[#0F2C59]/30 transition-colors"
               >
-                <span className="text-[14px] font-medium text-[#1E293B]">
+                <span className="text-[13px] font-medium text-[#1B2537] truncate">
                   {availableAsAddon
                     ? "Sim — disponível para venda como adicional"
                     : "Não — uso exclusivo em composição"}
                 </span>
                 <span
                   className={`w-10 h-5 rounded-full relative transition-colors shrink-0 ${
-                    availableAsAddon ? "bg-pink-500" : "bg-slate-300"
+                    availableAsAddon ? "bg-[#0F2C59]" : "bg-slate-300"
                   }`}
                 >
                   <span

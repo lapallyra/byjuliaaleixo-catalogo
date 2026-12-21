@@ -138,7 +138,7 @@ export const SupplierForm: React.FC<SupplierFormProps> = ({
           icon={<Truck size={16} strokeWidth={1.75} />}
           tint="rose"
         >
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 sm:gap-3">
             <div className="md:col-span-2">
               <label htmlFor="supplier-name" className="admin-form-label">
                 Nome da empresa <span className="text-rose-500">*</span>
@@ -197,7 +197,7 @@ export const SupplierForm: React.FC<SupplierFormProps> = ({
           icon={<Phone size={16} strokeWidth={1.75} />}
           tint="lilac"
         >
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 sm:gap-3">
             <div>
               <label htmlFor="supplier-contact" className="admin-form-label">
                 Pessoa de contato

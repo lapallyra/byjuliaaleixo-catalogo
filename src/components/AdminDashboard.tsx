@@ -766,7 +766,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
               className="admin-sidebar-glass fixed left-0 top-0 bottom-0 w-[280px] max-w-[85vw] z-[110] lg:hidden flex flex-col"
             >
               <div className="p-4 flex flex-col h-full min-h-0">
-                <div className="flex items-center justify-between mb-3 pb-2 border-b border-slate-200/70">
+                <div className="flex items-center justify-between mb-2.5 pb-2 border-b border-slate-200/70">
                   <span className="text-[14px] font-semibold text-[#1E293B]">Menu</span>
                   <button
                     type="button"
@@ -774,11 +774,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                     aria-label="Fechar menu"
                     className="admin-btn-compact admin-btn-ghost w-9 h-9 rounded-[10px] flex items-center justify-center text-[#64748B] hover:text-[#1E293B] cursor-pointer"
                   >
-                    <X size={18} />
+                    <X size={16} />
                   </button>
                 </div>
 
-                <nav className="flex-1 space-y-1.5 overflow-y-auto pr-1 scrollbar-hide">
+                <nav className="flex-1 space-y-1 overflow-y-auto pr-1 scrollbar-hide">
                   {menuGroups.map((groupName) => {
                     const items = groupedMenu[groupName] || [];
                     if (items.length === 0) return null;
@@ -796,16 +796,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                             handleSetTab(item.id as TabType);
                             setIsMobileMenuOpen(false);
                           }}
-                          className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-[12px] transition-all cursor-pointer mb-1 ${
+                          className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-[10px] transition-all cursor-pointer mb-0.5 ${
                             isActive ? "admin-nav-active" : "admin-nav-item"
                           }`}
                         >
                           <item.icon
-                            size={18}
+                            size={16}
                             strokeWidth={1.6}
                             className={isActive ? "text-[#DB2777]" : "text-[#64748B]"}
                           />
-                          <span className="text-[14px]">{item.label}</span>
+                          <span className="text-[13px]">{item.label}</span>
                         </button>
                       );
                     }
@@ -896,22 +896,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
       <main className="flex-1 flex flex-col h-screen min-w-0 overflow-hidden relative z-10 bg-white admin-main-stage">
         {/* Compact Glass Top Bar */}
         <header
-          className={`px-3 sm:px-4 lg:px-5 flex items-center justify-between gap-3 z-40 flex-shrink-0 ${
+          className={`px-3 sm:px-4 lg:px-5 flex items-center justify-between gap-2.5 z-40 flex-shrink-0 ${
             activeTab === "dashboard"
               ? "h-12 bg-white border-b border-transparent"
-              : "admin-topbar-glass h-14 sm:h-16"
+              : "admin-topbar-glass h-12 sm:h-13"
           }`}
         >
-          {/* Left: Mobile drawer button + Active Module Title (hidden on Dashboard to avoid redundancy) */}
-          <div className="flex items-center gap-3 min-w-0">
+          {/* Left: Mobile drawer button + Active Module Title */}
+          <div className="flex items-center gap-2.5 min-w-0">
             {!isFormFocusMode && (
               <button
                 type="button"
                 onClick={() => setIsMobileMenuOpen(true)}
                 aria-label="Abrir menu lateral"
-                className="admin-btn-compact lg:hidden w-9 h-9 rounded-[11px] flex items-center justify-center text-[#1E293B] shrink-0 cursor-pointer"
+                className="admin-btn-compact lg:hidden w-9 h-9 rounded-[10px] flex items-center justify-center text-[#1E293B] shrink-0 cursor-pointer"
               >
-                <Menu size={18} strokeWidth={1.6} />
+                <Menu size={16} strokeWidth={1.6} />
               </button>
             )}
 
@@ -922,41 +922,41 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
             )}
 
             {activeTab !== "dashboard" && !isFormFocusMode && (
-              <div className="hidden xl:flex items-center gap-2 pl-3 ml-1 border-l border-slate-200/80">
+              <div className="hidden xl:flex items-center gap-1.5 pl-2.5 ml-1 border-l border-slate-200/80">
                 <button
                   type="button"
                   onClick={() => handleSetTab("novo-pedido")}
-                  className="admin-btn-compact h-[36px] px-3 rounded-[10px] flex items-center gap-1.5 text-[13px] font-medium text-[#1E293B] hover:border-pink-200/80 cursor-pointer whitespace-nowrap"
+                  className="admin-btn-compact h-[36px] px-2.5 rounded-[10px] flex items-center gap-1.5 text-[13px] font-medium text-[#1E293B] hover:border-pink-200/80 cursor-pointer whitespace-nowrap"
                 >
-                  <ShoppingBag size={14} className="text-[#DB2777]" /> Novo pedido
+                  <ShoppingBag size={15} className="text-[#DB2777]" /> Novo pedido
                 </button>
                 <button
                   type="button"
                   onClick={() => handleSetTab("novo-cliente")}
-                  className="admin-btn-compact h-[36px] px-3 rounded-[10px] flex items-center gap-1.5 text-[13px] font-medium text-[#1E293B] hover:border-purple-200/80 cursor-pointer whitespace-nowrap"
+                  className="admin-btn-compact h-[36px] px-2.5 rounded-[10px] flex items-center gap-1.5 text-[13px] font-medium text-[#1E293B] hover:border-purple-200/80 cursor-pointer whitespace-nowrap"
                 >
-                  <User size={14} className="text-[#8B5CF6]" /> Novo cliente
+                  <User size={15} className="text-[#8B5CF6]" /> Novo cliente
                 </button>
                 <button
                   type="button"
                   onClick={() => handleSetTab("novo-insumo")}
-                  className="admin-btn-compact h-[36px] px-3 rounded-[10px] flex items-center gap-1.5 text-[13px] font-medium text-[#1E293B] hover:border-sky-200/80 cursor-pointer whitespace-nowrap"
+                  className="admin-btn-compact h-[36px] px-2.5 rounded-[10px] flex items-center gap-1.5 text-[13px] font-medium text-[#1E293B] hover:border-sky-200/80 cursor-pointer whitespace-nowrap"
                 >
-                  <Package size={14} className="text-[#0284C7]" /> Novo insumo
+                  <Package size={15} className="text-[#0284C7]" /> Novo insumo
                 </button>
                 <button
                   type="button"
                   onClick={() => handleSetTab("nova-compra")}
-                  className="admin-btn-compact h-[36px] px-3 rounded-[10px] flex items-center gap-1.5 text-[13px] font-medium text-[#1E293B] hover:border-pink-200/80 cursor-pointer whitespace-nowrap"
+                  className="admin-btn-compact h-[36px] px-2.5 rounded-[10px] flex items-center gap-1.5 text-[13px] font-medium text-[#1E293B] hover:border-pink-200/80 cursor-pointer whitespace-nowrap"
                 >
-                  <ShoppingBag size={14} className="text-[#64748B]" /> Nova compra
+                  <ShoppingBag size={15} className="text-[#64748B]" /> Nova compra
                 </button>
               </div>
             )}
           </div>
 
           {/* Right: Glass Search + Discreet Notifications */}
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <GlobalSearch
               orders={sales}
               products={products}
@@ -984,9 +984,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
               onClick={() => setIsSuggestionsModalOpen(true)}
               aria-label="Abrir notificações"
               title="Notificações"
-              className="admin-btn-compact w-10 h-10 rounded-[12px] flex items-center justify-center text-[#64748B] hover:text-[#DB2777] relative shrink-0 cursor-pointer"
+              className="admin-btn-compact w-[38px] h-[38px] rounded-[10px] flex items-center justify-center text-[#64748B] hover:text-[#DB2777] relative shrink-0 cursor-pointer"
             >
-              <Bell size={18} strokeWidth={1.6} />
+              <Bell size={16} strokeWidth={1.6} />
               {unreadSuggestionsCount > 0 && (
                 <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#DB2777] text-white text-[10px] font-semibold flex items-center justify-center tabular-nums shadow-xs">
                   {unreadSuggestionsCount > 9 ? "9+" : unreadSuggestionsCount}
@@ -999,10 +999,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
         {/* Content Tabs Container */}
         <div
           ref={scrollContainerRef}
-          className={`flex-1 min-h-0 overflow-y-auto w-full mx-auto scroll-smooth ${
+          className={`admin-stage-container flex-1 min-h-0 overflow-y-auto overflow-x-hidden w-full mx-auto scroll-smooth ${
             isFormFocusMode
-              ? "px-2 sm:px-3 py-2 sm:py-3"
-              : "px-2 sm:px-3 lg:px-4 py-4 lg:py-5"
+              ? "px-3 sm:px-4 py-2 sm:py-3"
+              : "px-3 sm:px-4 lg:px-5 py-3.5 sm:py-4"
           }`}
         >
           <AnimatePresence mode="wait">
@@ -1253,6 +1253,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                     <OrderWizardModal
                       isPage={true}
                       products={products}
+                      insumos={insumos}
                       customers={customers}
                       initialCustomerId={selectedCustomerId || undefined}
                       onClose={() => handleSetTab("orders")}
@@ -1504,16 +1505,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: 80 }}
                 transition={{ duration: 0.22, ease: "easeOut" }}
-                className="admin-glass-surface admin-glass-elevated relative w-full max-w-md h-full sm:rounded-[16px] flex flex-col overflow-hidden"
+                className="admin-glass-surface admin-glass-elevated relative w-full max-w-md h-full sm:rounded-[12px] flex flex-col overflow-hidden"
               >
-                <div className="p-5 border-b border-slate-200/75 space-y-4">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                      <div className="admin-icon-orb w-10 h-10 rounded-[12px] text-[#1E293B] flex items-center justify-center shrink-0">
-                        <Bell size={18} strokeWidth={1.6} />
+                <div className="p-3.5 sm:p-4 border-b border-slate-200/75 space-y-3">
+                  <div className="flex items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5">
+                      <div className="admin-icon-orb w-9 h-9 rounded-[10px] text-[#1E293B] flex items-center justify-center shrink-0">
+                        <Bell size={16} strokeWidth={1.6} />
                       </div>
                       <div>
-                        <h2 className="text-[16px] font-semibold text-[#1E293B]">
+                        <h2 className="whitespace-nowrap text-[16px] font-semibold text-[#1E293B]">
                           Notificações
                         </h2>
                         <p className="text-[12px] text-[#64748B]">
@@ -1527,16 +1528,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                       aria-label="Fechar notificações"
                       className="admin-btn-compact admin-btn-ghost w-9 h-9 rounded-[10px] flex items-center justify-center text-[#64748B] hover:text-[#1E293B] cursor-pointer"
                     >
-                      <X size={18} />
+                      <X size={16} />
                     </button>
                   </div>
 
                   {/* Segmented Glass Tabs */}
-                  <div className="admin-tabs-rail flex p-1 rounded-[12px] gap-1">
+                  <div className="admin-tabs-rail flex p-1 rounded-[10px] gap-1">
                     <button
                       type="button"
                       onClick={() => setActiveNotificationTab("suggestions")}
-                      className={`admin-btn-compact flex-1 h-[36px] text-[13px] font-medium rounded-[10px] transition-all cursor-pointer ${
+                      className={`admin-btn-compact flex-1 h-[36px] text-[13px] font-medium rounded-[8px] transition-all cursor-pointer ${
                         activeNotificationTab === "suggestions"
                           ? "admin-tab-item-active text-[#1E293B]"
                           : "admin-tab-item-idle text-[#64748B] hover:text-[#1E293B]"
@@ -1547,7 +1548,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                     <button
                       type="button"
                       onClick={() => setActiveNotificationTab("feedbacks")}
-                      className={`admin-btn-compact flex-1 h-[36px] text-[13px] font-medium rounded-[10px] transition-all cursor-pointer ${
+                      className={`admin-btn-compact flex-1 h-[36px] text-[13px] font-medium rounded-[8px] transition-all cursor-pointer ${
                         activeNotificationTab === "feedbacks"
                           ? "admin-tab-item-active text-[#1E293B]"
                           : "admin-tab-item-idle text-[#64748B] hover:text-[#1E293B]"
@@ -1558,15 +1559,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                   </div>
                 </div>
 
-                <div className="flex-1 overflow-y-auto p-5 space-y-3 scrollbar-hide bg-white/60">
+                <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-2.5 scrollbar-hide bg-white/60">
                   {activeNotificationTab === "suggestions" ? (
                     <>
                       {suggestions.length === 0 && (
-                        <div className="h-full flex flex-col items-center justify-center text-center p-8 gap-3">
-                          <div className="admin-icon-orb w-12 h-12 rounded-[14px] flex items-center justify-center text-[#64748B]">
-                            <Box size={22} strokeWidth={1.6} />
+                        <div className="h-full flex flex-col items-center justify-center text-center p-6 gap-2.5">
+                          <div className="admin-icon-orb w-10 h-10 rounded-[10px] flex items-center justify-center text-[#64748B]">
+                            <Box size={18} strokeWidth={1.6} />
                           </div>
-                          <p className="text-[14px] font-medium text-[#64748B]">
+                          <p className="text-[13px] font-medium text-[#64748B]">
                             Nenhum alerta pendente.
                           </p>
                         </div>
@@ -1589,13 +1590,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                             onClick={() => {
                               if (!s.read) markSuggestionAsRead(s.id);
                             }}
-                            className={`p-4 rounded-[16px] border transition-all cursor-pointer ${
+                            className={`p-3 sm:p-3.5 rounded-[12px] border transition-all cursor-pointer ${
                               s.read
                                 ? "bg-slate-50/70 border-slate-200/70 opacity-70"
                                 : "admin-glass-surface admin-glass-tint-rose"
                             }`}
                           >
-                            <div className="flex justify-between items-center mb-2 text-[12px] text-[#64748B]">
+                            <div className="flex justify-between items-center mb-1.5 text-[12px] text-[#64748B]">
                               <span className="font-medium text-[#1E293B]">
                                 Madrinha dos Personalizados
                               </span>
@@ -1605,11 +1606,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                                   : "Recente"}
                               </span>
                             </div>
-                            <p className="text-[14px] text-[#1E293B] leading-relaxed whitespace-pre-wrap">
+                            <p className="text-[13px] text-[#1E293B] leading-relaxed whitespace-pre-wrap">
                               {s.message}
                             </p>
                             {!s.read && (
-                              <p className="mt-2 text-[12px] font-medium text-[#DB2777]">
+                              <p className="mt-1.5 text-[12px] font-medium text-[#DB2777]">
                                 Novo evento · clique para marcar como lido
                               </p>
                             )}
@@ -1619,11 +1620,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                   ) : (
                     <>
                       {feedbacks.length === 0 && (
-                        <div className="h-full flex flex-col items-center justify-center text-center p-8 gap-3">
-                          <div className="admin-icon-orb w-12 h-12 rounded-[14px] flex items-center justify-center text-[#64748B]">
-                            <Heart size={22} strokeWidth={1.6} />
+                        <div className="h-full flex flex-col items-center justify-center text-center p-6 gap-2.5">
+                          <div className="admin-icon-orb w-10 h-10 rounded-[10px] flex items-center justify-center text-[#64748B]">
+                            <Heart size={18} strokeWidth={1.6} />
                           </div>
-                          <p className="text-[14px] font-medium text-[#64748B]">
+                          <p className="text-[13px] font-medium text-[#64748B]">
                             Nenhuma mensagem recebida.
                           </p>
                         </div>
@@ -1643,10 +1644,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                         .map((fb) => (
                           <div
                             key={fb.id}
-                            className="admin-glass-surface p-4 rounded-[16px]"
+                            className="admin-glass-surface p-3 sm:p-3.5 rounded-[12px]"
                           >
-                            <div className="flex justify-between items-center mb-2">
-                              <span className="text-[14px] font-semibold text-[#1E293B]">
+                            <div className="flex justify-between items-center mb-1.5">
+                              <span className="text-[13px] font-semibold text-[#1E293B]">
                                 {fb.name}
                               </span>
                               <span className="text-[12px] text-[#64748B] tabular-nums">
@@ -1656,13 +1657,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                               </span>
                             </div>
 
-                            <div className="flex gap-1 mb-2.5 text-amber-500">
+                            <div className="flex gap-1 mb-2 text-amber-500">
                               {Array.from({ length: fb.stars || 5 }).map((_, i) => (
                                 <Star key={i} size={13} fill="currentColor" stroke="none" />
                               ))}
                             </div>
 
-                            <p className="text-[14px] text-[#64748B] leading-relaxed">
+                            <p className="text-[13px] text-[#64748B] leading-relaxed">
                               "{fb.text}"
                             </p>
                           </div>

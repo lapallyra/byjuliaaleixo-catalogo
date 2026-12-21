@@ -1069,8 +1069,8 @@ Histórico de Compras Confirmadas:
 
     const dimensions = {
       sm: "w-10 h-10 text-xs",
-      md: "w-16 h-16 text-lg",
-      lg: "w-20 h-20 text-2xl",
+      md: "w-12 h-12 text-sm",
+      lg: "w-16 h-16 text-lg",
     };
 
     if (url) {
@@ -1078,17 +1078,17 @@ Histórico de Compras Confirmadas:
         <img
           src={url}
           alt={safeName}
-          className={`${dimensions[size]} rounded-2xl object-cover border border-[#E5E5EA]`}
+          className={`${dimensions[size]} rounded-[10px] object-cover border border-slate-200`}
           referrerPolicy="no-referrer"
         />
       );
     }
 
     const gradients = [
-      "from-[#1C1C1E]/5 to-[#1C1C1E]/10 text-[#1C1C1E]",
-      "from-[#cca062]/10 to-[#cca062]/20 text-[#cca062]",
-      "from-emerald-50 to-emerald-100 text-emerald-700",
-      "from-blue-50 to-blue-100 text-blue-700",
+      "from-slate-100 to-slate-200/80 text-[#0F2C59]",
+      "from-amber-50 to-amber-100/80 text-[#A88334]",
+      "from-emerald-50 to-emerald-100/80 text-emerald-700",
+      "from-blue-50 to-blue-100/80 text-blue-700",
     ];
 
     const hash = safeName.split("").reduce((acc, char) => acc + char.charCodeAt(0), 0);
@@ -1096,7 +1096,7 @@ Histórico de Compras Confirmadas:
 
     return (
       <div
-        className={`${dimensions[size]} rounded-2xl flex items-center justify-center font-extrabold uppercase tracking-widest border border-[#E5E5EA]/40 shadow-3xs bg-gradient-to-tr ${selectedGradient}`}
+        className={`${dimensions[size]} rounded-[10px] flex items-center justify-center font-semibold uppercase border border-slate-200/70 bg-gradient-to-tr ${selectedGradient}`}
       >
         {initials || "?"}
       </div>
@@ -1125,7 +1125,7 @@ Histórico de Compras Confirmadas:
             icon={<Users size={16} strokeWidth={1.75} />}
             tint="rose"
           >
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
               <div>
                 <label htmlFor="client-edit-name" className="admin-form-label">
                   Nome completo <span className="text-rose-500">*</span>
@@ -1226,7 +1226,7 @@ Histórico de Compras Confirmadas:
             icon={<MapPin size={16} strokeWidth={1.75} />}
             tint="lilac"
           >
-            <div className="grid grid-cols-1 md:grid-cols-6 gap-3.5">
+            <div className="grid grid-cols-1 md:grid-cols-6 gap-3">
               <div className="md:col-span-2 relative">
                 <label htmlFor="client-edit-cep" className="admin-form-label">
                   CEP
@@ -1423,24 +1423,24 @@ Histórico de Compras Confirmadas:
   }
 
   return (
-    <div className="space-y-8 animate-in fade-in duration-500 pb-12 select-none">
-      {/* HEADER SECTION WITH STATS CARDS */}
-      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-6">
-        <div className="flex items-center gap-4">
-          <div className="p-3.5 rounded-2xl bg-white border border-[#E5E5EA] text-[#1C1C1E] shadow-sm">
-            <Users size={24} className="text-[#cca062]" />
+    <div className="space-y-4 pb-6 select-none">
+      {/* HEADER SECTION */}
+      <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="admin-icon-orb text-[#0F2C59]">
+            <Users size={18} />
           </div>
-          <div>
-            <h3 className="text-xl font-extrabold text-[#1C1C1E] tracking-tight">
+          <div className="min-w-0">
+            <h1 className="whitespace-nowrap text-[clamp(1.125rem,2vw,1.25rem)] font-semibold text-[#1B2537] tracking-tight">
               Clientes & CRM
-            </h3>
-            <p className="text-[10px] text-[#8E8E93] font-bold uppercase tracking-widest mt-1">
-              Painel de Clientes, Comportamento e Histórico de Consumo
+            </h1>
+            <p className="text-[12px] text-[#64748B]">
+              Painel de clientes, comportamento e histórico de consumo
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <CSVHandler
             moduleName="Clientes"
             data={filteredCustomers.map((c) => {
@@ -1490,6 +1490,7 @@ Histórico de Compras Confirmadas:
           />
 
           <button
+            type="button"
             onClick={() => {
               const rows = filteredCustomers.map((c) => {
                 const info = customerStatusMap.get(c.id);
@@ -1513,224 +1514,227 @@ Histórico de Compras Confirmadas:
                 filters: `Busca: ${searchTerm || "Nenhuma"} | Filtro Rápido: ${quickFilter}`,
               });
             }}
-            className="flex items-center gap-2 px-5 py-3 bg-white border border-[#E5E5EA] hover:border-[#1C1C1E] rounded-xl font-bold text-xs uppercase tracking-wider text-[#1C1C1E] transition-all shadow-sm active:scale-95 cursor-pointer border-b-[3px] border-b-[#E5E5EA] hover:border-b-[#1C1C1E]"
+            className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
-            <Printer size={15} /> Exportar PDF
+            <Printer size={16} /> Exportar PDF
           </button>
 
           <button
+            type="button"
             onClick={handleOpenNewForm}
-            className="flex items-center gap-2 px-6 py-3 bg-[#1C1C1E] hover:bg-black text-white rounded-xl font-bold text-xs uppercase tracking-wider transition-all shadow-md active:scale-95 cursor-pointer border-b-[3px] border-b-black"
+            className="admin-btn-primary h-[38px] px-4 rounded-[10px] text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
-            <UserPlus size={15} /> Novo Cliente
+            <UserPlus size={16} /> Novo cliente
           </button>
         </div>
       </div>
 
       {/* METRIC CARDS GRID */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
+      <div className="admin-grid-kpi">
         <button
           type="button"
           onClick={() => setQuickFilter("Todos")}
-          className={`text-left bg-white p-4 rounded-2xl border shadow-xs flex flex-col justify-between transition-all cursor-pointer ${
-            quickFilter === "Todos" ? "border-slate-900 ring-1 ring-slate-900/10" : "border-[#E5E5EA] hover:border-slate-300"
+          className={`admin-glass-surface text-left p-3 sm:p-4 rounded-[12px] flex flex-col justify-between transition-all cursor-pointer ${
+            quickFilter === "Todos" ? "ring-1 ring-[#0F2C59]/30 border-[#0F2C59]" : "hover:border-slate-300"
           }`}
         >
-          <span className="text-[11px] font-medium text-slate-500 block">Total de clientes</span>
-          <div className="flex items-baseline justify-between gap-2 mt-2">
-            <span className="text-2xl font-bold text-slate-900 tabular-nums">{clientKPIs.total}</span>
-            <span className="text-[11px] text-slate-400">+{clientKPIs.newCustomers} em 30d</span>
+          <span className="text-[12px] font-medium text-[#64748B] block">Total de clientes</span>
+          <div className="flex items-baseline justify-between gap-2 mt-1.5">
+            <span className="text-[20px] font-semibold text-[#1B2537] tabular-nums">{clientKPIs.total}</span>
+            <span className="text-[12px] text-[#64748B]">+{clientKPIs.newCustomers} em 30d</span>
           </div>
         </button>
         <button
           type="button"
           onClick={() => setQuickFilter(quickFilter === "Ativos" ? "Todos" : "Ativos")}
-          className={`text-left bg-white p-4 rounded-2xl border shadow-xs flex flex-col justify-between transition-all cursor-pointer ${
-            quickFilter === "Ativos" ? "border-emerald-500 ring-1 ring-emerald-500/20" : "border-[#E5E5EA] hover:border-emerald-300"
+          className={`admin-glass-surface text-left p-3 sm:p-4 rounded-[12px] flex flex-col justify-between transition-all cursor-pointer ${
+            quickFilter === "Ativos" ? "border-emerald-500 ring-1 ring-emerald-500/20" : "hover:border-emerald-300"
           }`}
         >
-          <span className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+          <span className="text-[12px] font-medium text-[#64748B] flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" aria-hidden="true" />
             Ativos
           </span>
-          <div className="flex items-baseline justify-between gap-2 mt-2">
-            <span className="text-2xl font-bold text-slate-900 tabular-nums">{clientKPIs.active}</span>
-            <span className="text-[11px] text-emerald-700/80">Compra &lt; 6 meses</span>
+          <div className="flex items-baseline justify-between gap-2 mt-1.5">
+            <span className="text-[20px] font-semibold text-[#1B2537] tabular-nums">{clientKPIs.active}</span>
+            <span className="text-[12px] text-emerald-700">Compra &lt; 6 meses</span>
           </div>
         </button>
         <button
           type="button"
           onClick={() => setQuickFilter(quickFilter === "Inativos" ? "Todos" : "Inativos")}
-          className={`text-left bg-white p-4 rounded-2xl border shadow-xs flex flex-col justify-between transition-all cursor-pointer ${
-            quickFilter === "Inativos" ? "border-slate-500 ring-1 ring-slate-500/20" : "border-[#E5E5EA] hover:border-slate-300"
+          className={`admin-glass-surface text-left p-3 sm:p-4 rounded-[12px] flex flex-col justify-between transition-all cursor-pointer ${
+            quickFilter === "Inativos" ? "border-slate-500 ring-1 ring-slate-500/20" : "hover:border-slate-300"
           }`}
         >
-          <span className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+          <span className="text-[12px] font-medium text-[#64748B] flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-slate-400 shrink-0" aria-hidden="true" />
             Inativos
           </span>
-          <div className="flex items-baseline justify-between gap-2 mt-2">
-            <span className="text-2xl font-bold text-slate-900 tabular-nums">{clientKPIs.inactive}</span>
-            <span className="text-[11px] text-slate-500">6+ meses ou s/ compra</span>
+          <div className="flex items-baseline justify-between gap-2 mt-1.5">
+            <span className="text-[20px] font-semibold text-[#1B2537] tabular-nums">{clientKPIs.inactive}</span>
+            <span className="text-[12px] text-[#64748B]">6+ meses ou s/ compra</span>
           </div>
         </button>
         <button
           type="button"
           onClick={() => setQuickFilter(quickFilter === "Incompletos" ? "Todos" : "Incompletos")}
-          className={`text-left bg-white p-4 rounded-2xl border shadow-xs flex flex-col justify-between transition-all cursor-pointer ${
-            quickFilter === "Incompletos" ? "border-amber-500 ring-1 ring-amber-500/20" : "border-[#E5E5EA] hover:border-amber-300"
+          className={`admin-glass-surface text-left p-3 sm:p-4 rounded-[12px] flex flex-col justify-between transition-all cursor-pointer ${
+            quickFilter === "Incompletos" ? "border-amber-500 ring-1 ring-amber-500/20" : "hover:border-amber-300"
           }`}
         >
-          <span className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+          <span className="text-[12px] font-medium text-[#64748B] flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" aria-hidden="true" />
             Cadastros incompletos
           </span>
-          <div className="flex items-baseline justify-between gap-2 mt-2">
-            <span className="text-2xl font-bold text-slate-900 tabular-nums">{clientKPIs.incomplete}</span>
-            <span className="text-[11px] text-amber-700/90">Dados pendentes</span>
+          <div className="flex items-baseline justify-between gap-2 mt-1.5">
+            <span className="text-[20px] font-semibold text-[#1B2537] tabular-nums">{clientKPIs.incomplete}</span>
+            <span className="text-[12px] text-amber-700">Dados pendentes</span>
           </div>
         </button>
       </div>
 
       {/* BIRTHDAYS CORNER */}
       {birthdayCustomers.length > 0 && (
-        <div className="p-5 rounded-2xl bg-gradient-to-r from-amber-50/50 via-white to-amber-50/20 border border-[#E5E5EA] flex items-center justify-between shadow-xs">
-          <div className="flex items-center gap-4">
-            <div className="p-3 rounded-xl bg-amber-100/50 text-amber-700">
-              <Cake size={20} className="animate-bounce" />
+        <div className="admin-glass-surface p-3 sm:p-4 rounded-[12px] flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="admin-icon-orb text-[#A88334] bg-amber-50">
+              <Cake size={16} />
             </div>
-            <div>
-              <h4 className="text-xs font-bold text-[#1C1C1E] uppercase tracking-wider">
-                Aniversariantes da Semana 🎉
-              </h4>
-              <p className="text-[11px] text-[#8E8E93] font-medium mt-1">
+            <div className="min-w-0">
+              <h2 className="whitespace-nowrap text-[14px] font-semibold text-[#1B2537]">
+                Aniversariantes da semana
+              </h2>
+              <p className="text-[12px] text-[#64748B] truncate mt-0.5">
                 {birthdayCustomers.map((c) => `${c.name} (${c.birthDate})`).join(", ")}
               </p>
             </div>
           </div>
-          <span className="px-3 py-1 bg-white border border-[#E5E5EA] text-[10px] font-bold rounded-lg text-amber-700">
-            {birthdayCustomers.length} Aviso(s)
+          <span className="px-2.5 py-1 bg-amber-50 border border-amber-200/80 text-[12px] font-medium rounded-[8px] text-amber-800 shrink-0">
+            {birthdayCustomers.length} aviso(s)
           </span>
         </div>
       )}
 
       {customers.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-[#E5E5EA] shadow-xs p-24 flex flex-col items-center justify-center text-center mt-8">
-          <div className="w-20 h-20 bg-[#F5F5F7] rounded-full flex items-center justify-center mb-6">
-            <UserPlus className="text-[#8E8E93]" size={32} />
+        <div className="admin-glass-surface rounded-[12px] p-8 sm:p-10 flex flex-col items-center justify-center text-center">
+          <div className="w-12 h-12 bg-slate-100 rounded-[12px] flex items-center justify-center mb-3 text-[#64748B]">
+            <UserPlus size={22} />
           </div>
-          <h2 className="text-[#1C1C1E] font-extrabold text-lg uppercase tracking-wider mb-2">Nenhum Cliente Cadastrado</h2>
-          <p className="text-sm text-[#8E8E93] max-w-md mb-8">
-            Você ainda não possui nenhum cliente registrado. Cadastre seu primeiro cliente para começar a construir seu relacionamento e registrar vendas.
+          <h2 className="whitespace-nowrap text-[16px] font-semibold text-[#1B2537] mb-1">
+            Nenhum cliente cadastrado
+          </h2>
+          <p className="text-[13px] text-[#64748B] max-w-md mb-4">
+            Você ainda não possui nenhum cliente registrado. Cadastre seu primeiro cliente para construir seu relacionamento e registrar vendas.
           </p>
           <button
+            type="button"
             onClick={handleOpenNewForm}
-            className="flex items-center gap-2 px-8 py-4 bg-[#1C1C1E] hover:bg-black text-white rounded-xl font-bold text-xs uppercase tracking-wider transition-all shadow-md active:scale-95 cursor-pointer border-b-[3px] border-b-black"
+            className="admin-btn-primary h-[38px] px-4 rounded-[10px] text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <Plus size={16} /> Cadastrar Primeiro Cliente
+            <Plus size={16} /> Cadastrar primeiro cliente
           </button>
         </div>
       ) : (
         <>
           {/* CONTROL ACTIONS BAR */}
-          <div className="bg-white p-5 rounded-2xl border border-[#E5E5EA] shadow-xs space-y-4">
-            <div className="flex flex-col lg:flex-row items-center gap-4">
+          <div className="admin-glass-surface p-3 sm:p-4 rounded-[12px] space-y-3">
+            <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-2.5">
               {/* Main Search */}
-          <div className="relative flex-1 w-full">
-            <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-[#8E8E93]" size={16} />
-            <input
-              type="text"
-              placeholder="BUSCAR POR NOME, TELEFONE, E-MAIL, CPF/CNPJ, CIDADE OU CÓDIGO..."
-              className="w-full bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl pl-12 pr-4 py-3 text-xs font-bold uppercase tracking-wider outline-none focus:border-[#1C1C1E] transition-all"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-            />
-          </div>
+              <div className="relative flex-1 min-w-0">
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#64748B]" size={16} />
+                <input
+                  type="text"
+                  placeholder="Buscar por nome, telefone, e-mail, CPF/CNPJ, cidade ou código..."
+                  className="admin-form-input pl-10"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                />
+              </div>
 
-          <div className="flex items-center gap-3 w-full lg:w-auto shrink-0">
-            {/* Sort selection */}
-            <div className="flex items-center gap-2 border border-[#E5E5EA] rounded-xl px-3 py-2 bg-white">
-              <span className="text-[10px] font-bold text-[#8E8E93] uppercase">ORDENAR POR:</span>
-              <select
-                className="text-xs font-bold bg-transparent outline-none text-[#1C1C1E] uppercase cursor-pointer"
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as any)}
-              >
-                <option value="name_asc">Nome A-Z</option>
-                <option value="name_desc">Nome Z-A</option>
-                <option value="newest">Mais recente</option>
-                <option value="oldest">Mais antigo</option>
-                <option value="revenue">Maior faturamento</option>
-                <option value="orders">Mais pedidos</option>
-              </select>
+              <div className="flex items-center gap-2.5 shrink-0">
+                <select
+                  aria-label="Ordenar clientes por"
+                  className="admin-form-select w-full lg:w-[210px]"
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as any)}
+                >
+                  <option value="newest">Ordenar: Mais recente</option>
+                  <option value="oldest">Ordenar: Mais antigo</option>
+                  <option value="name_asc">Ordenar: Nome A-Z</option>
+                  <option value="name_desc">Ordenar: Nome Z-A</option>
+                  <option value="revenue">Ordenar: Maior faturamento</option>
+                  <option value="orders">Ordenar: Mais pedidos</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Quick Filters */}
+            <div className="flex flex-wrap items-center gap-2">
+              {[
+                { id: "Todos", label: "Todos", count: clientKPIs.total, dotClass: "" },
+                { id: "Ativos", label: "Ativos", count: clientKPIs.active, dotClass: "bg-emerald-500" },
+                { id: "Inativos", label: "Inativos", count: clientKPIs.inactive, dotClass: "bg-slate-400" },
+                { id: "Incompletos", label: "Cadastros incompletos", count: clientKPIs.incomplete, dotClass: "bg-amber-400" },
+                { id: "PF", label: "Pessoa Física" },
+                { id: "PJ", label: "Pessoa Jurídica" },
+                { id: "Recorrentes", label: "Recorrentes" },
+                { id: "Novos", label: "Novos" },
+                { id: "VIP", label: "VIP" },
+                { id: "MaiorLTV", label: "Maior LTV" },
+                { id: "MaiorFreq", label: "Maior Freq." },
+                { id: "Aniversariantes", label: "Aniversariantes" },
+                { id: "Oportunidade", label: "Oportunidade Retorno" },
+                { id: "AltoValor", label: "Alto Valor" },
+                { id: "SemCompra", label: "Sem Compra Recente" },
+                { id: "Prioritarios", label: "Prioritários" }
+              ].map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setQuickFilter(f.id as any)}
+                  className={`admin-filter-chip ${
+                    quickFilter === f.id ? "admin-filter-chip-active" : ""
+                  }`}
+                >
+                  {f.dotClass && (
+                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${f.dotClass}`} aria-hidden="true" />
+                  )}
+                  <span>{f.label}</span>
+                  {typeof f.count === "number" && (
+                    <span className={`text-[11px] tabular-nums ${quickFilter === f.id ? "text-slate-300" : "text-[#64748B]"}`}>
+                      ({f.count})
+                    </span>
+                  )}
+                </button>
+              ))}
+              {quickFilter !== "Todos" && (
+                <button
+                  type="button"
+                  onClick={() => setQuickFilter("Todos")}
+                  className="h-[38px] px-3 rounded-[10px] text-[13px] font-medium text-rose-600 hover:text-rose-700 hover:bg-rose-50 transition-all ml-auto inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <X size={14} /> Limpar filtro
+                </button>
+              )}
             </div>
           </div>
-        </div>
 
-        {/* Quick Filters */}
-        <div className="flex flex-wrap items-center gap-2 pt-2">
-          {[
-            { id: "Todos", label: "Todos", count: clientKPIs.total, dotClass: "" },
-            { id: "Ativos", label: "Ativos", count: clientKPIs.active, dotClass: "bg-emerald-500" },
-            { id: "Inativos", label: "Inativos", count: clientKPIs.inactive, dotClass: "bg-slate-400" },
-            { id: "Incompletos", label: "Cadastros incompletos", count: clientKPIs.incomplete, dotClass: "bg-amber-400" },
-            { id: "PF", label: "Pessoa Física" },
-            { id: "PJ", label: "Pessoa Jurídica" },
-            { id: "Recorrentes", label: "Recorrentes" },
-            { id: "Novos", label: "Novos" },
-            { id: "VIP", label: "VIP" },
-            { id: "MaiorLTV", label: "Maior LTV" },
-            { id: "MaiorFreq", label: "Maior Freq." },
-            { id: "Aniversariantes", label: "Aniversariantes" },
-            { id: "Oportunidade", label: "Oportunidade Retorno" },
-            { id: "AltoValor", label: "Alto Valor" },
-            { id: "SemCompra", label: "Sem Compra Recente" },
-            { id: "Prioritarios", label: "Prioritários" }
-          ].map(f => (
-            <button
-              key={f.id}
-              onClick={() => setQuickFilter(f.id as any)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-all border cursor-pointer ${
-                quickFilter === f.id
-                  ? "bg-slate-900 text-white border-slate-900"
-                  : "bg-white text-slate-600 border-[#E5E5EA] hover:border-slate-400 hover:text-slate-900"
-              }`}
-            >
-              {f.dotClass && (
-                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${f.dotClass}`} aria-hidden="true" />
-              )}
-              <span>{f.label}</span>
-              {typeof f.count === "number" && (
-                <span className={`text-[10px] tabular-nums ${quickFilter === f.id ? "text-slate-300" : "text-slate-400"}`}>
-                  ({f.count})
-                </span>
-              )}
-            </button>
-          ))}
-          {quickFilter !== "Todos" && (
-            <button
-              onClick={() => setQuickFilter("Todos")}
-              className="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 transition-all ml-auto flex items-center gap-1 cursor-pointer"
-            >
-              <X size={12} /> Limpar filtro
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* CUSTOMER CARDS GRID */}
-      {paginatedCustomers.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-[#E5E5EA] shadow-xs p-16 flex flex-col items-center justify-center text-center">
-          <div className="w-16 h-16 bg-[#F5F5F7] rounded-full flex items-center justify-center mb-4">
-            <Search className="text-[#8E8E93]" size={24} />
-          </div>
-          <h3 className="text-[#1C1C1E] font-bold uppercase tracking-wider mb-2">Nenhum cliente encontrado</h3>
-          <p className="text-xs text-[#8E8E93] max-w-sm">
-            Não encontramos nenhum cliente que corresponda aos filtros e termos de pesquisa atuais.
-          </p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {/* CUSTOMER CARDS GRID */}
+          {paginatedCustomers.length === 0 ? (
+            <div className="admin-glass-surface rounded-[12px] p-8 flex flex-col items-center justify-center text-center">
+              <div className="w-12 h-12 bg-slate-100 rounded-[12px] flex items-center justify-center mb-3 text-[#64748B]">
+                <Search size={20} />
+              </div>
+              <h2 className="whitespace-nowrap text-[16px] font-semibold text-[#1B2537] mb-1">
+                Nenhum cliente encontrado
+              </h2>
+              <p className="text-[13px] text-[#64748B] max-w-sm">
+                Não encontramos nenhum cliente que corresponda aos filtros e termos de pesquisa atuais.
+              </p>
+            </div>
+          ) : (
+            <div className="admin-grid-cards">
           {paginatedCustomers.map((c) => {
             const metrics = customerMetricsMap.get(c.id);
             const statusInfo = customerStatusMap.get(c.id);
@@ -1746,38 +1750,38 @@ Histórico de Compras Confirmadas:
                   setSelectedCustomer(c);
                   setIsDetailDrawerOpen(true);
                 }}
-                className="bg-white p-5 rounded-2xl border border-[#E5E5EA] shadow-xs hover:border-[#1C1C1E] transition-all cursor-pointer group flex flex-col relative"
+                className="admin-glass-surface p-3 sm:p-4 rounded-[12px] hover:border-[#0F2C59]/35 transition-all cursor-pointer group flex flex-col relative"
               >
                 {/* Header row: Avatar + Name + Actions */}
-                <div className="flex items-start justify-between mb-3.5 gap-2">
+                <div className="flex items-start justify-between mb-3 gap-2">
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="relative shrink-0">
                       {renderAvatar(c.name, c.avatarUrl, "md")}
                       {metrics?.activeOrders ? (
-                        <div className="absolute -top-1 -right-1 w-3.5 h-3.5 bg-emerald-500 rounded-full shadow-[0_0_8px_#10b981] animate-pulse border-2 border-white" />
+                        <div className="absolute -top-1 -right-1 w-3 h-3 bg-emerald-500 rounded-full border-2 border-white" />
                       ) : null}
                     </div>
                     <div className="flex flex-col items-start min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-[10px] font-bold text-[#cca062] uppercase tracking-wider">
+                        <span className="text-[11px] font-mono font-semibold text-[#A88334]">
                           #{c.code || "----"}
                         </span>
-                        <span className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${statusMeta.textClass}`}>
+                        <span className={`inline-flex items-center gap-1.5 text-[12px] font-medium ${statusMeta.textClass}`}>
                           <span className={`w-2 h-2 rounded-full shrink-0 ${statusMeta.dotClass}`} aria-hidden="true" />
                           <span>{statusMeta.label}</span>
                         </span>
                       </div>
-                      <h3 className="text-sm font-bold text-[#1C1C1E] group-hover:text-[#cca062] transition-colors line-clamp-1 mt-0.5">
+                      <h3 className="text-[14px] font-semibold text-[#1B2537] group-hover:text-[#0F2C59] transition-colors truncate max-w-full mt-0.5">
                         {c.name}
                       </h3>
                       <div className="flex flex-wrap gap-1 mt-1">
                         {metrics?.isRecurrent && (
-                          <span className="text-[9px] font-semibold text-[#9a7338] bg-[#cca062]/15 px-1.5 py-[1px] rounded">
+                          <span className="text-[11px] font-medium text-[#A88334] bg-amber-50 px-1.5 py-0.5 rounded-[6px]">
                             Recorrente
                           </span>
                         )}
                         {asArray<CustomerTag>(c.tags).filter((t) => t && t.active).map((t, idx) => (
-                          <span key={t.id || idx} style={{ backgroundColor: t.color || "#64748B" }} className="text-[8px] font-bold text-white px-1.5 py-[1px] rounded uppercase tracking-wider">
+                          <span key={t.id || idx} style={{ backgroundColor: t.color || "#64748B" }} className="text-[11px] font-medium text-white px-1.5 py-0.5 rounded-[6px]">
                             {t.name}
                           </span>
                         ))}
@@ -1931,32 +1935,32 @@ Histórico de Compras Confirmadas:
                 )}
 
                 {/* Details grid */}
-                <div className="grid grid-cols-2 gap-y-3 gap-x-2 mt-auto text-xs border-t border-[#F2F2F7] pt-3">
+                <div className="grid grid-cols-2 gap-y-2.5 gap-x-2 mt-auto text-[12px] border-t border-slate-100 pt-2.5">
                   <div>
-                    <span className="text-[10px] font-medium text-slate-400 block mb-0.5">WhatsApp</span>
-                    <span className="font-semibold text-[#1C1C1E]">{formatPhone(c.contact || c.phone || "") || "Não informado"}</span>
+                    <span className="text-[11px] font-medium text-[#64748B] block">WhatsApp</span>
+                    <span className="font-semibold text-[#1B2537]">{formatPhone(c.contact || c.phone || "") || "Não informado"}</span>
                   </div>
                   <div>
-                    <span className="text-[10px] font-medium text-slate-400 block mb-0.5">Cidade / UF</span>
-                    <span className="font-medium text-[#1C1C1E] truncate block" title={`${c.city || ""} / ${c.state || ""}`}>
+                    <span className="text-[11px] font-medium text-[#64748B] block">Cidade / UF</span>
+                    <span className="font-medium text-[#1B2537] truncate block" title={`${c.city || ""} / ${c.state || ""}`}>
                       {c.city ? `${c.city}${c.state ? ` / ${c.state}` : ""}` : "Não informada"}
                     </span>
                   </div>
                   <div>
-                    <span className="text-[10px] font-medium text-slate-400 block mb-0.5">Compras confirmadas</span>
-                    <span className="font-semibold text-[#1C1C1E] bg-[#F5F5F7] px-2 py-0.5 rounded-md border border-[#E5E5EA] tabular-nums">
+                    <span className="text-[11px] font-medium text-[#64748B] block">Compras confirmadas</span>
+                    <span className="font-semibold text-[#1B2537] bg-slate-100 px-2 py-0.5 rounded-[6px] border border-slate-200/80 tabular-nums inline-block mt-0.5">
                       {confirmedOrdersCount}
                     </span>
                   </div>
                   <div>
-                    <span className="text-[10px] font-medium text-slate-400 block mb-0.5">Última compra</span>
-                    <span className="font-medium text-[#1C1C1E] tabular-nums">
+                    <span className="text-[11px] font-medium text-[#64748B] block">Última compra</span>
+                    <span className="font-medium text-[#1B2537] tabular-nums">
                       {lastPurchaseDate ? lastPurchaseDate.toLocaleDateString("pt-BR") : "Sem compra"}
                     </span>
                   </div>
-                  <div className="col-span-2 pt-2 mt-1 border-t border-[#F2F2F7] flex items-center justify-between">
-                    <span className="text-[10px] font-medium text-slate-400 block">Valor investido</span>
-                    <span className="font-bold text-emerald-700 tabular-nums">
+                  <div className="col-span-2 pt-2 mt-0.5 border-t border-slate-100 flex items-center justify-between">
+                    <span className="text-[12px] font-medium text-[#64748B]">Valor investido</span>
+                    <span className="text-[13px] font-semibold text-emerald-700 tabular-nums">
                       R$ {confirmedSpent.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
                     </span>
                   </div>
@@ -1969,26 +1973,42 @@ Histórico de Compras Confirmadas:
 
       {/* PAGINATION */}
       {filteredCustomers.length > 0 && (
-        <div className="flex items-center justify-between p-4 bg-white rounded-2xl shadow-sm border border-[#E5E5EA]">
-              <div className="text-xs text-[#8E8E93]">
-                Exibindo {((currentPage - 1) * itemsPerPage) + 1} - {Math.min(currentPage * itemsPerPage, filteredCustomers.length)} de {filteredCustomers.length}
-              </div>
-              <div className="flex items-center gap-2">
-                <select
-                  value={itemsPerPage}
-                  onChange={(e) => {
-                    setItemsPerPage(Number(e.target.value) as any);
-                    setCurrentPage(1);
-                  }}
-                  className="px-2 py-1 text-xs border rounded-lg"
-                >
-                  {[10, 20, 50, 100].map(v => <option key={v} value={v}>{v} por página</option>)}
-                </select>
-                <button disabled={currentPage === 1} onClick={() => setCurrentPage(p => p - 1)} className="px-3 py-1 text-xs border rounded-lg disabled:opacity-50">Anterior</button>
-                <span className="text-xs font-bold">{currentPage} de {Math.max(1, Math.ceil(filteredCustomers.length / itemsPerPage))}</span>
-                <button disabled={currentPage >= Math.ceil(filteredCustomers.length / itemsPerPage)} onClick={() => setCurrentPage(p => p + 1)} className="px-3 py-1 text-xs border rounded-lg disabled:opacity-50">Próximo</button>
-              </div>
-            </div>
+        <div className="admin-glass-surface flex flex-wrap items-center justify-between gap-2.5 p-3 sm:p-4 rounded-[12px]">
+          <div className="text-[12px] text-[#64748B]">
+            Exibindo {((currentPage - 1) * itemsPerPage) + 1} - {Math.min(currentPage * itemsPerPage, filteredCustomers.length)} de {filteredCustomers.length}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={itemsPerPage}
+              onChange={(e) => {
+                setItemsPerPage(Number(e.target.value) as any);
+                setCurrentPage(1);
+              }}
+              className="admin-filter-select w-auto min-w-[130px]"
+            >
+              {[10, 20, 50, 100].map(v => <option key={v} value={v}>{v} por página</option>)}
+            </select>
+            <button
+              type="button"
+              disabled={currentPage === 1}
+              onClick={() => setCurrentPage(p => p - 1)}
+              className="admin-btn-secondary h-[38px] px-3 rounded-[10px] text-[13px] font-medium disabled:opacity-50 cursor-pointer"
+            >
+              Anterior
+            </button>
+            <span className="text-[13px] font-semibold text-[#1B2537] tabular-nums px-1">
+              {currentPage} de {Math.max(1, Math.ceil(filteredCustomers.length / itemsPerPage))}
+            </span>
+            <button
+              type="button"
+              disabled={currentPage >= Math.ceil(filteredCustomers.length / itemsPerPage)}
+              onClick={() => setCurrentPage(p => p + 1)}
+              className="admin-btn-secondary h-[38px] px-3 rounded-[10px] text-[13px] font-medium disabled:opacity-50 cursor-pointer"
+            >
+              Próximo
+            </button>
+          </div>
+        </div>
       )}
       </>
       )}
@@ -1996,45 +2016,47 @@ Histórico de Compras Confirmadas:
       {/* DETAIL DRAWER / SLIDE OVER PANEL (CRM SIDEBAR) */}
       <AnimatePresence>
         {isDetailDrawerOpen && activeCustomer && (
-          <div className="fixed inset-0 bg-black/45 backdrop-blur-xs z-[150] flex justify-end">
+          <div className="fixed inset-0 bg-slate-900/45 backdrop-blur-xs z-[150] flex justify-end">
             <motion.div
               initial={{ x: "100%" }}
               animate={{ x: 0 }}
               exit={{ x: "100%" }}
               transition={{ type: "spring", damping: 28, stiffness: 280 }}
-              className="w-full max-w-2xl bg-white h-full shadow-2xl overflow-hidden flex flex-col border-l border-[#E5E5EA]"
+              className="w-full max-w-2xl bg-[#F8FAFC] h-full shadow-2xl overflow-hidden flex flex-col border-l border-slate-200"
             >
               {/* Drawer Header Area */}
-              <div className="p-6 border-b border-[#E5E5EA] flex items-center justify-between shrink-0 bg-[#F5F5F7]">
-                <div className="flex items-center gap-4">
+              <div className="p-3 sm:p-4 border-b border-slate-200 flex items-center justify-between shrink-0 bg-white">
+                <div className="flex items-center gap-3 min-w-0">
                   {renderAvatar(activeCustomer.name, activeCustomer.avatarUrl, "md")}
-                  <div>
+                  <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h4 className="text-base font-extrabold text-[#1C1C1E] tracking-tight truncate max-w-[280px]">
+                      <h2 className="whitespace-nowrap text-[16px] font-semibold text-[#1B2537] truncate max-w-[260px]">
                         {activeCustomer.name}
-                      </h4>
+                      </h2>
                       {(() => {
                         const activeMeta = getStatusIndicatorMeta(activeCustomerStatus?.status || "Inativo");
                         return (
-                          <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-[11px] font-semibold border ${activeMeta.subtleBgClass} ${activeMeta.textClass}`}>
+                          <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[8px] text-[12px] font-medium border ${activeMeta.subtleBgClass} ${activeMeta.textClass}`}>
                             <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${activeMeta.dotClass}`} aria-hidden="true" />
                             <span>{activeMeta.label}</span>
                           </span>
                         );
                       })()}
                     </div>
-                    <p className="text-[10px] text-[#cca062] font-bold uppercase tracking-widest mt-1">
-                      Código do Cliente: #{activeCustomer.code || "---"}
+                    <p className="text-[12px] text-[#A88334] font-medium mt-0.5">
+                      Código do cliente: #{activeCustomer.code || "---"}
                     </p>
                   </div>
                 </div>
 
                 <button
+                  type="button"
                   onClick={() => {
                     setIsDetailDrawerOpen(false);
                     setSelectedCustomer(null);
                   }}
-                  className="p-2 hover:bg-white border border-[#E5E5EA] hover:border-[#1C1C1E] rounded-xl text-[#8E8E93] hover:text-[#1C1C1E] transition-colors cursor-pointer"
+                  className="admin-btn-secondary w-[38px] h-[38px] p-0 rounded-[10px] inline-flex items-center justify-center shrink-0 cursor-pointer"
+                  aria-label="Fechar painel"
                 >
                   <X size={16} />
                 </button>
@@ -2046,22 +2068,22 @@ Histórico de Compras Confirmadas:
                 const confirmedCount = activeCustomerStatus?.confirmedOrdersCount ?? (activeCustomer.ordersCount || 0);
                 const avgTicket = confirmedCount > 0 ? confirmedSpent / confirmedCount : 0;
                 return (
-                  <div className="grid grid-cols-3 border-b border-[#E5E5EA] bg-[#FAF9F6]/50 shrink-0 text-center">
-                    <div className="p-4 border-r border-[#E5E5EA]">
-                      <span className="text-[10px] font-medium text-slate-500 block">Total investido</span>
-                      <span className="text-base font-bold text-emerald-700 mt-1 block tabular-nums">
+                  <div className="grid grid-cols-3 border-b border-slate-200 bg-white shrink-0 text-center">
+                    <div className="p-3 border-r border-slate-200">
+                      <span className="text-[12px] font-medium text-[#64748B] block">Total investido</span>
+                      <span className="text-[15px] font-semibold text-emerald-700 mt-0.5 block tabular-nums">
                         R$ {confirmedSpent.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
                       </span>
                     </div>
-                    <div className="p-4 border-r border-[#E5E5EA]">
-                      <span className="text-[10px] font-medium text-slate-500 block">Compras confirmadas</span>
-                      <span className="text-base font-bold text-[#1C1C1E] mt-1 block tabular-nums">
+                    <div className="p-3 border-r border-slate-200">
+                      <span className="text-[12px] font-medium text-[#64748B] block">Compras confirmadas</span>
+                      <span className="text-[15px] font-semibold text-[#1B2537] mt-0.5 block tabular-nums">
                         {confirmedCount} un.
                       </span>
                     </div>
-                    <div className="p-4">
-                      <span className="text-[10px] font-medium text-slate-500 block">Ticket médio</span>
-                      <span className="text-base font-bold text-[#cca062] mt-1 block tabular-nums">
+                    <div className="p-3">
+                      <span className="text-[12px] font-medium text-[#64748B] block">Ticket médio</span>
+                      <span className="text-[15px] font-semibold text-[#0F2C59] mt-0.5 block tabular-nums">
                         R$ {avgTicket.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </span>
                     </div>
@@ -2070,7 +2092,7 @@ Histórico de Compras Confirmadas:
               })()}
 
               {/* Navigation Tabs inside Drawer */}
-              <HorizontalScroll className="border-b border-[#E5E5EA] bg-white text-xs shrink-0 w-full">
+              <HorizontalScroll className="border-b border-slate-200 bg-white shrink-0 w-full px-3 py-2 flex items-center gap-1.5">
                 {[
                   { id: "details", label: "Dados Gerais" },
                   { id: "intelligence", label: "Inteligência" },
@@ -2081,11 +2103,10 @@ Histórico de Compras Confirmadas:
                 ].map((tab) => (
                   <button
                     key={tab.id}
+                    type="button"
                     onClick={() => setDrawerTab(tab.id as any)}
-                    className={`flex-1 min-w-[90px] py-3.5 border-b-2 text-center font-bold uppercase text-[9px] tracking-wider transition-all whitespace-nowrap cursor-pointer ${
-                      drawerTab === tab.id
-                        ? "border-[#cca062] text-[#cca062] bg-[#FAF9F6]/30"
-                        : "border-transparent text-[#8E8E93] hover:text-[#1C1C1E]"
+                    className={`admin-filter-chip shrink-0 ${
+                      drawerTab === tab.id ? "admin-filter-chip-active" : ""
                     }`}
                   >
                     {tab.label}
@@ -2094,21 +2115,21 @@ Histórico de Compras Confirmadas:
               </HorizontalScroll>
 
               {/* Drawer Content */}
-              <div className="flex-1 overflow-y-auto p-6 bg-[#FAF9F6]/30">
+              <div className="flex-1 overflow-y-auto p-3 sm:p-4">
                 {drawerTab === "details" && (
-                  <div className="space-y-6">
+                  <div className="space-y-4">
                     {/* Incomplete registration banner */}
                     {activeCustomerStatus?.status === "Cadastro incompleto" && activeCustomerStatus.missingFields.length > 0 && (
-                      <div className="bg-amber-50/80 p-4 rounded-2xl border border-amber-200/80 space-y-3">
+                      <div className="bg-amber-50/80 p-3 sm:p-4 rounded-[12px] border border-amber-200/80 space-y-2.5">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-amber-900 flex items-center gap-2">
+                          <span className="text-[13px] font-semibold text-amber-900 flex items-center gap-2">
                             <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" aria-hidden="true" />
                             Cadastro incompleto — dados obrigatórios pendentes
                           </span>
                           <button
                             type="button"
                             onClick={() => handleOpenEdit(activeCustomer)}
-                            className="text-xs font-semibold text-amber-900 underline hover:text-amber-700 cursor-pointer shrink-0"
+                            className="text-[12px] font-semibold text-amber-900 underline hover:text-amber-700 cursor-pointer shrink-0"
                           >
                             Editar no Admin
                           </button>
@@ -2117,25 +2138,25 @@ Histórico de Compras Confirmadas:
                           {activeCustomerStatus.missingFields.map((field) => (
                             <li
                               key={field.key}
-                              className="text-[11px] font-medium text-amber-900 bg-white/80 border border-amber-200/80 px-2.5 py-1 rounded-lg"
+                              className="text-[12px] font-medium text-amber-900 bg-white/80 border border-amber-200/80 px-2.5 py-1 rounded-[8px]"
                             >
                               {field.label}
                             </li>
                           ))}
                         </ul>
-                        <div className="pt-2.5 border-t border-amber-200/70 flex flex-wrap items-center gap-2">
+                        <div className="pt-2 border-t border-amber-200/70 flex flex-wrap items-center gap-2">
                           <button
                             type="button"
                             onClick={() => void handleCopyCompletionLink(activeCustomer)}
                             disabled={generatingLinkAction !== null}
-                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-amber-100/70 border border-amber-200 text-xs font-semibold text-amber-900 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                            className="admin-btn-secondary h-[38px] px-3 rounded-[10px] text-[13px] font-medium text-amber-900 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-60"
                           >
                             {generatingLinkAction?.customerId === activeCustomer.id && generatingLinkAction.mode === "copy" ? (
-                              <Loader2 size={13} className="animate-spin" />
+                              <Loader2 size={14} className="animate-spin" />
                             ) : copiedCompletionLinkId === activeCustomer.id ? (
-                              <Check size={13} className="text-emerald-600" />
+                              <Check size={14} className="text-emerald-600" />
                             ) : (
-                              <Link2 size={13} />
+                              <Link2 size={14} />
                             )}
                             <span>
                               {copiedCompletionLinkId === activeCustomer.id
@@ -2147,16 +2168,16 @@ Histórico de Compras Confirmadas:
                             type="button"
                             onClick={() => void handleSendCompletionLinkWhatsapp(activeCustomer)}
                             disabled={generatingLinkAction !== null}
-                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                            className="h-[38px] px-3 rounded-[10px] bg-emerald-600 hover:bg-emerald-700 text-white text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
                           >
                             {generatingLinkAction?.customerId === activeCustomer.id && generatingLinkAction.mode === "whatsapp" ? (
-                              <Loader2 size={13} className="animate-spin" />
+                              <Loader2 size={14} className="animate-spin" />
                             ) : (
-                              <Send size={13} />
+                              <Send size={14} />
                             )}
                             <span>Enviar pelo WhatsApp</span>
                           </button>
-                          <span className="text-[11px] text-amber-800/80 w-full">
+                          <span className="text-[12px] text-amber-800/80 w-full">
                             Link exclusivo válido por 7 dias. Gerar um novo link invalida automaticamente o anterior.
                           </span>
                         </div>
@@ -2164,36 +2185,36 @@ Histórico de Compras Confirmadas:
                     )}
 
                     {/* Dados Principais */}
-                    <div className="bg-white p-5 rounded-2xl border border-[#E5E5EA] shadow-3xs">
-                      <div className="flex justify-between items-start mb-4">
-                        <h4 className="text-[#1C1C1E] font-bold uppercase tracking-wider text-xs flex items-center gap-2">
-                          <Users size={14} className="text-[#cca062]" /> Dados Principais
-                        </h4>
+                    <div className="admin-glass-surface p-3 sm:p-4 rounded-[12px]">
+                      <div className="flex justify-between items-center mb-3">
+                        <h3 className="whitespace-nowrap text-[16px] font-semibold text-[#1B2537] flex items-center gap-2">
+                          <Users size={16} className="text-[#0F2C59]" /> Dados principais
+                        </h3>
                       </div>
-                      <div className="grid grid-cols-2 gap-y-4 gap-x-6">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
-                          <span className="text-[10px] font-bold text-[#8E8E93] uppercase tracking-widest block mb-1">Nome</span>
-                          <span className="text-sm font-semibold text-[#1C1C1E]">{activeCustomer.name}</span>
+                          <span className="text-[12px] font-medium text-[#64748B] block">Nome</span>
+                          <span className="text-[13px] font-semibold text-[#1B2537]">{activeCustomer.name}</span>
                         </div>
                         <div>
-                          <span className="text-[10px] font-bold text-[#8E8E93] uppercase tracking-widest block mb-1">WhatsApp / Telefone</span>
-                          <span className="text-sm font-semibold text-[#1C1C1E]">{formatPhone(activeCustomer.contact || activeCustomer.phone || "") || "-"}</span>
-                        </div>
-                        <div className="col-span-2 md:col-span-1">
-                          <span className="text-[10px] font-bold text-[#8E8E93] uppercase tracking-widest block mb-1">E-mail</span>
-                          <span className="text-sm font-semibold text-[#1C1C1E] break-all">{activeCustomer.email || "-"}</span>
+                          <span className="text-[12px] font-medium text-[#64748B] block">WhatsApp / Telefone</span>
+                          <span className="text-[13px] font-semibold text-[#1B2537]">{formatPhone(activeCustomer.contact || activeCustomer.phone || "") || "-"}</span>
                         </div>
                         <div>
-                          <span className="text-[10px] font-bold text-[#8E8E93] uppercase tracking-widest block mb-1">CPF/CNPJ</span>
-                          <span className="text-sm font-semibold text-[#1C1C1E]">{activeCustomer.cpfCnpj || (activeCustomer as any).cpf || "-"}</span>
+                          <span className="text-[12px] font-medium text-[#64748B] block">E-mail</span>
+                          <span className="text-[13px] font-semibold text-[#1B2537] break-all">{activeCustomer.email || "-"}</span>
                         </div>
                         <div>
-                          <span className="text-[10px] font-bold text-[#8E8E93] uppercase tracking-widest block mb-1">Aniversário</span>
-                          <span className="text-sm font-semibold text-[#1C1C1E]">{activeCustomer.birthDate || "-"}</span>
+                          <span className="text-[12px] font-medium text-[#64748B] block">CPF / CNPJ</span>
+                          <span className="text-[13px] font-semibold text-[#1B2537]">{activeCustomer.cpfCnpj || (activeCustomer as any).cpf || "-"}</span>
                         </div>
                         <div>
-                          <span className="text-[10px] font-bold text-[#8E8E93] uppercase tracking-widest block mb-1">Última compra confirmada</span>
-                          <span className="text-sm font-semibold text-[#1C1C1E] tabular-nums">
+                          <span className="text-[12px] font-medium text-[#64748B] block">Aniversário</span>
+                          <span className="text-[13px] font-semibold text-[#1B2537]">{activeCustomer.birthDate || "-"}</span>
+                        </div>
+                        <div>
+                          <span className="text-[12px] font-medium text-[#64748B] block">Última compra confirmada</span>
+                          <span className="text-[13px] font-semibold text-[#1B2537] tabular-nums">
                             {activeCustomerStatus?.lastConfirmedPurchaseDate
                               ? activeCustomerStatus.lastConfirmedPurchaseDate.toLocaleDateString("pt-BR")
                               : "Sem compra confirmada"}
@@ -2203,13 +2224,14 @@ Histórico de Compras Confirmadas:
                     </div>
 
                     {/* Endereço */}
-                    <div className="bg-white p-5 rounded-2xl border border-[#E5E5EA] shadow-3xs">
-                      <div className="flex justify-between items-start mb-4">
-                        <h4 className="text-[#1C1C1E] font-bold uppercase tracking-wider text-xs flex items-center gap-2">
-                          <MapPin size={14} className="text-[#cca062]" /> Endereço
-                        </h4>
-                        <button 
-                          className="text-[#cca062] hover:text-[#b08750] transition-colors"
+                    <div className="admin-glass-surface p-3 sm:p-4 rounded-[12px]">
+                      <div className="flex justify-between items-center mb-3">
+                        <h3 className="whitespace-nowrap text-[16px] font-semibold text-[#1B2537] flex items-center gap-2">
+                          <MapPin size={16} className="text-[#0F2C59]" /> Endereço
+                        </h3>
+                        <button
+                          type="button"
+                          className="admin-btn-secondary h-[38px] px-3 rounded-[10px] text-[12px] font-medium inline-flex items-center gap-1 cursor-pointer"
                           onClick={() => {
                             if (activeCustomer.address) {
                               const search = `${activeCustomer.address}, ${activeCustomer.number || ""} - ${activeCustomer.city || ""}`;
@@ -2217,27 +2239,27 @@ Histórico de Compras Confirmadas:
                             }
                           }}
                         >
-                          <MapPin size={14} />
+                          <MapPin size={14} /> Abrir mapa
                         </button>
                       </div>
-                      <div className="grid grid-cols-2 gap-y-4 gap-x-6">
-                        <div className="col-span-2">
-                          <span className="text-[10px] font-bold text-[#8E8E93] uppercase tracking-widest block mb-1">Endereço Completo</span>
-                          <span className="text-sm font-semibold text-[#1C1C1E]">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="sm:col-span-2">
+                          <span className="text-[12px] font-medium text-[#64748B] block">Endereço completo</span>
+                          <span className="text-[13px] font-semibold text-[#1B2537]">
                             {activeCustomer.address ? `${activeCustomer.address}, ${activeCustomer.number || "S/N"}` : "-"}
                           </span>
                         </div>
                         <div>
-                          <span className="text-[10px] font-bold text-[#8E8E93] uppercase tracking-widest block mb-1">Bairro</span>
-                          <span className="text-sm font-semibold text-[#1C1C1E]">{activeCustomer.neighborhood || "-"}</span>
+                          <span className="text-[12px] font-medium text-[#64748B] block">Bairro</span>
+                          <span className="text-[13px] font-semibold text-[#1B2537]">{activeCustomer.neighborhood || "-"}</span>
                         </div>
                         <div>
-                          <span className="text-[10px] font-bold text-[#8E8E93] uppercase tracking-widest block mb-1">Cidade/UF</span>
-                          <span className="text-sm font-semibold text-[#1C1C1E]">{activeCustomer.city ? `${activeCustomer.city}/${activeCustomer.state || ""}` : "-"}</span>
+                          <span className="text-[12px] font-medium text-[#64748B] block">Cidade / UF</span>
+                          <span className="text-[13px] font-semibold text-[#1B2537]">{activeCustomer.city ? `${activeCustomer.city}/${activeCustomer.state || ""}` : "-"}</span>
                         </div>
                         <div>
-                          <span className="text-[10px] font-bold text-[#8E8E93] uppercase tracking-widest block mb-1">CEP</span>
-                          <span className="text-sm font-semibold text-[#1C1C1E]">{activeCustomer.zipCode || "-"}</span>
+                          <span className="text-[12px] font-medium text-[#64748B] block">CEP</span>
+                          <span className="text-[13px] font-semibold text-[#1B2537]">{activeCustomer.zipCode || "-"}</span>
                         </div>
                       </div>
                     </div>
@@ -2245,128 +2267,120 @@ Histórico de Compras Confirmadas:
                 )}
 
                 {drawerTab === "intelligence" && (
-                  <div className="p-6 space-y-6">
+                  <div className="space-y-4">
                     {/* Resumo Comercial */}
-                    <div className="bg-gradient-to-r from-[#cca062]/10 to-transparent p-5 rounded-2xl border border-[#cca062]/20">
-                      <div className="flex items-center gap-3 mb-4">
-                        <div className="p-2 bg-[#cca062]/20 text-[#cca062] rounded-lg">
-                          <Activity size={18} />
-                        </div>
-                        <h4 className="text-[#1C1C1E] font-bold uppercase tracking-wider text-xs">Resumo Comercial</h4>
+                    <div className="admin-glass-surface p-3 sm:p-4 rounded-[12px]">
+                      <div className="flex items-center gap-2 mb-3">
+                        <Activity size={16} className="text-[#0F2C59]" />
+                        <h3 className="whitespace-nowrap text-[16px] font-semibold text-[#1B2537]">Resumo comercial</h3>
                       </div>
-                      
-                      <div className="grid grid-cols-2 gap-4">
-                        <div className="bg-white p-4 rounded-xl border border-[#E5E5EA] shadow-sm">
-                          <span className="text-[9px] font-bold text-[#8E8E93] uppercase tracking-widest block mb-1">Segmento</span>
-                          <span className="text-sm font-bold text-[#1C1C1E] uppercase">{activeCustomerMetrics?.segment || "N/A"}</span>
+
+                      <div className="grid grid-cols-2 gap-3">
+                        <div className="bg-slate-50/70 p-3 rounded-[10px] border border-slate-200/80">
+                          <span className="text-[12px] font-medium text-[#64748B] block">Segmento</span>
+                          <span className="text-[14px] font-semibold text-[#1B2537] mt-0.5 block">{activeCustomerMetrics?.segment || "N/A"}</span>
                         </div>
-                        <div className="bg-white p-4 rounded-xl border border-[#E5E5EA] shadow-sm">
-                          <span className="text-[9px] font-bold text-[#8E8E93] uppercase tracking-widest block mb-1">Valor Acumulado (LTV)</span>
-                          <span className="text-sm font-bold text-[#cca062] uppercase">R$ {(activeCustomerMetrics?.ltv || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</span>
+                        <div className="bg-slate-50/70 p-3 rounded-[10px] border border-slate-200/80">
+                          <span className="text-[12px] font-medium text-[#64748B] block">Valor acumulado (LTV)</span>
+                          <span className="text-[14px] font-semibold text-[#0F2C59] mt-0.5 block tabular-nums">R$ {(activeCustomerMetrics?.ltv || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</span>
                         </div>
-                        <div className="bg-white p-4 rounded-xl border border-[#E5E5EA] shadow-sm">
-                          <span className="text-[9px] font-bold text-[#8E8E93] uppercase tracking-widest block mb-1">Ticket Médio</span>
-                          <span className="text-sm font-bold text-[#1C1C1E] uppercase">R$ {(activeCustomerMetrics?.avgTicket || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</span>
+                        <div className="bg-slate-50/70 p-3 rounded-[10px] border border-slate-200/80">
+                          <span className="text-[12px] font-medium text-[#64748B] block">Ticket médio</span>
+                          <span className="text-[14px] font-semibold text-[#1B2537] mt-0.5 block tabular-nums">R$ {(activeCustomerMetrics?.avgTicket || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</span>
                         </div>
-                        <div className="bg-white p-4 rounded-xl border border-[#E5E5EA] shadow-sm">
-                          <span className="text-[9px] font-bold text-[#8E8E93] uppercase tracking-widest block mb-1">Frequência</span>
-                          <span className="text-sm font-bold text-[#1C1C1E] uppercase">{activeCustomerMetrics?.frequency ? `A cada ${activeCustomerMetrics.frequency} dias` : "N/A"}</span>
+                        <div className="bg-slate-50/70 p-3 rounded-[10px] border border-slate-200/80">
+                          <span className="text-[12px] font-medium text-[#64748B] block">Frequência</span>
+                          <span className="text-[14px] font-semibold text-[#1B2537] mt-0.5 block">{activeCustomerMetrics?.frequency ? `A cada ${activeCustomerMetrics.frequency} dias` : "N/A"}</span>
                         </div>
                       </div>
                     </div>
+
                     {/* Ações Recomendadas */}
-                    <div className="bg-white p-5 rounded-2xl border border-[#cca062]/50 shadow-sm relative overflow-hidden">
-                      <div className="absolute top-0 left-0 w-1 h-full bg-[#cca062]"></div>
-                      <div className="flex items-center gap-2 mb-4">
-                        <Zap size={16} className="text-[#cca062]" />
-                        <h4 className="text-[#1C1C1E] font-bold uppercase tracking-wider text-xs">Ações Recomendadas</h4>
+                    <div className="admin-glass-surface p-3 sm:p-4 rounded-[12px] relative overflow-hidden">
+                      <div className="flex items-center gap-2 mb-3">
+                        <Zap size={16} className="text-[#A88334]" />
+                        <h3 className="whitespace-nowrap text-[16px] font-semibold text-[#1B2537]">Ações recomendadas</h3>
                       </div>
-                      <div className="space-y-3">
+                      <div className="space-y-2.5">
                         {activeCustomerMetrics?.segment === 'VIP' && (
-                          <div className="p-3 bg-yellow-50 rounded-xl border border-yellow-100 flex gap-3 items-start">
-                            <Star size={16} className="text-yellow-600 shrink-0 mt-0.5" />
+                          <div className="p-3 bg-amber-50 rounded-[10px] border border-amber-200/70 flex gap-2.5 items-start">
+                            <Star size={16} className="text-amber-600 shrink-0 mt-0.5" />
                             <div>
-                              <p className="text-xs font-bold text-yellow-800">Cliente VIP: Manter Relacionamento Premium</p>
-                              <p className="text-[10px] text-yellow-700 mt-1">Sugerido contato especial para apresentar lançamentos ou oferecer atendimento exclusivo.</p>
+                              <p className="text-[13px] font-semibold text-amber-900">Cliente VIP: manter relacionamento premium</p>
+                              <p className="text-[12px] text-amber-800 mt-0.5">Sugerido contato especial para apresentar lançamentos ou oferecer atendimento exclusivo.</p>
                             </div>
                           </div>
                         )}
                         {activeCustomerMetrics?.segment === 'Inativo' && (
-                          <div className="p-3 bg-red-50 rounded-xl border border-red-100 flex gap-3 items-start">
-                            <Clock size={16} className="text-red-600 shrink-0 mt-0.5" />
+                          <div className="p-3 bg-rose-50 rounded-[10px] border border-rose-200/70 flex gap-2.5 items-start">
+                            <Clock size={16} className="text-rose-600 shrink-0 mt-0.5" />
                             <div>
-                              <p className="text-xs font-bold text-red-800">Cliente Inativo: Campanha de Retorno</p>
-                              <p className="text-[10px] text-red-700 mt-1">Este cliente não compra há algum tempo. Sugerido enviar uma campanha de retorno com incentivo.</p>
+                              <p className="text-[13px] font-semibold text-rose-900">Cliente inativo: campanha de retorno</p>
+                              <p className="text-[12px] text-rose-800 mt-0.5">Este cliente não compra há algum tempo. Sugerido enviar uma campanha de retorno com incentivo.</p>
                             </div>
                           </div>
                         )}
                         {activeCustomerMetrics?.segment === 'Recorrente' && (
-                          <div className="p-3 bg-blue-50 rounded-xl border border-blue-100 flex gap-3 items-start">
+                          <div className="p-3 bg-blue-50 rounded-[10px] border border-blue-200/70 flex gap-2.5 items-start">
                             <RefreshCw size={16} className="text-blue-600 shrink-0 mt-0.5" />
                             <div>
-                              <p className="text-xs font-bold text-blue-800">Cliente Recorrente: Sugerir Recompra</p>
-                              <p className="text-[10px] text-blue-700 mt-1">Cliente ativo e recorrente. Apresente novidades alinhadas aos produtos favoritos.</p>
+                              <p className="text-[13px] font-semibold text-blue-900">Cliente recorrente: sugerir recompra</p>
+                              <p className="text-[12px] text-blue-800 mt-0.5">Cliente ativo e recorrente. Apresente novidades alinhadas aos produtos favoritos.</p>
                             </div>
                           </div>
                         )}
                         {activeCustomerMetrics?.segment === 'Novo' && (
-                          <div className="p-3 bg-green-50 rounded-xl border border-green-100 flex gap-3 items-start">
-                            <UserCheck size={16} className="text-green-600 shrink-0 mt-0.5" />
+                          <div className="p-3 bg-emerald-50 rounded-[10px] border border-emerald-200/70 flex gap-2.5 items-start">
+                            <UserCheck size={16} className="text-emerald-600 shrink-0 mt-0.5" />
                             <div>
-                              <p className="text-xs font-bold text-green-800">Cliente Novo: Acompanhamento Pós-venda</p>
-                              <p className="text-[10px] text-green-700 mt-1">Realizar contato para avaliar a experiência da primeira compra e fortalecer o relacionamento.</p>
+                              <p className="text-[13px] font-semibold text-emerald-900">Cliente novo: acompanhamento pós-venda</p>
+                              <p className="text-[12px] text-emerald-800 mt-0.5">Realizar contato para avaliar a experiência da primeira compra e fortalecer o relacionamento.</p>
                             </div>
                           </div>
                         )}
                         {(!activeCustomerMetrics || !['VIP', 'Inativo', 'Recorrente', 'Novo'].includes(activeCustomerMetrics.segment)) && (
-                          <p className="text-[11px] text-[#8E8E93]">Nenhuma ação recomendada no momento baseada no comportamento atual.</p>
+                          <p className="text-[12px] text-[#64748B]">Nenhuma ação recomendada no momento baseada no comportamento atual.</p>
                         )}
                       </div>
                     </div>
 
                     {/* Comportamento */}
-                    <div className="bg-white p-5 rounded-2xl border border-[#E5E5EA] shadow-sm">
-                      <h4 className="text-[#1C1C1E] font-bold uppercase tracking-wider text-xs mb-4">Comportamento de Compra</h4>
-                      <div className="space-y-4">
-                        <div>
-                          <span className="text-[10px] font-bold text-[#8E8E93] uppercase tracking-widest block mb-2">Top 3 Produtos Favoritos</span>
-                          {customerProducts.slice(0, 3).length > 0 ? (
-                            <div className="space-y-2">
-                              {customerProducts.slice(0, 3).map((p, i) => (
-                                <div key={i} className="flex justify-between items-center text-xs p-2 bg-[#F5F5F7] rounded-lg">
-                                  <span className="font-bold text-[#1C1C1E] truncate">{p.name}</span>
-                                  <span className="text-[#8E8E93] font-bold ml-2 shrink-0">{p.qty} un.</span>
-                                </div>
-                              ))}
-                            </div>
-                          ) : (
-                            <span className="text-xs text-[#8E8E93]">Sem dados suficientes</span>
-                          )}
-                        </div>
-                        
-                        <div>
-                          <span className="text-[10px] font-bold text-[#8E8E93] uppercase tracking-widest block mb-2">Relacionamento</span>
-                          <div className="grid grid-cols-2 gap-2 text-xs">
-                            <div className="p-3 bg-[#F5F5F7] rounded-lg">
-                              <span className="block text-[#8E8E93] mb-1">Primeira Compra:</span>
-                              <span className="font-bold text-[#1C1C1E]">
-                                {(() => {
-                                  const validMs = customerOrders
-                                    .map((o) => asDateMs(o?.createdAt, 0))
-                                    .filter((ms) => ms > 0);
-                                  return validMs.length > 0
-                                    ? new Date(Math.min(...validMs)).toLocaleDateString("pt-BR")
-                                    : "N/A";
-                                })()}
-                              </span>
-                            </div>
-                            <div className="p-3 bg-[#F5F5F7] rounded-lg">
-                              <span className="block text-[#8E8E93] mb-1">Última Compra:</span>
-                              <span className="font-bold text-[#1C1C1E]">
-                                {activeCustomerMetrics?.lastPurchaseDate ? activeCustomerMetrics.lastPurchaseDate.toLocaleDateString("pt-BR") : "N/A"}
-                              </span>
-                            </div>
+                    <div className="admin-glass-surface p-3 sm:p-4 rounded-[12px] space-y-3">
+                      <h3 className="whitespace-nowrap text-[16px] font-semibold text-[#1B2537]">Comportamento de compra</h3>
+                      <div>
+                        <span className="text-[12px] font-medium text-[#64748B] block mb-2">Top 3 produtos favoritos</span>
+                        {customerProducts.slice(0, 3).length > 0 ? (
+                          <div className="space-y-2">
+                            {customerProducts.slice(0, 3).map((p, i) => (
+                              <div key={i} className="flex justify-between items-center text-[13px] p-2.5 bg-slate-50 rounded-[10px] border border-slate-200/70">
+                                <span className="font-medium text-[#1B2537] truncate">{p.name}</span>
+                                <span className="text-[#64748B] font-semibold ml-2 shrink-0 tabular-nums">{p.qty} un.</span>
+                              </div>
+                            ))}
                           </div>
+                        ) : (
+                          <span className="text-[12px] text-[#64748B]">Sem dados suficientes</span>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-2 gap-3 text-[12px]">
+                        <div className="p-3 bg-slate-50 rounded-[10px] border border-slate-200/70">
+                          <span className="block text-[#64748B] mb-0.5">Primeira compra</span>
+                          <span className="font-semibold text-[#1B2537] tabular-nums">
+                            {(() => {
+                              const validMs = customerOrders
+                                .map((o) => asDateMs(o?.createdAt, 0))
+                                .filter((ms) => ms > 0);
+                              return validMs.length > 0
+                                ? new Date(Math.min(...validMs)).toLocaleDateString("pt-BR")
+                                : "N/A";
+                            })()}
+                          </span>
+                        </div>
+                        <div className="p-3 bg-slate-50 rounded-[10px] border border-slate-200/70">
+                          <span className="block text-[#64748B] mb-0.5">Última compra</span>
+                          <span className="font-semibold text-[#1B2537] tabular-nums">
+                            {activeCustomerMetrics?.lastPurchaseDate ? activeCustomerMetrics.lastPurchaseDate.toLocaleDateString("pt-BR") : "N/A"}
+                          </span>
                         </div>
                       </div>
                     </div>
@@ -2374,33 +2388,31 @@ Histórico de Compras Confirmadas:
                 )}
 
                 {drawerTab === "orders" && (
-                  <div className="space-y-4">
-                    <h5 className="text-[10px] font-extrabold uppercase tracking-widest text-[#cca062] border-b border-[#E5E5EA] pb-2">
-                      Histórico de Pedidos ({customerOrders.length})
-                    </h5>
+                  <div className="space-y-3">
+                    <h3 className="whitespace-nowrap text-[16px] font-semibold text-[#1B2537] border-b border-slate-200 pb-2">
+                      Histórico de pedidos ({customerOrders.length})
+                    </h3>
 
                     {loadingSales ? (
-                      <div className="flex justify-center p-8">
-                        <RefreshCw className="animate-spin text-[#cca062]" />
+                      <div className="flex justify-center p-6">
+                        <RefreshCw className="animate-spin text-[#0F2C59]" size={20} />
                       </div>
                     ) : customerOrders.length === 0 ? (
-                      <div className="text-center py-12 bg-white rounded-2xl border border-[#E5E5EA] p-6">
-                        <ShoppingBag size={32} className="mx-auto text-[#D1D1D6] mb-2" />
-                        <p className="text-xs font-bold text-[#8E8E93] uppercase">Nenhum pedido encontrado</p>
-                        <p className="text-[10px] text-[#8E8E93] mt-1">Este cliente ainda não realizou compras registradas no painel.</p>
+                      <div className="admin-glass-surface text-center py-8 rounded-[12px] p-4">
+                        <ShoppingBag size={24} className="mx-auto text-slate-300 mb-2" />
+                        <p className="text-[13px] font-semibold text-[#1B2537]">Nenhum pedido encontrado</p>
+                        <p className="text-[12px] text-[#64748B] mt-1">Este cliente ainda não realizou compras registradas no painel.</p>
                       </div>
                     ) : (
-                      <div className="space-y-3">
+                      <div className="space-y-2.5">
                         {customerOrders.map((order) => (
                           <div
                             key={order.id}
-                            className="bg-white p-4 rounded-xl border border-[#E5E5EA] shadow-3xs flex flex-col justify-between space-y-3"
+                            className="admin-glass-surface p-3 rounded-[12px] flex flex-col justify-between space-y-2"
                           >
-                            <div className="flex items-center justify-between">
-                              <div className="flex items-center gap-2">
-                                <span className="text-xs font-bold text-[#cca062]">#{order.code || "---"}</span>
-                              </div>
-                              <span className={`px-2.5 py-0.5 rounded-full text-[8px] font-extrabold uppercase tracking-wider border ${
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[13px] font-mono font-semibold text-[#0F2C59]">#{order.code || "---"}</span>
+                              <span className={`px-2 py-0.5 rounded-[8px] text-[11px] font-semibold border ${
                                 order.status === "paid" || order.status === "fully_paid"
                                   ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                                   : "bg-amber-50 text-amber-700 border-amber-200"
@@ -2409,17 +2421,17 @@ Histórico de Compras Confirmadas:
                               </span>
                             </div>
 
-                            <div className="text-xs font-semibold text-[#8E8E93]">
+                            <div className="text-[12px] text-[#475569]">
                               {order.items?.map((item) => `${item.quantity || 1}x ${item.product_name}`).join(", ")}
                             </div>
 
-                            <div className="flex items-center justify-between pt-2 border-t border-[#F2F2F7]">
-                              <span className="text-[10px] text-[#8E8E93] font-medium">
+                            <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+                              <span className="text-[12px] text-[#64748B]">
                                 {order.createdAt?.toDate
                                   ? order.createdAt.toDate().toLocaleString("pt-BR")
                                   : new Date(order.createdAt || Date.now()).toLocaleString("pt-BR")}
                               </span>
-                              <span className="text-xs font-bold text-[#1C1C1E]">
+                              <span className="text-[13px] font-semibold text-[#1B2537] tabular-nums">
                                 R$ {(order.total || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
                               </span>
                             </div>
@@ -2431,32 +2443,32 @@ Histórico de Compras Confirmadas:
                 )}
 
                 {drawerTab === "products" && (
-                  <div className="space-y-4">
-                    <h5 className="text-[10px] font-extrabold uppercase tracking-widest text-[#cca062] border-b border-[#E5E5EA] pb-2">
-                      Produtos Preferidos do Cliente
-                    </h5>
+                  <div className="space-y-3">
+                    <h3 className="whitespace-nowrap text-[16px] font-semibold text-[#1B2537] border-b border-slate-200 pb-2">
+                      Produtos preferidos do cliente
+                    </h3>
                     {customerProducts.length === 0 ? (
-                      <div className="text-center py-12 bg-white rounded-2xl border border-[#E5E5EA] p-6">
-                        <ShoppingBag size={32} className="mx-auto text-[#D1D1D6] mb-2" />
-                        <p className="text-xs font-bold text-[#8E8E93] uppercase">Nenhum produto comprado</p>
+                      <div className="admin-glass-surface text-center py-8 rounded-[12px] p-4">
+                        <ShoppingBag size={24} className="mx-auto text-slate-300 mb-2" />
+                        <p className="text-[13px] font-semibold text-[#1B2537]">Nenhum produto comprado</p>
                       </div>
                     ) : (
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                         {customerProducts.map((p, idx) => (
                           <div
                             key={`p-pref-${idx}`}
-                            className="bg-white p-3.5 rounded-xl border border-[#E5E5EA] shadow-3xs flex items-center gap-3"
+                            className="admin-glass-surface p-3 rounded-[12px] flex items-center gap-3"
                           >
-                            <div className="w-12 h-12 rounded-lg overflow-hidden border border-[#E5E5EA] bg-[#F5F5F7] shrink-0">
+                            <div className="w-11 h-11 rounded-[10px] overflow-hidden border border-slate-200 bg-slate-50 shrink-0">
                               <img src={p.image} alt={p.name} className="w-full h-full object-cover" />
                             </div>
                             <div className="min-w-0 flex-1">
-                              <p className="text-xs font-bold text-[#1C1C1E] truncate uppercase">{p.name}</p>
+                              <p className="text-[13px] font-semibold text-[#1B2537] truncate">{p.name}</p>
                               <div className="flex items-center justify-between mt-1">
-                                <span className="text-[10px] font-bold text-[#cca062] bg-[#cca062]/10 px-1.5 py-0.5 rounded">
+                                <span className="text-[12px] font-medium text-[#A88334] bg-amber-50 px-1.5 py-0.5 rounded-[6px]">
                                   {p.qty} comprados
                                 </span>
-                                <span className="text-xs font-bold text-[#1C1C1E]">
+                                <span className="text-[13px] font-semibold text-[#1B2537] tabular-nums">
                                   R$ {p.totalSpent.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
                                 </span>
                               </div>
@@ -2469,31 +2481,30 @@ Histórico de Compras Confirmadas:
                 )}
 
                 {drawerTab === "timeline" && (
-                  <div className="space-y-6">
-                    <h5 className="text-[10px] font-extrabold uppercase tracking-widest text-[#cca062] border-b border-[#E5E5EA] pb-2">
-                      Linha do Tempo CRM
-                    </h5>
+                  <div className="space-y-4">
+                    <h3 className="whitespace-nowrap text-[16px] font-semibold text-[#1B2537] border-b border-slate-200 pb-2">
+                      Linha do tempo CRM
+                    </h3>
 
-                    <div className="relative pl-6 border-l-2 border-[#E5E5EA]/80 ml-3 space-y-6 py-2">
-                      {timelineEvents.map((ev, index) => {
+                    <div className="relative pl-6 border-l-2 border-slate-200 ml-2.5 space-y-3 py-1">
+                      {timelineEvents.map((ev) => {
                         const IconComponent = ev.icon;
                         return (
                           <div key={ev.id} className="relative">
-                            {/* Dot icon */}
-                            <div className="absolute -left-[31px] top-0.5 w-6 h-6 rounded-full bg-white border border-[#E5E5EA] flex items-center justify-center shadow-3xs text-[#1C1C1E]">
-                              <IconComponent size={12} className={ev.statusColor === "emerald" ? "text-emerald-600" : "text-[#cca062]"} />
+                            <div className="absolute -left-[33px] top-1 w-6 h-6 rounded-full bg-white border border-slate-200 flex items-center justify-center text-[#1B2537]">
+                              <IconComponent size={12} className={ev.statusColor === "emerald" ? "text-emerald-600" : "text-[#0F2C59]"} />
                             </div>
 
-                            <div className="bg-white p-4 rounded-xl border border-[#E5E5EA] shadow-3xs space-y-1">
-                              <div className="flex items-center justify-between">
-                                <h6 className="text-xs font-bold text-[#1C1C1E] uppercase">{ev.title}</h6>
-                                <span className="text-[9px] text-[#8E8E93] font-bold">
+                            <div className="admin-glass-surface p-3 rounded-[12px] space-y-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <h4 className="text-[13px] font-semibold text-[#1B2537]">{ev.title}</h4>
+                                <span className="text-[12px] text-[#64748B] tabular-nums">
                                   {ev.date.toLocaleDateString("pt-BR")}
                                 </span>
                               </div>
-                              <p className="text-[11px] text-[#8E8E93] font-medium leading-relaxed">{ev.desc}</p>
+                              <p className="text-[12px] text-[#64748B] leading-relaxed">{ev.desc}</p>
                               {ev.valueLabel && (
-                                <span className="inline-block mt-2 text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">
+                                <span className="inline-block mt-1 text-[12px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-[6px] tabular-nums">
                                   {ev.valueLabel}
                                 </span>
                               )}
@@ -2506,76 +2517,78 @@ Histórico de Compras Confirmadas:
                 )}
 
                 {drawerTab === "notes" && (
-                  <div className="space-y-4">
-                    <h5 className="text-[10px] font-extrabold uppercase tracking-widest text-[#cca062] border-b border-[#E5E5EA] pb-2">
-                      Observações & Registro Interno CRM
-                    </h5>
+                  <div className="space-y-3">
+                    <h3 className="whitespace-nowrap text-[16px] font-semibold text-[#1B2537] border-b border-slate-200 pb-2">
+                      Observações e registro interno CRM
+                    </h3>
 
-                    <div className="bg-white p-5 rounded-2xl border border-[#E5E5EA] shadow-3xs space-y-4">
-                      <p className="text-[11px] font-semibold text-[#8E8E93] uppercase tracking-wider leading-relaxed">
+                    <div className="admin-glass-surface p-3 sm:p-4 rounded-[12px] space-y-4">
+                      <p className="text-[12px] text-[#64748B] leading-relaxed">
                         Escreva notas de atendimento, preferências de brindes, observações sobre entregas especiais ou feedbacks. Estas informações são estritamente internas e seguras.
                       </p>
 
-                      <div className="space-y-6">
-                      <NotesSection 
-                        notes={activeCustomer.internalNotes || []}
-                        onChange={(internalNotes) => handleSaveNotes(internalNotes, activeCustomer.commercialNotes)}
-                        type="internal"
-                      />
-                      
-                      <NotesSection 
-                        notes={activeCustomer.commercialNotes || []}
-                        onChange={(commercialNotes) => handleSaveNotes(activeCustomer.internalNotes, commercialNotes)}
-                        type="commercial"
-                      />
-
-                      <div className="pt-4 mt-6 border-t border-[#E5E5EA]">
-                        <InteractionsSection 
-                          interactions={activeCustomer.interactions || []}
-                          onChange={handleSaveInteractions}
+                      <div className="space-y-4">
+                        <NotesSection
+                          notes={activeCustomer.internalNotes || []}
+                          onChange={(internalNotes) => handleSaveNotes(internalNotes, activeCustomer.commercialNotes)}
+                          type="internal"
                         />
-                      </div>
 
-                      {activeCustomer.notes && (
-                        <div className="pt-4 border-t border-[#E5E5EA]">
-                          <h5 className="text-[10px] font-extrabold uppercase tracking-widest text-[#8E8E93] mb-2">Anotação Legada</h5>
-                          <div className="bg-[#FAF9F6] p-3 rounded-xl border border-[#E5E5EA] text-xs text-[#8E8E93]">
-                            {activeCustomer.notes}
-                          </div>
+                        <NotesSection
+                          notes={activeCustomer.commercialNotes || []}
+                          onChange={(commercialNotes) => handleSaveNotes(activeCustomer.internalNotes, commercialNotes)}
+                          type="commercial"
+                        />
+
+                        <div className="pt-3 border-t border-slate-200">
+                          <InteractionsSection
+                            interactions={activeCustomer.interactions || []}
+                            onChange={handleSaveInteractions}
+                          />
                         </div>
-                      )}
+
+                        {activeCustomer.notes && (
+                          <div className="pt-3 border-t border-slate-200">
+                            <span className="admin-form-label mb-1">Anotação legada</span>
+                            <div className="bg-slate-50 p-3 rounded-[10px] border border-slate-200 text-[12px] text-[#64748B]">
+                              {activeCustomer.notes}
+                            </div>
+                          </div>
+                        )}
+                      </div>
                     </div>
                   </div>
-                </div>
                 )}
-
               </div>
 
               {/* Drawer footer */}
-              <div className="p-6 bg-[#F5F5F7] border-t border-[#E5E5EA] flex items-center justify-between shrink-0">
+              <div className="p-3 sm:p-4 bg-white border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
                 <button
+                  type="button"
                   onClick={() => handleCopyCustomerSummary(activeCustomer)}
-                  className="px-4 py-2.5 bg-white hover:bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl text-xs font-bold text-[#1C1C1E] flex items-center gap-1.5 transition-all shadow-xs"
+                  className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Copy size={13} /> Copiar Resumo
+                  <Copy size={14} /> Copiar resumo
                 </button>
 
                 <div className="flex items-center gap-2">
                   <button
+                    type="button"
                     onClick={() => {
                       setIsDetailDrawerOpen(false);
                       handleOpenEdit(activeCustomer);
                     }}
-                    className="px-5 py-2.5 bg-white hover:bg-[#FAF9F6] border border-[#E5E5EA] text-[#1C1C1E] rounded-xl text-xs font-bold uppercase tracking-wider transition-all shadow-xs"
+                    className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium cursor-pointer"
                   >
-                    Editar Dados
+                    Editar dados
                   </button>
                   <button
+                    type="button"
                     onClick={() => {
                       setIsDetailDrawerOpen(false);
                       setCustomerToDelete(activeCustomer.id);
                     }}
-                    className="px-5 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 rounded-xl text-xs font-bold uppercase tracking-wider transition-all"
+                    className="h-[38px] px-3.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-[10px] text-[13px] font-semibold transition-all cursor-pointer"
                   >
                     Excluir
                   </button>
@@ -2589,32 +2602,36 @@ Histórico de Compras Confirmadas:
       {/* CONFIRM DELETE MODAL */}
       <AnimatePresence>
         {customerToDelete && (
-          <div className="fixed inset-0 z-[170] flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
+          <div className="fixed inset-0 z-[170] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
             <motion.div
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
-              className="bg-white max-w-sm w-full rounded-2xl p-6 text-center border border-[#E5E5EA]"
+              className="admin-glass-surface max-w-sm w-full rounded-[12px] p-4 sm:p-5 text-center"
             >
-              <Trash2 size={40} className="mx-auto text-rose-500 mb-4" />
-              <h3 className="text-sm font-bold text-[#1C1C1E] uppercase">
-                Excluir Cliente Permanentemente?
+              <div className="w-11 h-11 rounded-[10px] bg-rose-50 text-rose-600 flex items-center justify-center mx-auto mb-3">
+                <Trash2 size={20} />
+              </div>
+              <h3 className="whitespace-nowrap text-[16px] font-semibold text-[#1B2537]">
+                Excluir cliente permanentemente?
               </h3>
-              <p className="text-xs text-[#8E8E93] mt-2 leading-relaxed">
+              <p className="text-[12px] text-[#64748B] mt-1.5 leading-relaxed">
                 Essa ação não pode ser desfeita. Isso não apagará os pedidos feitos pelo cliente, mas removerá o registro cadastral do CRM permanentemente.
               </p>
-              <div className="flex gap-3 mt-6">
+              <div className="flex gap-2.5 mt-4">
                 <button
+                  type="button"
                   onClick={() => setCustomerToDelete(null)}
-                  className="flex-1 py-2.5 bg-slate-100 rounded-xl font-bold text-xs uppercase text-[#8E8E93] hover:text-[#1C1C1E] transition-all cursor-pointer"
+                  className="admin-btn-secondary flex-1 h-[38px] rounded-[10px] text-[13px] font-medium cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
+                  type="button"
                   onClick={confirmDelete}
-                  className="flex-1 py-2.5 bg-rose-500 text-white rounded-xl font-bold text-xs uppercase shadow-md shadow-rose-200 hover:bg-rose-600 transition-all cursor-pointer"
+                  className="flex-1 h-[38px] bg-rose-600 hover:bg-rose-700 text-white rounded-[10px] text-[13px] font-semibold transition-all cursor-pointer"
                 >
-                  Sim, Excluir
+                  Sim, excluir
                 </button>
               </div>
             </motion.div>
@@ -2625,32 +2642,36 @@ Histórico de Compras Confirmadas:
       {/* CONFIRM BULK DELETE MODAL */}
       <AnimatePresence>
         {isBulkDeleteModalOpen && (
-          <div className="fixed inset-0 z-[170] flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
+          <div className="fixed inset-0 z-[170] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
             <motion.div
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
-              className="bg-white max-w-sm w-full rounded-2xl p-6 text-center border border-[#E5E5EA]"
+              className="admin-glass-surface max-w-sm w-full rounded-[12px] p-4 sm:p-5 text-center"
             >
-              <Trash2 size={40} className="mx-auto text-rose-500 mb-4" />
-              <h3 className="text-sm font-bold text-[#1C1C1E] uppercase">
-                Excluir {selectedIds.length} Clientes?
+              <div className="w-11 h-11 rounded-[10px] bg-rose-50 text-rose-600 flex items-center justify-center mx-auto mb-3">
+                <Trash2 size={20} />
+              </div>
+              <h3 className="whitespace-nowrap text-[16px] font-semibold text-[#1B2537]">
+                Excluir {selectedIds.length} clientes?
               </h3>
-              <p className="text-xs text-[#8E8E93] mt-2 leading-relaxed">
+              <p className="text-[12px] text-[#64748B] mt-1.5 leading-relaxed">
                 Você selecionou {selectedIds.length} clientes para exclusão permanente. Esta ação não poderá ser desfeita.
               </p>
-              <div className="flex gap-3 mt-6">
+              <div className="flex gap-2.5 mt-4">
                 <button
+                  type="button"
                   onClick={() => setIsBulkDeleteModalOpen(false)}
-                  className="flex-1 py-2.5 bg-slate-100 rounded-xl font-bold text-xs uppercase text-[#8E8E93] hover:text-[#1C1C1E] transition-all cursor-pointer"
+                  className="admin-btn-secondary flex-1 h-[38px] rounded-[10px] text-[13px] font-medium cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
+                  type="button"
                   onClick={handleBulkDelete}
-                  className="flex-1 py-2.5 bg-rose-600 text-white rounded-xl font-bold text-xs uppercase shadow-md shadow-rose-200 hover:bg-rose-700 transition-all cursor-pointer"
+                  className="flex-1 h-[38px] bg-rose-600 hover:bg-rose-700 text-white rounded-[10px] text-[13px] font-semibold transition-all cursor-pointer"
                 >
-                  Sim, Excluir todos
+                  Sim, excluir todos
                 </button>
               </div>
             </motion.div>
@@ -2660,19 +2681,21 @@ Histórico de Compras Confirmadas:
 
       {/* FLOATING ACTION STRIP FOR SELECTED ITEMS */}
       {selectedIds.length > 0 && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 bg-white border border-[#E5E5EA] shadow-2xl rounded-2xl p-4 flex items-center gap-6 z-50 animate-in slide-in-from-bottom-2 duration-300">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-600">
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 admin-glass-surface shadow-2xl rounded-[12px] p-3 flex items-center gap-3 z-50">
+          <span className="text-[13px] font-medium text-[#1B2537] whitespace-nowrap">
             {selectedIds.length} {selectedIds.length === 1 ? "cliente selecionado" : "clientes selecionados"}
           </span>
           <button
+            type="button"
             onClick={() => setIsBulkDeleteModalOpen(true)}
-            className="flex items-center gap-2 px-5 py-3 rounded-xl bg-rose-600 text-white font-bold text-[9px] uppercase tracking-wider hover:bg-rose-700 transition-all hover:scale-102 active:scale-95 shadow-md shadow-rose-100"
+            className="h-[38px] px-3.5 rounded-[10px] bg-rose-600 hover:bg-rose-700 text-white text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <Trash2 size={13} /> Excluir Selecionados
+            <Trash2 size={14} /> Excluir selecionados
           </button>
           <button
+            type="button"
             onClick={() => setSelectedIds([])}
-            className="text-[9px] font-bold uppercase tracking-widest text-[#8E8E93] hover:text-slate-900 transition-colors"
+            className="admin-btn-secondary h-[38px] px-3 rounded-[10px] text-[13px] font-medium cursor-pointer"
           >
             Cancelar
           </button>

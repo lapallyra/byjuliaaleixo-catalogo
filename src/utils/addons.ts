@@ -10,7 +10,8 @@ import type {
 } from "../types";
 import { asArray, asNumber, asString } from "./safeData";
 import {
-  expandStockRequirementsForItem,
+  convertUnitQuantity,
+  expandStockRequirementsDetailedForItem,
   normalizeInsumoUnit,
   roundDecimalPrecision,
 } from "./insumoPricing";
@@ -321,10 +322,22 @@ export function buildStockAddonPayloadFromInsumo(
 export function expandAddonStockRequirements(
   items: Array<Partial<CartItem> | any> | undefined | null,
   allCatalogItems: Partial<Componente>[]
-): Array<{ insumoId: string; quantity: number; unit: InsumoUnit; addonName: string }> {
+): Array<{
+  insumoId: string;
+  quantity: number;
+  unit: InsumoUnit;
+  addonName: string;
+  expandedFrom?: string[];
+}> {
   const aggregated = new Map<
     string,
-    { insumoId: string; quantity: number; unit: InsumoUnit; addonName: string }
+    {
+      insumoId: string;
+      quantity: number;
+      unit: InsumoUnit;
+      addonNames: Set<string>;
+      expandedFromSet: Set<string>;
+    }
   >();
 
   for (const item of asArray<Partial<CartItem> | any>(items)) {
@@ -340,7 +353,7 @@ export function expandAddonStockRequirements(
         addon.chargeMode === "per_item" ? addon.quantity : addon.quantity * itemQty;
       if (rawDeductQty <= 0) continue;
 
-      const expanded = expandStockRequirementsForItem(
+      const expanded = expandStockRequirementsDetailedForItem(
         addon.sourceInsumoId,
         rawDeductQty,
         addon.unit,
@@ -350,20 +363,37 @@ export function expandAddonStockRequirements(
       for (const req of expanded) {
         const existing = aggregated.get(req.insumoId);
         if (existing) {
-          existing.quantity = roundDecimalPrecision(existing.quantity + req.quantity, 6);
+          const convertedQty =
+            req.unit === existing.unit
+              ? req.quantity
+              : convertUnitQuantity(req.quantity, req.unit, existing.unit) ?? req.quantity;
+          existing.quantity = roundDecimalPrecision(existing.quantity + convertedQty, 6);
+          if (addon.name) existing.addonNames.add(addon.name);
+          for (const trail of req.expandedFrom || []) {
+            existing.expandedFromSet.add(trail);
+          }
         } else {
           aggregated.set(req.insumoId, {
             insumoId: req.insumoId,
             quantity: req.quantity,
             unit: req.unit,
-            addonName: addon.name,
+            addonNames: new Set(addon.name ? [addon.name] : []),
+            expandedFromSet: new Set(req.expandedFrom || []),
           });
         }
       }
     }
   }
 
-  return Array.from(aggregated.values());
+  return Array.from(aggregated.values()).map((entry) => ({
+    insumoId: entry.insumoId,
+    quantity: entry.quantity,
+    unit: entry.unit,
+    addonName: Array.from(entry.addonNames).join(", ") || "Adicional",
+    ...(entry.expandedFromSet.size > 0
+      ? { expandedFrom: Array.from(entry.expandedFromSet) }
+      : {}),
+  }));
 }
 
 /**

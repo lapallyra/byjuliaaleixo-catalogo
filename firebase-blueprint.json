@@ -520,11 +520,12 @@
     },
     "InsumoCategory": {
       "title": "Insumo Category",
-      "description": "Independent supply inventory category (separate from product classifications)",
+      "description": "Independent supply inventory category (separate from product classifications and isolated by insumo vs componente scope)",
       "type": "object",
       "properties": {
         "name": { "type": "string", "minLength": 1, "maxLength": 80 },
         "normalizedName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "scope": { "type": "string", "enum": ["insumo", "componente"] },
         "active": { "type": "boolean" },
         "order": { "type": "number" },
         "companyId": { "type": "string", "enum": ["pallyra", "guennita", "mimada", "tuttymimo", "madrinha"] },
@@ -535,12 +536,13 @@
     },
     "InsumoSubcategory": {
       "title": "Insumo Subcategory",
-      "description": "Independent supply inventory subcategory linked to an InsumoCategory",
+      "description": "Independent supply inventory subcategory linked to an InsumoCategory (isolated by insumo vs componente scope)",
       "type": "object",
       "properties": {
         "categoryId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "name": { "type": "string", "minLength": 1, "maxLength": 80 },
         "normalizedName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "scope": { "type": "string", "enum": ["insumo", "componente"] },
         "active": { "type": "boolean" },
         "order": { "type": "number" },
         "companyId": { "type": "string", "enum": ["pallyra", "guennita", "mimada", "tuttymimo", "madrinha"] },
@@ -559,6 +561,50 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["prefix", "lastSequence", "updatedAt"]
+    },
+    "PendingDebtReviewAlert": {
+      "title": "Pending Debt Review Alert",
+      "description": "Server-generated Admin review alert when a checkout customer may match a legacy registration without CPF/CNPJ",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string", "enum": ["pallyra", "guennita", "mimada", "tuttymimo", "madrinha"] },
+        "checkoutOrderId": { "type": "string", "maxLength": 128 },
+        "checkoutOrderCode": { "type": "string", "maxLength": 64 },
+        "checkoutCustomerName": { "type": "string", "maxLength": 160 },
+        "checkoutCustomerCpfCnpj": { "type": "string", "maxLength": 32 },
+        "checkoutCustomerPhone": { "type": "string", "maxLength": 32 },
+        "matchedCustomerId": { "type": "string", "maxLength": 128 },
+        "matchedCustomerName": { "type": "string", "maxLength": 160 },
+        "matchedCustomerPhone": { "type": "string", "maxLength": 32 },
+        "matchedBy": { "type": "string", "enum": ["phone", "name", "phone_and_name"] },
+        "reason": { "type": "string", "maxLength": 500 },
+        "pendingTotalAmount": { "type": "number" },
+        "pendingOrders": { "type": "array" },
+        "status": { "type": "string", "enum": ["pending_review", "resolved", "dismissed"] },
+        "reviewedBy": { "type": "string", "maxLength": 160 },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "reviewNotes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["companyId", "checkoutCustomerName", "checkoutCustomerCpfCnpj", "matchedCustomerName", "pendingTotalAmount", "status", "createdAt"]
+    },
+    "PaymentSettlement": {
+      "title": "Payment Settlement Marker",
+      "description": "Server-only transactional idempotency lock per Mercado Pago paymentId preventing duplicate order settlement and duplicate finance entries",
+      "type": "object",
+      "properties": {
+        "paymentId": { "type": "string", "maxLength": 80 },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "orderCode": { "type": "string", "maxLength": 64 },
+        "paymentPhase": { "type": "string", "enum": ["initial", "remaining", "full"] },
+        "transactionAmount": { "type": "number" },
+        "currentOrderAmount": { "type": "number" },
+        "settledPendingOrderIds": { "type": "array", "items": { "type": "string" } },
+        "settledPendingAmount": { "type": "number" },
+        "settledAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["paymentId", "orderId", "transactionAmount", "settledAt"]
     }
   },
   "firestore": {
@@ -677,6 +723,14 @@
     "/sku_counters/{prefix}": {
       "schema": "SkuCounter",
       "description": "Atomic sequential SKU counters per inventory prefix (INS, CMP)"
+    },
+    "/pending_debt_review_alerts/{alertId}": {
+      "schema": "PendingDebtReviewAlert",
+      "description": "Admin-only manual review queue for possible legacy no-CPF customer matches"
+    },
+    "/payment_settlements/{settlementId}": {
+      "schema": "PaymentSettlement",
+      "description": "Server-only idempotency markers for atomic Mercado Pago payment settlement"
     }
   }
 }

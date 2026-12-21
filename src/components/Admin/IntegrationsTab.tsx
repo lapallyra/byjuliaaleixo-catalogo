@@ -1,12 +1,12 @@
 import React from 'react';
 import { motion } from 'motion/react';
-import { 
-  Zap, 
-  Database, 
-  LogIn, 
-  CreditCard, 
-  Truck, 
-  MessageSquare, 
+import {
+  Zap,
+  Database,
+  LogIn,
+  CreditCard,
+  Truck,
+  MessageSquare,
   FileCheck,
   ExternalLink,
   ChevronRight,
@@ -25,24 +25,18 @@ interface IntegrationCardProps {
 const IntegrationCard: React.FC<IntegrationCardProps> = ({ name, description, status, icon }) => {
   const statusStyles = {
     connected: {
-      bg: 'bg-emerald-50',
       text: 'text-emerald-700',
-      border: 'border-emerald-100',
-      led: 'bg-emerald-500 shadow-[0_0_8px_#10B981]',
+      led: 'bg-emerald-500',
       label: 'Conectado'
     },
     not_configured: {
-      bg: 'bg-amber-50',
       text: 'text-amber-700',
-      border: 'border-amber-100',
-      led: 'bg-amber-500 shadow-[0_0_8px_#F59E0B]',
+      led: 'bg-amber-500',
       label: 'Não Configurado'
     },
     maintenance: {
-      bg: 'bg-rose-50',
       text: 'text-rose-700',
-      border: 'border-rose-100',
-      led: 'bg-rose-500 shadow-[0_0_8px_#F43F5E]',
+      led: 'bg-rose-500',
       label: 'Manutenção'
     }
   };
@@ -50,41 +44,42 @@ const IntegrationCard: React.FC<IntegrationCardProps> = ({ name, description, st
   const style = statusStyles[status];
 
   return (
-    <motion.div 
-      whileHover={{ y: -4 }}
-      className="bg-white border border-[#E5E5EA] rounded-[2.5rem] p-8 shadow-[0_4px_12px_rgba(0,0,0,0.02)] transition-all hover:shadow-[0_20px_40px_rgba(0,0,0,0.04)] group relative overflow-hidden"
+    <motion.div
+      whileHover={{ y: -2 }}
+      className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col justify-between transition-all relative"
     >
-      {/* LED Status Indicator */}
-      <div className="absolute top-6 right-8 flex items-center gap-2">
-        <div className={`w-2 h-2 rounded-full ${style.led} animate-pulse`} />
-        <span className={`text-[9px] font-black uppercase tracking-wider ${style.text}`}>
-          {style.label}
-        </span>
-      </div>
-
-      <div className="flex flex-col h-full">
-        <div className="w-14 h-14 rounded-2xl bg-[#F5F5F7] border border-[#E5E5EA] flex items-center justify-center text-[#1C1C1E] mb-6 shadow-inner">
+      <div className="flex items-start justify-between gap-2 mb-3">
+        <div className="w-10 h-10 rounded-[10px] bg-slate-50 border border-slate-200 flex items-center justify-center text-[#0F2C59] shrink-0">
           {icon}
         </div>
+        <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-[8px] bg-slate-50 border border-slate-200/80">
+          <div className={`w-2 h-2 rounded-full ${style.led}`} />
+          <span className={`text-[12px] font-medium whitespace-nowrap ${style.text}`}>
+            {style.label}
+          </span>
+        </div>
+      </div>
 
-        <h3 className="text-lg font-bold text-[#1C1C1E] tracking-tight mb-2">
+      <div className="flex-grow mb-3">
+        <h3 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59] mb-1">
           {name}
         </h3>
-        
-        <p className="text-[11px] font-medium text-[#8E8E93] leading-relaxed mb-8 flex-grow">
+        <p className="text-[12px] text-[#64748B] leading-relaxed">
           {description}
         </p>
-
-        <button 
-          type="button"
-          onClick={() => appAlert({
-            title: `Integração ${name}`,
-            message: `A integração "${name}" está com status "${style.label}". As credenciais e chaves são gerenciadas com segurança pelo ambiente do sistema.`
-          })}
-          className="w-full py-4 bg-white border border-[#E5E5EA] rounded-2xl text-[10px] font-black uppercase tracking-widest text-[#1C1C1E] transition-all hover:bg-[#F5F5F7] hover:shadow-[0_4px_12px_rgba(0,0,0,0.05)] active:scale-95 flex items-center justify-center gap-2">
-          Abrir Configurações <ChevronRight size={14} />
-        </button>
       </div>
+
+      <button
+        type="button"
+        onClick={() => appAlert({
+          title: `Integração ${name}`,
+          message: `A integração "${name}" está com status "${style.label}". As credenciais e chaves são gerenciadas com segurança pelo ambiente do sistema.`
+        })}
+        className="admin-btn-secondary w-full justify-center"
+      >
+        <span>Abrir Configurações</span>
+        <ChevronRight size={16} />
+      </button>
     </motion.div>
   );
 };
@@ -93,101 +88,106 @@ export const IntegrationsTab: React.FC = () => {
   const integrations: IntegrationCardProps[] = [
     {
       name: 'Firebase',
-      description: 'Banco de dados em tempo real, Autenticação e Storage oficial da plataforma Vitrine.',
+      description: 'Banco de dados em tempo real, Autenticação e Storage oficial da plataforma.',
       status: 'connected',
-      icon: <Database size={24} strokeWidth={1.5} />
+      icon: <Database size={16} />
     },
     {
       name: 'Google Login',
-      description: 'Permita que seus clientes acessem a vitrine utilizando a conta oficial do Google.',
+      description: 'Permita que seus clientes acessem a loja utilizando a conta oficial do Google.',
       status: 'connected',
-      icon: <LogIn size={24} strokeWidth={1.5} />
+      icon: <LogIn size={16} />
     },
     {
       name: 'Mercado Pago',
       description: 'Integração oficial para recebimentos via Cartão de Crédito, PIX e Boleto Bancário.',
       status: 'not_configured',
-      icon: <CreditCard size={24} strokeWidth={1.5} />
+      icon: <CreditCard size={16} />
     },
     {
       name: 'InfinitePay',
       description: 'Taxas competitivas para recebimento de vendas online e link de pagamento.',
       status: 'not_configured',
-      icon: <Zap size={24} strokeWidth={1.5} />
+      icon: <Zap size={16} />
     },
     {
       name: 'Melhor Envio',
       description: 'Gestão completa de fretes com Correios, Jadlog e diversas transportadoras.',
       status: 'not_configured',
-      icon: <Truck size={24} strokeWidth={1.5} />
+      icon: <Truck size={16} />
     },
     {
       name: 'WhatsApp Business',
       description: 'Notificações automáticas de pedido e atendimento direto via API oficial.',
       status: 'maintenance',
-      icon: <MessageSquare size={24} strokeWidth={1.5} />
+      icon: <MessageSquare size={16} />
     },
     {
       name: 'NFS-e (Bling/Tiny)',
       description: 'Emissão automática de notas fiscais de serviço para cada pedido finalizado.',
       status: 'not_configured',
-      icon: <FileCheck size={24} strokeWidth={1.5} />
+      icon: <FileCheck size={16} />
     }
   ];
 
   return (
-    <div className="space-y-10 animate-in fade-in duration-700 pb-20">
+    <div className="space-y-4">
       {/* Header */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
-        <div>
-          <h2 className="text-2xl font-medium text-[#1C1C1E] tracking-tight flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-white border border-[#E5E5EA] shadow-sm flex items-center justify-center text-[#1C1C1E]">
-              <Zap size={20} strokeWidth={1.5} />
-            </div>
-            Central de Integrações
-          </h2>
-          <p className="text-[11px] font-bold text-[#8E8E93] uppercase tracking-wider mt-2 ml-13">
-            Conecte sua vitrine com os melhores serviços do mercado
-          </p>
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="admin-icon-orb w-9 h-9 rounded-[10px] shrink-0">
+            <Zap size={16} />
+          </div>
+          <div className="min-w-0">
+            <h2 className="whitespace-nowrap text-[clamp(1.125rem,2vw,1.25rem)] font-semibold text-[#0F2C59] leading-tight">
+              Central de Integrações
+            </h2>
+            <p className="text-[12px] text-[#64748B]">
+              Conecte sua loja com os melhores serviços do mercado
+            </p>
+          </div>
         </div>
 
-        <div className="flex items-center gap-3 px-5 py-3 bg-white border border-[#E5E5EA] rounded-2xl shadow-sm">
-          <ShieldCheck size={16} className="text-emerald-500" />
-          <span className="text-[10px] font-black uppercase tracking-widest text-[#1C1C1E]">
+        <div className="admin-glass-surface rounded-[10px] px-3 py-2 flex items-center gap-2 shrink-0">
+          <ShieldCheck size={16} className="text-emerald-600" />
+          <span className="text-[12px] font-semibold text-[#0F2C59] whitespace-nowrap">
             Conexão Segura Ativa
           </span>
         </div>
       </div>
 
       {/* Info Alert */}
-      <div className="p-6 bg-indigo-50 border border-indigo-100 rounded-[2rem] flex items-start gap-4">
-        <div className="p-3 bg-white rounded-2xl shadow-sm text-indigo-600 shrink-0">
-          <AlertCircle size={20} />
+      <div className="p-3 sm:p-4 bg-[#0F2C59]/5 border border-[#0F2C59]/15 rounded-[12px] flex items-start gap-3">
+        <div className="w-9 h-9 bg-white rounded-[10px] border border-slate-200 flex items-center justify-center text-[#0F2C59] shrink-0">
+          <AlertCircle size={16} />
         </div>
         <div>
-          <h4 className="text-xs font-black uppercase tracking-widest text-indigo-900 mb-1">Dica de Configuração</h4>
-          <p className="text-[11px] font-medium text-indigo-700 leading-relaxed max-w-3xl">
-            Para ativar novas integrações, você precisará das chaves de API fornecidas por cada serviço. 
+          <h3 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59] mb-0.5">
+            Dica de Configuração
+          </h3>
+          <p className="text-[12px] text-[#1B2537] leading-relaxed">
+            Para ativar novas integrações, você precisará das chaves de API fornecidas por cada serviço.
             Recomendamos realizar os testes em ambiente de Sandbox antes de ativar a produção.
           </p>
         </div>
       </div>
 
       {/* Integrations Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+      <div className="admin-grid-cards">
         {integrations.map((item, idx) => (
           <IntegrationCard key={idx} {...item} />
         ))}
-        
+
         {/* Future Placeholder Card */}
-        <div className="border-2 border-dashed border-[#E5E5EA] rounded-[2.5rem] p-8 flex flex-col items-center justify-center text-center group hover:border-[#1C1C1E]/20 transition-all">
-          <div className="w-14 h-14 rounded-full bg-[#F5F5F7] flex items-center justify-center text-[#AEAEB2] mb-4">
-            <ExternalLink size={20} />
+        <div className="border-2 border-dashed border-slate-200 rounded-[12px] p-4 flex flex-col items-center justify-center text-center min-h-[180px]">
+          <div className="w-10 h-10 rounded-[10px] bg-slate-100 flex items-center justify-center text-[#64748B] mb-2">
+            <ExternalLink size={16} />
           </div>
-          <p className="text-[10px] font-black uppercase tracking-widest text-[#8E8E93]">Novas Integrações</p>
-          <p className="text-[9px] font-medium text-[#AEAEB2] mt-2 italic">Em breve no painel</p>
+          <p className="text-[13px] font-semibold text-[#0F2C59]">Novas Integrações</p>
+          <p className="text-[12px] text-[#64748B] mt-1">Em breve no painel</p>
         </div>
       </div>
     </div>
   );
 };
+

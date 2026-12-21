@@ -303,8 +303,8 @@ export const ProductClassificationManager: React.FC<ProductClassificationManager
         {/* Three-level hierarchy columns */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           {/* LEVEL 1: CATEGORIAS */}
-          <div className="admin-glass-surface rounded-[16px] p-4 flex flex-col min-h-[420px]">
-            <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200/70">
+          <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col min-h-[280px]">
+            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-200/70">
               <div>
                 <h2 className="whitespace-nowrap text-[16px] font-semibold text-[#1E293B]">
                   1. Categorias
@@ -316,7 +316,7 @@ export const ProductClassificationManager: React.FC<ProductClassificationManager
               </div>
             </div>
 
-            <form onSubmit={handleCreateCategory} className="mt-3 flex items-center gap-2">
+            <form onSubmit={handleCreateCategory} className="mt-3 admin-field-with-action">
               <input
                 type="text"
                 maxLength={80}
@@ -328,7 +328,7 @@ export const ProductClassificationManager: React.FC<ProductClassificationManager
               <button
                 type="submit"
                 disabled={busyKey === "create-category" || !newCategoryName.trim()}
-                className="admin-btn-primary h-[42px] px-3.5 rounded-[12px] inline-flex items-center justify-center gap-1.5 text-[13px] font-medium shrink-0 cursor-pointer disabled:opacity-50"
+                className="admin-btn-primary h-[38px] px-3.5 rounded-[10px] inline-flex items-center justify-center gap-1.5 text-[13px] font-medium shrink-0 cursor-pointer disabled:opacity-50"
               >
                 {busyKey === "create-category" ? (
                   <Loader2 size={15} className="animate-spin" />
@@ -505,8 +505,8 @@ export const ProductClassificationManager: React.FC<ProductClassificationManager
           </div>
 
           {/* LEVEL 2: SUBCATEGORIAS */}
-          <div className="admin-glass-surface rounded-[16px] p-4 flex flex-col min-h-[420px]">
-            <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200/70">
+          <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col min-h-[280px]">
+            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-200/70">
               <div className="min-w-0">
                 <h2 className="whitespace-nowrap text-[16px] font-semibold text-[#1E293B]">
                   2. Subcategorias
@@ -519,7 +519,7 @@ export const ProductClassificationManager: React.FC<ProductClassificationManager
               </div>
             </div>
 
-            <form onSubmit={handleCreateSubcategory} className="mt-3 flex items-center gap-2">
+            <form onSubmit={handleCreateSubcategory} className="mt-3 admin-field-with-action">
               <input
                 type="text"
                 maxLength={80}
@@ -540,7 +540,7 @@ export const ProductClassificationManager: React.FC<ProductClassificationManager
                   busyKey === "create-subcategory" ||
                   !newSubcategoryName.trim()
                 }
-                className="admin-btn-primary h-[42px] px-3.5 rounded-[12px] inline-flex items-center justify-center gap-1.5 text-[13px] font-medium shrink-0 cursor-pointer disabled:opacity-50"
+                className="admin-btn-primary h-[38px] px-3.5 rounded-[10px] inline-flex items-center justify-center gap-1.5 text-[13px] font-medium shrink-0 cursor-pointer disabled:opacity-50"
               >
                 {busyKey === "create-subcategory" ? (
                   <Loader2 size={15} className="animate-spin" />
@@ -718,8 +718,8 @@ export const ProductClassificationManager: React.FC<ProductClassificationManager
           </div>
 
           {/* LEVEL 3: TIPOS */}
-          <div className="admin-glass-surface rounded-[16px] p-4 flex flex-col min-h-[420px]">
-            <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200/70">
+          <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col min-h-[280px]">
+            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-200/70">
               <div className="min-w-0">
                 <h2 className="whitespace-nowrap text-[16px] font-semibold text-[#1E293B]">
                   3. Tipos
@@ -732,7 +732,7 @@ export const ProductClassificationManager: React.FC<ProductClassificationManager
               </div>
             </div>
 
-            <form onSubmit={handleCreateType} className="mt-3 flex items-center gap-2">
+            <form onSubmit={handleCreateType} className="mt-3 admin-field-with-action">
               <input
                 type="text"
                 maxLength={80}
@@ -753,7 +753,7 @@ export const ProductClassificationManager: React.FC<ProductClassificationManager
                   busyKey === "create-type" ||
                   !newTypeName.trim()
                 }
-                className="admin-btn-primary h-[42px] px-3.5 rounded-[12px] inline-flex items-center justify-center gap-1.5 text-[13px] font-medium shrink-0 cursor-pointer disabled:opacity-50"
+                className="admin-btn-primary h-[38px] px-3.5 rounded-[10px] inline-flex items-center justify-center gap-1.5 text-[13px] font-medium shrink-0 cursor-pointer disabled:opacity-50"
               >
                 {busyKey === "create-type" ? (
                   <Loader2 size={15} className="animate-spin" />
@@ -919,13 +919,13 @@ export const ProductClassificationManager: React.FC<ProductClassificationManager
 
         {/* Linked products inspection panel */}
         {inspectingLinks && (
-          <div className="admin-glass-surface rounded-[16px] p-4 space-y-3">
+          <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3">
             <div className="flex items-center justify-between gap-3 pb-2.5 border-b border-slate-200/70">
               <div className="min-w-0">
                 <h2 className="whitespace-nowrap text-[16px] font-semibold text-[#1E293B] truncate">
                   {inspectingLinks.title}
                 </h2>
-                <p className="text-[12.5px] text-[#64748B]">
+                <p className="text-[12px] text-[#64748B]">
                   {inspectingLinks.subtitle} ({inspectingLinks.products.length})
                 </p>
               </div>
@@ -949,7 +949,7 @@ export const ProductClassificationManager: React.FC<ProductClassificationManager
                   return (
                     <div
                       key={prod.id}
-                      className="rounded-[12px] border border-slate-200/80 bg-white p-2.5 flex items-center justify-between gap-3"
+                      className="rounded-[10px] border border-slate-200/80 bg-white p-2.5 flex items-center justify-between gap-3"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <div className="w-10 h-10 rounded-[10px] bg-slate-100 overflow-hidden shrink-0 border border-slate-200/60">
@@ -963,7 +963,7 @@ export const ProductClassificationManager: React.FC<ProductClassificationManager
                           <p className="text-[13px] font-medium text-[#1E293B] truncate">
                             {prod.product_name}
                           </p>
-                          <p className="text-[11.5px] text-[#64748B] truncate">
+                          <p className="text-[12px] text-[#64748B] truncate">
                             {resolved.formattedPath || "Sem classificação"}
                           </p>
                         </div>
@@ -971,7 +971,7 @@ export const ProductClassificationManager: React.FC<ProductClassificationManager
                       <button
                         type="button"
                         onClick={() => onEditProduct(prod)}
-                        className="h-8 px-2.5 rounded-[9px] border border-slate-200 hover:border-pink-300 hover:bg-pink-50/60 text-[12px] font-medium text-[#1E293B] inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                        className="h-8 px-2.5 rounded-[10px] border border-slate-200 hover:border-pink-300 hover:bg-pink-50/60 text-[12px] font-medium text-[#1E293B] inline-flex items-center gap-1 shrink-0 cursor-pointer"
                       >
                         <span>Editar</span>
                         <ExternalLink size={12} />
@@ -986,12 +986,12 @@ export const ProductClassificationManager: React.FC<ProductClassificationManager
 
         {/* Gradual migration helper for legacy unlinked products */}
         {legacyProducts.length > 0 && (
-          <div className="admin-glass-surface rounded-[16px] p-4">
+          <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
-                <AlertCircle size={17} className="text-amber-600 shrink-0" />
+                <AlertCircle size={16} className="text-amber-600 shrink-0" />
                 <div className="min-w-0">
-                  <p className="text-[13.5px] font-medium text-[#1E293B]">
+                  <p className="text-[13px] font-medium text-[#1E293B]">
                     {legacyProducts.length}{" "}
                     {legacyProducts.length === 1
                       ? "produto usa classificação anterior"
@@ -1005,7 +1005,7 @@ export const ProductClassificationManager: React.FC<ProductClassificationManager
               <button
                 type="button"
                 onClick={() => setShowLegacyList((prev) => !prev)}
-                className="admin-btn-secondary h-[36px] px-3.5 rounded-[10px] text-[12.5px] font-medium cursor-pointer"
+                className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium cursor-pointer"
               >
                 {showLegacyList ? "Ocultar lista" : "Ver produtos"}
               </button>

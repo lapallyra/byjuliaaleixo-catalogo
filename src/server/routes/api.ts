@@ -62,8 +62,13 @@ apiRouter.post(
 );
 
 // Checkout Routes
+apiRouter.post("/checkout/check-pending-balances", checkoutController.checkPendingBalances);
 apiRouter.post("/checkout/create-order", checkoutController.createOrder);
 apiRouter.post("/checkout/update-order", checkoutController.updateOrder);
+
+// Admin Pending Debt Review Alerts (legacy matches without CPF/CNPJ)
+apiRouter.get("/admin/pending-debt-alerts", requireAdminAuth, checkoutController.listPendingDebtAlerts);
+apiRouter.patch("/admin/pending-debt-alerts/:id", requireAdminAuth, checkoutController.updatePendingDebtAlert);
 
 // Private Personalization Image Routes (anonymous session-scoped upload + signed temporary read)
 const personalizationRawParser = express.raw({

@@ -517,11 +517,12 @@ service cloud.firestore {
     match /insumo_categories/{categoryId} {
       function isValidInsumoCategory(data) {
         return data.keys().hasAll(['name', 'normalizedName', 'active', 'createdAt', 'updatedAt']) &&
-               data.keys().hasOnly(['name', 'normalizedName', 'active', 'order', 'companyId', 'createdAt', 'updatedAt']) &&
+               data.keys().hasOnly(['name', 'normalizedName', 'active', 'order', 'scope', 'companyId', 'createdAt', 'updatedAt']) &&
                data.name is string && data.name.size() > 0 && data.name.size() <= 80 &&
                data.normalizedName is string && data.normalizedName.size() > 0 && data.normalizedName.size() <= 80 &&
                data.active is bool &&
                (!('order' in data) || data.order is number) &&
+               (!('scope' in data) || (data.scope is string && data.scope in ['insumo', 'componente'])) &&
                (!('companyId' in data) || (data.companyId is string && data.companyId in ['pallyra', 'guennita', 'mimada', 'tuttymimo', 'madrinha']));
       }
 
@@ -532,19 +533,21 @@ service cloud.firestore {
       allow update: if isStaff() && isValidId(categoryId) && isValidInsumoCategory(incoming()) &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().updatedAt == request.time &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'normalizedName', 'active', 'order', 'updatedAt']);
+                       (!('scope' in existing()) || incoming().scope == existing().scope) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'normalizedName', 'active', 'order', 'scope', 'updatedAt']);
       allow delete: if isStaff() && isValidId(categoryId);
     }
 
     match /insumo_subcategories/{subcategoryId} {
       function isValidInsumoSubcategory(data) {
         return data.keys().hasAll(['categoryId', 'name', 'normalizedName', 'active', 'createdAt', 'updatedAt']) &&
-               data.keys().hasOnly(['categoryId', 'name', 'normalizedName', 'active', 'order', 'companyId', 'createdAt', 'updatedAt']) &&
+               data.keys().hasOnly(['categoryId', 'name', 'normalizedName', 'active', 'order', 'scope', 'companyId', 'createdAt', 'updatedAt']) &&
                isValidId(data.categoryId) &&
                data.name is string && data.name.size() > 0 && data.name.size() <= 80 &&
                data.normalizedName is string && data.normalizedName.size() > 0 && data.normalizedName.size() <= 80 &&
                data.active is bool &&
                (!('order' in data) || data.order is number) &&
+               (!('scope' in data) || (data.scope is string && data.scope in ['insumo', 'componente'])) &&
                (!('companyId' in data) || (data.companyId is string && data.companyId in ['pallyra', 'guennita', 'mimada', 'tuttymimo', 'madrinha']));
       }
 
@@ -557,7 +560,8 @@ service cloud.firestore {
                        incoming().categoryId == existing().categoryId &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().updatedAt == request.time &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'normalizedName', 'active', 'order', 'updatedAt']);
+                       (!('scope' in existing()) || incoming().scope == existing().scope) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'normalizedName', 'active', 'order', 'scope', 'updatedAt']);
       allow delete: if isStaff() && isValidId(subcategoryId);
     }
 
@@ -583,6 +587,27 @@ service cloud.firestore {
                        incoming().lastSequence > existing().lastSequence &&
                        incoming().updatedAt == request.time;
       allow delete: if false;
+    }
+
+    // ----------------------------------------------------
+    // PENDING DEBT REVIEW ALERTS (LEGACY NO-CPF MATCHES)
+    // Written exclusively by server Admin SDK; reviewed by staff.
+    // ----------------------------------------------------
+    match /pending_debt_review_alerts/{alertId} {
+      allow get: if isStaff() && isValidId(alertId);
+      allow list: if isStaff();
+      allow create: if false;
+      allow update: if isStaff() && isValidId(alertId) &&
+                       incoming().status in ['pending_review', 'resolved', 'dismissed'] &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewNotes', 'reviewedBy', 'reviewedAt', 'updatedAt']);
+      allow delete: if isStaff() && isValidId(alertId);
+    }
+
+    // ----------------------------------------------------
+    // PAYMENT SETTLEMENT IDEMPOTENCY LOCKS (SERVER ONLY)
+    // ----------------------------------------------------
+    match /payment_settlements/{settlementId} {
+      allow read, write: if false;
     }
 
     // ----------------------------------------------------

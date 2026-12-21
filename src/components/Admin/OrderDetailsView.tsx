@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from "react";
-import { Order, Product, Insumo, OrderPayment, OrderTimelineEvent } from "../../types";
+import { Order, Product, Insumo, OrderPayment, OrderTimelineEvent, CheckoutAddon } from "../../types";
 import { formatCurrency } from "../../lib/currencyUtils";
 import { calculateProductCost } from "../../lib/finance";
 import { safeFormatISO, safeParseDate, safeToISODate } from "../../lib/dateUtils";
@@ -8,7 +8,7 @@ import {
   ArrowLeft, Edit, FileText, MoreVertical, MessageSquare, History, 
   Plus, Trash2, Paperclip, Upload, File as FileIcon, CreditCard, 
   Package, Calendar, Check, X, Clock, MapPin, User, ChevronRight, Save, Eye, Download, Activity, FilePlus, Copy,
-  Link2, ExternalLink, Loader2
+  Link2, ExternalLink, Loader2, AlertTriangle, CheckCircle2
 } from "lucide-react";
 import { OrderPrintA6Modal } from "./OrderPrintA6Modal";
 
@@ -24,6 +24,9 @@ import {
   getAddonChargeModeLabel,
 } from "../../utils/addons";
 import { OrderProductionSheet } from "./OrderProductionSheet";
+import { OrderMaterialSummaryPanel } from "./OrderMaterialSummaryPanel";
+import { calculateOrderMaterialRequirements } from "../../utils/orderMaterials";
+import { subscribeToAddons } from "../../services/firebaseService";
 import { orderTrackingService } from "../../services/orderTrackingService";
 import { PersonalizationImagePreview } from "../shared/PersonalizationImagePreview";
 import { isPersonalizationImageRef } from "../../utils/personalizationFiles";
@@ -56,7 +59,14 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
   const [isLabelModalOpen, setIsLabelModalOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"geral" | "cliente" | "produtos" | "financeiro" | "producao" | "arquivos" | "historico">(initialTab || "geral");
   const [livePatch, setLivePatch] = useState<Partial<Order>>({});
+  const [allAddons, setAllAddons] = useState<CheckoutAddon[]>([]);
   useEffect(() => { setLivePatch({}); }, [order.id]);
+  useEffect(() => {
+    const unsub = subscribeToAddons((data) => {
+      setAllAddons(asArray<CheckoutAddon>(data));
+    });
+    return () => unsub();
+  }, []);
   const effectiveOrder = useMemo(() => ({ ...order, ...livePatch }), [order, livePatch]);
 
   useEffect(() => {
@@ -319,6 +329,16 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
     }, 0);
   }, [items, safeProducts, safeInsumos]);
 
+  const materialEvaluation = useMemo(
+    () =>
+      calculateOrderMaterialRequirements(effectiveOrder, {
+        products: safeProducts,
+        insumos: safeInsumos,
+        addons: allAddons,
+      }),
+    [effectiveOrder, safeProducts, safeInsumos, allAddons]
+  );
+
   const profit = total - costTotal;
   const margin = total > 0 ? (profit / total) * 100 : 0;
 
@@ -447,121 +467,157 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
   }, [order, currentStatusInfo.label]);
 
   return (
-    <div className="flex flex-col h-full bg-[#FDF8F5] animate-in fade-in duration-200 relative z-0">
-      
+    <div className="flex flex-col w-full space-y-4 animate-in fade-in duration-200 relative z-0">
       {/* HEADER OPERACIONAL */}
-      <div className="bg-white/80 backdrop-blur-md border-b border-white/90 px-6 py-4 flex flex-wrap items-center justify-between sticky top-0 z-20 shrink-0 gap-3">
-        <div className="flex items-center gap-3">
-          <button 
+      <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
             onClick={onBack}
-            className="p-2 hover:bg-pink-50 rounded-full transition-colors text-gray-500 hover:text-pink-600"
+            className="h-[38px] px-3 bg-white border border-slate-200/85 hover:bg-slate-50 rounded-[10px] inline-flex items-center gap-1.5 text-[13px] font-medium text-[#334155] transition-colors cursor-pointer shrink-0"
             title="Voltar"
           >
-            <ArrowLeft size={18} />
+            <ArrowLeft size={16} />
+            <span className="hidden sm:inline">Voltar</span>
           </button>
-          <div className="flex flex-col">
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] font-bold text-gray-400 tracking-wider">PEDIDO</span>
-              <h1 className="text-base font-black text-gray-800 tracking-tight">#{order.code}</h1>
+
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-[clamp(1.125rem,2vw,1.25rem)] font-semibold text-[#1E293B] tracking-[-0.02em] whitespace-nowrap">
+                Pedido #{order.code}
+              </h1>
               {getStatusBadge(order.status)}
               {(() => {
-                const op = order.operationType || 'sale';
-                if (op === 'investment') {
+                const op = order.operationType || "sale";
+                if (op === "investment") {
                   return (
-                    <span className="text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-purple-100 text-purple-700 border border-purple-200 flex items-center gap-1">
-                      🎁 Investimento
+                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded-[8px] bg-purple-50 text-purple-700 border border-purple-200/80">
+                      Investimento
                     </span>
                   );
                 }
-                if (op === 'barter') {
+                if (op === "barter") {
                   return (
-                    <span className="text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 border border-amber-200">
+                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded-[8px] bg-amber-50 text-amber-800 border border-amber-200/80">
                       Permuta
                     </span>
                   );
                 }
                 return (
-                  <span className="text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded-[8px] bg-slate-100 text-slate-700 border border-slate-200/80">
                     Venda
                   </span>
                 );
               })()}
             </div>
-            <div className="flex items-center gap-3 text-xs text-gray-500 mt-0.5">
-              <span className="font-semibold">{order.customerName}</span>
-              <span className="w-1 h-1 rounded-full bg-pink-200" />
-              <span>{order.operationType === 'investment' ? 'Valor Ref.: ' : 'Total: '}<strong className="text-gray-800">{formatCurrency(total)}</strong></span>
-              <span className="w-1 h-1 rounded-full bg-pink-200" />
-              <span>Entrega: <strong className="text-gray-800">{order.deliveryDate ? safeFormatISO(order.deliveryDate, "dd/MM/yyyy") : "A combinar"}</strong></span>
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] text-[#64748B] mt-0.5">
+              <span className="font-medium text-[#334155]">{order.customerName}</span>
+              <span aria-hidden="true">·</span>
+              <span>
+                {order.operationType === "investment" ? "Valor ref.: " : "Total: "}
+                <strong className="text-[#1E293B] tabular-nums">{formatCurrency(total)}</strong>
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                Entrega:{" "}
+                <strong className="text-[#1E293B] tabular-nums">
+                  {order.deliveryDate ? safeFormatISO(order.deliveryDate, "dd/MM/yyyy") : "A combinar"}
+                </strong>
+              </span>
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 relative">
-          <button 
+        <div className="flex flex-wrap items-center gap-2 relative">
+          <button
+            type="button"
             onClick={() => onEdit(order)}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 bg-white/80 border border-white/90 hover:bg-pink-50 text-gray-700 rounded-xl text-xs font-bold transition-all shadow-sm"
+            className="h-[38px] px-3.5 bg-white border border-slate-200/85 hover:bg-slate-50 text-[#1E293B] rounded-[10px] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
           >
-            <Edit size={14} /> <span>Editar</span>
+            <Edit size={16} />
+            <span>Editar</span>
           </button>
-          {statusSequence.includes(order.status) && order.status !== 'delivered' && (
-            <button 
+          {statusSequence.includes(order.status) && order.status !== "delivered" && (
+            <button
+              type="button"
               onClick={advanceStatus}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-gradient-to-b from-pink-400 to-pink-500 hover:from-pink-500 hover:to-pink-600 text-white rounded-xl text-xs font-bold transition-all shadow-sm"
+              className="h-[38px] px-3.5 bg-[#0F2C59] hover:bg-[#163B75] text-white rounded-[10px] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer"
             >
-              <ChevronRight size={14} /> <span>Avançar Status</span>
+              <ChevronRight size={16} />
+              <span>Avançar status</span>
             </button>
           )}
-          
-          <button 
+
+          <button
+            type="button"
             onClick={() => setIsMenuOpen(!isMenuOpen)}
-            className="p-1.5 bg-white/80 border border-white/90 hover:bg-pink-50 text-gray-700 rounded-xl transition-all shadow-sm"
-            title="Mais Opções"
+            className="h-[38px] w-[38px] bg-white border border-slate-200/85 hover:bg-slate-50 text-[#334155] rounded-[10px] inline-flex items-center justify-center transition-colors cursor-pointer"
+            title="Mais opções"
+            aria-label="Mais opções"
           >
             <MoreVertical size={16} />
           </button>
 
-          {/* DROPDOWN MENU ⋮ */}
           {isMenuOpen && (
             <>
               <div className="fixed inset-0 z-40" onClick={() => setIsMenuOpen(false)} />
-              <div className="absolute right-0 top-full mt-1 w-56 bg-white border border-slate-200 rounded-xl shadow-lg py-1.5 z-50 animate-in fade-in slide-in-from-top-1 duration-150">
-                <button 
-                  onClick={() => { setIsMenuOpen(false); setIsPaymentModalOpen(true); }}
-                  className="w-full text-left px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2"
+              <div className="absolute right-0 top-full mt-1.5 w-60 bg-white border border-slate-200/90 rounded-[12px] shadow-lg py-1.5 z-50 animate-in fade-in slide-in-from-top-1 duration-150">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMenuOpen(false);
+                    setIsPaymentModalOpen(true);
+                  }}
+                  className="w-full text-left px-3.5 py-2 text-[13px] font-medium text-[#334155] hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
                 >
-                  <CreditCard size={14} className="text-emerald-500" />
+                  <CreditCard size={16} className="text-emerald-600" />
                   <span>Registrar pagamento</span>
                 </button>
-                <button 
-                  onClick={() => { setIsMenuOpen(false); onEdit(order); }}
-                  className="w-full text-left px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2"
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMenuOpen(false);
+                    onEdit(order);
+                  }}
+                  className="w-full text-left px-3.5 py-2 text-[13px] font-medium text-[#334155] hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
                 >
-                  <Edit size={14} className="text-blue-500" />
+                  <Edit size={16} className="text-blue-600" />
                   <span>Editar pedido</span>
                 </button>
                 {onPrint && (
-                  <button 
-                    onClick={() => { setIsMenuOpen(false); onPrint(order); }}
-                    className="w-full text-left px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2"
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMenuOpen(false);
+                      onPrint(order);
+                    }}
+                    className="w-full text-left px-3.5 py-2 text-[13px] font-medium text-[#334155] hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
                   >
-                    <FileText size={14} className="text-slate-500" />
+                    <FileText size={16} className="text-[#64748B]" />
                     <span>Orçamento (A4) / Cupom 58mm</span>
                   </button>
                 )}
-                <button 
-                  onClick={() => { setIsMenuOpen(false); setIsLabelModalOpen(true); }}
-                  className="w-full text-left px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2"
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMenuOpen(false);
+                    setIsLabelModalOpen(true);
+                  }}
+                  className="w-full text-left px-3.5 py-2 text-[13px] font-medium text-[#334155] hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
                 >
-                  <Package size={14} className="text-purple-500" />
-                  <span>Imprimir Etiqueta</span>
+                  <Package size={16} className="text-purple-600" />
+                  <span>Imprimir etiqueta</span>
                 </button>
                 {onDuplicate && (
-                  <button 
-                    onClick={() => { setIsMenuOpen(false); onDuplicate(order); }}
-                    className="w-full text-left px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2 border-t border-slate-100 pt-1.5"
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMenuOpen(false);
+                      onDuplicate(order);
+                    }}
+                    className="w-full text-left px-3.5 py-2 text-[13px] font-medium text-[#334155] hover:bg-slate-50 flex items-center gap-2 border-t border-slate-100 mt-1 pt-2 cursor-pointer"
                   >
-                    <FilePlus size={14} className="text-amber-500" />
+                    <FilePlus size={16} className="text-amber-600" />
                     <span>Duplicar pedido</span>
                   </button>
                 )}
@@ -585,9 +641,9 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                         }
                       }
                     }}
-                    className="w-full text-left px-4 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50 flex items-center gap-2 border-t border-slate-100 pt-1.5 cursor-pointer"
+                    className="w-full text-left px-3.5 py-2 text-[13px] font-medium text-rose-600 hover:bg-rose-50 flex items-center gap-2 border-t border-slate-100 mt-1 pt-2 cursor-pointer"
                   >
-                    <Trash2 size={14} />
+                    <Trash2 size={16} />
                     <span>Excluir pedido</span>
                   </button>
                 )}
@@ -597,930 +653,466 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
         </div>
       </div>
 
-      {/* ABAS OPERACIONAIS (PILLS) */}
-      <div className="bg-white/40 backdrop-blur-md border-b border-white/80 px-6 py-2.5 flex gap-1 overflow-x-auto scrollbar-hide shrink-0">
+      {/* ABAS OPERACIONAIS */}
+      <div className="admin-glass-surface rounded-[12px] p-1.5 flex items-center gap-1 overflow-x-auto scrollbar-hide">
         {(["geral", "cliente", "produtos", "financeiro", "producao", "arquivos", "historico"] as const).map((tab) => (
           <button
             key={tab}
+            type="button"
             onClick={() => setActiveTab(tab)}
-            className={`px-4 py-2 text-xs font-bold rounded-xl transition-all capitalize whitespace-nowrap ${
-              activeTab === tab 
-                ? "bg-gradient-to-b from-pink-400 to-pink-500 text-white shadow-md" 
-                : "text-gray-500 hover:text-gray-900 hover:bg-pink-50/50"
+            className={`h-[36px] px-3.5 text-[13px] font-medium rounded-[10px] transition-all capitalize whitespace-nowrap cursor-pointer ${
+              activeTab === tab
+                ? "bg-[#0F2C59] text-white shadow-sm"
+                : "text-[#64748B] hover:text-[#1E293B] hover:bg-slate-50"
             }`}
           >
-            {tab}
+            {tab === "producao" ? "Produção" : tab === "historico" ? "Histórico" : tab}
           </button>
         ))}
       </div>
 
-      {/* ÁREA DE CONTEÚDO DENSE */}
-      <div className="flex-1 overflow-y-auto p-4 md:p-6">
-        <div className="max-w-4xl mx-auto space-y-4">
-          
-          {/* TAB: GERAL */}
-          {activeTab === "geral" && (
-            <div className="space-y-4 animate-in fade-in duration-150">
-              
-              {/* TIMELINE DE STATUS */}
-              <div className="bg-white/75 backdrop-blur-md border border-white/80 rounded-[22px] p-6 shadow-sm overflow-x-auto">
-                <div className="flex items-center min-w-[500px]">
-                  {timelineSteps.map((step, idx) => {
-                    const isCompleted = idx < currentStepIndex;
-                    const isCurrent = idx === currentStepIndex;
-
-                    return (
-                      <React.Fragment key={idx}>
-                        <div className="flex items-center gap-2">
-                          <div className={`w-6 h-6 rounded-full flex items-center justify-center font-bold text-[10px] transition-all duration-300 shrink-0 ${
-                            isCompleted ? "bg-pink-500 text-white" :
-                            isCurrent ? "bg-white border-2 border-pink-500 text-pink-600" :
-                            "bg-gray-100 border border-gray-200 text-gray-400"
-                          }`}>
-                            {isCompleted ? <Check size={12} /> : (idx + 1)}
-                          </div>
-                          <span className={`text-[10px] font-bold uppercase tracking-wider ${
-                            isCurrent ? "text-pink-600 font-extrabold" : "text-gray-400"
-                          }`}>
-                            {step}
-                          </span>
+      {/* ÁREA DE CONTEÚDO */}
+      <div className="w-full space-y-4">
+        {/* TAB: GERAL */}
+        {activeTab === "geral" && (
+          <div className="space-y-4 animate-in fade-in duration-150">
+            {/* TIMELINE DE STATUS */}
+            <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 overflow-x-auto">
+              <div className="flex items-center min-w-[520px]">
+                {timelineSteps.map((step, idx) => {
+                  const isCompleted = idx < currentStepIndex;
+                  const isCurrent = idx === currentStepIndex;
+                  return (
+                    <React.Fragment key={idx}>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <div
+                          className={`w-6 h-6 rounded-full flex items-center justify-center font-semibold text-[11px] transition-all shrink-0 ${
+                            isCompleted
+                              ? "bg-[#0F2C59] text-white"
+                              : isCurrent
+                              ? "bg-white border-2 border-[#0F2C59] text-[#0F2C59]"
+                              : "bg-slate-100 border border-slate-200 text-[#64748B]"
+                          }`}
+                        >
+                          {isCompleted ? <Check size={12} /> : idx + 1}
                         </div>
-                        {idx < timelineSteps.length - 1 && (
-                          <div className="flex-1 h-0.5 mx-3 bg-pink-100" />
-                        )}
-                      </React.Fragment>
-                    );
-                  })}
+                        <span
+                          className={`text-[12px] font-medium whitespace-nowrap ${
+                            isCurrent ? "text-[#0F2C59] font-semibold" : "text-[#64748B]"
+                          }`}
+                        >
+                          {step}
+                        </span>
+                      </div>
+                      {idx < timelineSteps.length - 1 && (
+                        <div className="flex-1 h-0.5 mx-2.5 bg-slate-200/80" />
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* ALERTAS DE PENDÊNCIAS CONSOLIDADAS / QUITAÇÃO / CONFERÊNCIA LEGADA */}
+            {order.possibleLegacyMatchAlert && (
+              <div className="rounded-[12px] border border-amber-300 bg-amber-50/90 p-3 sm:p-4 flex items-start gap-2.5 text-[12px] text-amber-950">
+                <AlertTriangle size={16} className="text-amber-700 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <p className="font-semibold">
+                    Possível vínculo com cadastro antigo sem CPF/CNPJ (não cobrado automaticamente)
+                  </p>
+                  <p>
+                    Cadastro legado: <strong>{order.possibleLegacyMatchAlert.matchedCustomerName}</strong> ·{" "}
+                    <strong className="tabular-nums">
+                      {formatCurrency(order.possibleLegacyMatchAlert.pendingTotalAmount)}
+                    </strong>{" "}
+                    em aberto ({order.possibleLegacyMatchAlert.pendingOrderCodes.map((c) => `#${c}`).join(", ")}).
+                    Verifique manualmente a titularidade antes de realizar qualquer cobrança.
+                  </p>
                 </div>
               </div>
+            )}
 
-              {/* INFO CENTRAL */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                
-                {/* DADOS PRINCIPAIS */}
-                <div className="bg-white/75 backdrop-blur-md border border-white/80 rounded-[22px] p-6 shadow-sm space-y-3">
-                  <h3 className="text-xs font-bold text-gray-400 uppercase tracking-widest block border-b border-white pb-2">Ficha do Pedido</h3>
-                  
-                  <div className="grid grid-cols-2 gap-3 text-xs">
-                    <div>
-                      <span className="text-gray-400 font-medium block">Origem</span>
-                      <span className="font-bold text-gray-700 capitalize">{order.source || "admin"}</span>
-                    </div>
-                    <div>
-                      <span className="text-gray-400 font-medium block">Tipo de Operação</span>
-                      <span className="font-bold text-gray-700 capitalize flex items-center gap-1">
-                        {(order.operationType === 'investment')
-                          ? '🎁 Investimento'
-                          : (order.operationType === 'barter')
-                          ? 'Permuta'
-                          : 'Venda'}
-                      </span>
-                    </div>
-                    {order.operationType === 'investment' && (
-                      <div className="col-span-2 bg-purple-50/80 border border-purple-200 rounded-xl p-3 space-y-1">
-                        <div className="flex items-center justify-between">
-                          <span className="text-purple-950 font-black text-xs flex items-center gap-1">
-                            Finalidade do investimento:
-                          </span>
-                          <span className="text-[10px] bg-purple-200 text-purple-900 font-bold px-2 py-0.5 rounded-full">
-                            Sem receita em caixa
-                          </span>
-                        </div>
-                        <span className="text-purple-900 font-bold block text-sm">
-                          {order.investmentPurpose || "Não informada"}
+            {order.settledByOrderCode && (
+              <div className="rounded-[12px] border border-emerald-200 bg-emerald-50/90 p-3 sm:p-4 flex items-start gap-2.5 text-[12px] text-emerald-950">
+                <CheckCircle2 size={16} className="text-emerald-600 shrink-0 mt-0.5" />
+                <p>
+                  Saldo pendente quitado automaticamente via pagamento consolidado no pedido{" "}
+                  <strong>#{order.settledByOrderCode}</strong>
+                  {order.settledByMpPaymentId ? ` (Mercado Pago #${order.settledByMpPaymentId})` : ""}.
+                </p>
+              </div>
+            )}
+
+            {((Array.isArray(order.pendingBalanceOrders) && order.pendingBalanceOrders.length > 0) ||
+              (Array.isArray(order.settledPendingOrders) && order.settledPendingOrders.length > 0)) && (
+              <div
+                className={`rounded-[12px] border p-3 sm:p-4 space-y-2 text-[12px] ${
+                  order.pendingBalanceSettlementStatus === "settled"
+                    ? "border-emerald-200 bg-emerald-50/80 text-emerald-950"
+                    : "border-[#FF1E38]/60 bg-[#FFF5F6] text-[#7A0014]"
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold">
+                    {order.pendingBalanceSettlementStatus === "settled"
+                      ? "Pendências anteriores somadas e quitadas neste pagamento"
+                      : "Pendências anteriores vinculadas a esta cobrança"}
+                  </span>
+                  <span className="font-bold tabular-nums">
+                    Total consolidado:{" "}
+                    {formatCurrency(
+                      Number(order.consolidatedTotal ?? (total + Number(order.pendingBalanceAmount || 0)))
+                    )}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {(order.pendingBalanceSettlementStatus === "settled" && Array.isArray(order.settledPendingOrders)
+                    ? order.settledPendingOrders.map((item) => (
+                        <span
+                          key={item.orderId}
+                          className="px-2.5 py-1 rounded-[8px] bg-white border border-emerald-200 text-emerald-900 font-medium tabular-nums"
+                        >
+                          #{item.code} · {formatCurrency(item.settledAmount)} (quitado)
                         </span>
-                        <p className="text-[10px] text-purple-700 font-medium leading-relaxed">
-                          Produtos ou materiais utilizados estrategicamente para divulgação, presentes, parcerias ou campanhas promocionais.
-                        </p>
-                      </div>
-                    )}
-                    <div>
-                      <span className="text-gray-400 font-medium block">Criado em</span>
-                      <span className="font-bold text-gray-700">
-                        {order.createdAt ? safeFormatISO(order.createdAt, "dd/MM/yyyy HH:mm") : "--"}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-gray-400 font-medium block">Tipo de Entrega</span>
-                      <span className="font-bold text-gray-700">
-                        {order.deliveryType === 'retirada'
-                          ? `Retirada no ateliê${order.retiradaDate && order.retiradaTime ? ` (${safeFormatISO(order.retiradaDate, "dd/MM/yyyy")} às ${order.retiradaTime})` : ''}${pickupFee > 0 ? ` · + ${formatCurrency(pickupFee)}` : ''}`
-                          : order.deliveryType === 'delivery'
-                            ? 'Entrega Local'
-                            : 'Correios/Envio'}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-gray-400 font-medium block">Previsão</span>
-                      <span className="font-bold text-gray-700">
-                        {order.deliveryDate ? safeFormatISO(order.deliveryDate, "dd/MM/yyyy") : "A combinar"}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-gray-400 font-medium block">Responsável</span>
-                      <span className="font-bold text-gray-700">{order.responsible || order.assignee || "Não designado"}</span>
-                    </div>
-                    <div>
-                      <span className="text-gray-400 font-medium block">Prioridade</span>
-                      <span className="font-bold text-gray-700 capitalize">{order.priority || order.productionPriority || "Normal"}</span>
-                    </div>
-                    {(order.roulettePrize || order.giftInfo) && (
-                      <div className="col-span-2 bg-amber-50/80 border border-amber-200 rounded-xl p-2.5">
-                        <span className="text-amber-800 font-bold text-[10px] uppercase block">Brinde Cards Surpresa</span>
-                        <span className="font-bold text-amber-950">{order.roulettePrize || order.giftInfo}</span>
-                      </div>
-                    )}
-                    <div className="col-span-2 bg-white border border-slate-200/80 rounded-xl p-3 space-y-2.5">
+                      ))
+                    : (order.pendingBalanceOrders || []).map((item) => (
+                        <span
+                          key={item.orderId}
+                          className="px-2.5 py-1 rounded-[8px] bg-white border border-[#FF1E38]/30 text-[#7A0014] font-medium tabular-nums"
+                        >
+                          #{item.code} · {formatCurrency(item.remainingAmount)} em aberto
+                        </span>
+                      )))}
+                </div>
+              </div>
+            )}
+
+            {/* INFO CENTRAL */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {/* DADOS PRINCIPAIS */}
+              <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3">
+                <h2 className="text-[16px] font-semibold text-[#1E293B] border-b border-slate-200/75 pb-2 whitespace-nowrap">
+                  Ficha do pedido
+                </h2>
+
+                <div className="grid grid-cols-2 gap-3 text-[13px]">
+                  <div>
+                    <span className="text-[12px] text-[#64748B] block">Origem</span>
+                    <span className="font-medium text-[#1E293B] capitalize">{order.source || "admin"}</span>
+                  </div>
+                  <div>
+                    <span className="text-[12px] text-[#64748B] block">Tipo de operação</span>
+                    <span className="font-medium text-[#1E293B] capitalize">
+                      {order.operationType === "investment"
+                        ? "Investimento"
+                        : order.operationType === "barter"
+                        ? "Permuta"
+                        : "Venda"}
+                    </span>
+                  </div>
+                  {order.operationType === "investment" && (
+                    <div className="col-span-2 bg-purple-50/80 border border-purple-200/80 rounded-[10px] p-3 space-y-1">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#0F2C59] flex items-center gap-1.5">
-                          <Link2 size={12} className="text-[#A88334]" />
-                          Acompanhamento Público do Pedido
+                        <span className="text-purple-950 font-semibold text-[13px]">
+                          Finalidade do investimento
                         </span>
-                        <span className="text-[10px] font-semibold text-[#A88334] font-mono">
-                          {effectiveOrder.code || effectiveOrder.id}
+                        <span className="text-[11px] bg-purple-100 text-purple-900 font-medium px-2 py-0.5 rounded-[8px]">
+                          Sem receita em caixa
                         </span>
                       </div>
+                      <span className="text-purple-900 font-medium block text-[13px]">
+                        {order.investmentPurpose || "Não informada"}
+                      </span>
+                      <p className="text-[12px] text-purple-800/85 leading-relaxed">
+                        Produtos ou materiais utilizados estrategicamente para divulgação, presentes, parcerias ou campanhas.
+                      </p>
+                    </div>
+                  )}
+                  <div>
+                    <span className="text-[12px] text-[#64748B] block">Criado em</span>
+                    <span className="font-medium text-[#1E293B] tabular-nums">
+                      {order.createdAt ? safeFormatISO(order.createdAt, "dd/MM/yyyy HH:mm") : "--"}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[12px] text-[#64748B] block">Tipo de entrega</span>
+                    <span className="font-medium text-[#1E293B]">
+                      {order.deliveryType === "retirada"
+                        ? `Retirada no ateliê${
+                            order.retiradaDate && order.retiradaTime
+                              ? ` (${safeFormatISO(order.retiradaDate, "dd/MM/yyyy")} às ${order.retiradaTime})`
+                              : ""
+                          }${pickupFee > 0 ? ` · + ${formatCurrency(pickupFee)}` : ""}`
+                        : order.deliveryType === "delivery"
+                        ? "Entrega local"
+                        : "Correios / Envio"}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[12px] text-[#64748B] block">Previsão</span>
+                    <span className="font-medium text-[#1E293B] tabular-nums">
+                      {order.deliveryDate ? safeFormatISO(order.deliveryDate, "dd/MM/yyyy") : "A combinar"}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[12px] text-[#64748B] block">Responsável</span>
+                    <span className="font-medium text-[#1E293B]">
+                      {order.responsible || order.assignee || "Não designado"}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[12px] text-[#64748B] block">Prioridade</span>
+                    <span className="font-medium text-[#1E293B] capitalize">
+                      {order.priority || order.productionPriority || "Normal"}
+                    </span>
+                  </div>
+                  {(order.roulettePrize || order.giftInfo) && (
+                    <div className="col-span-2 bg-amber-50/80 border border-amber-200/80 rounded-[10px] p-3">
+                      <span className="text-amber-800 font-medium text-[12px] block">
+                        Brinde Cards Surpresa
+                      </span>
+                      <span className="font-semibold text-amber-950 text-[13px]">
+                        {order.roulettePrize || order.giftInfo}
+                      </span>
+                    </div>
+                  )}
 
-                      {trackingLinks ? (
-                        <>
-                          <code className="block text-[11px] font-mono text-slate-600 bg-slate-50 border border-slate-200/70 rounded-lg px-2.5 py-1.5 truncate">
-                            {trackingLinks.trackingUrl}
-                          </code>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={handleEnsureAndCopyTrackingLink}
-                              className="px-3 py-1.5 rounded-lg bg-[#0F2C59] hover:bg-[#163B75] text-white text-[11px] font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
-                            >
-                              {trackingLinkCopied ? <Check size={12} /> : <Copy size={12} />}
-                              <span>{trackingLinkCopied ? "Link copiado!" : "Copiar link"}</span>
-                            </button>
-                            <a
-                              href={trackingLinks.whatsappUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1.5 transition-colors"
-                            >
-                              <MessageSquare size={12} />
-                              <span>Compartilhar pelo WhatsApp</span>
-                            </a>
-                            <a
-                              href={trackingLinks.trackingUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="px-3 py-1.5 rounded-lg bg-[#FAF8F5] hover:bg-[#F3ECDF] border border-[#D4AF37]/40 text-[#0F2C59] text-[11px] font-bold flex items-center gap-1.5 transition-colors"
-                            >
-                              <ExternalLink size={12} className="text-[#A88334]" />
-                              <span>Visualizar acompanhamento</span>
-                            </a>
-                          </div>
-                        </>
-                      ) : (
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-[11px] text-slate-500">
-                            Pedido anterior sem link seguro gerado.
-                          </span>
+                  {/* ACOMPANHAMENTO PÚBLICO */}
+                  <div className="col-span-2 bg-slate-50/75 border border-slate-200/80 rounded-[10px] p-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[13px] font-medium text-[#0F2C59] flex items-center gap-1.5">
+                        <Link2 size={16} className="text-[#A88334]" />
+                        Acompanhamento público do pedido
+                      </span>
+                      <span className="text-[12px] font-medium text-[#A88334] font-mono">
+                        {effectiveOrder.code || effectiveOrder.id}
+                      </span>
+                    </div>
+
+                    {trackingLinks ? (
+                      <>
+                        <code className="block text-[12px] font-mono text-slate-600 bg-white border border-slate-200/80 rounded-[8px] px-2.5 py-1.5 truncate">
+                          {trackingLinks.trackingUrl}
+                        </code>
+                        <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
                             onClick={handleEnsureAndCopyTrackingLink}
-                            disabled={isGeneratingTrackingLink}
-                            className="px-3 py-1.5 rounded-lg bg-[#0F2C59] hover:bg-[#163B75] text-white text-[11px] font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+                            className="h-[38px] px-3 rounded-[10px] bg-[#0F2C59] hover:bg-[#163B75] text-white text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                           >
-                            {isGeneratingTrackingLink ? (
-                              <Loader2 size={12} className="animate-spin" />
-                            ) : (
-                              <Link2 size={12} />
-                            )}
-                            <span>
-                              {isGeneratingTrackingLink ? "Gerando..." : "Gerar e copiar link"}
-                            </span>
+                            {trackingLinkCopied ? <Check size={16} /> : <Copy size={16} />}
+                            <span>{trackingLinkCopied ? "Link copiado!" : "Copiar link"}</span>
                           </button>
+                          <a
+                            href={trackingLinks.whatsappUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="h-[38px] px-3 rounded-[10px] bg-emerald-600 hover:bg-emerald-700 text-white text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
+                          >
+                            <MessageSquare size={16} />
+                            <span>WhatsApp</span>
+                          </a>
+                          <a
+                            href={trackingLinks.trackingUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="h-[38px] px-3 rounded-[10px] bg-white hover:bg-slate-50 border border-slate-200/85 text-[#0F2C59] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
+                          >
+                            <ExternalLink size={16} className="text-[#A88334]" />
+                            <span>Visualizar</span>
+                          </a>
                         </div>
-                      )}
-                    </div>
-                    {order.remainingPaymentUrl && remaining > 0 && (
-                      <div className="col-span-2 bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1.5">
-                        <span className="text-[10px] font-bold uppercase text-amber-700 block">
-                          Link Público de Pagamento Restante — Legado ({formatCurrency(remaining)})
+                      </>
+                    ) : (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[12px] text-[#64748B]">
+                          Pedido anterior sem link seguro gerado.
                         </span>
-                        <div className="flex items-center justify-between gap-2">
-                          <code className="text-[11px] font-mono text-slate-700 truncate">
-                            {`${window.location.origin}${order.remainingPaymentUrl}`}
+                        <button
+                          type="button"
+                          onClick={handleEnsureAndCopyTrackingLink}
+                          disabled={isGeneratingTrackingLink}
+                          className="h-[38px] px-3 rounded-[10px] bg-[#0F2C59] hover:bg-[#163B75] text-white text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+                        >
+                          {isGeneratingTrackingLink ? (
+                            <Loader2 size={16} className="animate-spin" />
+                          ) : (
+                            <Link2 size={16} />
+                          )}
+                          <span>{isGeneratingTrackingLink ? "Gerando..." : "Gerar e copiar link"}</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {order.remainingPaymentUrl && remaining > 0 && (
+                    <div className="col-span-2 bg-slate-50/75 border border-slate-200/80 rounded-[10px] p-3 space-y-2">
+                      <span className="text-[12px] font-medium text-amber-800 block">
+                        Link público de pagamento restante — legado ({formatCurrency(remaining)})
+                      </span>
+                      <div className="flex items-center justify-between gap-2">
+                        <code className="text-[12px] font-mono text-slate-700 truncate">
+                          {`${window.location.origin}${order.remainingPaymentUrl}`}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard.writeText(`${window.location.origin}${order.remainingPaymentUrl}`);
+                            orchestrator.dispatchEvent({
+                              type: "FEEDBACK",
+                              message: "Link de pagamento restante copiado!",
+                              priority: "HIGH",
+                              customerName: "",
+                              productName: "",
+                              companyId: (order.companyId || "madrinha") as any,
+                              data: { success: true, title: "Link Copiado" },
+                            });
+                          }}
+                          className="h-[34px] px-2.5 bg-white border border-slate-200 rounded-[8px] text-[12px] font-medium text-slate-700 hover:bg-slate-100 shrink-0 inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Copy size={14} /> Copiar
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {!order.remainingPaymentUrl && remaining > 0 && order.paymentStatus !== "paid" && (
+                    <div className="col-span-2 bg-[#FAF8F5] border border-[#D4AF37]/35 rounded-[10px] p-3 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[12px] font-medium text-[#0F2C59]">
+                          Pagamento integral Mercado Pago ({formatCurrency(remaining)})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleGenerateFullMpLink}
+                          disabled={isGeneratingMpLink}
+                          className="h-[36px] px-3 bg-[#0F2C59] hover:bg-[#163B75] disabled:opacity-50 text-white rounded-[10px] text-[12px] font-medium shrink-0 cursor-pointer"
+                        >
+                          {isGeneratingMpLink ? "Gerando..." : generatedMpLink ? "Copiar / Atualizar link" : "Gerar link integral"}
+                        </button>
+                      </div>
+                      {generatedMpLink && (
+                        <div className="flex items-center justify-between gap-2 bg-white border border-[#D4AF37]/30 rounded-[8px] px-2.5 py-1.5">
+                          <code className="text-[12px] font-mono text-[#1B2537] truncate">
+                            {generatedMpLink}
                           </code>
                           <button
                             type="button"
                             onClick={() => {
-                              navigator.clipboard.writeText(`${window.location.origin}${order.remainingPaymentUrl}`);
+                              navigator.clipboard.writeText(generatedMpLink);
                               orchestrator.dispatchEvent({
-                                type: 'FEEDBACK',
-                                message: "Link de pagamento restante copiado!",
-                                priority: 'HIGH',
-                                customerName: '',
-                                productName: '',
-                                companyId: (order.companyId || 'madrinha') as any,
-                                data: { success: true, title: 'Link Copiado' }
+                                type: "FEEDBACK",
+                                message: "Link de pagamento integral copiado!",
+                                priority: "HIGH",
+                                customerName: "",
+                                productName: "",
+                                companyId: (order.companyId || "madrinha") as any,
+                                data: { success: true, title: "Link Copiado" },
                               });
                             }}
-                            className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-[10px] font-bold text-slate-700 hover:bg-slate-100 shrink-0 flex items-center gap-1"
+                            className="h-[32px] px-2.5 bg-[#F3ECDF] rounded-[8px] text-[12px] font-medium text-[#0F2C59] hover:bg-[#EAE0CC] shrink-0 inline-flex items-center gap-1 cursor-pointer"
                           >
-                            <Copy size={11} /> Copiar
+                            <Copy size={14} /> Copiar
                           </button>
                         </div>
-                      </div>
-                    )}
-                    {!order.remainingPaymentUrl && remaining > 0 && order.paymentStatus !== "paid" && (
-                      <div className="col-span-2 bg-[#FAF8F5] border border-[#D4AF37]/30 rounded-xl p-3 space-y-2">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-[10px] font-bold uppercase text-[#0F2C59]">
-                            Pagamento Integral Mercado Pago ({formatCurrency(remaining)})
-                          </span>
-                          <button
-                            type="button"
-                            onClick={handleGenerateFullMpLink}
-                            disabled={isGeneratingMpLink}
-                            className="px-3 py-1.5 bg-[#0F2C59] hover:bg-[#163B75] disabled:opacity-50 text-white rounded-lg text-[10px] font-bold uppercase tracking-wider shrink-0 cursor-pointer"
-                          >
-                            {isGeneratingMpLink ? "Gerando..." : generatedMpLink ? "Copiar / Atualizar Link" : "Gerar Link Integral"}
-                          </button>
-                        </div>
-                        {generatedMpLink && (
-                          <div className="flex items-center justify-between gap-2 bg-white border border-[#D4AF37]/25 rounded-lg px-2.5 py-1.5">
-                            <code className="text-[11px] font-mono text-[#1B2537] truncate">
-                              {generatedMpLink}
-                            </code>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                navigator.clipboard.writeText(generatedMpLink);
-                                orchestrator.dispatchEvent({
-                                  type: 'FEEDBACK',
-                                  message: "Link de pagamento integral copiado!",
-                                  priority: 'HIGH',
-                                  customerName: '',
-                                  productName: '',
-                                  companyId: (order.companyId || 'madrinha') as any,
-                                  data: { success: true, title: 'Link Copiado' }
-                                });
-                              }}
-                              className="px-2 py-1 bg-[#F3ECDF] rounded-md text-[10px] font-bold text-[#0F2C59] hover:bg-[#EAE0CC] shrink-0 flex items-center gap-1 cursor-pointer"
-                            >
-                              <Copy size={11} /> Copiar
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* OBSERVACAO BOX COM AUTO SAVE */}
-                <div className="bg-white/75 backdrop-blur-md border border-white/80 rounded-[22px] p-6 shadow-sm flex flex-col justify-between">
-                  <div className="space-y-2">
-                    <h3 className="text-xs font-bold text-gray-400 uppercase tracking-widest block border-b border-white pb-2">Observações Operacionais</h3>
-                    <textarea
-                      value={observations}
-                      onChange={(e) => setObservations(e.target.value)}
-                      placeholder="Instruções de produção, embalagem, cores específicas..."
-                      className="w-full bg-white/50 border border-white/60 rounded-xl p-3 text-xs outline-none focus:bg-white focus:border-pink-300 transition-all text-gray-700 resize-none h-24 shadow-inner"
-                    />
-                  </div>
-                  <div className="flex justify-end mt-2">
-                    <button 
-                      onClick={handleSave}
-                      disabled={isSaving}
-                      className="flex items-center gap-1.5 px-4 py-2 bg-gradient-to-b from-pink-400 to-pink-500 hover:from-pink-500 hover:to-pink-600 text-white rounded-xl text-xs font-bold shadow-md transition-all disabled:opacity-50"
-                    >
-                      <Save size={12} /> {isSaving ? "Salvando..." : "Salvar Notas"}
-                    </button>
-                  </div>
-                </div>
-
-              </div>
-
-              {/* SEÇÃO: PERSONALIZAÇÃO */}
-              <div className="bg-white/75 backdrop-blur-md border border-white/80 rounded-[22px] p-6 shadow-sm space-y-4">
-                <h3 className="text-xs font-bold text-pink-600 uppercase tracking-widest block border-b border-white pb-2">
-                  Personalização
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 text-xs">
-                  <div>
-                    <span className="text-gray-400 font-medium block mb-0.5">Nome para Personalização</span>
-                    <p className="font-bold text-gray-700">{order.customizationName || "--"}</p>
-                  </div>
-                  <div>
-                    <span className="text-gray-400 font-medium block mb-0.5">Tema</span>
-                    <p className="font-bold text-gray-700">{order.customizationTheme || "--"}</p>
-                  </div>
-                  <div>
-                    <span className="text-gray-400 font-medium block mb-0.5">Cores</span>
-                    <p className="font-bold text-gray-700">{order.customizationColors || "--"}</p>
-                  </div>
-                  <div>
-                    <span className="text-gray-400 font-medium block mb-0.5">Texto da Arte</span>
-                    <p className="font-bold text-gray-700">{order.customizationArtText || "--"}</p>
-                  </div>
-                  <div>
-                    <span className="text-gray-400 font-medium block mb-0.5">Data do Evento</span>
-                    <p className="font-bold text-gray-700">
-                      {formatSafeISODate(order.customizationEventDate, "--")}
-                    </p>
-                  </div>
-                  <div className="sm:col-span-2 md:col-span-3">
-                    <span className="text-gray-400 font-medium block mb-0.5">Observações da Personalização</span>
-                    <p className="font-medium text-gray-600 bg-white/50 border border-white/60 rounded-xl p-3 whitespace-pre-wrap">
-                      {order.customizationNotes || "Sem observações adicionais para personalização."}
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* SEÇÃO: TIMELINE DO PEDIDO */}
-              <div className="bg-white/75 backdrop-blur-md border border-white/80 rounded-[22px] p-6 shadow-sm space-y-4">
-                <div className="border-b border-white pb-2 flex items-center justify-between">
-                  <h3 className="text-xs font-bold text-pink-600 uppercase tracking-widest flex items-center gap-1.5">
-                    <Activity size={14} /> Timeline do Pedido
-                  </h3>
-                </div>
-                
-                <div className="relative pl-3 space-y-4 before:absolute before:inset-y-0 before:left-[15px] before:w-0.5 before:bg-pink-100">
-                  {timelineEvents.map((event) => (
-                    <div key={event.id} className="relative flex gap-3 text-xs">
-                      <div className="w-2 h-2 rounded-full bg-pink-500 border-2 border-white shrink-0 mt-1 z-10 -ml-1" />
-                      <div>
-                        <p className="font-semibold text-gray-700">{event.description}</p>
-                        <div className="flex items-center gap-1.5 mt-0.5 text-[10px] font-medium text-gray-400">
-                          <span>{formatTimelineDate(event.date)}</span>
-                          <span className="w-1 h-1 rounded-full bg-pink-100" />
-                          <span>{event.time}</span>
-                          <span className="w-1 h-1 rounded-full bg-pink-100" />
-                          <span className="text-gray-500">{event.user}</span>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-            </div>
-          )}
-
-          {/* TAB: CLIENTE */}
-          {activeTab === "cliente" && (
-            <div className="bg-white/75 backdrop-blur-md border border-white/80 rounded-[22px] p-6 shadow-sm space-y-4 animate-in fade-in duration-150">
-              <div className="flex items-center justify-between border-b border-white pb-2">
-                <h3 className="text-xs font-bold text-gray-400 uppercase tracking-widest block">Dados Cadastrais do Cliente</h3>
-                <button 
-                  onClick={handleWhatsApp}
-                  className="flex items-center gap-1.5 px-3 py-1 bg-emerald-50 text-emerald-600 hover:bg-emerald-100/80 border border-emerald-200/50 rounded-xl text-xs font-bold transition-all"
-                >
-                  <MessageSquare size={12} /> WhatsApp
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                <div>
-                  <span className="text-slate-400 font-medium block mb-0.5">Nome Completo</span>
-                  <p className="font-bold text-gray-700">{order.customerName}</p>
-                </div>
-                <div>
-                  <span className="text-gray-400 font-medium block mb-0.5">CPF / CNPJ</span>
-                  <p className="font-semibold text-gray-700">{order.customerCpfCnpj ? formatCPFOrCNPJ(order.customerCpfCnpj) : "Não cadastrado"}</p>
-                </div>
-                <div>
-                  <span className="text-gray-400 font-medium block mb-0.5">Telefone de Contato</span>
-                  <p className="font-semibold text-gray-700">{order.contact ? formatPhone(order.contact) : "Não informado"}</p>
-                </div>
-                <div>
-                  <span className="text-gray-400 font-medium block mb-0.5">E-mail</span>
-                  <p className="font-semibold text-gray-700">{order.customerEmail || "Não cadastrado"}</p>
-                </div>
-                <div className="md:col-span-2">
-                  <span className="text-gray-400 font-medium block mb-0.5">Endereço de Entrega</span>
-                  <div className="bg-white/50 border border-white/60 rounded-xl p-3 flex items-center justify-between gap-4">
-                    <p className="font-medium text-gray-600">{order.customerAddress || order.address || "Sem endereço (Retirada no Madrinha)"}</p>
-                    {(order.customerAddress || order.address) && (
-                      <button 
-                        onClick={() => {
-                          navigator.clipboard.writeText(order.customerAddress || order.address || "");
-                          orchestrator.dispatchEvent({
-                            type: 'FEEDBACK',
-                            message: "Endereço copiado para a área de transferência!",
-                            priority: 'HIGH',
-                            customerName: '',
-                            productName: '',
-                            companyId: (order.companyId || 'madrinha') as any,
-                            data: { success: true, title: 'Sucesso' }
-                          });
-                        }}
-                        className="p-1.5 hover:bg-pink-100 rounded-lg text-gray-400 hover:text-pink-600 shrink-0 transition-all"
-                        title="Copiar Endereço"
-                      >
-                        <Copy size={14} />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB: PRODUTOS */}
-          {activeTab === "produtos" && (
-            <div className="bg-white/75 backdrop-blur-md border border-white/80 rounded-[22px] p-6 shadow-sm space-y-4 animate-in fade-in duration-150">
-              <div className="border-b border-white pb-2">
-                <h3 className="text-xs font-bold text-gray-400 uppercase tracking-widest block">Itens e Detalhes do Pedido</h3>
-              </div>
-
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="border-b border-white">
-                      <th className="pb-2 text-[10px] font-bold text-gray-400 uppercase tracking-wider">Produto</th>
-                      <th className="pb-2 text-[10px] font-bold text-gray-400 uppercase tracking-wider text-center">Qtd</th>
-                      <th className="pb-2 text-[10px] font-bold text-gray-400 uppercase tracking-wider text-right">Valor Un.</th>
-                      <th className="pb-2 text-[10px] font-bold text-gray-400 uppercase tracking-wider text-right">Subtotal</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/40 text-xs">
-                    {items.map((item, idx) => {
-                      const totals = computeOrderItemTotals(item);
-                      const price = totals.baseUnitPrice;
-                      const qty = totals.itemQty;
-                      return (
-                        <tr key={idx} className="hover:bg-pink-50/20 align-top">
-                          <td className="py-2.5">
-                            <div className="flex items-start gap-2.5">
-                              <div className="w-8 h-8 rounded-lg bg-white border border-white overflow-hidden shrink-0 flex items-center justify-center">
-                                {item.image ? (
-                                  <img src={item.image} alt={item.product_name} className="w-full h-full object-cover" />
-                                ) : (
-                                  <Package size={14} className="text-gray-400" />
-                                )}
-                              </div>
-                              <div className="min-w-0">
-                                <p className="font-bold text-gray-700">{item.product_name}</p>
-                                {item.appliedWholesaleTierLabel && (
-                                  <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[9px] font-bold uppercase tracking-wider">
-                                    Faixa: {item.appliedWholesaleTierLabel}
-                                  </span>
-                                )}
-                                {item.selectedVariation && <p className="text-[10px] text-gray-400 mt-0.5">{item.selectedVariation}</p>}
-                                {totals.selectedAddons.length > 0 && (
-                                  <div className="mt-1 space-y-0.5">
-                                    {totals.selectedAddons.map((addon) => (
-                                      <p key={addon.addonId} className="text-[10px] text-[#0F2C59] flex flex-wrap items-center gap-1.5">
-                                        <span>
-                                          + {addon.quantity > 1 ? `${addon.quantity}x ` : ""}{addon.name}
-                                        </span>
-                                        <span className="text-[9px] text-slate-500">
-                                          ({addon.sourceType === "stock" ? "Físico" : "Serviço"} • {getAddonChargeModeLabel(addon.chargeMode, true)})
-                                        </span>
-                                        <span className="font-bold text-emerald-700">
-                                          {formatCurrency(addon.totalPrice)}
-                                        </span>
-                                      </p>
-                                    ))}
-                                  </div>
-                                )}
-                                {Array.isArray(item.personalizationList) && item.personalizationList.length > 0 && (
-                                  <div className="mt-1.5 p-2 rounded-lg bg-[#FCF9F3] border border-[#D4AF37]/30 space-y-0.5">
-                                    <p className="text-[9px] font-bold uppercase tracking-wider text-[#0F2C59]">
-                                      Personalizações ({item.personalizationList.length} / {qty})
-                                    </p>
-                                    <ol className="text-[10px] text-[#1B2537] pl-4 list-decimal space-y-0.5">
-                                      {item.personalizationList.map((entry: string, pIdx: number) => (
-                                        <li key={pIdx} className="break-words">{entry}</li>
-                                      ))}
-                                    </ol>
-                                  </div>
-                                )}
-                                {item.personalizationValues && typeof item.personalizationValues === "object" && Object.keys(item.personalizationValues).length > 0 && (() => {
-                                  const prod = products.find(
-                                    (p) =>
-                                      p.id === item.productId ||
-                                      p.id === item.id ||
-                                      (item.code && p.code === item.code)
-                                  );
-                                  return (
-                                    <div className="mt-1.5 space-y-1">
-                                      {Object.entries(item.personalizationValues).map(([key, rawVal]) => {
-                                        const val = String(rawVal || "").trim();
-                                        if (!val) return null;
-                                        const field = (prod?.personalizationSettings || item.personalizationSettings)?.find(
-                                          (s: any) => s.id === key
-                                        );
-                                        const label = field?.label || key;
-                                        const parts = val.split(",").map((p) => p.trim()).filter(Boolean);
-                                        const isImageField =
-                                          field?.type === "image" || parts.some(isPersonalizationImageRef);
-                                        if (isImageField) {
-                                          return (
-                                            <div key={key} className="flex flex-wrap items-center gap-1.5">
-                                              <span className="text-[9px] font-bold uppercase tracking-wider text-gray-400">
-                                                {label}:
-                                              </span>
-                                              {parts.map((url, imgIdx) => (
-                                                <PersonalizationImagePreview
-                                                  key={imgIdx}
-                                                  refValue={url}
-                                                  alt={`Referência ${imgIdx + 1}`}
-                                                  isAdmin={true}
-                                                  asLink
-                                                  linkClassName="w-10 h-10 rounded-lg border border-[#D4AF37]/30 overflow-hidden block bg-white hover:scale-105 transition-transform"
-                                                  className="w-full h-full object-cover"
-                                                />
-                                              ))}
-                                            </div>
-                                          );
-                                        }
-                                        return (
-                                          <p key={key} className="text-[10px] text-gray-600">
-                                            <span className="font-bold text-gray-400 uppercase text-[9px] mr-1">
-                                              {label}:
-                                            </span>
-                                            {val}
-                                          </p>
-                                        );
-                                      })}
-                                    </div>
-                                  );
-                                })()}
-                                {item.observations && <p className="text-[10px] text-amber-600 italic mt-0.5">Obs: {item.observations}</p>}
-                              </div>
-                            </div>
-                          </td>
-                          <td className="py-2.5 text-center">
-                            <span className="inline-block px-1.5 py-0.5 bg-pink-100/50 rounded font-bold text-[11px] text-pink-600">
-                              {qty}
-                            </span>
-                          </td>
-                          <td className="py-2.5 text-right font-medium text-gray-500">{formatCurrency(price)}</td>
-                          <td className="py-2.5 text-right font-bold text-gray-700">
-                            {formatCurrency(totals.totalItem)}
-                            {totals.addonsTotal > 0 && (
-                              <span className="block text-[9px] font-normal text-emerald-700">
-                                +{formatCurrency(totals.addonsTotal)} adic.
-                              </span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                    {items.length === 0 && (
-                      <tr>
-                        <td colSpan={4} className="py-6 text-center text-gray-400 italic">Nenhum produto adicionado.</td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* PERSONALIZAÇÃO EXTRA (IF EXIST) */}
-              {(order.giftName || order.giftTheme || order.giftColors) && (
-                <div className="bg-white/50 border border-white/60 rounded-xl p-4 space-y-2">
-                  <h4 className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Informações de Personalização</h4>
-                  <div className="grid grid-cols-3 gap-2 text-xs">
-                    {order.giftName && (
-                      <div>
-                        <span className="text-gray-400 block">Nome</span>
-                        <span className="font-bold text-gray-700">{order.giftName}</span>
-                      </div>
-                    )}
-                    {order.giftTheme && (
-                      <div>
-                        <span className="text-gray-400 block">Tema</span>
-                        <span className="font-bold text-gray-700">{order.giftTheme}</span>
-                      </div>
-                    )}
-                    {order.giftColors && (
-                      <div>
-                        <span className="text-gray-400 block">Cores</span>
-                        <span className="font-bold text-gray-700">{order.giftColors}</span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* TAB: FINANCEIRO */}
-          {activeTab === "financeiro" && (
-            <div className="space-y-4 animate-in fade-in duration-150">
-              
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                
-                {/* FLUXO DE PAGAMENTO */}
-                <div className="bg-white/75 backdrop-blur-md border border-white/80 rounded-[22px] p-6 shadow-sm flex flex-col justify-between space-y-4">
-                  <div className="space-y-3">
-                    <h3 className="text-xs font-bold text-gray-400 uppercase tracking-widest block border-b border-white pb-2">Resumo do Faturamento</h3>
-                    {order.operationType === 'investment' && (
-                      <div className="bg-purple-50 border border-purple-200 rounded-xl p-3 text-xs text-purple-900 space-y-1">
-                        <div className="flex items-center justify-between">
-                          <span className="font-black flex items-center gap-1">🎁 Operação de Investimento</span>
-                          <span className="text-[10px] bg-purple-200 text-purple-900 font-bold px-2 py-0.5 rounded-full">
-                            Sem receita em caixa
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-purple-800 leading-snug">
-                          O valor deste pedido representa o <strong>Valor Comercial de Referência</strong> dos produtos investidos estrategicamente.
-                        </p>
-                      </div>
-                    )}
-
-                    <div className="space-y-2 text-xs">
-                      <div className="flex justify-between items-center pb-1 border-b border-white">
-                        <span className="text-gray-500">Subtotal</span>
-                        <span className="font-bold text-gray-700">{formatCurrency(subtotal)}</span>
-                      </div>
-                      {discount > 0 && (
-                        <div className="flex justify-between items-center pb-1 border-b border-white text-rose-500">
-                          <span>Desconto</span>
-                          <span className="font-bold">-{formatCurrency(discount)}</span>
-                        </div>
-                      )}
-                      {order.deliveryType !== 'retirada' && shipping > 0 && (
-                        <div className="flex justify-between items-center pb-1 border-b border-white">
-                          <span className="text-gray-500">Frete</span>
-                          <span className="font-bold text-gray-700">{formatCurrency(shipping)}</span>
-                        </div>
-                      )}
-                      {order.deliveryType === 'retirada' && pickupFee > 0 && (
-                        <div className="flex justify-between items-center pb-1 border-b border-white text-amber-700">
-                          <span>
-                            Taxa de Retirada
-                            {(order as any).pickupHolidayName ? ` (${(order as any).pickupHolidayName})` : ' (Fim de semana/feriado)'}
-                          </span>
-                          <span className="font-bold">+{formatCurrency(pickupFee)}</span>
-                        </div>
-                      )}
-                      <div className="flex justify-between items-center text-sm pt-1.5">
-                        <span className="font-bold text-slate-800">
-                          {order.operationType === 'investment' ? 'Valor Comercial Ref.' : 'Total do Pedido'}
-                        </span>
-                        <span className="font-black text-gray-800">{formatCurrency(total)}</span>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2 text-xs pt-2 border-t border-white/60">
-                      <div>
-                        <span className="text-gray-400 block">Total Quitado</span>
-                        <span className="font-bold text-emerald-600">{formatCurrency(paid)}</span>
-                        {barterPaid > 0 && (
-                          <div className="text-[10px] text-gray-500 font-medium mt-0.5 space-y-0.5">
-                            {cashPaid > 0 && <span>Recebido em caixa: {formatCurrency(cashPaid)}</span>}
-                            <span className="text-amber-700 font-semibold block">Permuta: {formatCurrency(barterPaid)}</span>
-                          </div>
-                        )}
-                      </div>
-                      <div>
-                        <span className="text-gray-400 block">Saldo Restante</span>
-                        <span className="font-bold text-amber-600">{formatCurrency(remaining)}</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="pt-2 border-t border-white/60 flex items-center justify-between gap-4">
-                    <div className="text-xs">
-                      <span className="text-gray-400 block">Método</span>
-                      <span className="font-bold text-gray-700 capitalize">{order.paymentMethod || "Não informado"}</span>
-                    </div>
-                    <button 
-                      onClick={() => setIsPaymentModalOpen(true)}
-                      className="flex items-center gap-1.5 px-3.5 py-2 bg-gradient-to-b from-pink-400 to-pink-500 hover:from-pink-500 hover:to-pink-600 text-white rounded-xl text-xs font-bold shadow-md transition-all"
-                    >
-                      <CreditCard size={12} /> Registrar Pagamento
-                    </button>
-                  </div>
-                </div>
-
-                {/* LUCRATIVIDADE */}
-                <div className="bg-white/75 backdrop-blur-md border border-white/80 rounded-[22px] p-6 shadow-sm space-y-4">
-                  <h3 className="text-xs font-bold text-gray-400 uppercase tracking-widest block border-b border-white pb-2">Auditoria de Lucratividade</h3>
-                  
-                  <div className="grid grid-cols-2 gap-4 text-xs">
-                    <div className="bg-white/50 border border-white/60 rounded-xl p-3">
-                      <span className="text-gray-400 block">
-                        {order.operationType === 'investment' ? 'Valor Comercial Ref.' : 'Receita Bruta'}
-                      </span>
-                      <span className="text-sm font-bold text-gray-700">{formatCurrency(total)}</span>
-                      {order.operationType === 'investment' && (
-                        <span className="text-[10px] text-purple-700 font-bold block mt-0.5">
-                          (Sem receita financeira)
-                        </span>
                       )}
                     </div>
-                    <div className="bg-white/50 border border-white/60 rounded-xl p-3">
-                      <span className="text-gray-400 block">Custo de Insumos</span>
-                      <span className="text-sm font-bold text-rose-500">{formatCurrency(costTotal)}</span>
-                    </div>
-                    <div className="bg-white/50 border border-white/60 rounded-xl p-3">
-                      <span className="text-gray-400 block">Margem Bruta %</span>
-                      <span className="text-sm font-bold text-emerald-500">{margin.toFixed(1)}%</span>
-                    </div>
-                    <div className="bg-white/50 border border-white/60 rounded-xl p-3">
-                      <span className="text-gray-400 block">Lucro Líquido Est.</span>
-                      <span className="text-sm font-bold text-emerald-500">{formatCurrency(profit)}</span>
-                    </div>
-                  </div>
-                </div>
-
-              </div>
-
-              {/* HISTÓRICO DE PAGAMENTOS */}
-              <div className="bg-white/75 backdrop-blur-md border border-white/80 rounded-[22px] p-6 shadow-sm space-y-4">
-                <div className="flex justify-between items-center border-b border-white pb-2 mb-4">
-                  <h3 className="text-xs font-bold text-gray-400 uppercase tracking-widest">Histórico de Pagamentos</h3>
-                </div>
-                
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs border-collapse">
-                    <thead>
-                      <tr className="border-b border-pink-100/50 text-[#8E8E93] font-bold uppercase tracking-wider text-[10px]">
-                        <th className="py-2.5">Data</th>
-                        <th className="py-2.5">Forma de Pagamento</th>
-                        <th className="py-2.5 text-right">Valor</th>
-                        <th className="py-2.5 pl-4">Observação</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-pink-50/30 text-gray-700">
-                      {paymentsList.map((pay, idx) => {
-                        const isBarter = pay.method === 'barter' || asString(pay.method).toLowerCase() === 'permuta';
-                        return (
-                          <tr key={pay.id || idx} className="hover:bg-white/30 transition-colors">
-                            <td className="py-2.5 font-medium">
-                              {formatSafeISODate(pay.date, "--")}
-                            </td>
-                            <td className="py-2.5">
-                              {isBarter ? (
-                                <div className="space-y-0.5">
-                                  <div className="flex items-center gap-1.5">
-                                    <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
-                                      Permuta
-                                    </span>
-                                    <span className="font-bold text-gray-800 text-xs">
-                                      — {formatCurrency(pay.amount)}
-                                    </span>
-                                  </div>
-                                  {pay.description && (
-                                    <p className="text-[11px] font-medium text-amber-950/80 bg-amber-50/70 border border-amber-100 rounded-md px-2 py-0.5 inline-block">
-                                      {pay.description}
-                                    </p>
-                                  )}
-                                </div>
-                              ) : (
-                                <span className="font-semibold capitalize">{pay.method}</span>
-                              )}
-                            </td>
-                            <td className={`py-2.5 text-right font-bold ${isBarter ? 'text-amber-700' : 'text-emerald-600'}`}>
-                              {formatCurrency(pay.amount)}
-                            </td>
-                            <td className="py-2.5 pl-4 text-gray-500 max-w-xs truncate" title={pay.notes}>
-                              {pay.notes || "--"}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                      {paymentsList.length === 0 && (
-                        <tr>
-                          <td colSpan={4} className="py-6 text-center text-gray-400 italic">Nenhum pagamento registrado.</td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-            </div>
-          )}
-
-          {/* TAB: PRODUÇÃO */}
-          {activeTab === "producao" && (
-            <div className="w-full animate-in fade-in duration-150">
-              <OrderProductionSheet
-                order={effectiveOrder}
-                products={safeProducts}
-                insumos={safeInsumos}
-                currentUserLabel={user?.email || user?.displayName || "Membro da Equipe"}
-                onOrderUpdated={(patch) => {
-                  setLivePatch((prev) => ({ ...prev, ...patch }));
-                }}
-              />
-            </div>
-          )}
-
-          {/* TAB: ARQUIVOS */}
-          {activeTab === "arquivos" && (
-            <div className="bg-white/75 backdrop-blur-md border border-white/80 rounded-[22px] p-6 shadow-sm space-y-4 animate-in fade-in duration-150 text-xs">
-              <div className="border-b border-white pb-2 flex items-center justify-between">
-                <h3 className="text-xs font-bold text-gray-400 uppercase tracking-widest block">Centro de Documentação e Anexos</h3>
-                <span className="text-[10px] text-gray-400 font-bold uppercase">Arquivos Anexados</span>
-              </div>
-
-              {/* Categorized file listing and tools */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                
-                {/* CUPOM NÃO FISCAL DOCUMENT ROW */}
-                <div className="p-3 border border-white/60 rounded-xl bg-white/50 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="w-8 h-8 rounded-lg bg-white border border-white flex items-center justify-center text-gray-400">
-                      <FileText size={16} />
-                    </div>
-                    <div>
-                      <p className="font-bold text-gray-700">Orçamento (A4) / Cupom 58mm</p>
-                      <p className="text-[10px] text-gray-400">Visualize, baixe em PDF ou imprima o resumo térmico</p>
-                    </div>
-                  </div>
-                  {onPrint ? (
-                    <button 
-                      onClick={() => onPrint(order)}
-                      className="p-1.5 hover:bg-pink-100 rounded-lg text-gray-700 transition-colors"
-                      title="Abrir Orçamento (A4) e Cupom 58mm"
-                    >
-                      <Download size={14} />
-                    </button>
-                  ) : (
-                    <span className="text-[10px] text-gray-400">Indisponível</span>
                   )}
                 </div>
+              </div>
 
-                {/* ETIQUETA DOCUMENT ROW */}
-                <div className="p-3 border border-white/60 rounded-xl bg-white/50 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="w-8 h-8 rounded-lg bg-white border border-white flex items-center justify-center text-gray-400">
-                      <Package size={16} />
-                    </div>
-                    <div>
-                      <p className="font-bold text-gray-700">Etiqueta de Envio (A6)</p>
-                      <p className="text-[10px] text-gray-400">Etiqueta de identificação da caixa</p>
-                    </div>
-                  </div>
-                  <button 
-                    onClick={() => setIsLabelModalOpen(true)}
-                    className="p-1.5 hover:bg-pink-100 rounded-lg text-gray-700 transition-colors"
-                    title="Gerar/Imprimir"
+              {/* OBSERVAÇÃO */}
+              <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col justify-between gap-3">
+                <div className="space-y-2.5">
+                  <h2 className="text-[16px] font-semibold text-[#1E293B] border-b border-slate-200/75 pb-2 whitespace-nowrap">
+                    Observações operacionais
+                  </h2>
+                  <textarea
+                    value={observations}
+                    onChange={(e) => setObservations(e.target.value)}
+                    placeholder="Instruções de produção, embalagem, cores específicas..."
+                    className="admin-form-textarea w-full min-h-[140px] text-[14px]"
+                  />
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={handleSave}
+                    disabled={isSaving}
+                    className="h-[38px] px-4 bg-[#0F2C59] hover:bg-[#163B75] text-white rounded-[10px] text-[13px] font-medium inline-flex items-center gap-1.5 shadow-sm transition-colors disabled:opacity-50 cursor-pointer"
                   >
-                    <Download size={14} />
+                    <Save size={16} />
+                    <span>{isSaving ? "Salvando..." : "Salvar notas"}</span>
                   </button>
                 </div>
-
-                {/* COMPROVANTE PIX ROW */}
-                <div className="p-3 border border-white/60 rounded-xl bg-white/50 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="w-8 h-8 rounded-lg bg-white border border-white flex items-center justify-center text-gray-400">
-                      <CreditCard size={16} />
-                    </div>
-                    <div>
-                      <p className="font-bold text-gray-700">Comprovante de Pagamento</p>
-                      <p className="text-[10px] text-gray-400">Comprovante do PIX ou depósito</p>
-                    </div>
-                  </div>
-                  <span className="text-[10px] text-gray-400 italic">Pendente</span>
-                </div>
-
-                {/* IMAGENS DA PRODUÇÃO OR CUSTOM PHOTOS */}
-                <div className="p-3 border border-white/60 rounded-xl bg-white/50 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="w-8 h-8 rounded-lg bg-white border border-white flex items-center justify-center text-gray-400">
-                      <Paperclip size={16} />
-                    </div>
-                    <div>
-                      <p className="font-bold text-gray-700">Fotos da Produção</p>
-                      <p className="text-[10px] text-gray-400">{(order.photos?.length || 0)} fotos anexadas</p>
-                    </div>
-                  </div>
-                  <span className="text-[10px] text-gray-400 italic">--</span>
-                </div>
-
-              </div>
-
-              {/* UPLOAD ZONE */}
-              <div className="border border-dashed border-pink-200 rounded-[22px] p-6 flex flex-col items-center justify-center gap-2 bg-white/40 hover:bg-white/60 transition-all cursor-pointer">
-                <Upload size={18} className="text-pink-400" />
-                <p className="text-xs font-bold text-gray-700">Anexar Novo Arquivo</p>
-                <p className="text-[10px] text-gray-400">Arraste comprovantes, fotos ou PDFs para cá</p>
               </div>
             </div>
-          )}
 
-          {/* TAB: HISTÓRICO */}
-          {activeTab === "historico" && (
-            <div className="bg-white/75 backdrop-blur-md border border-white/80 rounded-[22px] p-6 shadow-sm space-y-4 animate-in fade-in duration-150">
-              <div className="border-b border-white pb-2">
-                <h3 className="text-xs font-bold text-gray-400 uppercase tracking-widest block">Histórico de Eventos e Auditoria</h3>
+            {/* ANÁLISE DE MATERIAIS, REPOSIÇÃO E CAPACIDADE REAL */}
+            <OrderMaterialSummaryPanel
+              evaluation={materialEvaluation}
+              variant="full"
+              onNavigateToProduction={() => setActiveTab("producao")}
+            />
+
+            {/* PERSONALIZAÇÃO */}
+            <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3">
+              <h2 className="text-[16px] font-semibold text-[#1E293B] border-b border-slate-200/75 pb-2 whitespace-nowrap">
+                Personalização
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-[13px]">
+                <div>
+                  <span className="text-[12px] text-[#64748B] block mb-0.5">Nome para personalização</span>
+                  <p className="font-medium text-[#1E293B]">{order.customizationName || "--"}</p>
+                </div>
+                <div>
+                  <span className="text-[12px] text-[#64748B] block mb-0.5">Tema</span>
+                  <p className="font-medium text-[#1E293B]">{order.customizationTheme || "--"}</p>
+                </div>
+                <div>
+                  <span className="text-[12px] text-[#64748B] block mb-0.5">Cores</span>
+                  <p className="font-medium text-[#1E293B]">{order.customizationColors || "--"}</p>
+                </div>
+                <div>
+                  <span className="text-[12px] text-[#64748B] block mb-0.5">Texto da arte</span>
+                  <p className="font-medium text-[#1E293B]">{order.customizationArtText || "--"}</p>
+                </div>
+                <div>
+                  <span className="text-[12px] text-[#64748B] block mb-0.5">Data do evento</span>
+                  <p className="font-medium text-[#1E293B] tabular-nums">
+                    {formatSafeISODate(order.customizationEventDate, "--")}
+                  </p>
+                </div>
+                <div className="sm:col-span-2 lg:col-span-3">
+                  <span className="text-[12px] text-[#64748B] block mb-1">Observações da personalização</span>
+                  <p className="text-[13px] text-[#334155] bg-slate-50/75 border border-slate-200/80 rounded-[10px] p-3 whitespace-pre-wrap">
+                    {order.customizationNotes || "Sem observações adicionais para personalização."}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* TIMELINE DO PEDIDO */}
+            <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3">
+              <div className="border-b border-slate-200/75 pb-2 flex items-center justify-between">
+                <h2 className="text-[16px] font-semibold text-[#1E293B] flex items-center gap-2 whitespace-nowrap">
+                  <Activity size={16} className="text-[#0F2C59]" />
+                  <span>Timeline do pedido</span>
+                </h2>
               </div>
 
-              <div className="relative pl-3 space-y-4 before:absolute before:inset-y-0 before:left-[15px] before:w-0.5 before:bg-pink-100">
+              <div className="relative pl-3 space-y-3 before:absolute before:inset-y-0 before:left-[15px] before:w-0.5 before:bg-slate-200">
                 {timelineEvents.map((event) => (
-                  <div key={event.id} className="relative flex gap-3 text-xs">
-                    <div className="w-2 h-2 rounded-full bg-pink-500 border-2 border-white shrink-0 mt-1 z-10 -ml-1" />
+                  <div key={event.id} className="relative flex gap-3 text-[13px]">
+                    <div className="w-2.5 h-2.5 rounded-full bg-[#0F2C59] border-2 border-white shrink-0 mt-1 z-10 -ml-1" />
                     <div>
-                      <p className="font-semibold text-gray-700">{event.description}</p>
-                      <div className="flex items-center gap-1.5 mt-0.5 text-[10px] font-medium text-gray-400">
-                        <span>{formatTimelineDate(event.date)}</span>
-                        <span className="w-1 h-1 rounded-full bg-pink-100" />
-                        <span>{event.time}</span>
-                        <span className="w-1 h-1 rounded-full bg-pink-100" />
+                      <p className="font-medium text-[#1E293B]">{event.description}</p>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[12px] text-[#64748B]">
+                        <span className="tabular-nums">{formatTimelineDate(event.date)}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="tabular-nums">{event.time}</span>
+                        <span aria-hidden="true">·</span>
                         <span>{event.user}</span>
                       </div>
                     </div>
@@ -1528,50 +1120,733 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                 ))}
               </div>
             </div>
-          )}
+          </div>
+        )}
 
-        </div>
+        {/* TAB: CLIENTE */}
+        {activeTab === "cliente" && (
+          <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-4 animate-in fade-in duration-150">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/75 pb-2">
+              <h2 className="text-[16px] font-semibold text-[#1E293B] whitespace-nowrap">
+                Dados cadastrais do cliente
+              </h2>
+              <button
+                type="button"
+                onClick={handleWhatsApp}
+                className="h-[38px] px-3.5 inline-flex items-center gap-1.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200/80 rounded-[10px] text-[13px] font-medium transition-colors cursor-pointer"
+              >
+                <MessageSquare size={16} />
+                <span>WhatsApp</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[13px]">
+              <div>
+                <span className="text-[12px] text-[#64748B] block mb-0.5">Nome completo</span>
+                <p className="font-medium text-[#1E293B]">{order.customerName}</p>
+              </div>
+              <div>
+                <span className="text-[12px] text-[#64748B] block mb-0.5">CPF / CNPJ</span>
+                <p className="font-medium text-[#1E293B] tabular-nums">
+                  {order.customerCpfCnpj ? formatCPFOrCNPJ(order.customerCpfCnpj) : "Não cadastrado"}
+                </p>
+              </div>
+              <div>
+                <span className="text-[12px] text-[#64748B] block mb-0.5">Telefone de contato</span>
+                <p className="font-medium text-[#1E293B] tabular-nums">
+                  {order.contact ? formatPhone(order.contact) : "Não informado"}
+                </p>
+              </div>
+              <div>
+                <span className="text-[12px] text-[#64748B] block mb-0.5">E-mail</span>
+                <p className="font-medium text-[#1E293B]">{order.customerEmail || "Não cadastrado"}</p>
+              </div>
+              <div className="md:col-span-2">
+                <span className="text-[12px] text-[#64748B] block mb-1">Endereço de entrega</span>
+                <div className="bg-slate-50/75 border border-slate-200/80 rounded-[10px] p-3 flex items-center justify-between gap-3">
+                  <p className="font-medium text-[#334155]">
+                    {order.customerAddress || order.address || "Sem endereço (Retirada no ateliê)"}
+                  </p>
+                  {(order.customerAddress || order.address) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(order.customerAddress || order.address || "");
+                        orchestrator.dispatchEvent({
+                          type: "FEEDBACK",
+                          message: "Endereço copiado para a área de transferência!",
+                          priority: "HIGH",
+                          customerName: "",
+                          productName: "",
+                          companyId: (order.companyId || "madrinha") as any,
+                          data: { success: true, title: "Sucesso" },
+                        });
+                      }}
+                      className="h-[34px] w-[34px] hover:bg-slate-200/60 rounded-[8px] text-[#64748B] hover:text-[#1E293B] shrink-0 inline-flex items-center justify-center transition-colors cursor-pointer"
+                      title="Copiar endereço"
+                    >
+                      <Copy size={16} />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB: PRODUTOS */}
+        {activeTab === "produtos" && (
+          <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-4 animate-in fade-in duration-150">
+            <div className="border-b border-slate-200/75 pb-2">
+              <h2 className="text-[16px] font-semibold text-[#1E293B] whitespace-nowrap">
+                Itens e detalhes do pedido
+              </h2>
+            </div>
+
+            {items.length === 0 ? (
+              <p className="py-6 text-center text-[13px] text-[#64748B]">
+                Nenhum produto adicionado neste pedido.
+              </p>
+            ) : (
+              <>
+                {/* Mobile Card View */}
+                <div className="space-y-3 md:hidden">
+                  {items.map((item, idx) => {
+                    const totals = computeOrderItemTotals(item);
+                    const price = totals.baseUnitPrice;
+                    const qty = totals.itemQty;
+                    return (
+                      <div key={idx} className="rounded-[10px] border border-slate-200/80 bg-white p-3 space-y-2">
+                        <div className="flex items-start gap-2.5">
+                          <div className="w-10 h-10 rounded-[10px] bg-slate-50 border border-slate-200/80 overflow-hidden shrink-0 flex items-center justify-center">
+                            {item.image ? (
+                              <img src={item.image} alt={item.product_name} className="w-full h-full object-cover" />
+                            ) : (
+                              <Package size={16} className="text-[#94A3B8]" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-[13px] font-semibold text-[#1E293B]">{item.product_name}</p>
+                            <div className="flex flex-wrap items-center gap-2 mt-1 text-[12px] text-[#64748B] tabular-nums">
+                              <span>Qtd: <strong className="text-[#1E293B]">{qty}</strong></span>
+                              <span>·</span>
+                              <span>Unit.: {formatCurrency(price)}</span>
+                              <span>·</span>
+                              <span className="font-semibold text-[#1E293B]">Total: {formatCurrency(totals.totalItem)}</span>
+                            </div>
+                          </div>
+                        </div>
+                        {totals.selectedAddons.length > 0 && (
+                          <div className="pt-1.5 border-t border-slate-100 space-y-0.5 text-[12px]">
+                            {totals.selectedAddons.map((addon) => (
+                              <p key={addon.addonId} className="text-[#0F2C59] flex items-center justify-between gap-2">
+                                <span>+ {addon.quantity > 1 ? `${addon.quantity}x ` : ""}{addon.name}</span>
+                                <span className="font-medium text-emerald-700 tabular-nums">{formatCurrency(addon.totalPrice)}</span>
+                              </p>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Desktop Table View */}
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-200/80">
+                        <th className="pb-2 text-[12px] font-medium text-[#64748B]">Produto</th>
+                        <th className="pb-2 text-[12px] font-medium text-[#64748B] text-center">Qtd</th>
+                        <th className="pb-2 text-[12px] font-medium text-[#64748B] text-right">Valor un.</th>
+                        <th className="pb-2 text-[12px] font-medium text-[#64748B] text-right">Subtotal</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-[13px]">
+                      {items.map((item, idx) => {
+                        const totals = computeOrderItemTotals(item);
+                        const price = totals.baseUnitPrice;
+                        const qty = totals.itemQty;
+                        return (
+                          <tr key={idx} className="hover:bg-slate-50/60 align-top">
+                            <td className="py-2.5 pr-3">
+                              <div className="flex items-start gap-2.5">
+                                <div className="w-9 h-9 rounded-[10px] bg-slate-50 border border-slate-200/80 overflow-hidden shrink-0 flex items-center justify-center">
+                                  {item.image ? (
+                                    <img src={item.image} alt={item.product_name} className="w-full h-full object-cover" />
+                                  ) : (
+                                    <Package size={16} className="text-[#94A3B8]" />
+                                  )}
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="font-semibold text-[#1E293B]">{item.product_name}</p>
+                                  {item.appliedWholesaleTierLabel && (
+                                    <span className="inline-block mt-0.5 px-2 py-0.5 rounded-[8px] bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-medium">
+                                      Faixa: {item.appliedWholesaleTierLabel}
+                                    </span>
+                                  )}
+                                  {item.selectedVariation && (
+                                    <p className="text-[12px] text-[#64748B] mt-0.5">{item.selectedVariation}</p>
+                                  )}
+                                  {totals.selectedAddons.length > 0 && (
+                                    <div className="mt-1 space-y-0.5">
+                                      {totals.selectedAddons.map((addon) => (
+                                        <p key={addon.addonId} className="text-[12px] text-[#0F2C59] flex flex-wrap items-center gap-1.5">
+                                          <span>
+                                            + {addon.quantity > 1 ? `${addon.quantity}x ` : ""}
+                                            {addon.name}
+                                          </span>
+                                          <span className="text-[11px] text-[#64748B]">
+                                            ({addon.sourceType === "stock" ? "Físico" : "Serviço"} ·{" "}
+                                            {getAddonChargeModeLabel(addon.chargeMode, true)})
+                                          </span>
+                                          <span className="font-semibold text-emerald-700 tabular-nums">
+                                            {formatCurrency(addon.totalPrice)}
+                                          </span>
+                                        </p>
+                                      ))}
+                                    </div>
+                                  )}
+                                  {Array.isArray(item.personalizationList) && item.personalizationList.length > 0 && (
+                                    <div className="mt-1.5 p-2 rounded-[8px] bg-[#FCF9F3] border border-[#D4AF37]/30 space-y-0.5">
+                                      <p className="text-[11px] font-semibold text-[#0F2C59]">
+                                        Personalizações ({item.personalizationList.length} / {qty})
+                                      </p>
+                                      <ol className="text-[12px] text-[#1B2537] pl-4 list-decimal space-y-0.5">
+                                        {item.personalizationList.map((entry: string, pIdx: number) => (
+                                          <li key={pIdx} className="break-words">{entry}</li>
+                                        ))}
+                                      </ol>
+                                    </div>
+                                  )}
+                                  {item.personalizationValues &&
+                                    typeof item.personalizationValues === "object" &&
+                                    Object.keys(item.personalizationValues).length > 0 &&
+                                    (() => {
+                                      const prod = products.find(
+                                        (p) =>
+                                          p.id === item.productId ||
+                                          p.id === item.id ||
+                                          (item.code && p.code === item.code)
+                                      );
+                                      return (
+                                        <div className="mt-1.5 space-y-1">
+                                          {Object.entries(item.personalizationValues).map(([key, rawVal]) => {
+                                            const val = String(rawVal || "").trim();
+                                            if (!val) return null;
+                                            const field = (prod?.personalizationSettings || item.personalizationSettings)?.find(
+                                              (s: any) => s.id === key
+                                            );
+                                            const label = field?.label || key;
+                                            const parts = val.split(",").map((p) => p.trim()).filter(Boolean);
+                                            const isImageField =
+                                              field?.type === "image" || parts.some(isPersonalizationImageRef);
+                                            if (isImageField) {
+                                              return (
+                                                <div key={key} className="flex flex-wrap items-center gap-1.5">
+                                                  <span className="text-[12px] font-medium text-[#64748B]">
+                                                    {label}:
+                                                  </span>
+                                                  {parts.map((url, imgIdx) => (
+                                                    <PersonalizationImagePreview
+                                                      key={imgIdx}
+                                                      refValue={url}
+                                                      alt={`Referência ${imgIdx + 1}`}
+                                                      isAdmin={true}
+                                                      asLink
+                                                      linkClassName="w-10 h-10 rounded-[8px] border border-[#D4AF37]/30 overflow-hidden block bg-white hover:scale-105 transition-transform"
+                                                      className="w-full h-full object-cover"
+                                                    />
+                                                  ))}
+                                                </div>
+                                              );
+                                            }
+                                            return (
+                                              <p key={key} className="text-[12px] text-[#334155]">
+                                                <span className="font-medium text-[#64748B] mr-1">{label}:</span>
+                                                {val}
+                                              </p>
+                                            );
+                                          })}
+                                        </div>
+                                      );
+                                    })()}
+                                  {item.observations && (
+                                    <p className="text-[12px] text-amber-700 mt-0.5">Obs: {item.observations}</p>
+                                  )}
+                                </div>
+                              </div>
+                            </td>
+                            <td className="py-2.5 text-center">
+                              <span className="inline-block px-2 py-0.5 bg-slate-100 rounded-[8px] font-semibold text-[12px] text-[#1E293B] tabular-nums">
+                                {qty}
+                              </span>
+                            </td>
+                            <td className="py-2.5 text-right font-medium text-[#64748B] tabular-nums">
+                              {formatCurrency(price)}
+                            </td>
+                            <td className="py-2.5 text-right font-semibold text-[#1E293B] tabular-nums">
+                              {formatCurrency(totals.totalItem)}
+                              {totals.addonsTotal > 0 && (
+                                <span className="block text-[11px] font-normal text-emerald-700">
+                                  +{formatCurrency(totals.addonsTotal)} adic.
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+
+            {(order.giftName || order.giftTheme || order.giftColors) && (
+              <div className="bg-slate-50/75 border border-slate-200/80 rounded-[10px] p-3 space-y-2">
+                <h3 className="text-[13px] font-semibold text-[#334155]">Informações de personalização</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[13px]">
+                  {order.giftName && (
+                    <div>
+                      <span className="text-[12px] text-[#64748B] block">Nome</span>
+                      <span className="font-medium text-[#1E293B]">{order.giftName}</span>
+                    </div>
+                  )}
+                  {order.giftTheme && (
+                    <div>
+                      <span className="text-[12px] text-[#64748B] block">Tema</span>
+                      <span className="font-medium text-[#1E293B]">{order.giftTheme}</span>
+                    </div>
+                  )}
+                  {order.giftColors && (
+                    <div>
+                      <span className="text-[12px] text-[#64748B] block">Cores</span>
+                      <span className="font-medium text-[#1E293B]">{order.giftColors}</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB: FINANCEIRO */}
+        {activeTab === "financeiro" && (
+          <div className="space-y-4 animate-in fade-in duration-150">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {/* FLUXO DE PAGAMENTO */}
+              <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col justify-between gap-4">
+                <div className="space-y-3">
+                  <h2 className="text-[16px] font-semibold text-[#1E293B] border-b border-slate-200/75 pb-2 whitespace-nowrap">
+                    Resumo do faturamento
+                  </h2>
+                  {order.operationType === "investment" && (
+                    <div className="bg-purple-50 border border-purple-200/80 rounded-[10px] p-3 text-[12px] text-purple-900 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold">Operação de investimento</span>
+                        <span className="text-[11px] bg-purple-100 text-purple-900 font-medium px-2 py-0.5 rounded-[8px]">
+                          Sem receita em caixa
+                        </span>
+                      </div>
+                      <p className="text-purple-800 leading-snug">
+                        O valor deste pedido representa o valor comercial de referência dos produtos investidos.
+                      </p>
+                    </div>
+                  )}
+
+                  <div className="space-y-2 text-[13px]">
+                    <div className="flex justify-between items-center pb-1.5 border-b border-slate-100">
+                      <span className="text-[#64748B]">Subtotal</span>
+                      <span className="font-medium text-[#1E293B] tabular-nums">{formatCurrency(subtotal)}</span>
+                    </div>
+                    {discount > 0 && (
+                      <div className="flex justify-between items-center pb-1.5 border-b border-slate-100 text-rose-600">
+                        <span>Desconto</span>
+                        <span className="font-medium tabular-nums">-{formatCurrency(discount)}</span>
+                      </div>
+                    )}
+                    {order.deliveryType !== "retirada" && shipping > 0 && (
+                      <div className="flex justify-between items-center pb-1.5 border-b border-slate-100">
+                        <span className="text-[#64748B]">Frete</span>
+                        <span className="font-medium text-[#1E293B] tabular-nums">{formatCurrency(shipping)}</span>
+                      </div>
+                    )}
+                    {order.deliveryType === "retirada" && pickupFee > 0 && (
+                      <div className="flex justify-between items-center pb-1.5 border-b border-slate-100 text-amber-700">
+                        <span>
+                          Taxa de retirada
+                          {(order as any).pickupHolidayName
+                            ? ` (${(order as any).pickupHolidayName})`
+                            : " (Fim de semana/feriado)"}
+                        </span>
+                        <span className="font-medium tabular-nums">+{formatCurrency(pickupFee)}</span>
+                      </div>
+                    )}
+                    <div className="flex justify-between items-center pt-1 text-[14px]">
+                      <span className="font-semibold text-[#1E293B]">
+                        {order.operationType === "investment" ? "Valor comercial ref." : "Valor da compra atual"}
+                      </span>
+                      <span className="font-semibold text-[#1E293B] tabular-nums">{formatCurrency(total)}</span>
+                    </div>
+                    {Number(order.pendingBalanceAmount || 0) > 0 && (
+                      <>
+                        <div className="flex justify-between items-center pt-1 text-[13px] text-[#D90429]">
+                          <span className="font-medium">
+                            Pendências anteriores ({order.pendingBalanceSettlementStatus === "settled" ? "quitadas" : "em aberto"})
+                          </span>
+                          <span className="font-semibold tabular-nums">
+                            +{formatCurrency(Number(order.pendingBalanceAmount || 0))}
+                          </span>
+                        </div>
+                        <div className="flex justify-between items-center pt-1 text-[14px] border-t border-slate-100">
+                          <span className="font-semibold text-[#0F2C59]">Total consolidado (Mercado Pago)</span>
+                          <span className="font-bold text-[#0F2C59] tabular-nums">
+                            {formatCurrency(
+                              Number(order.consolidatedTotal ?? (total + Number(order.pendingBalanceAmount || 0)))
+                            )}
+                          </span>
+                        </div>
+                      </>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3 text-[13px] pt-2 border-t border-slate-100">
+                    <div>
+                      <span className="text-[12px] text-[#64748B] block">Total quitado</span>
+                      <span className="font-semibold text-emerald-700 tabular-nums">{formatCurrency(paid)}</span>
+                      {barterPaid > 0 && (
+                        <div className="text-[12px] text-[#64748B] mt-0.5 space-y-0.5">
+                          {cashPaid > 0 && <span>Em caixa: {formatCurrency(cashPaid)}</span>}
+                          <span className="text-amber-700 font-medium block">
+                            Permuta: {formatCurrency(barterPaid)}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                    <div>
+                      <span className="text-[12px] text-[#64748B] block">Saldo restante</span>
+                      <span className="font-semibold text-amber-700 tabular-nums">{formatCurrency(remaining)}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-[13px]">
+                    <span className="text-[12px] text-[#64748B] block">Método</span>
+                    <span className="font-medium text-[#1E293B] capitalize">
+                      {order.paymentMethod || "Não informado"}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsPaymentModalOpen(true)}
+                    className="h-[38px] px-3.5 bg-[#0F2C59] hover:bg-[#163B75] text-white rounded-[10px] text-[13px] font-medium inline-flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+                  >
+                    <CreditCard size={16} />
+                    <span>Registrar pagamento</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* LUCRATIVIDADE */}
+              <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3">
+                <h2 className="text-[16px] font-semibold text-[#1E293B] border-b border-slate-200/75 pb-2 whitespace-nowrap">
+                  Auditoria de lucratividade
+                </h2>
+
+                <div className="grid grid-cols-2 gap-3 text-[13px]">
+                  <div className="bg-slate-50/75 border border-slate-200/80 rounded-[10px] p-3">
+                    <span className="text-[12px] text-[#64748B] block">
+                      {order.operationType === "investment" ? "Valor comercial ref." : "Receita bruta"}
+                    </span>
+                    <span className="text-[15px] font-semibold text-[#1E293B] tabular-nums">
+                      {formatCurrency(total)}
+                    </span>
+                    {order.operationType === "investment" && (
+                      <span className="text-[11px] text-purple-700 font-medium block mt-0.5">
+                        Sem receita financeira
+                      </span>
+                    )}
+                  </div>
+                  <div className="bg-slate-50/75 border border-slate-200/80 rounded-[10px] p-3">
+                    <span className="text-[12px] text-[#64748B] block">Custo de insumos</span>
+                    <span className="text-[15px] font-semibold text-rose-600 tabular-nums">
+                      {formatCurrency(costTotal)}
+                    </span>
+                  </div>
+                  <div className="bg-slate-50/75 border border-slate-200/80 rounded-[10px] p-3">
+                    <span className="text-[12px] text-[#64748B] block">Margem bruta %</span>
+                    <span className="text-[15px] font-semibold text-emerald-700 tabular-nums">
+                      {margin.toFixed(1)}%
+                    </span>
+                  </div>
+                  <div className="bg-slate-50/75 border border-slate-200/80 rounded-[10px] p-3">
+                    <span className="text-[12px] text-[#64748B] block">Lucro líquido est.</span>
+                    <span className="text-[15px] font-semibold text-emerald-700 tabular-nums">
+                      {formatCurrency(profit)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* HISTÓRICO DE PAGAMENTOS */}
+            <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3">
+              <div className="flex justify-between items-center border-b border-slate-200/75 pb-2">
+                <h2 className="text-[16px] font-semibold text-[#1E293B] whitespace-nowrap">
+                  Histórico de pagamentos
+                </h2>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-[13px] border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200/80 text-[#64748B] font-medium text-[12px]">
+                      <th className="py-2 pr-3">Data</th>
+                      <th className="py-2 pr-3">Forma de pagamento</th>
+                      <th className="py-2 text-right">Valor</th>
+                      <th className="py-2 pl-4">Observação</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-[#334155]">
+                    {paymentsList.map((pay, idx) => {
+                      const isBarter =
+                        pay.method === "barter" || asString(pay.method).toLowerCase() === "permuta";
+                      return (
+                        <tr key={pay.id || idx} className="hover:bg-slate-50/60 transition-colors">
+                          <td className="py-2.5 pr-3 font-medium tabular-nums">
+                            {formatSafeISODate(pay.date, "--")}
+                          </td>
+                          <td className="py-2.5 pr-3">
+                            {isBarter ? (
+                              <div className="space-y-0.5">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-[11px] font-medium px-2 py-0.5 rounded-[8px] bg-amber-100 text-amber-800 border border-amber-200">
+                                    Permuta
+                                  </span>
+                                  <span className="font-semibold text-[#1E293B] tabular-nums">
+                                    {formatCurrency(pay.amount)}
+                                  </span>
+                                </div>
+                                {pay.description && (
+                                  <p className="text-[12px] text-amber-900">{pay.description}</p>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="font-medium capitalize">{pay.method}</span>
+                            )}
+                          </td>
+                          <td
+                            className={`py-2.5 text-right font-semibold tabular-nums ${
+                              isBarter ? "text-amber-700" : "text-emerald-700"
+                            }`}
+                          >
+                            {formatCurrency(pay.amount)}
+                          </td>
+                          <td className="py-2.5 pl-4 text-[#64748B] max-w-xs truncate" title={pay.notes}>
+                            {pay.notes || "--"}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {paymentsList.length === 0 && (
+                      <tr>
+                        <td colSpan={4} className="py-6 text-center text-[#64748B]">
+                          Nenhum pagamento registrado.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB: PRODUÇÃO */}
+        {activeTab === "producao" && (
+          <div className="w-full animate-in fade-in duration-150">
+            <OrderProductionSheet
+              order={effectiveOrder}
+              products={safeProducts}
+              insumos={safeInsumos}
+              addons={allAddons}
+              currentUserLabel={user?.email || user?.displayName || "Membro da Equipe"}
+              onOrderUpdated={(patch) => {
+                setLivePatch((prev) => ({ ...prev, ...patch }));
+              }}
+            />
+          </div>
+        )}
+
+        {/* TAB: ARQUIVOS */}
+        {activeTab === "arquivos" && (
+          <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-4 animate-in fade-in duration-150 text-[13px]">
+            <div className="border-b border-slate-200/75 pb-2 flex items-center justify-between gap-2">
+              <h2 className="text-[16px] font-semibold text-[#1E293B] whitespace-nowrap">
+                Documentação e anexos
+              </h2>
+              <span className="text-[12px] text-[#64748B]">Arquivos anexados</span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="p-3 border border-slate-200/80 rounded-[10px] bg-white flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-[10px] bg-slate-50 border border-slate-200/80 flex items-center justify-center text-[#64748B] shrink-0">
+                    <FileText size={16} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-medium text-[#1E293B] truncate">Orçamento (A4) / Cupom 58mm</p>
+                    <p className="text-[12px] text-[#64748B] truncate">Baixe em PDF ou imprima</p>
+                  </div>
+                </div>
+                {onPrint ? (
+                  <button
+                    type="button"
+                    onClick={() => onPrint(order)}
+                    className="h-[36px] w-[36px] hover:bg-slate-100 rounded-[10px] text-[#334155] inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                    title="Abrir Orçamento (A4) e Cupom 58mm"
+                  >
+                    <Download size={16} />
+                  </button>
+                ) : (
+                  <span className="text-[12px] text-[#64748B]">Indisponível</span>
+                )}
+              </div>
+
+              <div className="p-3 border border-slate-200/80 rounded-[10px] bg-white flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-[10px] bg-slate-50 border border-slate-200/80 flex items-center justify-center text-[#64748B] shrink-0">
+                    <Package size={16} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-medium text-[#1E293B] truncate">Etiqueta de envio (A6)</p>
+                    <p className="text-[12px] text-[#64748B] truncate">Etiqueta de identificação</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsLabelModalOpen(true)}
+                  className="h-[36px] w-[36px] hover:bg-slate-100 rounded-[10px] text-[#334155] inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                  title="Gerar / Imprimir"
+                >
+                  <Download size={16} />
+                </button>
+              </div>
+
+              <div className="p-3 border border-slate-200/80 rounded-[10px] bg-white flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-[10px] bg-slate-50 border border-slate-200/80 flex items-center justify-center text-[#64748B] shrink-0">
+                    <CreditCard size={16} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-medium text-[#1E293B] truncate">Comprovante de pagamento</p>
+                    <p className="text-[12px] text-[#64748B] truncate">Comprovante do PIX ou depósito</p>
+                  </div>
+                </div>
+                <span className="text-[12px] text-[#64748B] shrink-0">Pendente</span>
+              </div>
+
+              <div className="p-3 border border-slate-200/80 rounded-[10px] bg-white flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-[10px] bg-slate-50 border border-slate-200/80 flex items-center justify-center text-[#64748B] shrink-0">
+                    <Paperclip size={16} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-medium text-[#1E293B] truncate">Fotos da produção</p>
+                    <p className="text-[12px] text-[#64748B] truncate">
+                      {order.photos?.length || 0} fotos anexadas
+                    </p>
+                  </div>
+                </div>
+                <span className="text-[12px] text-[#64748B] shrink-0">--</span>
+              </div>
+            </div>
+
+            <div className="border border-dashed border-slate-300 rounded-[12px] p-4 flex flex-col items-center justify-center gap-1.5 bg-slate-50/60 hover:bg-slate-50 transition-colors cursor-pointer">
+              <Upload size={16} className="text-[#0F2C59]" />
+              <p className="text-[13px] font-medium text-[#1E293B]">Anexar novo arquivo</p>
+              <p className="text-[12px] text-[#64748B]">Arraste comprovantes, fotos ou PDFs para cá</p>
+            </div>
+          </div>
+        )}
+
+        {/* TAB: HISTÓRICO */}
+        {activeTab === "historico" && (
+          <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3 animate-in fade-in duration-150">
+            <div className="border-b border-slate-200/75 pb-2">
+              <h2 className="text-[16px] font-semibold text-[#1E293B] whitespace-nowrap">
+                Histórico de eventos e auditoria
+              </h2>
+            </div>
+
+            <div className="relative pl-3 space-y-3 before:absolute before:inset-y-0 before:left-[15px] before:w-0.5 before:bg-slate-200">
+              {timelineEvents.map((event) => (
+                <div key={event.id} className="relative flex gap-3 text-[13px]">
+                  <div className="w-2.5 h-2.5 rounded-full bg-[#0F2C59] border-2 border-white shrink-0 mt-1 z-10 -ml-1" />
+                  <div>
+                    <p className="font-medium text-[#1E293B]">{event.description}</p>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[12px] text-[#64748B]">
+                      <span className="tabular-nums">{formatTimelineDate(event.date)}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="tabular-nums">{event.time}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{event.user}</span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* RODAPÉ OPERACIONAL FIXO */}
-      <div className="bg-white/80 backdrop-blur-md border-t border-white/90 p-4 flex items-center justify-end gap-2 shrink-0 z-30 shadow-[0_-10px_30px_rgba(0,0,0,0.02)]">
-        <button 
+      {/* RODAPÉ OPERACIONAL */}
+      <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-wrap items-center justify-end gap-2">
+        <button
+          type="button"
           onClick={onBack}
-          className="px-4 py-2 bg-white/80 border border-white/90 text-gray-700 hover:bg-pink-50 rounded-xl font-bold text-xs transition-all shadow-sm"
+          className="h-[38px] px-4 bg-white border border-slate-200/85 text-[#334155] hover:bg-slate-50 rounded-[10px] font-medium text-[13px] transition-colors cursor-pointer"
         >
           Voltar
         </button>
-        <button 
+        <button
+          type="button"
           onClick={handleSave}
           disabled={isSaving}
-          className="flex items-center gap-1.5 px-5 py-2 bg-gradient-to-b from-pink-400 to-pink-500 hover:from-pink-500 hover:to-pink-600 text-white rounded-xl font-bold text-xs shadow-md transition-all disabled:opacity-50"
+          className="h-[38px] px-4 bg-[#0F2C59] hover:bg-[#163B75] text-white rounded-[10px] font-medium text-[13px] inline-flex items-center gap-1.5 shadow-sm transition-colors disabled:opacity-50 cursor-pointer"
         >
-          {isSaving ? "Salvando..." : (
-            <>
-              <Save size={14} /> Salvar Alterações
-            </>
-          )}
+          <Save size={16} />
+          <span>{isSaving ? "Salvando..." : "Salvar alterações"}</span>
         </button>
       </div>
 
       {/* MODAL DE REGISTRAR PAGAMENTO */}
       {isPaymentModalOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/35 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-[#FDF8F5]/95 backdrop-blur-lg border border-white/80 w-full max-w-sm rounded-[24px] p-6 shadow-2xl animate-in zoom-in-95 duration-150">
-            <div className="flex justify-between items-center mb-4 border-b border-pink-100 pb-2">
-              <h3 className="text-sm font-bold text-gray-800 tracking-tight">Registrar Pagamento</h3>
-              <button onClick={() => setIsPaymentModalOpen(false)} className="text-gray-400 hover:text-pink-600 transition-colors">
-                <X size={18} />
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-150">
+          <div className="bg-white/95 backdrop-blur-xl border border-slate-200/85 w-full max-w-md rounded-[12px] p-4 shadow-2xl animate-in zoom-in-95 duration-150 space-y-4">
+            <div className="flex justify-between items-center border-b border-slate-200/80 pb-2.5">
+              <h3 className="text-[16px] font-semibold text-[#1E293B] whitespace-nowrap">
+                Registrar pagamento
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsPaymentModalOpen(false)}
+                className="h-[34px] w-[34px] rounded-[8px] text-[#64748B] hover:text-[#1E293B] hover:bg-slate-100 inline-flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <X size={16} />
               </button>
             </div>
 
-            <div className="space-y-4">
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold text-gray-400 block">Forma de pagamento</label>
-                <select 
+            <div className="space-y-3">
+              <div>
+                <label className="text-[13px] font-medium text-[#334155] block mb-1.5">
+                  Forma de pagamento
+                </label>
+                <select
                   value={paymentMethod}
                   onChange={(e) => setPaymentMethod(e.target.value)}
-                  className="w-full bg-white/60 border border-pink-100/85 rounded-xl px-3.5 py-2.5 text-xs font-semibold outline-none focus:bg-white focus:border-pink-300 transition-all text-gray-700"
+                  className="admin-form-select"
                 >
                   <option value="pix">PIX</option>
                   <option value="dinheiro">Dinheiro</option>
@@ -1584,74 +1859,84 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                 </select>
               </div>
 
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold text-gray-400 block">
-                  {paymentMethod === 'barter' ? "Valor da Permuta (R$)" : "Valor pago"}
+              <div>
+                <label className="text-[13px] font-medium text-[#334155] block mb-1.5">
+                  {paymentMethod === "barter" ? "Valor da permuta (R$)" : "Valor pago"}
                 </label>
-                <input 
-                  type="text" 
+                <input
+                  type="text"
                   placeholder="R$ 0,00"
                   value={paymentValue}
                   onChange={(e) => setPaymentValue(e.target.value)}
-                  className="w-full bg-white/60 border border-pink-100/85 rounded-xl px-3.5 py-2.5 text-xs font-semibold outline-none focus:bg-white focus:border-pink-300 transition-all text-gray-700"
+                  className="admin-form-input tabular-nums"
                 />
               </div>
 
-              {paymentMethod === 'barter' && (
-                <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-amber-800 block">
-                    Descrição do que foi recebido <span className="text-pink-500">*</span>
+              {paymentMethod === "barter" && (
+                <div>
+                  <label className="text-[13px] font-medium text-amber-800 block mb-1.5">
+                    Descrição do que foi recebido <span className="text-rose-500">*</span>
                   </label>
-                  <input 
-                    type="text" 
-                    placeholder="Ex: Divulgação no Instagram, Ensaio fotográfico..."
+                  <input
+                    type="text"
+                    placeholder="Ex: Divulgação no Instagram, ensaio fotográfico..."
                     value={barterDescription}
                     onChange={(e) => setBarterDescription(e.target.value)}
-                    className="w-full bg-white border border-amber-200 rounded-xl px-3.5 py-2.5 text-xs font-semibold outline-none focus:border-amber-400 transition-all text-gray-800"
+                    className="admin-form-input"
                     required
                   />
-                  <p className="text-[10px] text-amber-700/80">
-                    Obrigatório: especifique o serviço ou produto recebido em troca.
+                  <p className="text-[12px] text-amber-700 mt-1">
+                    Especifique o serviço ou produto recebido em troca.
                   </p>
                 </div>
               )}
 
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold text-gray-400 block">Data do pagamento</label>
-                <input 
-                  type="date" 
+              <div>
+                <label className="text-[13px] font-medium text-[#334155] block mb-1.5">
+                  Data do pagamento
+                </label>
+                <input
+                  type="date"
                   value={paymentDate}
                   onChange={(e) => setPaymentDate(e.target.value)}
-                  className="w-full bg-white/60 border border-pink-100/85 rounded-xl px-3.5 py-2.5 text-xs font-semibold outline-none focus:bg-white focus:border-pink-300 transition-all text-gray-700"
+                  className="admin-form-input"
                 />
               </div>
 
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold text-gray-400 block">Observação (opcional)</label>
-                <input 
-                  type="text" 
+              <div>
+                <label className="text-[13px] font-medium text-[#334155] block mb-1.5">
+                  Observação (opcional)
+                </label>
+                <input
+                  type="text"
                   placeholder="Ex: Pagamento integral via Pix..."
                   value={paymentNotes}
                   onChange={(e) => setPaymentNotes(e.target.value)}
-                  className="w-full bg-white/60 border border-pink-100/85 rounded-xl px-3.5 py-2.5 text-xs font-semibold outline-none focus:bg-white focus:border-pink-300 transition-all text-gray-700"
+                  className="admin-form-input"
                 />
               </div>
 
-              {order.paymentMode === 'planned' && order.remainingInstallments && (
+              {order.paymentMode === "planned" && order.remainingInstallments && (
                 <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold text-gray-400 block">Parcelas</label>
+                  <label className="text-[13px] font-medium text-[#334155] block">Parcelas</label>
                   <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
                     {Array.from({ length: order.remainingInstallments }).map((_, idx) => {
                       const isChecked = selectedInstallments.includes(idx);
                       return (
-                        <label key={idx} className="flex items-center gap-2 p-2 rounded-xl bg-white/60 border border-pink-100/50 cursor-pointer hover:bg-white transition-all">
-                          <input 
-                            type="checkbox" 
+                        <label
+                          key={idx}
+                          className="flex items-center gap-2 p-2.5 rounded-[10px] bg-slate-50 border border-slate-200/80 cursor-pointer hover:bg-white transition-colors"
+                        >
+                          <input
+                            type="checkbox"
                             checked={isChecked}
                             onChange={() => handleToggleInstallment(idx)}
-                            className="w-3.5 h-3.5 rounded text-pink-600 border-pink-200 focus:ring-pink-500 focus:ring-offset-0" 
+                            className="w-4 h-4 rounded text-[#0F2C59] border-slate-300"
                           />
-                          <span className="text-[11px] font-medium text-gray-700">Parcela {idx + 1} de {order.remainingInstallments} - {formatCurrency(order.remainingInstallmentValue || 0)}</span>
+                          <span className="text-[12px] font-medium text-[#334155]">
+                            Parcela {idx + 1} de {order.remainingInstallments} -{" "}
+                            {formatCurrency(order.remainingInstallmentValue || 0)}
+                          </span>
                         </label>
                       );
                     })}
@@ -1660,71 +1945,78 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
               )}
             </div>
 
-            <div className="mt-6 flex gap-2">
-               <button onClick={() => setIsPaymentModalOpen(false)} className="flex-1 py-2.5 bg-white border border-white/90 text-gray-600 hover:bg-pink-50 rounded-xl font-bold text-xs transition-all shadow-sm">
-                 Cancelar
-               </button>
-               <button 
-                 onClick={() => {
-                   const parsedValue = parseFloat(paymentValue.replace(",", "."));
-                   if (isNaN(parsedValue) || parsedValue <= 0) return;
-                   if (paymentMethod === 'barter' && !barterDescription.trim()) return;
-                   if (order.paymentMode === 'planned' && order.remainingInstallments) {
-                     const instVal = order.remainingInstallmentValue || 0;
-                     if (selectedInstallments.length === 0) return;
-                     if (parsedValue < (selectedInstallments.length * instVal)) return;
-                   }
-                   if (onSave) {
-                     const isInstallmentPayment = order.paymentMode === 'planned' && order.remainingInstallments;
-                     const newRemainingInstallments = isInstallmentPayment
-                       ? Math.max(0, order.remainingInstallments - selectedInstallments.length)
-                       : undefined;
-                     
-                     const preservedPayments = [...paymentsList];
-                     const basePayments = order.payments && order.payments.length > 0 
-                       ? [...order.payments]
-                       : (preservedPayments.length > 0 ? [...preservedPayments] : []);
-                     
-                     const newPayment: OrderPayment = {
-                       id: Date.now().toString(),
-                       date: paymentDate || new Date().toISOString().split('T')[0],
-                       amount: parsedValue,
-                       method: paymentMethod,
-                       description: paymentMethod === 'barter' ? barterDescription.trim() : undefined,
-                       notes: paymentNotes || ""
-                     };
-                     
-                     const updatedPayments = [...basePayments, newPayment];
-                     const totalPaid = updatedPayments.reduce((sum, p) => sum + p.amount, 0);
-                     const isFullyPaid = totalPaid >= total - 0.01;
-                     
-                     onSave({
-                       id: order.id,
-                       payments: updatedPayments,
-                       paymentStatus: isFullyPaid ? 'paid' : 'partial',
-                       remainingInstallments: newRemainingInstallments,
-                       updatedBy: user?.email || user?.displayName || "Membro da Equipe"
-                     });
-                   }
-                   setIsPaymentModalOpen(false);
-                 }}
-                 disabled={
-                   (() => {
-                     const valNum = parseFloat(paymentValue.replace(",", "."));
-                     if (isNaN(valNum) || valNum <= 0) return true;
-                     if (paymentMethod === 'barter' && !barterDescription.trim()) return true;
-                     if (order.paymentMode === 'planned' && order.remainingInstallments) {
-                       const instVal = order.remainingInstallmentValue || 0;
-                       if (selectedInstallments.length === 0) return true;
-                       if (valNum < (selectedInstallments.length * instVal)) return true;
-                     }
-                     return false;
-                   })()
-                 }
-                 className="flex-1 py-2.5 bg-gradient-to-b from-pink-400 to-pink-500 hover:from-pink-500 hover:to-pink-600 text-white rounded-xl font-bold text-xs shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-               >
-                 Confirmar Pagamento
-               </button>
+            <div className="flex gap-2.5 pt-2 border-t border-slate-200/80">
+              <button
+                type="button"
+                onClick={() => setIsPaymentModalOpen(false)}
+                className="flex-1 h-[38px] bg-white border border-slate-200/85 text-[#334155] hover:bg-slate-50 rounded-[10px] font-medium text-[13px] transition-colors cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const parsedValue = parseFloat(paymentValue.replace(",", "."));
+                  if (isNaN(parsedValue) || parsedValue <= 0) return;
+                  if (paymentMethod === "barter" && !barterDescription.trim()) return;
+                  if (order.paymentMode === "planned" && order.remainingInstallments) {
+                    const instVal = order.remainingInstallmentValue || 0;
+                    if (selectedInstallments.length === 0) return;
+                    if (parsedValue < selectedInstallments.length * instVal) return;
+                  }
+                  if (onSave) {
+                    const isInstallmentPayment =
+                      order.paymentMode === "planned" && order.remainingInstallments;
+                    const newRemainingInstallments = isInstallmentPayment
+                      ? Math.max(0, order.remainingInstallments - selectedInstallments.length)
+                      : undefined;
+
+                    const preservedPayments = [...paymentsList];
+                    const basePayments =
+                      order.payments && order.payments.length > 0
+                        ? [...order.payments]
+                        : preservedPayments.length > 0
+                        ? [...preservedPayments]
+                        : [];
+
+                    const newPayment: OrderPayment = {
+                      id: Date.now().toString(),
+                      date: paymentDate || new Date().toISOString().split("T")[0],
+                      amount: parsedValue,
+                      method: paymentMethod,
+                      description: paymentMethod === "barter" ? barterDescription.trim() : undefined,
+                      notes: paymentNotes || "",
+                    };
+
+                    const updatedPayments = [...basePayments, newPayment];
+                    const totalPaid = updatedPayments.reduce((sum, p) => sum + p.amount, 0);
+                    const isFullyPaid = totalPaid >= total - 0.01;
+
+                    onSave({
+                      id: order.id,
+                      payments: updatedPayments,
+                      paymentStatus: isFullyPaid ? "paid" : "partial",
+                      remainingInstallments: newRemainingInstallments,
+                      updatedBy: user?.email || user?.displayName || "Membro da Equipe",
+                    });
+                  }
+                  setIsPaymentModalOpen(false);
+                }}
+                disabled={(() => {
+                  const valNum = parseFloat(paymentValue.replace(",", "."));
+                  if (isNaN(valNum) || valNum <= 0) return true;
+                  if (paymentMethod === "barter" && !barterDescription.trim()) return true;
+                  if (order.paymentMode === "planned" && order.remainingInstallments) {
+                    const instVal = order.remainingInstallmentValue || 0;
+                    if (selectedInstallments.length === 0) return true;
+                    if (valNum < selectedInstallments.length * instVal) return true;
+                  }
+                  return false;
+                })()}
+                className="flex-1 h-[38px] bg-[#0F2C59] hover:bg-[#163B75] text-white rounded-[10px] font-medium text-[13px] shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+              >
+                Confirmar pagamento
+              </button>
             </div>
           </div>
         </div>
@@ -1734,7 +2026,6 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
       {isLabelModalOpen && (
         <OrderPrintA6Modal order={order} onClose={() => setIsLabelModalOpen(false)} />
       )}
-
     </div>
   );
 };

@@ -210,10 +210,13 @@ export type InsumoUnit =
   | 'frasco'
   | 'outro';
 
+export type InsumoTaxonomyScope = 'insumo' | 'componente';
+
 export interface InsumoCategory {
   id: string;
   name: string;
   normalizedName?: string;
+  scope?: InsumoTaxonomyScope;
   active: boolean;
   order?: number;
   companyId?: CompanyId;
@@ -226,6 +229,7 @@ export interface InsumoSubcategory {
   categoryId: string;
   name: string;
   normalizedName?: string;
+  scope?: InsumoTaxonomyScope;
   active: boolean;
   order?: number;
   companyId?: CompanyId;
@@ -554,6 +558,78 @@ export interface Order {
   atelier?: string;
   batchId?: string;
   customerId?: string;
+  // Pending balances consolidation & settlement fields (server-authoritative)
+  pendingBalanceAmount?: number;
+  pendingBalanceOrders?: PendingOrderBalanceItem[];
+  consolidatedTotal?: number;
+  pendingBalanceCustomerId?: string;
+  pendingBalanceCustomerName?: string;
+  pendingBalanceOwnershipConfirmed?: boolean;
+  pendingBalanceSettlementStatus?: 'none' | 'pending' | 'settled' | 'partial_conflict';
+  pendingBalanceSettledAt?: string;
+  pendingBalanceSettledPaymentId?: string;
+  settledPendingOrders?: SettledPendingOrderRecord[];
+  settledByOrderId?: string;
+  settledByOrderCode?: string;
+  settledByMpPaymentId?: string;
+  settledAt?: string;
+  possibleLegacyMatchAlert?: LegacyMatchOrderFlag | null;
+}
+
+export interface PendingOrderBalanceItem {
+  orderId: string;
+  code: string;
+  createdAt?: string;
+  status?: string;
+  paymentStatus?: string;
+  originalTotal: number;
+  paidAmount: number;
+  remainingAmount: number;
+}
+
+export interface SettledPendingOrderRecord {
+  orderId: string;
+  code: string;
+  settledAmount: number;
+  previousPaidAmount: number;
+  newPaidAmount: number;
+  originalTotal: number;
+  alreadySettledConcurrently?: boolean;
+}
+
+export interface LegacyMatchOrderFlag {
+  alertId?: string;
+  matchedCustomerId?: string;
+  matchedCustomerName: string;
+  matchedCustomerPhone?: string;
+  matchedBy: 'phone' | 'name' | 'phone_and_name';
+  pendingOrdersCount: number;
+  pendingTotalAmount: number;
+  pendingOrderCodes: string[];
+  flaggedAt: string;
+}
+
+export interface PendingDebtReviewAlert {
+  id: string;
+  companyId?: CompanyId;
+  status: 'pending_review' | 'resolved' | 'dismissed';
+  checkoutOrderId?: string;
+  checkoutOrderCode?: string;
+  checkoutCustomerName: string;
+  checkoutCustomerCpfCnpj: string;
+  checkoutCustomerPhone: string;
+  matchedCustomerId?: string;
+  matchedCustomerName: string;
+  matchedCustomerPhone?: string;
+  matchedBy: 'phone' | 'name' | 'phone_and_name';
+  reason: string;
+  pendingOrders: PendingOrderBalanceItem[];
+  pendingTotalAmount: number;
+  createdAt: any;
+  updatedAt?: any;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  reviewNotes?: string;
 }
 
 export interface ProductionBatch {

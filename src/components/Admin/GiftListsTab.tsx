@@ -902,166 +902,154 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
   }
 
   return (
-    <div className="space-y-8 select-none font-sans bg-[#FCFBF9] min-h-screen text-[#1C1C1E] pb-12">
-      
+    <div className="admin-stage-container space-y-4 w-full text-[#1B2537]">
       {/* 1. CABEÇALHO */}
-      <header className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6 bg-white p-6 rounded-[2rem] border border-[#E5E5EA] shadow-xs">
-        <div className="space-y-1">
-          <div className="flex items-center gap-3">
-            <div className="p-3 bg-rose-50 text-rose-500 rounded-2xl border border-rose-100/50">
-              <Gift size={24} />
-            </div>
-            <div>
-              <h2 className="text-2xl font-black uppercase tracking-tight text-[#1C1C1E] flex items-center gap-2">
-                Lista de Presentes <Sparkles size={16} className="text-amber-400" />
-              </h2>
-              <p className="text-[10px] text-[#8E8E93] font-bold uppercase tracking-widest">
-                Gerenciamento estrutural das listas de presentes da Vitrine
-              </p>
-            </div>
+      <header className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="admin-icon-orb w-10 h-10 rounded-[10px] flex items-center justify-center shrink-0 text-[#0F2C59]">
+            <Gift size={16} />
+          </div>
+          <div className="min-w-0">
+            <h1 className="text-[clamp(1.125rem,2vw,1.25rem)] font-semibold text-[#0F2C59] whitespace-nowrap truncate flex items-center gap-2">
+              Lista de Presentes <Sparkles size={16} className="text-[#D4AF37] shrink-0" />
+            </h1>
+            <p className="text-[12px] text-[#64748B] truncate">
+              Gerenciamento estrutural das listas de presentes da Vitrine
+            </p>
           </div>
         </div>
 
         <button
           type="button"
           onClick={handleOpenCreate}
-          className="w-full md:w-auto bg-[#0F2C59] hover:bg-[#163a75] text-white shadow-md border border-[#D4AF37]/50 rounded-2xl px-6 py-3.5 text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2.5 transition-all cursor-pointer active:scale-95"
+          className="admin-btn-primary w-full sm:w-auto shrink-0"
         >
-          <Plus size={18} className="text-[#D4AF37]" /> Nova Lista
+          <Plus size={16} /> Nova Lista
         </button>
       </header>
 
       {/* 2. KPIs */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-[#E5E5EA] rounded-[1.5rem] p-5 shadow-xs flex flex-col justify-between">
-          <div className="flex justify-between items-start">
-            <span className="text-[9px] font-black uppercase tracking-widest text-[#8E8E93]">Total de Listas</span>
-            <FolderOpen size={16} className="text-gray-400" />
+      <section className="admin-grid-kpi">
+        <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col justify-between gap-2">
+          <div className="flex justify-between items-center gap-2">
+            <span className="text-[12px] font-medium text-[#64748B]">Total de listas</span>
+            <FolderOpen size={16} className="text-[#64748B] shrink-0" />
           </div>
-          <div className="mt-4">
-            <h3 className="text-2xl font-black text-[#1C1C1E]">{kpis.total}</h3>
-            <p className="text-[9px] font-bold text-gray-400 mt-1 uppercase">Cadastradas</p>
-          </div>
-        </div>
-
-        <div className="bg-white border border-[#E5E5EA] rounded-[1.5rem] p-5 shadow-xs flex flex-col justify-between relative overflow-hidden">
-          <div className="absolute top-4 right-4 w-1.5 h-1.5 rounded-full bg-emerald-500 shadow-[0_0_8px_#10B981]" />
-          <div className="flex justify-between items-start">
-            <span className="text-[9px] font-black uppercase tracking-widest text-[#8E8E93]">Listas Ativas</span>
-            <CheckCircle size={16} className="text-emerald-400" />
-          </div>
-          <div className="mt-4">
-            <h3 className="text-2xl font-black text-emerald-600">{kpis.active}</h3>
-            <p className="text-[9px] font-bold text-gray-400 mt-1 uppercase">Em andamento</p>
+          <div>
+            <div className="text-[20px] font-semibold text-[#0F2C59] leading-tight">{kpis.total}</div>
+            <p className="text-[12px] text-[#64748B] mt-0.5">Cadastradas</p>
           </div>
         </div>
 
-        <div className="bg-white border border-[#E5E5EA] rounded-[1.5rem] p-5 shadow-xs flex flex-col justify-between">
-          <div className="flex justify-between items-start">
-            <span className="text-[9px] font-black uppercase tracking-widest text-[#8E8E93]">Eventos Próximos</span>
-            <Calendar size={16} className="text-blue-400" />
+        <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col justify-between gap-2">
+          <div className="flex justify-between items-center gap-2">
+            <span className="text-[12px] font-medium text-[#64748B]">Listas ativas</span>
+            <CheckCircle size={16} className="text-emerald-600 shrink-0" />
           </div>
-          <div className="mt-4">
-            <h3 className="text-2xl font-black text-blue-600">{kpis.upcoming}</h3>
-            <p className="text-[9px] font-bold text-gray-400 mt-1 uppercase">Ativos e futuros</p>
+          <div>
+            <div className="text-[20px] font-semibold text-emerald-700 leading-tight">{kpis.active}</div>
+            <p className="text-[12px] text-[#64748B] mt-0.5">Em andamento</p>
           </div>
         </div>
 
-        <div className="bg-white border border-[#E5E5EA] rounded-[1.5rem] p-5 shadow-xs flex flex-col justify-between">
-          <div className="flex justify-between items-start">
-            <span className="text-[9px] font-black uppercase tracking-widest text-[#8E8E93]">Presentes Mapeados</span>
-            <Package size={16} className="text-[#8E8E93]" />
+        <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col justify-between gap-2">
+          <div className="flex justify-between items-center gap-2">
+            <span className="text-[12px] font-medium text-[#64748B]">Eventos próximos</span>
+            <Calendar size={16} className="text-[#0F2C59] shrink-0" />
           </div>
-          <div className="mt-4">
-            <h3 className="text-2xl font-black text-[#1C1C1E]">{kpis.totalGifts}</h3>
-            <p className="text-[9px] font-bold text-gray-400 mt-1 uppercase">Mimos integrados</p>
+          <div>
+            <div className="text-[20px] font-semibold text-[#0F2C59] leading-tight">{kpis.upcoming}</div>
+            <p className="text-[12px] text-[#64748B] mt-0.5">Ativos e futuros</p>
+          </div>
+        </div>
+
+        <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col justify-between gap-2">
+          <div className="flex justify-between items-center gap-2">
+            <span className="text-[12px] font-medium text-[#64748B]">Presentes mapeados</span>
+            <Package size={16} className="text-[#A88334] shrink-0" />
+          </div>
+          <div>
+            <div className="text-[20px] font-semibold text-[#0F2C59] leading-tight">{kpis.totalGifts}</div>
+            <p className="text-[12px] text-[#64748B] mt-0.5">Mimos integrados</p>
           </div>
         </div>
       </section>
 
-      {/* 2.2. INDICADORES ESPECIAIS (AUTOMATIC INDICATORS) */}
-      <section className="bg-white border border-[#E5E5EA] rounded-[2rem] p-6 shadow-xs space-y-4">
-        <h4 className="text-[10px] font-black uppercase tracking-widest text-rose-500 flex items-center gap-1.5 pl-1">
-          <Sparkles size={12} /> Indicadores Estratégicos
-        </h4>
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
-          {/* Evento mais próximo */}
-          <div className="bg-[#FCFBF9] border border-gray-100 rounded-xl p-4 flex flex-col justify-between">
-            <span className="text-[8px] font-black uppercase tracking-widest text-[#8E8E93]">Próximo Evento</span>
-            <div className="mt-2">
-              <p className="text-xs font-black text-gray-800 truncate" title={indicators.closestEvent?.listName}>
+      {/* 2.2. INDICADORES ESTRATÉGICOS */}
+      <section className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3">
+        <h2 className="text-[16px] font-semibold text-[#0F2C59] whitespace-nowrap flex items-center gap-2">
+          <Sparkles size={16} className="text-[#D4AF37] shrink-0" /> Indicadores Estratégicos
+        </h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3">
+          <div className="bg-slate-50/70 border border-slate-200/80 rounded-[10px] p-3 flex flex-col justify-between gap-1.5">
+            <span className="text-[12px] font-medium text-[#64748B]">Próximo evento</span>
+            <div>
+              <p className="text-[13px] font-semibold text-[#0F2C59] truncate" title={indicators.closestEvent?.listName}>
                 {indicators.closestEvent ? indicators.closestEvent.listName : "Nenhum ativo"}
               </p>
-              <span className="text-[9px] font-mono font-bold text-rose-400 mt-1 block">
-                {indicators.closestEvent?.eventDate ? new Date(indicators.closestEvent.eventDate).toLocaleDateString() : "-"}
+              <span className="text-[12px] text-[#64748B] mt-0.5 block">
+                {indicators.closestEvent?.eventDate ? new Date(indicators.closestEvent.eventDate).toLocaleDateString("pt-BR") : "—"}
               </span>
             </div>
           </div>
 
-          {/* Lista com mais presentes */}
-          <div className="bg-[#FCFBF9] border border-gray-100 rounded-xl p-4 flex flex-col justify-between">
-            <span className="text-[8px] font-black uppercase tracking-widest text-[#8E8E93]">Maior Lista</span>
-            <div className="mt-2">
-              <p className="text-xs font-black text-gray-800 truncate" title={indicators.listWithMostGifts?.listName}>
-                {indicators.listWithMostGifts ? indicators.listWithMostGifts.listName : "-"}
+          <div className="bg-slate-50/70 border border-slate-200/80 rounded-[10px] p-3 flex flex-col justify-between gap-1.5">
+            <span className="text-[12px] font-medium text-[#64748B]">Maior lista</span>
+            <div>
+              <p className="text-[13px] font-semibold text-[#0F2C59] truncate" title={indicators.listWithMostGifts?.listName}>
+                {indicators.listWithMostGifts ? indicators.listWithMostGifts.listName : "—"}
               </p>
-              <span className="text-[9px] font-bold text-gray-400 mt-1 block uppercase">
-                {indicators.listWithMostGifts ? `${indicators.listWithMostGifts.items?.length || 0} Presentes` : "-"}
+              <span className="text-[12px] text-[#64748B] mt-0.5 block">
+                {indicators.listWithMostGifts ? `${indicators.listWithMostGifts.items?.length || 0} presentes` : "—"}
               </span>
             </div>
           </div>
 
-          {/* Produto mais reservado */}
-          <div className="bg-[#FCFBF9] border border-gray-100 rounded-xl p-4 flex flex-col justify-between">
-            <span className="text-[8px] font-black uppercase tracking-widest text-[#8E8E93]">Mais Reservado</span>
-            <div className="mt-2">
-              <p className="text-xs font-black text-gray-800 truncate" title={indicators.mostReservedProduct?.name}>
+          <div className="bg-slate-50/70 border border-slate-200/80 rounded-[10px] p-3 flex flex-col justify-between gap-1.5">
+            <span className="text-[12px] font-medium text-[#64748B]">Mais reservado</span>
+            <div>
+              <p className="text-[13px] font-semibold text-[#0F2C59] truncate" title={indicators.mostReservedProduct?.name}>
                 {indicators.mostReservedProduct ? indicators.mostReservedProduct.name : "Nenhum"}
               </p>
-              <span className="text-[9px] font-bold text-amber-500 mt-1 block uppercase">
-                {indicators.mostReservedProduct ? `${indicators.mostReservedProduct.count} Reservas` : "-"}
+              <span className="text-[12px] font-medium text-[#A88334] mt-0.5 block">
+                {indicators.mostReservedProduct ? `${indicators.mostReservedProduct.count} reservas` : "—"}
               </span>
             </div>
           </div>
 
-          {/* Produto mais entregue */}
-          <div className="bg-[#FCFBF9] border border-gray-100 rounded-xl p-4 flex flex-col justify-between">
-            <span className="text-[8px] font-black uppercase tracking-widest text-[#8E8E93]">Mais Entregue</span>
-            <div className="mt-2">
-              <p className="text-xs font-black text-gray-800 truncate" title={indicators.mostDeliveredProduct?.name}>
+          <div className="bg-slate-50/70 border border-slate-200/80 rounded-[10px] p-3 flex flex-col justify-between gap-1.5">
+            <span className="text-[12px] font-medium text-[#64748B]">Mais entregue</span>
+            <div>
+              <p className="text-[13px] font-semibold text-[#0F2C59] truncate" title={indicators.mostDeliveredProduct?.name}>
                 {indicators.mostDeliveredProduct ? indicators.mostDeliveredProduct.name : "Nenhum"}
               </p>
-              <span className="text-[9px] font-bold text-[#D4AF37] mt-1 block uppercase">
-                {indicators.mostDeliveredProduct ? `${indicators.mostDeliveredProduct.count} Entregues` : "-"}
+              <span className="text-[12px] font-medium text-emerald-700 mt-0.5 block">
+                {indicators.mostDeliveredProduct ? `${indicators.mostDeliveredProduct.count} entregues` : "—"}
               </span>
             </div>
           </div>
 
-          {/* Listas encerradas */}
-          <div className="bg-[#FCFBF9] border border-gray-100 rounded-xl p-4 flex flex-col justify-between">
-            <span className="text-[8px] font-black uppercase tracking-widest text-[#8E8E93]">Listas Encerradas</span>
-            <div className="mt-2">
-              <h5 className="text-sm font-black text-gray-800">
-                {indicators.closedListsCount}
-              </h5>
-              <span className="text-[9px] font-bold text-gray-400 mt-1 block uppercase">Histórico finalizado</span>
+          <div className="bg-slate-50/70 border border-slate-200/80 rounded-[10px] p-3 flex flex-col justify-between gap-1.5">
+            <span className="text-[12px] font-medium text-[#64748B]">Listas encerradas</span>
+            <div>
+              <div className="text-[16px] font-semibold text-[#0F2C59]">{indicators.closedListsCount}</div>
+              <span className="text-[12px] text-[#64748B] mt-0.5 block">Histórico finalizado</span>
             </div>
           </div>
         </div>
       </section>
 
-      {/* SEARCH AND FILTERS */}
-      <section className="bg-white p-5 rounded-[2rem] border border-[#E5E5EA] shadow-xs space-y-4">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
-          
+      {/* BUSCA E FILTROS */}
+      <section className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 sm:gap-3 items-center">
           <div className="relative md:col-span-4">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" size={14} />
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#64748B]" size={16} />
             <input
               type="text"
               placeholder="Buscar por lista, anfitrião, código..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full bg-[#FAF9F6] border border-[#E5E5EA] focus:border-rose-300 rounded-xl pl-10 pr-3 py-2.5 text-xs font-bold outline-none transition-all placeholder:text-gray-400"
+              className="admin-form-input pl-10"
             />
           </div>
 
@@ -1069,9 +1057,9 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
             <select
               value={filterType}
               onChange={(e) => setFilterType(e.target.value)}
-              className="w-full bg-[#FAF9F6] border border-[#E5E5EA] focus:border-rose-300 rounded-xl px-3 py-2.5 text-xs font-bold outline-none text-gray-700 transition-all"
+              className="admin-form-select"
             >
-              <option value="todos">Todos Eventos</option>
+              <option value="todos">Todos os eventos</option>
               {EVENT_TYPES.map((t) => (
                 <option key={t} value={t}>{t}</option>
               ))}
@@ -1082,9 +1070,9 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
             <select
               value={filterStatus}
               onChange={(e) => setFilterStatus(e.target.value)}
-              className="w-full bg-[#FAF9F6] border border-[#E5E5EA] focus:border-rose-300 rounded-xl px-3 py-2.5 text-xs font-bold outline-none text-gray-700 transition-all"
+              className="admin-form-select"
             >
-              <option value="todos">Todos Status</option>
+              <option value="todos">Todos os status</option>
               <option value="active">Ativa</option>
               <option value="ended">Encerrada</option>
               <option value="archived">Arquivada</option>
@@ -1096,13 +1084,14 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
               type="date"
               value={filterDate}
               onChange={(e) => setFilterDate(e.target.value)}
-              className="w-full bg-[#FAF9F6] border border-[#E5E5EA] focus:border-rose-300 rounded-xl px-3 py-2.5 text-xs font-bold outline-none text-gray-700 transition-all"
+              className="admin-form-input"
               title="Filtrar por data do evento"
             />
           </div>
 
-          <div className="md:col-span-2 flex gap-1">
+          <div className="md:col-span-2">
             <button
+              type="button"
               onClick={() => {
                 setSearch("");
                 setFilterType("todos");
@@ -1110,423 +1099,399 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
                 setFilterDate("");
                 setFilterMinGifts("");
               }}
-              className="w-full bg-gray-50 border border-[#E5E5EA] hover:bg-gray-100 rounded-xl py-2.5 text-xs font-bold flex items-center justify-center gap-1.5 transition-all text-gray-600"
+              className="admin-btn-secondary w-full"
             >
-              <RefreshCw size={12} /> Limpar
+              <RefreshCw size={15} /> Limpar
             </button>
           </div>
         </div>
 
-        <div className="flex items-center gap-3 bg-[#FAF9F6] p-3 rounded-xl border border-[#E5E5EA]/70 w-fit">
-          <Filter size={12} className="text-gray-400" />
-          <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Quantidade Mínima de Presentes:</span>
+        <div className="flex flex-wrap items-center gap-2.5 bg-slate-50/70 px-3 py-2 rounded-[10px] border border-slate-200/80 w-fit">
+          <Filter size={15} className="text-[#64748B]" />
+          <label className="text-[13px] font-medium text-[#334155]">Quantidade mínima de presentes:</label>
           <input
             type="number"
             min="0"
             value={filterMinGifts}
             placeholder="0"
             onChange={(e) => setFilterMinGifts(e.target.value === "" ? "" : Number(e.target.value))}
-            className="bg-transparent border-b border-gray-300 focus:border-rose-300 text-xs font-black w-14 outline-none text-center text-gray-800"
+            className="w-16 h-[32px] px-2 bg-white border border-slate-200 rounded-[8px] text-[13px] font-medium text-center text-[#0F2C59] outline-none focus:border-[#0F2C59]"
           />
         </div>
       </section>
 
       {/* 3. LISTA DAS LISTAS */}
-      <section className="space-y-6">
-        <div className="flex items-center justify-between">
-          <h4 className="text-[11px] font-black uppercase tracking-widest text-[#8E8E93] flex items-center gap-2">
-            Listas Cadastradas ({filteredLists.length})
-          </h4>
-          <div className="h-[1px] bg-[#E5E5EA] flex-1 ml-4" />
+      <section className="space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-[16px] font-semibold text-[#0F2C59] whitespace-nowrap">
+            Listas cadastradas ({filteredLists.length})
+          </h2>
+          <div className="h-px bg-slate-200 flex-1" />
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            <AnimatePresence mode="popLayout">
-              {filteredLists.map((list) => {
-                const totalGifts = list.items?.length || 0;
-                const isEnded = list.status === "ended";
-                const isArchived = list.status === "archived";
+        <div className="admin-grid-cards">
+          <AnimatePresence mode="popLayout">
+            {filteredLists.map((list) => {
+              const totalGifts = list.items?.length || 0;
+              const isEnded = list.status === "ended";
 
-                return (
-                  <motion.div
-                    key={list.id}
-                    layout
-                    initial={{ opacity: 0, y: 15 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, scale: 0.95 }}
-                    transition={{ duration: 0.2 }}
-                    className="bg-white border border-[#E5E5EA] rounded-[2rem] overflow-hidden shadow-xs hover:shadow-md transition-all flex flex-col group relative"
-                  >
-                    {/* Event Status Badges */}
-                    <div className="absolute top-4 right-4 z-20 flex items-center gap-1.5 bg-black/40 backdrop-blur-md px-2.5 py-1 rounded-full border border-white/20">
-                      <div className={`w-1.5 h-1.5 rounded-full ${
-                        list.status === "active" ? "bg-emerald-400 shadow-[0_0_6px_#10B981]" : isEnded ? "bg-red-400" : "bg-gray-400"
-                      }`} />
-                      <span className="text-[8px] font-black uppercase text-white tracking-widest">
-                        {list.status === "active" ? "Ativa" : isEnded ? "Encerrada" : "Arquivada"}
-                      </span>
+              return (
+                <motion.div
+                  key={list.id}
+                  layout
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.96 }}
+                  transition={{ duration: 0.18 }}
+                  className="admin-glass-surface rounded-[12px] overflow-hidden flex flex-col group relative hover:shadow-md transition-shadow"
+                >
+                  {/* Status badge */}
+                  <div className="absolute top-3 right-3 z-20 flex items-center gap-1.5 bg-slate-900/70 backdrop-blur-sm px-2.5 py-1 rounded-[8px] border border-white/20">
+                    <span className={`w-2 h-2 rounded-full ${
+                      list.status === "active" ? "bg-emerald-400" : isEnded ? "bg-rose-400" : "bg-slate-300"
+                    }`} />
+                    <span className="text-[12px] font-medium text-white">
+                      {list.status === "active" ? "Ativa" : isEnded ? "Encerrada" : "Arquivada"}
+                    </span>
+                  </div>
+
+                  {/* Banner */}
+                  <div className="h-28 bg-slate-100 relative overflow-hidden shrink-0">
+                    {list.banner ? (
+                      <img
+                        src={list.banner}
+                        alt={list.listName}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                      />
+                    ) : (
+                      <div className="w-full h-full bg-slate-100 flex items-center justify-center text-[#0F2C59]/30">
+                        <Gift size={28} strokeWidth={1.5} />
+                      </div>
+                    )}
+                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-slate-950/15 to-transparent flex items-end p-3">
+                      <div className="min-w-0">
+                        <span className="text-[12px] font-medium text-[#F5E1A4] block truncate">
+                          {list.eventType}
+                        </span>
+                        <h3 className="text-[15px] font-semibold text-white truncate">
+                          {list.listName}
+                        </h3>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Corpo */}
+                  <div className="p-3 sm:p-4 flex-1 flex flex-col justify-between gap-3 bg-white">
+                    <div className="space-y-2">
+                      <div className="flex justify-between items-center gap-2 text-[13px]">
+                        <span className="text-[#64748B]">Anfitrião:</span>
+                        <span className="font-medium text-[#1B2537] truncate max-w-[160px]">
+                          {list.hostName}
+                        </span>
+                      </div>
+
+                      <div className="flex justify-between items-center gap-2 text-[13px]">
+                        <span className="text-[#64748B]">Código único:</span>
+                        <span className="font-mono font-medium text-[#0F2C59] bg-slate-50 border border-slate-200 px-2 py-0.5 rounded-[8px] text-[12px]">
+                          {list.code}
+                        </span>
+                      </div>
+
+                      <div className="flex justify-between items-center gap-2 text-[13px]">
+                        <span className="text-[#64748B]">Data do evento:</span>
+                        <span className="font-medium text-[#1B2537] flex items-center gap-1.5">
+                          <Calendar size={14} className="text-[#64748B]" />
+                          {list.eventDate ? new Date(list.eventDate).toLocaleDateString("pt-BR") : "Não informada"}
+                        </span>
+                      </div>
+
+                      <div className="flex justify-between items-center gap-2 text-[13px]">
+                        <span className="text-[#64748B]">Produtos na lista:</span>
+                        <span className="font-medium text-[#1B2537] flex items-center gap-1.5">
+                          <Package size={14} className="text-[#64748B]" />
+                          {totalGifts} presentes
+                        </span>
+                      </div>
                     </div>
 
-                    {/* Banner Card */}
-                    <div className="h-32 bg-gray-50 relative overflow-hidden shrink-0">
-                      {list.banner ? (
-                        <img
-                          src={list.banner}
-                          alt={list.listName}
-                          className="w-full h-full object-cover group-hover:scale-102 transition-transform duration-500"
-                        />
-                      ) : (
-                        <div className="w-full h-full bg-gradient-to-tr from-rose-50 to-orange-50 flex items-center justify-center text-rose-300">
-                          <Gift size={32} strokeWidth={1.5} />
-                        </div>
+                    {/* Ações */}
+                    <div className="pt-3 border-t border-slate-100 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedList(list);
+                          setSidebarTab("summary");
+                        }}
+                        className="admin-btn-primary flex-1 min-w-[90px]"
+                      >
+                        <Eye size={15} /> Painel
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEdit(list)}
+                        className="admin-btn-secondary flex-1 min-w-[90px]"
+                      >
+                        <Edit2 size={15} /> Editar
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleDuplicate(list)}
+                        className="admin-btn-secondary px-2.5"
+                        title="Duplicar lista"
+                      >
+                        <Copy size={15} />
+                      </button>
+
+                      {list.status === "active" && (
+                        <button
+                          type="button"
+                          onClick={() => handleEnd(list)}
+                          className="admin-btn-secondary px-2.5 hover:text-rose-600"
+                          title="Encerrar lista"
+                        >
+                          <X size={15} />
+                        </button>
                       )}
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-transparent flex items-end p-5">
-                        <div>
-                          <span className="text-[9px] font-black uppercase tracking-widest text-rose-300">
-                            {list.eventType}
-                          </span>
-                          <h3 className="text-sm font-black text-white truncate drop-shadow-xs uppercase tracking-tight">
-                            {list.listName}
-                          </h3>
-                        </div>
-                      </div>
+
+                      {list.status !== "archived" && (
+                        <button
+                          type="button"
+                          onClick={() => handleArchive(list)}
+                          className="admin-btn-secondary px-2.5"
+                          title="Arquivar lista"
+                        >
+                          <Archive size={15} />
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(list)}
+                        className="h-[38px] px-2.5 bg-white border border-rose-200 hover:bg-rose-50 text-rose-600 rounded-[10px] flex items-center justify-center transition-colors"
+                        title="Excluir lista"
+                      >
+                        <Trash2 size={15} />
+                      </button>
                     </div>
+                  </div>
+                </motion.div>
+              );
+            })}
+          </AnimatePresence>
 
-                    {/* Info Body */}
-                    <div className="p-5 flex-1 flex flex-col justify-between space-y-4 bg-white">
-                      <div className="space-y-2.5">
-                        {/* Host name */}
-                        <div className="flex justify-between items-center text-xs">
-                          <span className="text-[#8E8E93] font-bold uppercase tracking-wider">Anfitrião:</span>
-                          <span className="font-black text-gray-800 uppercase tracking-wide truncate max-w-[140px]">
-                            {list.hostName}
-                          </span>
-                        </div>
-
-                        {/* List Unique Code */}
-                        <div className="flex justify-between items-center text-xs">
-                          <span className="text-[#8E8E93] font-bold uppercase tracking-wider">Código único:</span>
-                          <span className="font-mono font-black text-gray-800 bg-[#FAF9F6] border border-gray-200/50 px-2 py-0.5 rounded-lg text-[11px]">
-                            {list.code}
-                          </span>
-                        </div>
-
-                        {/* Event Date */}
-                        <div className="flex justify-between items-center text-xs">
-                          <span className="text-[#8E8E93] font-bold uppercase tracking-wider">Data do Evento:</span>
-                          <span className="font-bold text-gray-700 flex items-center gap-1.5">
-                            <Calendar size={12} className="text-gray-400" />
-                            {list.eventDate ? new Date(list.eventDate).toLocaleDateString() : "Não informada"}
-                          </span>
-                        </div>
-
-                        {/* Products quantity */}
-                        <div className="flex justify-between items-center text-xs">
-                          <span className="text-[#8E8E93] font-bold uppercase tracking-wider">Produtos na Lista:</span>
-                          <span className="font-bold text-gray-700 flex items-center gap-1">
-                            <Package size={12} className="text-gray-400" />
-                            {totalGifts} presentes
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Clear 3D buttons actions bar */}
-                      <div className="pt-3 border-t border-gray-100 flex flex-wrap gap-2">
-                        {/* Selected List Sidebar trigger button */}
-                        <button
-                          onClick={() => {
-                            setSelectedList(list);
-                            setSidebarTab("summary");
-                          }}
-                          className="flex-1 min-w-[70px] bg-[#FFF5F5] hover:bg-[#FFEAEB] border border-rose-100 text-rose-500 rounded-xl py-2 text-[9px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-1"
-                        >
-                          <Eye size={10} /> Painel
-                        </button>
-
-                        {/* Edit button */}
-                        <button
-                          onClick={() => handleOpenEdit(list)}
-                          className="flex-1 min-w-[70px] bg-white border border-[#E5E5EA] border-b-[3px] border-b-gray-200 hover:border-b-gray-300 hover:bg-gray-50 active:border-b active:translate-y-[2px] shadow-xs rounded-xl py-2 text-[9px] font-black uppercase tracking-widest text-gray-700 transition-all flex items-center justify-center gap-1"
-                        >
-                          <Edit2 size={10} /> Metadata
-                        </button>
-
-                        {/* Duplicate button */}
-                        <button
-                          onClick={() => handleDuplicate(list)}
-                          className="p-2 bg-white border border-[#E5E5EA] border-b-[3px] border-b-gray-200 hover:border-b-gray-300 hover:text-amber-600 active:border-b active:translate-y-[2px] shadow-xs rounded-xl transition-all"
-                          title="Duplicar Lista"
-                        >
-                          <Copy size={12} />
-                        </button>
-
-                        {/* End/Close list */}
-                        {list.status === "active" && (
-                          <button
-                            onClick={() => handleEnd(list)}
-                            className="p-2 bg-white border border-[#E5E5EA] border-b-[3px] border-b-gray-200 hover:border-b-gray-300 hover:text-red-500 active:border-b active:translate-y-[2px] shadow-xs rounded-xl transition-all"
-                            title="Encerrar Lista"
-                          >
-                            <X size={12} />
-                          </button>
-                        )}
-
-                        {/* Archive button */}
-                        {list.status !== "archived" && (
-                          <button
-                            onClick={() => handleArchive(list)}
-                            className="p-2 bg-white border border-[#E5E5EA] border-b-[3px] border-b-gray-200 hover:border-b-gray-300 hover:text-indigo-600 active:border-b active:translate-y-[2px] shadow-xs rounded-xl transition-all"
-                            title="Arquivar Lista"
-                          >
-                            <Archive size={12} />
-                          </button>
-                        )}
-
-                        {/* Delete button with alert */}
-                        <button
-                          onClick={() => handleDelete(list)}
-                          className="p-2 bg-white border border-red-100 hover:bg-red-50 hover:border-red-200 text-red-500 rounded-xl transition-all"
-                          title="Excluir Lista"
-                        >
-                          <Trash2 size={12} />
-                        </button>
-                      </div>
-                    </div>
-                  </motion.div>
-                );
-              })}
-            </AnimatePresence>
-
-            {/* Empty state list */}
-            {filteredLists.length === 0 && !loading && (
-              <div className="bg-white border border-[#E5E5EA] rounded-[2rem] p-16 text-center text-gray-400 col-span-2">
-                <Gift size={48} className="mx-auto mb-3 opacity-30" />
-                <h3 className="text-xs font-black uppercase tracking-widest text-gray-500">Nenhuma lista corresponde à pesquisa</h3>
-                <p className="text-[10px] text-gray-400 max-w-sm mx-auto mt-1">
-                  Revise os filtros aplicados ou crie uma nova lista de presentes no cabeçalho.
-                </p>
-              </div>
-            )}
+          {filteredLists.length === 0 && !loading && (
+            <div className="admin-glass-surface rounded-[12px] p-6 text-center text-[#64748B] col-span-full">
+              <Gift size={32} className="mx-auto mb-2 opacity-40" />
+              <h3 className="text-[16px] font-semibold text-[#0F2C59]">Nenhuma lista encontrada</h3>
+              <p className="text-[12px] text-[#64748B] max-w-sm mx-auto mt-1">
+                Revise os filtros aplicados ou crie uma nova lista de presentes no cabeçalho.
+              </p>
+            </div>
+          )}
         </div>
       </section>
 
-      {/* SLIDING PAINEL LATERAL (LIST DETAILS, OPERATIONS AND HISTORY) */}
+      {/* PAINEL LATERAL DESLIZANTE */}
       <AnimatePresence>
         {activeSelectedList && (
           <div className="fixed inset-0 z-50 overflow-hidden flex justify-end">
-            
-            {/* Backdrop with a soft blur */}
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setSelectedList(null)}
-              className="absolute inset-0 bg-black/30 backdrop-blur-xs transition-opacity"
+              className="absolute inset-0 bg-slate-900/35 backdrop-blur-[2px]"
             />
 
-            {/* Panel itself */}
             <motion.div
               initial={{ x: "100%" }}
               animate={{ x: 0 }}
               exit={{ x: "100%" }}
               transition={{ type: "spring", damping: 30, stiffness: 260 }}
-              className="relative w-full max-w-2xl md:max-w-3xl bg-white shadow-2xl flex flex-col h-full border-l border-[#E5E5EA]"
+              className="relative w-full max-w-2xl md:max-w-3xl bg-white shadow-2xl flex flex-col h-full border-l border-slate-200"
             >
               {/* Header */}
-              <div className="p-6 border-b border-gray-100 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 shrink-0 bg-[#FCFBF9]">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-black uppercase tracking-widest text-rose-500 bg-rose-50 px-2 py-0.5 rounded-md border border-rose-100/50">
-                      Painel Administrativo
+              <div className="p-3 sm:p-4 border-b border-slate-200 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 shrink-0 bg-white">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-[12px] font-medium text-[#0F2C59] bg-slate-100 px-2 py-0.5 rounded-[8px] border border-slate-200">
+                      Painel administrativo
                     </span>
-                    <span className="text-[10px] font-mono font-black text-gray-600 bg-gray-100 px-2 py-0.5 rounded-md">
+                    <span className="text-[12px] font-mono font-medium text-[#64748B] bg-slate-50 px-2 py-0.5 rounded-[8px] border border-slate-200">
                       {activeSelectedList.code}
                     </span>
                   </div>
-                  <h3 className="text-lg font-black text-gray-900 uppercase tracking-tight mt-1">
+                  <h2 className="text-[16px] font-semibold text-[#0F2C59] whitespace-nowrap truncate mt-1">
                     {activeSelectedList.listName}
-                  </h3>
+                  </h2>
                 </div>
 
-                <div className="flex items-center gap-2 w-full md:w-auto">
-                  {/* Public Page Link button */}
+                <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
                   <a
                     href={`/consulta/${activeSelectedList.code}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex-1 md:flex-initial bg-white border border-[#E5E5EA] border-b-[3px] border-b-gray-200 hover:border-b-gray-300 hover:bg-gray-50 active:border-b active:translate-y-[1.5px] shadow-xs rounded-xl px-4 py-2.5 text-[9px] font-black uppercase tracking-widest text-rose-500 flex items-center justify-center gap-1.5 transition-all"
+                    className="admin-btn-secondary flex-1 sm:flex-initial"
                   >
-                    <ExternalLink size={11} /> Visualizar Página
+                    <ExternalLink size={15} /> Visualizar página
                   </a>
 
                   <button
+                    type="button"
                     onClick={() => setSelectedList(null)}
-                    className="p-2.5 hover:bg-gray-100 border border-gray-200 rounded-xl text-gray-500 hover:text-gray-800 transition-colors"
-                    title="Fechar Painel"
+                    className="h-[38px] w-[38px] rounded-[10px] border border-slate-200 bg-white text-[#64748B] hover:text-[#0F2C59] hover:bg-slate-50 flex items-center justify-center transition-colors shrink-0"
+                    title="Fechar painel"
                   >
                     <X size={16} />
                   </button>
                 </div>
               </div>
 
-              {/* Tab Selector */}
-              <div className="flex border-b border-gray-100 px-6 bg-white shrink-0">
+              {/* Abas */}
+              <div className="flex flex-wrap gap-2 border-b border-slate-200 px-3 sm:px-4 py-2.5 bg-white shrink-0">
                 <button
+                  type="button"
                   onClick={() => setSidebarTab("summary")}
-                  className={`py-4 px-4 text-xs font-black uppercase tracking-widest border-b-2 transition-all flex items-center gap-2 ${
-                    sidebarTab === "summary"
-                      ? "border-rose-400 text-rose-500"
-                      : "border-transparent text-gray-400 hover:text-gray-600"
-                  }`}
+                  className={sidebarTab === "summary" ? "admin-btn-primary" : "admin-btn-secondary"}
                 >
-                  <InfoIcon size={14} /> Resumo & Anfitrião
+                  <InfoIcon size={15} /> Resumo & Anfitrião
                 </button>
                 <button
+                  type="button"
                   onClick={() => setSidebarTab("products")}
-                  className={`py-4 px-4 text-xs font-black uppercase tracking-widest border-b-2 transition-all flex items-center gap-2 ${
-                    sidebarTab === "products"
-                      ? "border-rose-400 text-rose-500"
-                      : "border-transparent text-gray-400 hover:text-gray-600"
-                  }`}
+                  className={sidebarTab === "products" ? "admin-btn-primary" : "admin-btn-secondary"}
                 >
-                  <Package size={14} /> Gerenciador de Produtos
+                  <Package size={15} /> Produtos
                 </button>
                 <button
+                  type="button"
                   onClick={() => setSidebarTab("timeline")}
-                  className={`py-4 px-4 text-xs font-black uppercase tracking-widest border-b-2 transition-all flex items-center gap-2 ${
-                    sidebarTab === "timeline"
-                      ? "border-rose-400 text-rose-500"
-                      : "border-transparent text-gray-400 hover:text-gray-600"
-                  }`}
+                  className={sidebarTab === "timeline" ? "admin-btn-primary" : "admin-btn-secondary"}
                 >
-                  <Clock size={14} /> Histórico / Linha do Tempo
+                  <Clock size={15} /> Histórico
                 </button>
               </div>
 
-              {/* Scrollable Content Container */}
-              <div className="flex-1 overflow-y-auto p-6 bg-[#FCFBF9]">
+              {/* Conteúdo rolável */}
+              <div className="flex-1 overflow-y-auto p-3 sm:p-4 bg-[#F8FAFC]">
                 <AnimatePresence mode="wait">
-                  
-                  {/* TAB 1: SUMMARY & HOST */}
+                  {/* ABA 1: RESUMO */}
                   {sidebarTab === "summary" && (
                     <motion.div
                       key="summary-tab"
-                      initial={{ opacity: 0, y: 10 }}
+                      initial={{ opacity: 0, y: 8 }}
                       animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -10 }}
-                      className="space-y-6"
+                      exit={{ opacity: 0, y: -8 }}
+                      className="space-y-4"
                     >
-                      {/* Banner display */}
                       {activeSelectedList.banner && (
-                        <div className="relative h-44 rounded-2xl overflow-hidden border border-gray-200">
+                        <div className="relative h-40 rounded-[12px] overflow-hidden border border-slate-200">
                           <img
                             src={activeSelectedList.banner}
                             alt={activeSelectedList.listName}
                             className="w-full h-full object-cover"
                           />
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent flex items-end p-5">
-                            <span className="text-[10px] font-black uppercase tracking-widest text-rose-300 bg-black/30 backdrop-blur-xs px-2.5 py-1 rounded-md">
+                          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/60 to-transparent flex items-end p-3">
+                            <span className="text-[12px] font-medium text-white bg-slate-900/50 backdrop-blur-xs px-2.5 py-1 rounded-[8px]">
                               {activeSelectedList.eventType}
                             </span>
                           </div>
                         </div>
                       )}
 
-                      {/* General metadata card */}
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div className="bg-white border border-gray-100 rounded-2xl p-5 shadow-xs space-y-3">
-                          <h4 className="text-[10px] font-black uppercase tracking-widest text-gray-400 flex items-center gap-1.5 border-b border-gray-50 pb-2">
-                            <User size={12} /> Dados do Anfitrião
-                          </h4>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-2.5">
+                          <h3 className="text-[16px] font-semibold text-[#0F2C59] whitespace-nowrap flex items-center gap-2 border-b border-slate-100 pb-2">
+                            <User size={16} /> Dados do anfitrião
+                          </h3>
                           <div>
-                            <span className="text-[8px] font-black uppercase tracking-widest text-[#8E8E93] block">Nome Completo</span>
-                            <span className="font-black text-gray-800 text-xs uppercase block">{activeSelectedList.hostName}</span>
+                            <span className="text-[12px] text-[#64748B] block">Nome completo</span>
+                            <span className="text-[13px] font-semibold text-[#1B2537] block">{activeSelectedList.hostName}</span>
                           </div>
                           <div>
-                            <span className="text-[8px] font-black uppercase tracking-widest text-[#8E8E93] block">Código do Evento</span>
-                            <span className="font-mono font-black text-[#D4AF37] text-xs block">{activeSelectedList.code}</span>
+                            <span className="text-[12px] text-[#64748B] block">Código do evento</span>
+                            <span className="font-mono text-[13px] font-semibold text-[#A88334] block">{activeSelectedList.code}</span>
                           </div>
                         </div>
 
-                        <div className="bg-white border border-gray-100 rounded-2xl p-5 shadow-xs space-y-3">
-                          <h4 className="text-[10px] font-black uppercase tracking-widest text-gray-400 flex items-center gap-1.5 border-b border-gray-50 pb-2">
-                            <Calendar size={12} /> Cronograma do Evento
-                          </h4>
+                        <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-2.5">
+                          <h3 className="text-[16px] font-semibold text-[#0F2C59] whitespace-nowrap flex items-center gap-2 border-b border-slate-100 pb-2">
+                            <Calendar size={16} /> Cronograma
+                          </h3>
                           <div>
-                            <span className="text-[8px] font-black uppercase tracking-widest text-[#8E8E93] block">Data Limite / Celebração</span>
-                            <span className="font-bold text-gray-800 text-xs block">
+                            <span className="text-[12px] text-[#64748B] block">Data do evento</span>
+                            <span className="text-[13px] font-semibold text-[#1B2537] block">
                               {activeSelectedList.eventDate ? new Date(activeSelectedList.eventDate).toLocaleDateString("pt-BR", { dateStyle: "long" }) : "Não agendado"}
                             </span>
                           </div>
                           <div>
-                            <span className="text-[8px] font-black uppercase tracking-widest text-[#8E8E93] block">Estado Atual</span>
-                            <span className="text-xs font-black uppercase tracking-wider text-rose-400">
+                            <span className="text-[12px] text-[#64748B] block">Estado atual</span>
+                            <span className="text-[13px] font-semibold text-[#0F2C59]">
                               {activeSelectedList.status === "active" ? "Ativo" : activeSelectedList.status === "ended" ? "Encerrado" : "Arquivado"}
                             </span>
                           </div>
                         </div>
                       </div>
 
-                      {/* Message to Guests */}
-                      <div className="bg-white border border-gray-100 rounded-2xl p-5 shadow-xs space-y-3">
-                        <h4 className="text-[10px] font-black uppercase tracking-widest text-gray-400 flex items-center gap-1.5 border-b border-gray-50 pb-2">
-                          <MessageSquare size={12} /> Mensagem de Boas-vindas aos Convidados
-                        </h4>
-                        <div className="bg-[#FCFBF9] border-l-4 border-rose-300 p-4 rounded-r-xl">
-                          <p className="text-xs text-gray-600 font-bold italic leading-relaxed">
+                      <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-2.5">
+                        <h3 className="text-[16px] font-semibold text-[#0F2C59] whitespace-nowrap flex items-center gap-2 border-b border-slate-100 pb-2">
+                          <MessageSquare size={16} /> Mensagem aos convidados
+                        </h3>
+                        <div className="bg-slate-50/80 border-l-4 border-[#D4AF37] p-3 rounded-r-[10px]">
+                          <p className="text-[13px] text-[#1B2537] leading-relaxed">
                             "{activeSelectedList.message || "Sem mensagem customizada registrada."}"
                           </p>
                         </div>
                       </div>
 
-                      {/* List analytics bento block */}
-                      <div className="bg-white border border-gray-100 rounded-2xl p-5 shadow-xs space-y-4">
-                        <h4 className="text-[10px] font-black uppercase tracking-widest text-gray-400 flex items-center gap-1.5 border-b border-gray-50 pb-2">
-                          <Sparkles size={12} /> Desempenho e Reservas da Lista
-                        </h4>
-                        
-                        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                          <div className="text-center p-3 bg-gray-50 rounded-xl border border-gray-100">
-                            <span className="text-[8px] font-black uppercase text-[#8E8E93] block">Mimos Totais</span>
-                            <span className="text-lg font-black text-gray-800 mt-1 block">{activeSelectedList.items.length}</span>
+                      <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3">
+                        <h3 className="text-[16px] font-semibold text-[#0F2C59] whitespace-nowrap flex items-center gap-2 border-b border-slate-100 pb-2">
+                          <Sparkles size={16} className="text-[#D4AF37]" /> Desempenho e reservas
+                        </h3>
+
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+                          <div className="text-center p-2.5 bg-slate-50 rounded-[10px] border border-slate-200/80">
+                            <span className="text-[12px] text-[#64748B] block">Mimos totais</span>
+                            <span className="text-[18px] font-semibold text-[#0F2C59] mt-0.5 block">{activeSelectedList.items.length}</span>
                           </div>
 
-                          <div className="text-center p-3 bg-emerald-50 rounded-xl border border-emerald-100/50">
-                            <span className="text-[8px] font-black uppercase text-emerald-800 block">Disponíveis</span>
-                            <span className="text-lg font-black text-emerald-600 mt-1 block">
+                          <div className="text-center p-2.5 bg-emerald-50 rounded-[10px] border border-emerald-200/70">
+                            <span className="text-[12px] text-emerald-800 block">Disponíveis</span>
+                            <span className="text-[18px] font-semibold text-emerald-700 mt-0.5 block">
                               {activeSelectedList.items.filter(i => i.qtyAvailable > 0 || i.status === "disponivel").length}
                             </span>
                           </div>
 
-                          <div className="text-center p-3 bg-amber-50 rounded-xl border border-amber-100/50">
-                            <span className="text-[8px] font-black uppercase text-amber-800 block">Reservados</span>
-                            <span className="text-lg font-black text-amber-600 mt-1 block">
+                          <div className="text-center p-2.5 bg-amber-50 rounded-[10px] border border-amber-200/70">
+                            <span className="text-[12px] text-amber-800 block">Reservados</span>
+                            <span className="text-[18px] font-semibold text-amber-700 mt-0.5 block">
                               {activeSelectedList.items.filter(i => i.qtyReserved > 0 || i.status === "reservado").length}
                             </span>
                           </div>
 
-                          <div className="text-center p-3 bg-blue-50 rounded-xl border border-blue-100/50">
-                            <span className="text-[8px] font-black uppercase text-blue-800 block">Entregues</span>
-                            <span className="text-lg font-black text-blue-600 mt-1 block">
+                          <div className="text-center p-2.5 bg-blue-50 rounded-[10px] border border-blue-200/70">
+                            <span className="text-[12px] text-blue-800 block">Entregues</span>
+                            <span className="text-[18px] font-semibold text-blue-700 mt-0.5 block">
                               {activeSelectedList.items.filter(i => i.qtyDelivered > 0 || i.status === "presenteado").length}
                             </span>
                           </div>
                         </div>
 
-                        {/* Conversion progress bar */}
-                        <div className="pt-2">
-                          <div className="flex justify-between items-center text-[10px] font-black uppercase text-gray-500 mb-1.5">
-                            <span>Progresso de Aquisição</span>
+                        <div>
+                          <div className="flex justify-between items-center text-[12px] font-medium text-[#64748B] mb-1.5">
+                            <span>Progresso de aquisição</span>
                             <span>
                               {activeSelectedList.items.length > 0
                                 ? Math.round((activeSelectedList.items.filter(i => i.status === "presenteado" || i.qtyDelivered > 0).length / activeSelectedList.items.length) * 100)
                                 : 0}
-                              % Concluído
+                              % concluído
                             </span>
                           </div>
-                          <div className="w-full h-2.5 bg-gray-100 rounded-full overflow-hidden border border-gray-200/50 relative">
+                          <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
                             <div
-                              className="h-full bg-gradient-to-r from-[#D4AF37] to-[#C5A030]"
+                              className="h-full bg-[#0F2C59]"
                               style={{
                                 width: `${
                                   activeSelectedList.items.length > 0
@@ -1538,78 +1503,76 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
                           </div>
                         </div>
                       </div>
-
                     </motion.div>
                   )}
 
-                  {/* TAB 2: PRODUCT MANAGER */}
+                  {/* ABA 2: PRODUTOS */}
                   {sidebarTab === "products" && (
                     <motion.div
                       key="products-tab"
-                      initial={{ opacity: 0, y: 10 }}
+                      initial={{ opacity: 0, y: 8 }}
                       animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -10 }}
-                      className="space-y-6"
+                      exit={{ opacity: 0, y: -8 }}
+                      className="space-y-4"
                     >
-                      {/* Section 2.1: Add New Product to List */}
-                      <div className="bg-white border border-gray-100 rounded-2xl p-5 shadow-xs space-y-4">
-                        <div className="border-b border-gray-50 pb-2">
-                          <h4 className="text-[10px] font-black uppercase tracking-widest text-[#1C1C1E] flex items-center gap-1.5">
-                            <PlusCircle size={14} className="text-rose-500" /> Adicionar Presentes do Catálogo da Loja
-                          </h4>
-                          <p className="text-[8px] text-[#8E8E93] font-bold uppercase tracking-widest mt-0.5">
-                            Pesquise os mimos da sua loja e adicione-os instantaneamente a esta lista
+                      <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3">
+                        <div className="border-b border-slate-100 pb-2">
+                          <h3 className="text-[16px] font-semibold text-[#0F2C59] whitespace-nowrap flex items-center gap-2">
+                            <PlusCircle size={16} /> Adicionar presentes do catálogo
+                          </h3>
+                          <p className="text-[12px] text-[#64748B] mt-0.5">
+                            Pesquise os produtos da loja e adicione-os instantaneamente a esta lista
                           </p>
                         </div>
 
                         <div className="relative">
-                          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" size={13} />
+                          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#64748B]" size={16} />
                           <input
                             type="text"
                             placeholder="Buscar produtos em catálogo da loja..."
                             value={storeSearch}
                             onChange={(e) => setStoreSearch(e.target.value)}
-                            className="w-full bg-[#FAF9F6] border border-[#E5E5EA] focus:border-rose-300 rounded-xl pl-9 pr-3 py-2 text-xs font-bold outline-none transition-all placeholder:text-gray-400"
+                            className="admin-form-input pl-10"
                           />
                         </div>
 
-                        {/* Search results list */}
-                        <div className="max-h-52 overflow-y-auto divide-y divide-gray-50 border border-gray-100 rounded-xl bg-[#FAF9F6] px-2">
+                        <div className="max-h-52 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-[10px] bg-white px-2">
                           {filteredStoreProducts.slice(0, 10).map((prod) => {
                             const isAlreadyInList = activeSelectedList.items.some((item) => item.id === prod.id);
 
                             return (
-                              <div key={prod.id} className="flex items-center justify-between py-2.5 px-2">
-                                <div className="flex items-center gap-3">
-                                  <div className="w-9 h-9 bg-white border border-gray-100 rounded-lg overflow-hidden shrink-0 flex items-center justify-center">
+                              <div key={prod.id} className="flex items-center justify-between gap-2 py-2 px-1">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <div className="w-9 h-9 bg-slate-50 border border-slate-200 rounded-[8px] overflow-hidden shrink-0 flex items-center justify-center">
                                     {prod.image ? (
                                       <img src={prod.image} alt={prod.product_name} className="w-full h-full object-cover" />
                                     ) : (
-                                      <Gift size={16} className="text-gray-300" />
+                                      <Gift size={16} className="text-slate-300" />
                                     )}
                                   </div>
-                                  <div>
-                                    <h5 className="text-xs font-black text-gray-800 leading-tight">{prod.product_name}</h5>
-                                    <span className="text-[10px] text-rose-400 font-bold">R$ {prod.retail_price.toFixed(2)}</span>
+                                  <div className="min-w-0">
+                                    <h4 className="text-[13px] font-medium text-[#1B2537] truncate">{prod.product_name}</h4>
+                                    <span className="text-[12px] text-[#A88334] font-medium">R$ {prod.retail_price.toFixed(2)}</span>
                                   </div>
                                 </div>
 
                                 <button
+                                  type="button"
                                   onClick={() => handleAddProductToSelectedList(prod)}
                                   disabled={isAlreadyInList}
-                                  className={`px-3 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-wider transition-all border flex items-center gap-1 ${
+                                  className={`admin-btn-compact shrink-0 ${
                                     isAlreadyInList
-                                      ? "bg-gray-100 text-gray-400 border-gray-100"
-                                      : "bg-white text-rose-500 border-rose-100 hover:bg-rose-50"
+                                      ? "bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed"
+                                      : "admin-btn-secondary"
                                   }`}
                                 >
                                   {isAlreadyInList ? (
                                     <>
-                                      <Check size={10} /> Já na Lista
+                                      <Check size={14} /> Na lista
                                     </>
                                   ) : (
                                     <>
-                                      <Plus size={10} /> Incluir
+                                      <Plus size={14} /> Incluir
                                     </>
                                   )}
                                 </button>
@@ -1618,22 +1581,21 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
                           })}
 
                           {filteredStoreProducts.length === 0 && (
-                            <div className="py-6 text-center text-gray-400">
-                              <p className="text-[10px] font-bold uppercase tracking-wider">Nenhum produto em catálogo correspondente</p>
+                            <div className="py-5 text-center text-[#64748B]">
+                              <p className="text-[12px]">Nenhum produto encontrado no catálogo.</p>
                             </div>
                           )}
                         </div>
                       </div>
 
-                      {/* Section 2.2: List of active products in list */}
-                      <div className="bg-white border border-gray-100 rounded-2xl p-5 shadow-xs space-y-4">
-                        <div className="border-b border-gray-50 pb-2 flex flex-col md:flex-row md:items-center justify-between gap-2">
+                      <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3">
+                        <div className="border-b border-slate-100 pb-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                           <div>
-                            <h4 className="text-[10px] font-black uppercase tracking-widest text-[#1C1C1E] flex items-center gap-1.5">
-                              <Package size={14} className="text-[#D4AF37]" /> Presentes na Lista ({activeSelectedList.items.length})
-                            </h4>
-                            <p className="text-[8px] text-[#8E8E93] font-bold uppercase tracking-widest mt-0.5">
-                              Ajuste posições, defina destaques e gerencie o estoque e reservas para cada presente
+                            <h3 className="text-[16px] font-semibold text-[#0F2C59] whitespace-nowrap flex items-center gap-2">
+                              <Package size={16} className="text-[#A88334]" /> Presentes na lista ({activeSelectedList.items.length})
+                            </h3>
+                            <p className="text-[12px] text-[#64748B] mt-0.5">
+                              Ajuste posições, destaques e reservas para cada presente
                             </p>
                           </div>
 
@@ -1642,306 +1604,298 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
                             placeholder="Buscar nesta lista..."
                             value={listProductSearch}
                             onChange={(e) => setListProductSearch(e.target.value)}
-                            className="bg-[#FAF9F6] border border-[#E5E5EA] focus:border-rose-300 rounded-lg px-2.5 py-1 text-[10px] font-bold outline-none"
+                            className="admin-form-input sm:w-52"
                           />
                         </div>
 
-                        {/* List products manager items */}
-                        <div className="space-y-4 max-h-[460px] overflow-y-auto pr-1">
-                          {sortedAndFilteredListProducts.map((item, idx) => {
-                            return (
-                              <div
-                                key={item.id}
-                                className="bg-[#FCFBF9] border border-gray-100 rounded-xl p-4 space-y-4 relative hover:shadow-xs transition-shadow"
-                              >
-                                <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-gray-100/50 pb-3">
-                                  <div className="flex items-center gap-3">
-                                    {/* Thumbnail */}
-                                    <div className="w-10 h-10 bg-white border border-gray-100 rounded-lg overflow-hidden shrink-0 flex items-center justify-center">
-                                      {item.image ? (
-                                        <img src={item.image} alt={item.product_name} className="w-full h-full object-cover" />
-                                      ) : (
-                                        <Gift size={20} className="text-gray-300" />
+                        <div className="space-y-3 max-h-[460px] overflow-y-auto pr-1">
+                          {sortedAndFilteredListProducts.map((item, idx) => (
+                            <div
+                              key={item.id}
+                              className="bg-slate-50/70 border border-slate-200/80 rounded-[10px] p-3 space-y-3"
+                            >
+                              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2.5 border-b border-slate-200/70 pb-2.5">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <div className="w-10 h-10 bg-white border border-slate-200 rounded-[8px] overflow-hidden shrink-0 flex items-center justify-center">
+                                    {item.image ? (
+                                      <img src={item.image} alt={item.product_name} className="w-full h-full object-cover" />
+                                    ) : (
+                                      <Gift size={16} className="text-slate-300" />
+                                    )}
+                                  </div>
+
+                                  <div className="min-w-0">
+                                    <h4 className="text-[13px] font-semibold text-[#0F2C59] flex items-center gap-2 flex-wrap">
+                                      <span className="truncate">{item.product_name}</span>
+                                      {item.isHighlighted && (
+                                        <span className="bg-amber-50 text-amber-700 border border-amber-200 text-[12px] font-medium px-2 py-0.5 rounded-[8px] inline-flex items-center gap-1">
+                                          <Star size={12} fill="#D97706" className="text-amber-600" /> Destaque
+                                        </span>
                                       )}
-                                    </div>
-
-                                    <div>
-                                      <h5 className="text-xs font-black text-gray-800 flex items-center gap-2">
-                                        {item.product_name}
-                                        {item.isHighlighted && (
-                                          <span className="bg-amber-50 text-amber-500 border border-amber-200 text-[8px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-md flex items-center gap-0.5">
-                                            <Star size={8} fill="#EAB308" className="text-amber-500" /> Destaque
-                                          </span>
-                                        )}
-                                      </h5>
-                                      <span className="text-[10px] text-gray-500 font-bold block mt-0.5">
-                                        R$ {item.retail_price.toFixed(2)}
-                                      </span>
-                                    </div>
-                                  </div>
-
-                                  {/* Quick Actions (Move up, move down, highlight, trash) */}
-                                  <div className="flex items-center gap-1.5 self-end md:self-auto">
-                                    <button
-                                      onClick={() => handleMoveProductOrder(idx, "up")}
-                                      disabled={idx === 0}
-                                      className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-400 hover:text-gray-800 disabled:opacity-30 transition-all border border-gray-200 bg-white"
-                                      title="Mover para Cima"
-                                    >
-                                      <ArrowUp size={12} />
-                                    </button>
-
-                                    <button
-                                      onClick={() => handleMoveProductOrder(idx, "down")}
-                                      disabled={idx === sortedAndFilteredListProducts.length - 1}
-                                      className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-400 hover:text-gray-800 disabled:opacity-30 transition-all border border-gray-200 bg-white"
-                                      title="Mover para Baixo"
-                                    >
-                                      <ArrowDown size={12} />
-                                    </button>
-
-                                    <button
-                                      onClick={() => handleToggleProductHighlight(item.id, item.product_name)}
-                                      className={`p-1.5 rounded-lg transition-all border ${
-                                        item.isHighlighted
-                                          ? "bg-amber-50 border-amber-200 text-amber-500"
-                                          : "bg-white border-gray-200 text-gray-400 hover:text-amber-500"
-                                      }`}
-                                      title="Alternar Destaque"
-                                    >
-                                      <Star size={12} fill={item.isHighlighted ? "#EAB308" : "none"} />
-                                    </button>
-
-                                    <button
-                                      onClick={() => handleRemoveProductFromSelectedList(item.id, item.product_name)}
-                                      className="p-1.5 bg-white hover:bg-red-50 border border-red-100 hover:border-red-200 text-red-400 hover:text-red-600 rounded-lg transition-all"
-                                      title="Remover da Lista"
-                                    >
-                                      <Trash2 size={12} />
-                                    </button>
+                                    </h4>
+                                    <span className="text-[12px] text-[#64748B] block">
+                                      R$ {item.retail_price.toFixed(2)}
+                                    </span>
                                   </div>
                                 </div>
 
-                                {/* Quantities control section */}
-                                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                                  {/* Available Quantity */}
-                                  <div className="bg-white border border-gray-100 rounded-lg p-2.5 flex flex-col justify-between">
-                                    <span className="text-[8px] font-black uppercase text-gray-400 block mb-1">Disponível</span>
-                                    <div className="flex items-center justify-between">
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          handleUpdateItemQuantities(
-                                            item.id,
-                                            { qtyAvailable: Math.max(0, item.qtyAvailable - 1) },
-                                            "Estoque Disponível Reduzido",
-                                            `A quantidade disponível do presente "${item.product_name}" foi reduzida para ${Math.max(0, item.qtyAvailable - 1)}.`,
-                                            "order_changed"
-                                          )
-                                        }
-                                        className="text-gray-400 hover:text-rose-500"
-                                      >
-                                        <MinusCircle size={14} />
-                                      </button>
-                                      <span className="text-xs font-black text-gray-800">{item.qtyAvailable}</span>
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          handleUpdateItemQuantities(
-                                            item.id,
-                                            { qtyAvailable: item.qtyAvailable + 1 },
-                                            "Estoque Disponível Incrementado",
-                                            `A quantidade disponível do presente "${item.product_name}" foi incrementada para ${item.qtyAvailable + 1}.`,
-                                            "order_changed"
-                                          )
-                                        }
-                                        className="text-gray-400 hover:text-emerald-500"
-                                      >
-                                        <PlusCircle size={14} />
-                                      </button>
-                                    </div>
-                                  </div>
+                                <div className="flex items-center gap-1.5 self-end sm:self-auto shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleMoveProductOrder(idx, "up")}
+                                    disabled={idx === 0}
+                                    className="w-8 h-8 hover:bg-slate-100 rounded-[8px] text-[#64748B] hover:text-[#0F2C59] disabled:opacity-30 transition-colors border border-slate-200 bg-white flex items-center justify-center"
+                                    title="Mover para cima"
+                                  >
+                                    <ArrowUp size={14} />
+                                  </button>
 
-                                  {/* Reserved Quantity */}
-                                  <div className="bg-white border border-gray-100 rounded-lg p-2.5 flex flex-col justify-between">
-                                    <span className="text-[8px] font-black uppercase text-gray-400 block mb-1">Reservado</span>
-                                    <div className="flex items-center justify-between">
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          handleUpdateItemQuantities(
-                                            item.id,
-                                            { qtyReserved: Math.max(0, item.qtyReserved - 1) },
-                                            "Reserva Desfeita",
-                                            `A quantidade reservada do presente "${item.product_name}" foi atualizada para ${Math.max(0, item.qtyReserved - 1)}.`,
-                                            "cancellation"
-                                          )
-                                        }
-                                        className="text-gray-400 hover:text-rose-500"
-                                      >
-                                        <MinusCircle size={14} />
-                                      </button>
-                                      <span className="text-xs font-black text-amber-500">{item.qtyReserved}</span>
-                                      <button
-                                        type="button"
-                                        onClick={async () => {
-                                          const nextCount = item.qtyReserved + 1;
-                                          const name = await appPrompt({
-                                            title: "Reservar presente",
-                                            message: "Insira o nome do convidado que deseja reservar este presente:",
-                                            defaultValue: item.reservedBy || "",
-                                            placeholder: "Nome do convidado",
-                                            confirmText: "Confirmar reserva"
-                                          });
-                                          if (name === null) return;
-                                          handleUpdateItemQuantities(
-                                            item.id,
-                                            { 
-                                              qtyReserved: nextCount,
-                                              reservedBy: name.trim() || item.reservedBy || "Convidado"
-                                            },
-                                            "Reserva Efetuada",
-                                            `Uma nova unidade do presente "${item.product_name}" foi reservada por "${name.trim() || 'Convidado'}".`,
-                                            "reservation"
-                                          );
-                                        }}
-                                        className="text-gray-400 hover:text-emerald-500"
-                                      >
-                                        <PlusCircle size={14} />
-                                      </button>
-                                    </div>
-                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleMoveProductOrder(idx, "down")}
+                                    disabled={idx === sortedAndFilteredListProducts.length - 1}
+                                    className="w-8 h-8 hover:bg-slate-100 rounded-[8px] text-[#64748B] hover:text-[#0F2C59] disabled:opacity-30 transition-colors border border-slate-200 bg-white flex items-center justify-center"
+                                    title="Mover para baixo"
+                                  >
+                                    <ArrowDown size={14} />
+                                  </button>
 
-                                  {/* Delivered Quantity */}
-                                  <div className="bg-white border border-gray-100 rounded-lg p-2.5 flex flex-col justify-between">
-                                    <span className="text-[8px] font-black uppercase text-gray-400 block mb-1">Entregue / Comprado</span>
-                                    <div className="flex items-center justify-between">
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          handleUpdateItemQuantities(
-                                            item.id,
-                                            { qtyDelivered: Math.max(0, item.qtyDelivered - 1) },
-                                            "Entrega Desfeita",
-                                            `A quantidade entregue do presente "${item.product_name}" foi atualizada para ${Math.max(0, item.qtyDelivered - 1)}.`,
-                                            "order_changed"
-                                          )
-                                        }
-                                        className="text-gray-400 hover:text-rose-500"
-                                      >
-                                        <MinusCircle size={14} />
-                                      </button>
-                                      <span className="text-xs font-black text-blue-500">{item.qtyDelivered}</span>
-                                      <button
-                                        type="button"
-                                        onClick={async () => {
-                                          const nextCount = item.qtyDelivered + 1;
-                                          const name = await appPrompt({
-                                            title: "Registrar entrega / compra",
-                                            message: "Insira o nome do comprador que adquiriu este presente:",
-                                            defaultValue: item.giftedBy || "",
-                                            placeholder: "Nome do comprador",
-                                            confirmText: "Confirmar"
-                                          });
-                                          if (name === null) return;
-                                          handleUpdateItemQuantities(
-                                            item.id,
-                                            { 
-                                              qtyDelivered: nextCount,
-                                              giftedBy: name.trim() || item.giftedBy || "Convidado"
-                                            },
-                                            "Presente Entregue",
-                                            `Uma unidade do presente "${item.product_name}" foi marcada como comprada/entregue por "${name.trim() || 'Convidado'}".`,
-                                            "delivery"
-                                          );
-                                        }}
-                                        className="text-gray-400 hover:text-emerald-500"
-                                      >
-                                        <PlusCircle size={14} />
-                                      </button>
-                                    </div>
-                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleProductHighlight(item.id, item.product_name)}
+                                    className={`w-8 h-8 rounded-[8px] transition-colors border flex items-center justify-center ${
+                                      item.isHighlighted
+                                        ? "bg-amber-50 border-amber-200 text-amber-600"
+                                        : "bg-white border-slate-200 text-[#64748B] hover:text-amber-600"
+                                    }`}
+                                    title="Alternar destaque"
+                                  >
+                                    <Star size={14} fill={item.isHighlighted ? "#D97706" : "none"} />
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveProductFromSelectedList(item.id, item.product_name)}
+                                    className="w-8 h-8 bg-white hover:bg-rose-50 border border-rose-200 text-rose-600 rounded-[8px] flex items-center justify-center transition-colors"
+                                    title="Remover da lista"
+                                  >
+                                    <Trash2 size={14} />
+                                  </button>
                                 </div>
+                              </div>
 
-                                {/* Status and Guest Metadata fields */}
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
-                                  {/* Dominant Status Dropdown */}
-                                  <div>
-                                    <span className="block text-[8px] font-black uppercase text-gray-400 mb-1">Status Dominante</span>
-                                    <select
-                                      value={item.status || "disponivel"}
-                                      onChange={(e) => {
-                                        const status = e.target.value as any;
+                              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                                <div className="bg-white border border-slate-200 rounded-[10px] p-2.5 flex flex-col justify-between">
+                                  <span className="text-[12px] text-[#64748B] block mb-1">Disponível</span>
+                                  <div className="flex items-center justify-between">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
                                         handleUpdateItemQuantities(
                                           item.id,
-                                          { status },
-                                          "Status Modificado",
-                                          `O status do presente "${item.product_name}" foi modificado manualmente para "${status}".`,
-                                          status === "reservado" ? "reservation" : status === "presenteado" ? "delivery" : "cancellation"
+                                          { qtyAvailable: Math.max(0, item.qtyAvailable - 1) },
+                                          "Estoque Disponível Reduzido",
+                                          `A quantidade disponível do presente "${item.product_name}" foi reduzida para ${Math.max(0, item.qtyAvailable - 1)}.`,
+                                          "order_changed"
+                                        )
+                                      }
+                                      className="text-[#64748B] hover:text-rose-600"
+                                    >
+                                      <MinusCircle size={16} />
+                                    </button>
+                                    <span className="text-[13px] font-semibold text-[#0F2C59]">{item.qtyAvailable}</span>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleUpdateItemQuantities(
+                                          item.id,
+                                          { qtyAvailable: item.qtyAvailable + 1 },
+                                          "Estoque Disponível Incrementado",
+                                          `A quantidade disponível do presente "${item.product_name}" foi incrementada para ${item.qtyAvailable + 1}.`,
+                                          "order_changed"
+                                        )
+                                      }
+                                      className="text-[#64748B] hover:text-emerald-600"
+                                    >
+                                      <PlusCircle size={16} />
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <div className="bg-white border border-slate-200 rounded-[10px] p-2.5 flex flex-col justify-between">
+                                  <span className="text-[12px] text-[#64748B] block mb-1">Reservado</span>
+                                  <div className="flex items-center justify-between">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleUpdateItemQuantities(
+                                          item.id,
+                                          { qtyReserved: Math.max(0, item.qtyReserved - 1) },
+                                          "Reserva Desfeita",
+                                          `A quantidade reservada do presente "${item.product_name}" foi atualizada para ${Math.max(0, item.qtyReserved - 1)}.`,
+                                          "cancellation"
+                                        )
+                                      }
+                                      className="text-[#64748B] hover:text-rose-600"
+                                    >
+                                      <MinusCircle size={16} />
+                                    </button>
+                                    <span className="text-[13px] font-semibold text-amber-600">{item.qtyReserved}</span>
+                                    <button
+                                      type="button"
+                                      onClick={async () => {
+                                        const nextCount = item.qtyReserved + 1;
+                                        const name = await appPrompt({
+                                          title: "Reservar presente",
+                                          message: "Insira o nome do convidado que deseja reservar este presente:",
+                                          defaultValue: item.reservedBy || "",
+                                          placeholder: "Nome do convidado",
+                                          confirmText: "Confirmar reserva"
+                                        });
+                                        if (name === null) return;
+                                        handleUpdateItemQuantities(
+                                          item.id,
+                                          {
+                                            qtyReserved: nextCount,
+                                            reservedBy: name.trim() || item.reservedBy || "Convidado"
+                                          },
+                                          "Reserva Efetuada",
+                                          `Uma nova unidade do presente "${item.product_name}" foi reservada por "${name.trim() || 'Convidado'}".`,
+                                          "reservation"
                                         );
                                       }}
-                                      className="w-full bg-white border border-gray-200 rounded-lg p-2 text-[10px] font-bold text-gray-800 outline-none"
+                                      className="text-[#64748B] hover:text-emerald-600"
                                     >
-                                      <option value="disponivel">Disponível</option>
-                                      <option value="reservado">Reservado</option>
-                                      <option value="presenteado">Presenteado / Entregue</option>
-                                    </select>
+                                      <PlusCircle size={16} />
+                                    </button>
                                   </div>
+                                </div>
 
-                                  {/* Guest names text fields */}
-                                  <div className="flex flex-col justify-end">
-                                    {item.status === "reservado" && (
-                                      <div>
-                                        <span className="block text-[8px] font-black uppercase text-gray-400 mb-1">Nome do Convidado</span>
-                                        <input
-                                          type="text"
-                                          placeholder="Nome de quem reservou"
-                                          value={item.reservedBy || ""}
-                                          onChange={(e) =>
-                                            handleUpdateItemQuantities(
-                                              item.id,
-                                              { reservedBy: e.target.value },
-                                              "Nome de Reserva Atualizado",
-                                              `O nome da pessoa que reservou o presente "${item.product_name}" foi atualizado para "${e.target.value}".`,
-                                              "order_changed"
-                                            )
-                                          }
-                                          className="w-full bg-white border border-gray-200 rounded-lg p-2 text-[10px] font-bold outline-none"
-                                        />
-                                      </div>
-                                    )}
-
-                                    {item.status === "presenteado" && (
-                                      <div>
-                                        <span className="block text-[8px] font-black uppercase text-gray-400 mb-1">Nome do Comprador</span>
-                                        <input
-                                          type="text"
-                                          placeholder="Nome de quem presenteou"
-                                          value={item.giftedBy || ""}
-                                          onChange={(e) =>
-                                            handleUpdateItemQuantities(
-                                              item.id,
-                                              { giftedBy: e.target.value },
-                                              "Nome de Comprador Atualizado",
-                                              `O nome do comprador do presente "${item.product_name}" foi atualizado para "${e.target.value}".`,
-                                              "order_changed"
-                                            )
-                                          }
-                                          className="w-full bg-white border border-gray-200 rounded-lg p-2 text-[10px] font-bold outline-none"
-                                        />
-                                      </div>
-                                    )}
+                                <div className="bg-white border border-slate-200 rounded-[10px] p-2.5 flex flex-col justify-between">
+                                  <span className="text-[12px] text-[#64748B] block mb-1">Entregue / Comprado</span>
+                                  <div className="flex items-center justify-between">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleUpdateItemQuantities(
+                                          item.id,
+                                          { qtyDelivered: Math.max(0, item.qtyDelivered - 1) },
+                                          "Entrega Desfeita",
+                                          `A quantidade entregue do presente "${item.product_name}" foi atualizada para ${Math.max(0, item.qtyDelivered - 1)}.`,
+                                          "order_changed"
+                                        )
+                                      }
+                                      className="text-[#64748B] hover:text-rose-600"
+                                    >
+                                      <MinusCircle size={16} />
+                                    </button>
+                                    <span className="text-[13px] font-semibold text-[#0F2C59]">{item.qtyDelivered}</span>
+                                    <button
+                                      type="button"
+                                      onClick={async () => {
+                                        const nextCount = item.qtyDelivered + 1;
+                                        const name = await appPrompt({
+                                          title: "Registrar entrega / compra",
+                                          message: "Insira o nome do comprador que adquiriu este presente:",
+                                          defaultValue: item.giftedBy || "",
+                                          placeholder: "Nome do comprador",
+                                          confirmText: "Confirmar"
+                                        });
+                                        if (name === null) return;
+                                        handleUpdateItemQuantities(
+                                          item.id,
+                                          {
+                                            qtyDelivered: nextCount,
+                                            giftedBy: name.trim() || item.giftedBy || "Convidado"
+                                          },
+                                          "Presente Entregue",
+                                          `Uma unidade do presente "${item.product_name}" foi marcada como comprada/entregue por "${name.trim() || 'Convidado'}".`,
+                                          "delivery"
+                                        );
+                                      }}
+                                      className="text-[#64748B] hover:text-emerald-600"
+                                    >
+                                      <PlusCircle size={16} />
+                                    </button>
                                   </div>
                                 </div>
                               </div>
-                            );
-                          })}
+
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-1">
+                                <div>
+                                  <label className="admin-form-label">Status dominante</label>
+                                  <select
+                                    value={item.status || "disponivel"}
+                                    onChange={(e) => {
+                                      const status = e.target.value as any;
+                                      handleUpdateItemQuantities(
+                                        item.id,
+                                        { status },
+                                        "Status Modificado",
+                                        `O status do presente "${item.product_name}" foi modificado manualmente para "${status}".`,
+                                        status === "reservado" ? "reservation" : status === "presenteado" ? "delivery" : "cancellation"
+                                      );
+                                    }}
+                                    className="admin-form-select"
+                                  >
+                                    <option value="disponivel">Disponível</option>
+                                    <option value="reservado">Reservado</option>
+                                    <option value="presenteado">Presenteado / Entregue</option>
+                                  </select>
+                                </div>
+
+                                <div className="flex flex-col justify-end">
+                                  {item.status === "reservado" && (
+                                    <div>
+                                      <label className="admin-form-label">Nome do convidado</label>
+                                      <input
+                                        type="text"
+                                        placeholder="Nome de quem reservou"
+                                        value={item.reservedBy || ""}
+                                        onChange={(e) =>
+                                          handleUpdateItemQuantities(
+                                            item.id,
+                                            { reservedBy: e.target.value },
+                                            "Nome de Reserva Atualizado",
+                                            `O nome da pessoa que reservou o presente "${item.product_name}" foi atualizado para "${e.target.value}".`,
+                                            "order_changed"
+                                          )
+                                        }
+                                        className="admin-form-input"
+                                      />
+                                    </div>
+                                  )}
+
+                                  {item.status === "presenteado" && (
+                                    <div>
+                                      <label className="admin-form-label">Nome do comprador</label>
+                                      <input
+                                        type="text"
+                                        placeholder="Nome de quem presenteou"
+                                        value={item.giftedBy || ""}
+                                        onChange={(e) =>
+                                          handleUpdateItemQuantities(
+                                            item.id,
+                                            { giftedBy: e.target.value },
+                                            "Nome de Comprador Atualizado",
+                                            `O nome do comprador do presente "${item.product_name}" foi atualizado para "${e.target.value}".`,
+                                            "order_changed"
+                                          )
+                                        }
+                                        className="admin-form-input"
+                                      />
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          ))}
 
                           {sortedAndFilteredListProducts.length === 0 && (
-                            <div className="bg-white border border-[#E5E5EA] rounded-[1.5rem] p-12 text-center text-gray-400">
-                              <Package size={32} className="mx-auto mb-2 opacity-30" />
-                              <h5 className="text-[10px] font-black uppercase tracking-wider">Nenhum presente na lista</h5>
-                              <p className="text-[9px] text-gray-400 mt-0.5">Use o campo acima para buscar e incluir novos presentes.</p>
+                            <div className="admin-glass-surface rounded-[12px] p-6 text-center text-[#64748B]">
+                              <Package size={28} className="mx-auto mb-2 opacity-40" />
+                              <h4 className="text-[14px] font-semibold text-[#0F2C59]">Nenhum presente na lista</h4>
+                              <p className="text-[12px] text-[#64748B] mt-0.5">Use o campo acima para buscar e incluir novos presentes.</p>
                             </div>
                           )}
                         </div>
@@ -1949,81 +1903,71 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
                     </motion.div>
                   )}
 
-                  {/* TAB 3: LINHA DO TEMPO (TIMELINE) */}
+                  {/* ABA 3: HISTÓRICO */}
                   {sidebarTab === "timeline" && (
                     <motion.div
                       key="timeline-tab"
-                      initial={{ opacity: 0, y: 10 }}
+                      initial={{ opacity: 0, y: 8 }}
                       animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -10 }}
-                      className="space-y-6"
+                      exit={{ opacity: 0, y: -8 }}
+                      className="space-y-4"
                     >
-                      <div className="bg-white border border-gray-100 rounded-2xl p-5 shadow-xs space-y-4">
-                        <div className="border-b border-gray-50 pb-2">
-                          <h4 className="text-[10px] font-black uppercase tracking-widest text-[#1C1C1E] flex items-center gap-1.5">
-                            <Clock size={14} className="text-gray-400" /> Histórico de Alterações da Lista
-                          </h4>
-                          <p className="text-[8px] text-[#8E8E93] font-bold uppercase tracking-widest mt-0.5">
+                      <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3">
+                        <div className="border-b border-slate-100 pb-2">
+                          <h3 className="text-[16px] font-semibold text-[#0F2C59] whitespace-nowrap flex items-center gap-2">
+                            <Clock size={16} /> Histórico de alterações
+                          </h3>
+                          <p className="text-[12px] text-[#64748B] mt-0.5">
                             Linha do tempo detalhada registrando criação, inclusões, reservas, entregas e encerramentos
                           </p>
                         </div>
 
-                        {/* Interactive Timeline */}
-                        <div className="relative pl-6 border-l-2 border-rose-100 space-y-6 ml-3 py-2">
+                        <div className="relative pl-6 border-l-2 border-slate-200 space-y-4 ml-2 py-1">
                           {activeSelectedList.history && activeSelectedList.history.length > 0 ? (
-                            activeSelectedList.history.map((log) => {
-                              return (
-                                <div key={log.id} className="relative">
-                                  {/* Bullet point indicator with icon */}
-                                  <span className="absolute -left-[31px] top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-white border-2 border-rose-300 ring-4 ring-white">
-                                    {log.type === "created" && <Gift size={8} className="text-rose-400" />}
-                                    {log.type === "product_added" && <Plus size={8} className="text-emerald-500" />}
-                                    {log.type === "product_removed" && <Trash2 size={8} className="text-red-400" />}
-                                    {log.type === "reservation" && <Sparkles size={8} className="text-amber-500" />}
-                                    {log.type === "cancellation" && <X size={8} className="text-rose-400" />}
-                                    {log.type === "delivery" && <Check size={8} className="text-blue-500" />}
-                                    {log.type === "ended" && <CheckCircle size={8} className="text-[#D4AF37]" />}
-                                    {(!["created", "product_added", "product_removed", "reservation", "cancellation", "delivery", "ended"].includes(log.type)) && (
-                                      <Clock size={8} className="text-gray-400" />
-                                    )}
-                                  </span>
+                            activeSelectedList.history.map((log) => (
+                              <div key={log.id} className="relative">
+                                <span className="absolute -left-[31px] top-1 flex h-4 w-4 items-center justify-center rounded-full bg-white border-2 border-[#0F2C59] ring-4 ring-white">
+                                  {log.type === "created" && <Gift size={9} className="text-[#0F2C59]" />}
+                                  {log.type === "product_added" && <Plus size={9} className="text-emerald-600" />}
+                                  {log.type === "product_removed" && <Trash2 size={9} className="text-rose-600" />}
+                                  {log.type === "reservation" && <Sparkles size={9} className="text-amber-600" />}
+                                  {log.type === "cancellation" && <X size={9} className="text-rose-600" />}
+                                  {log.type === "delivery" && <Check size={9} className="text-blue-600" />}
+                                  {log.type === "ended" && <CheckCircle size={9} className="text-[#A88334]" />}
+                                  {(!["created", "product_added", "product_removed", "reservation", "cancellation", "delivery", "ended"].includes(log.type)) && (
+                                    <Clock size={9} className="text-[#64748B]" />
+                                  )}
+                                </span>
 
-                                  {/* Log Event Body */}
-                                  <div className="space-y-1.5">
-                                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-1.5">
-                                      <h5 className="text-xs font-black text-gray-800 uppercase tracking-tight">
-                                        {log.title}
-                                      </h5>
-                                      <span className="text-[9px] font-mono font-bold text-gray-400">
-                                        {new Date(log.timestamp).toLocaleString("pt-BR")}
-                                      </span>
-                                    </div>
-                                    <p className="text-[11px] text-gray-500 font-medium leading-relaxed bg-[#FAF9F6] p-2 rounded-lg border border-gray-100">
-                                      {log.description}
-                                    </p>
+                                <div className="space-y-1">
+                                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                                    <h4 className="text-[13px] font-semibold text-[#0F2C59]">{log.title}</h4>
+                                    <span className="text-[12px] text-[#64748B]">
+                                      {new Date(log.timestamp).toLocaleString("pt-BR")}
+                                    </span>
                                   </div>
+                                  <p className="text-[12px] text-[#1B2537] leading-relaxed bg-slate-50/80 p-2.5 rounded-[10px] border border-slate-200/80">
+                                    {log.description}
+                                  </p>
                                 </div>
-                              );
-                            })
+                              </div>
+                            ))
                           ) : (
-                            // Default Fallback Log if list was created before history tracking was added
                             <div className="relative">
-                              <span className="absolute -left-[31px] top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-white border-2 border-rose-300 ring-4 ring-white">
-                                <Gift size={8} className="text-rose-400" />
+                              <span className="absolute -left-[31px] top-1 flex h-4 w-4 items-center justify-center rounded-full bg-white border-2 border-[#0F2C59] ring-4 ring-white">
+                                <Gift size={9} className="text-[#0F2C59]" />
                               </span>
-                              <div className="space-y-1.5">
-                                <div className="flex flex-col md:flex-row md:items-center justify-between gap-1.5">
-                                  <h5 className="text-xs font-black text-gray-800 uppercase tracking-tight">
-                                    Lista Criada
-                                  </h5>
-                                  <span className="text-[9px] font-mono font-bold text-gray-400">
-                                    {activeSelectedList.createdAt?.toDate 
+                              <div className="space-y-1">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                                  <h4 className="text-[13px] font-semibold text-[#0F2C59]">Lista criada</h4>
+                                  <span className="text-[12px] text-[#64748B]">
+                                    {activeSelectedList.createdAt?.toDate
                                       ? activeSelectedList.createdAt.toDate().toLocaleString("pt-BR")
                                       : "Data da criação original"}
                                   </span>
                                 </div>
-                                <p className="text-[11px] text-gray-500 font-medium leading-relaxed bg-[#FAF9F6] p-2 rounded-lg border border-gray-100">
-                                  A lista de presentes "{activeSelectedList.listName}" foi registrada com o código de identificação único {activeSelectedList.code}.
+                                <p className="text-[12px] text-[#1B2537] leading-relaxed bg-slate-50/80 p-2.5 rounded-[10px] border border-slate-200/80">
+                                  A lista de presentes "{activeSelectedList.listName}" foi registrada com o código único {activeSelectedList.code}.
                                 </p>
                               </div>
                             </div>
@@ -2032,19 +1976,18 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
                       </div>
                     </motion.div>
                   )}
-
                 </AnimatePresence>
               </div>
 
-              {/* Sidebar footer statistics summary */}
-              <div className="p-6 border-t border-gray-100 shrink-0 bg-white flex flex-col md:flex-row justify-between items-center gap-4">
-                <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-full bg-gray-50 border border-gray-100 flex items-center justify-center text-gray-400">
-                    <Package size={14} />
+              {/* Footer */}
+              <div className="p-3 sm:p-4 border-t border-slate-200 shrink-0 bg-white flex flex-col sm:flex-row justify-between items-center gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="admin-icon-orb w-9 h-9 rounded-[10px] flex items-center justify-center text-[#0F2C59]">
+                    <Package size={16} />
                   </div>
                   <div>
-                    <span className="text-[8px] font-black uppercase text-[#8E8E93] block">Valoração Estimada</span>
-                    <span className="text-xs font-black text-gray-800">
+                    <span className="text-[12px] text-[#64748B] block">Valoração estimada</span>
+                    <span className="text-[14px] font-semibold text-[#0F2C59]">
                       R$ {activeSelectedList.items.reduce((sum, item) => sum + (item.retail_price * (item.qtyAvailable + item.qtyReserved + item.qtyDelivered || 1)), 0).toFixed(2)}
                     </span>
                   </div>
@@ -2053,17 +1996,15 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
                 <button
                   type="button"
                   onClick={() => setSelectedList(null)}
-                  className="w-full md:w-auto bg-gray-50 hover:bg-gray-100 border border-gray-200 rounded-xl px-5 py-2.5 text-[10px] font-black uppercase tracking-widest text-gray-600 transition-all text-center"
+                  className="admin-btn-secondary w-full sm:w-auto"
                 >
-                  Fechar Painel
+                  Fechar painel
                 </button>
               </div>
-
             </motion.div>
           </div>
         )}
       </AnimatePresence>
-
     </div>
   );
 });

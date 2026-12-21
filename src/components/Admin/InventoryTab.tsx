@@ -40,6 +40,7 @@ import { OFFICIAL_COMPANY_ID } from "../../config/company";
 import { calculateOrderPriority, getPriorityStyles, PriorityResult } from "../../utils/priorityUtils";
 import { createProductionBatch, updateProductionBatch, subscribeToProductionBatches } from "../../services/firebaseService";
 import { suggestBatches, consolidateBatchInsumos } from "../../utils/batchUtils";
+import { calculateOrderMaterialRequirements } from "../../utils/orderMaterials";
 import { startProductionAPI, cancelProductionAPI } from "../../services/productionService";
 import { formatCurrency } from "../../lib/currencyUtils";
 import { db } from "../../lib/firebase";
@@ -164,26 +165,30 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
       }) as (Order & { priorityInfo: PriorityResult })[];
   }, [orders]);
 
-  // Get list of components/insumos consumed by a given order
+  // Get list of expanded physical materials consumed by a given order (recursive multi-level)
   const getOrderComponents = (order: Order) => {
-    const componentsMap: Record<string, { insumo: Componente; quantityNeeded: number }> = {};
-    
-    order.items?.forEach(item => {
-      const product = products.find(p => p.id === item.productId || p.id === item.id);
-      if (product?.insumos) {
-        product.insumos.forEach(spec => {
-          const insumo = insumos.find(i => i.id === spec.insumoId);
-          if (insumo) {
-            if (!componentsMap[spec.insumoId]) {
-              componentsMap[spec.insumoId] = { insumo, quantityNeeded: 0 };
-            }
-            componentsMap[spec.insumoId].quantityNeeded += spec.quantity * item.quantity;
-          }
-        });
-      }
+    const evaluation = calculateOrderMaterialRequirements(order, {
+      products,
+      insumos,
     });
-
-    return Object.values(componentsMap);
+    return evaluation.materials
+      .map((m) => {
+        const insumo = insumos.find((i) => i.id === m.insumoId);
+        return {
+          insumo:
+            insumo ||
+            ({
+              id: m.insumoId,
+              name: m.name,
+              unit: m.unit,
+              quantity: m.stockQty,
+            } as Componente),
+          quantityNeeded: m.requiredQty,
+          shortageQty: m.shortageQty,
+          effectiveAvailableQty: m.effectiveAvailableQty,
+        };
+      })
+      .filter((entry) => entry.quantityNeeded > 0);
   };
 
   // Get active alerts for an order
@@ -196,22 +201,18 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
       alerts.push({ type: 'danger', text: 'Pedido Atrasado!', id: 'delayed' });
     }
 
-    // 2. Componentes / Estoque
-    const orderComponents = getOrderComponents(order);
-    let hasInsufficientStock = false;
-    let hasMissingComponents = false;
-
-    orderComponents.forEach(({ insumo, quantityNeeded }) => {
-      if (insumo.quantity === 0) {
-        hasMissingComponents = true;
-      } else if (insumo.quantity < quantityNeeded) {
-        hasInsufficientStock = true;
-      }
+    // 2. Componentes / Estoque (com expansão recursiva sob encomenda)
+    const evaluation = calculateOrderMaterialRequirements(order, {
+      products,
+      insumos,
     });
+    const hasZeroStockShortage = evaluation.materials.some(
+      (m) => m.status === "falta" && m.effectiveAvailableQty <= 0
+    );
 
-    if (hasMissingComponents) {
+    if (hasZeroStockShortage) {
       alerts.push({ type: 'danger', text: 'Insumos Zerados', id: 'missing_components' });
-    } else if (hasInsufficientStock) {
+    } else if (evaluation.hasShortage) {
       alerts.push({ type: 'warning', text: 'Estoque Insuficiente', id: 'insufficient_stock' });
     }
 
@@ -657,39 +658,39 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
         onBack={() => setShowBatchModal(false)}
         icon={<Package size={18} />}
       >
-        <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 shadow-sm p-4 sm:p-6 md:p-8 space-y-6">
+        <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-4">
           <div>
-            <label className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-2.5 block">Identificação do Lote</label>
+            <label className="admin-form-label">Identificação do Lote</label>
             <input
               type="text"
               placeholder="Ex: LOTE-COSTURA-JULHO"
-              className="w-full px-4 py-3 bg-pink-50/20 border border-pink-100/50 rounded-xl text-xs font-semibold text-gray-800 outline-none focus:border-[#0F2C59] focus:bg-white transition-all placeholder:text-gray-300"
+              className="admin-form-input"
               value={newBatchName}
               onChange={(e) => setNewBatchName(e.target.value)}
             />
           </div>
 
-          <div className="p-5 bg-pink-50/30 rounded-2xl border border-pink-100/40 text-xs">
-            <p className="font-bold text-pink-950 leading-relaxed mb-1">
+          <div className="p-3 rounded-[10px] bg-slate-50 border border-slate-200/80 text-[12px]">
+            <p className="font-semibold text-[#0F2C59] mb-0.5">
               Agrupamento Inteligente
             </p>
-            <p className="font-semibold text-pink-700 leading-relaxed">
+            <p className="text-[#475569] leading-relaxed">
               O sistema gerará uma ficha técnica única consolidando todas as matérias-primas necessárias para os {selectedOrders.length} pedidos selecionados.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-3 pt-4 border-t border-slate-100">
+          <div className="flex flex-wrap items-center justify-end gap-2.5 pt-3 border-t border-slate-200/80">
             <button
               type="button"
               onClick={() => setShowBatchModal(false)}
-              className="px-6 py-3 bg-slate-100 text-slate-600 rounded-xl text-[10px] font-bold uppercase tracking-wider hover:bg-slate-200 transition-all text-center"
+              className="admin-btn-secondary"
             >
               Cancelar
             </button>
             <button
               type="button"
               onClick={() => handleCreateBatch({ code: newBatchName })}
-              className="px-8 py-3 bg-[#0F2C59] hover:bg-[#091d3d] text-white rounded-xl text-[10px] font-bold uppercase tracking-wider transition-all text-center shadow-lg"
+              className="admin-btn-primary"
             >
               Confirmar e Criar Lote
             </button>
@@ -700,264 +701,269 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
   }
 
   return (
-    <div className="space-y-6">
-
-      {/* TOP INDICATORS GRID (Calculated Automatically with Premium Design) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+    <div className="space-y-4">
+      {/* TOP INDICATORS GRID */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3">
         {[
-          { 
-            label: "Aguardando Produção", 
-            value: waitingCount, 
-            color: "text-orange-700 border-orange-100/50 bg-gradient-to-br from-orange-50/40 to-orange-100/10", 
+          {
+            label: "Aguardando Produção",
+            value: waitingCount,
+            color: "text-orange-700",
             led: "bg-orange-500",
-            icon: <Clock size={16} className="text-orange-500" />
+            icon: <Clock size={16} className="text-orange-600" />,
           },
-          { 
-            label: "Em Produção", 
-            value: productionCount, 
-            color: "text-blue-700 border-blue-100/50 bg-gradient-to-br from-blue-50/40 to-blue-100/10", 
+          {
+            label: "Em Produção",
+            value: productionCount,
+            color: "text-blue-700",
             led: "bg-blue-500",
-            icon: <Activity size={16} className="text-blue-500" />
+            icon: <Activity size={16} className="text-blue-600" />,
           },
-          { 
-            label: "Controle de Qualidade", 
-            value: conferencingCount, 
-            color: "text-purple-700 border-purple-100/50 bg-gradient-to-br from-purple-50/40 to-purple-100/10", 
+          {
+            label: "Controle de Qualidade",
+            value: conferencingCount,
+            color: "text-purple-700",
             led: "bg-purple-500",
-            icon: <CheckCircle2 size={16} className="text-purple-500" />
+            icon: <CheckCircle2 size={16} className="text-purple-600" />,
           },
-          { 
-            label: "Prontos para Entrega", 
-            value: readyCount, 
-            color: "text-emerald-700 border-emerald-100/50 bg-gradient-to-br from-emerald-50/40 to-emerald-100/10", 
+          {
+            label: "Prontos para Entrega",
+            value: readyCount,
+            color: "text-emerald-700",
             led: "bg-emerald-500",
-            icon: <ShoppingBag size={16} className="text-emerald-500" />
+            icon: <ShoppingBag size={16} className="text-emerald-600" />,
           },
-          { 
-            label: "Pedidos Atrasados", 
-            value: delayedCount, 
-            color: `text-red-700 border-red-100/50 bg-gradient-to-br from-red-50/40 to-red-100/10 ${delayedCount > 0 ? "animate-pulse" : ""}`, 
-            led: "bg-red-500",
-            icon: <AlertTriangle size={16} className="text-red-500" />
+          {
+            label: "Pedidos Atrasados",
+            value: delayedCount,
+            color: "text-rose-700",
+            led: "bg-rose-500",
+            icon: <AlertTriangle size={16} className="text-rose-600" />,
           },
         ].map((ind, idx) => (
-          <div 
-            key={idx} 
-            className={`bg-white/75 backdrop-blur-md border border-white/80 p-5 shadow-sm rounded-[22px] transition-all hover:translate-y-[-1px] ${ind.color}`}
+          <div
+            key={idx}
+            className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col justify-between gap-2"
           >
-            <div className="flex justify-between items-center mb-2">
-              <span className="text-[9px] font-bold uppercase tracking-widest text-gray-400 block">{ind.label}</span>
-              <div className="p-1.5 rounded-lg bg-white/80 border border-pink-100/50 shadow-sm">
+            <div className="flex justify-between items-start gap-2">
+              <span className="text-[12px] font-medium text-[#64748B] leading-snug">
+                {ind.label}
+              </span>
+              <div className="admin-icon-orb w-8 h-8 rounded-[10px] shrink-0 flex items-center justify-center">
                 {ind.icon}
               </div>
             </div>
             <div className="flex items-baseline gap-2">
-              <span className="text-2xl font-black tracking-tight">{ind.value}</span>
+              <span className={`text-[20px] font-semibold tracking-tight tabular-nums ${ind.color}`}>
+                {ind.value}
+              </span>
               <span className={`w-1.5 h-1.5 rounded-full ${ind.led}`} />
             </div>
           </div>
         ))}
       </div>
 
-      {/* SEARCH, ADD-ON ACTIONS, QUICK FILTERS AND DROPDOWNS */}
-      <div className="bg-white/75 backdrop-blur-md border border-white/80 p-6 shadow-sm rounded-[22px] flex flex-col gap-5">
-        
-        {/* Switch mode and Batch creator CTA */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-pink-100/50 pb-4">
-          <div className="flex p-1 bg-pink-50/50 border border-pink-100/20 rounded-2xl w-fit">
+      {/* SEARCH, MODE SWITCH, QUICK FILTERS AND DROPDOWNS */}
+      <div className="admin-glass-surface p-3 sm:p-4 rounded-[12px] flex flex-col gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-slate-200/70 pb-3">
+          <div className="admin-view-switch w-fit">
             <button
-              onClick={() => setViewMode('pedidos')}
-              className={`px-5 py-2.5 rounded-xl text-[10px] font-bold uppercase tracking-wider transition-all ${
-                viewMode === 'pedidos' ? 'bg-white text-gray-800 shadow-sm scale-102 border border-pink-100/20' : 'text-gray-400 hover:text-gray-600'
+              type="button"
+              onClick={() => setViewMode("pedidos")}
+              className={`admin-view-toggle-btn ${
+                viewMode === "pedidos" ? "bg-white text-[#0F2C59] shadow-xs font-semibold" : "text-[#64748B]"
               }`}
             >
               Pedidos Individuais
             </button>
             <button
-              onClick={() => setViewMode('lotes')}
-              className={`px-5 py-2.5 rounded-xl text-[10px] font-bold uppercase tracking-wider transition-all ${
-                viewMode === 'lotes' ? 'bg-white text-gray-800 shadow-sm scale-102 border border-pink-100/20' : 'text-gray-400 hover:text-gray-600'
+              type="button"
+              onClick={() => setViewMode("lotes")}
+              className={`admin-view-toggle-btn ${
+                viewMode === "lotes" ? "bg-white text-[#0F2C59] shadow-xs font-semibold" : "text-[#64748B]"
               }`}
             >
               Lotes de Produção
             </button>
           </div>
-          
-          {viewMode === 'pedidos' && selectedOrders.length > 0 && (
+
+          {viewMode === "pedidos" && selectedOrders.length > 0 && (
             <button
+              type="button"
               onClick={() => setShowBatchModal(true)}
-              className="flex items-center gap-2 px-5 py-3.5 bg-gradient-to-b from-pink-400 to-pink-500 hover:from-pink-500 hover:to-pink-600 text-white rounded-2xl text-[10px] font-bold uppercase tracking-wider transition-all active:scale-98 shadow-sm"
+              className="admin-btn-primary flex items-center gap-1.5 shrink-0"
             >
-              <Zap size={14} /> Criar Lote de Produção ({selectedOrders.length})
+              <Zap size={16} />
+              <span>Criar Lote de Produção ({selectedOrders.length})</span>
             </button>
           )}
         </div>
 
         {/* Filters and search layout */}
-        <div className="flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-4">
-          <div className="relative flex-1">
-            <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+          <div className="relative sm:col-span-2">
+            <Search
+              className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#94A3B8] pointer-events-none"
+              size={16}
+            />
             <input
               type="text"
               placeholder="Pesquisar por Código do Pedido, Cliente ou Produto..."
-              className="w-full pl-12 pr-4 py-3 bg-white/50 border border-pink-100/60 rounded-2xl text-xs font-semibold text-gray-700 outline-none focus:border-pink-300 focus:bg-white focus:ring-4 focus:ring-pink-100/50 transition-all placeholder:text-gray-400"
+              className="admin-form-input !pl-10"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              className="bg-white/50 border border-pink-100/60 rounded-xl px-3 py-2.5 text-xs font-bold text-gray-600 outline-none focus:border-pink-300 transition-all cursor-pointer"
-              value={filterAtelier}
-              onChange={(e) => setFilterAtelier(e.target.value)}
-            >
-              <option value="all">Setor: Todos</option>
-              {ateliers.map((a) => (
-                <option key={a} value={a}>{a}</option>
-              ))}
-            </select>
-
-            <select
-              className="bg-white/50 border border-pink-100/60 rounded-xl px-3 py-2.5 text-xs font-bold text-gray-600 outline-none focus:border-pink-300 transition-all cursor-pointer"
-              value={filterResponsavel}
-              onChange={(e) => setFilterResponsavel(e.target.value)}
-            >
-              <option value="all">Funcionário: Todos</option>
-              {assignees.map((a) => (
-                <option key={a} value={a}>{a}</option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {/* Quick Filter Pill Buttons */}
-        <div className="border-t border-pink-50 pb-1 pt-4 flex items-center justify-between flex-wrap gap-2">
-          <div className="flex flex-wrap gap-2">
-            {[
-              { id: "all", label: "Todos os Pedidos" },
-              { id: "hoje", label: "Para Hoje" },
-              { id: "amanha", label: "Para Amanhã" },
-              { id: "atrasados", label: "Atrasados" },
-              { id: "alta_prioridade", label: "Alta Prioridade" },
-              { id: "meu_setor", label: "Meu Setor" },
-            ].map((pill) => (
-              <button
-                key={pill.id}
-                onClick={() => setActiveFilter(pill.id as any)}
-                className={`px-4 py-2 rounded-xl text-[10px] font-bold uppercase tracking-wider transition-all ${
-                  activeFilter === pill.id
-                    ? "bg-gradient-to-b from-pink-400 to-pink-500 text-white shadow-sm scale-102"
-                    : "bg-pink-50/20 text-gray-500 border border-pink-100/30 hover:bg-pink-100/20"
-                }`}
-              >
-                {pill.label}
-              </button>
+          <select
+            className="admin-form-select"
+            value={filterAtelier}
+            onChange={(e) => setFilterAtelier(e.target.value)}
+          >
+            <option value="all">Setor: Todos</option>
+            {ateliers.map((a) => (
+              <option key={a} value={a}>
+                {a}
+              </option>
             ))}
-          </div>
+          </select>
+
+          <select
+            className="admin-form-select"
+            value={filterResponsavel}
+            onChange={(e) => setFilterResponsavel(e.target.value)}
+          >
+            <option value="all">Funcionário: Todos</option>
+            {assignees.map((a) => (
+              <option key={a} value={a}>
+                {a}
+              </option>
+            ))}
+          </select>
         </div>
 
+        {/* Quick Filter Buttons */}
+        <div className="border-t border-slate-200/70 pt-3 flex flex-wrap gap-2">
+          {[
+            { id: "all", label: "Todos os Pedidos" },
+            { id: "hoje", label: "Para Hoje" },
+            { id: "amanha", label: "Para Amanhã" },
+            { id: "atrasados", label: "Atrasados" },
+            { id: "alta_prioridade", label: "Alta Prioridade" },
+            { id: "meu_setor", label: "Meu Setor" },
+          ].map((pill) => (
+            <button
+              key={pill.id}
+              type="button"
+              onClick={() => setActiveFilter(pill.id as any)}
+              className={`admin-filter-chip ${
+                activeFilter === pill.id ? "admin-filter-chip-active" : ""
+              }`}
+            >
+              {pill.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* KANBAN BOARD OR BATCHES VIEW */}
-      {viewMode === 'pedidos' ? (
-        <div className="flex flex-col lg:flex-row gap-6 overflow-x-auto pb-6 select-none">
+      {viewMode === "pedidos" ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 select-none">
           {columns.map((col) => {
             const isTargetColDraggedOver = draggedOverColumn === col.id;
-            
+
             return (
               <div
                 key={col.id}
-                className="flex-1 min-w-[300px] flex flex-col gap-4 shrink-0 transition-all"
+                className="flex flex-col gap-2.5 min-w-0"
                 onDragOver={(e) => handleDragOver(e, col.id)}
                 onDragLeave={handleDragLeave}
                 onDrop={(e) => handleDrop(e, col.id)}
               >
                 {/* Column Title Header */}
-                <div className="flex items-center justify-between px-2">
-                  <div className="flex items-center gap-2">
-                    <span className={`w-2.5 h-2.5 rounded-full ${col.led}`} />
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-gray-700">
+                <div className="flex items-center justify-between px-1">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${col.led}`} />
+                    <h3 className="text-[14px] font-semibold text-[#0F2C59] truncate whitespace-nowrap">
                       {col.label}
                     </h3>
                   </div>
-                  <span className={`px-2.5 py-0.5 rounded-md text-[10px] font-bold ${col.color}`}>
+                  <span className={`px-2 py-0.5 rounded-[8px] text-[12px] font-semibold border ${col.color}`}>
                     {col.items.length}
                   </span>
                 </div>
 
                 {/* Column Cards Drop Area */}
-                <div 
-                  className={`flex flex-col gap-3 min-h-[500px] p-3 rounded-[24px] border transition-all ${
-                    isTargetColDraggedOver 
-                      ? "bg-pink-100/30 border-dashed border-pink-400 ring-4 ring-pink-100/20" 
-                      : "bg-white/40 border-pink-100/30"
+                <div
+                  className={`flex flex-col gap-2.5 min-h-[220px] lg:min-h-[380px] p-2.5 rounded-[12px] border transition-colors ${
+                    isTargetColDraggedOver
+                      ? "bg-[#0F2C59]/5 border-dashed border-[#0F2C59] ring-2 ring-[#0F2C59]/15"
+                      : "admin-glass-surface"
                   }`}
                 >
                   {col.items.length === 0 ? (
-                    <div className="flex-1 flex flex-col items-center justify-center text-center p-8 border border-dashed border-pink-200/50 rounded-2xl text-gray-400 text-[10px] font-bold uppercase tracking-widest gap-2 bg-white/40">
-                      <Package size={24} className="text-pink-300" />
-                      Arrastar pedidos aqui
+                    <div className="flex-1 flex flex-col items-center justify-center text-center p-4 border border-dashed border-slate-200 rounded-[10px] text-[#64748B] text-[12px] gap-1.5 bg-white/60">
+                      <Package size={18} className="text-[#94A3B8]" />
+                      <span>Arrastar pedidos aqui</span>
                     </div>
                   ) : (
                     <AnimatePresence>
                       {col.items.map((order) => {
-                        const isOverdue = order.priorityInfo?.isDelayed && order.status !== 'ready';
-                        const itemsCount = order.items?.reduce((acc, i) => acc + i.quantity, 0) || 0;
+                        const isOverdue = order.priorityInfo?.isDelayed && order.status !== "ready";
                         const isSelected = selectedOrders.includes(order.id);
-                        const priorityStyle = getPriorityLabelAndDot(order.priorityInfo?.priority || 'NORMAL');
+                        const priorityStyle = getPriorityLabelAndDot(order.priorityInfo?.priority || "NORMAL");
                         const alerts = getOrderAlerts(order);
 
                         return (
                           <motion.div
                             layout
-                            initial={{ opacity: 0, y: 15 }}
+                            initial={{ opacity: 0, y: 10 }}
                             animate={{ opacity: 1, y: 0 }}
-                            exit={{ opacity: 0, scale: 0.95 }}
-                            transition={{ duration: 0.2 }}
+                            exit={{ opacity: 0, scale: 0.96 }}
+                            transition={{ duration: 0.18 }}
                             key={order.id}
                             draggable
                             onDragStart={(e: any) => handleDragStart(e, order.id)}
                             onClick={() => setSelectedItem(order)}
-                            className={`bg-white/80 p-4 rounded-[20px] shadow-sm border relative pl-6 transition-all cursor-grab active:cursor-grabbing hover:translate-y-[-2px] hover:shadow-md ${
-                              isSelected 
-                                ? "border-pink-400 ring-2 ring-pink-100" 
-                                : "border-pink-100/40 hover:border-pink-200"
+                            className={`bg-white p-3 rounded-[10px] shadow-xs border relative pl-4 transition-all cursor-grab active:cursor-grabbing hover:shadow-sm ${
+                              isSelected
+                                ? "border-[#0F2C59] ring-2 ring-[#0F2C59]/15"
+                                : "border-slate-200/85 hover:border-[#0F2C59]/30"
                             }`}
                           >
                             {/* Color-coded vertical LED strip on left margin */}
-                            <div className={`w-1.5 rounded-l-2xl absolute left-0 top-0 bottom-0 ${col.led}`} />
+                            <div className={`w-1 rounded-l-[10px] absolute left-0 top-0 bottom-0 ${col.led}`} />
 
-                            <div className="flex items-start justify-between mb-2">
-                              <div className="flex items-start gap-2.5">
-                                <input 
+                            <div className="flex items-start justify-between gap-2 mb-1.5">
+                              <div className="flex items-start gap-2 min-w-0">
+                                <input
                                   type="checkbox"
                                   checked={isSelected}
                                   onClick={(e) => e.stopPropagation()}
                                   onChange={() => {
-                                    setSelectedOrders(prev => 
-                                      prev.includes(order.id) 
-                                        ? prev.filter(id => id !== order.id)
+                                    setSelectedOrders((prev) =>
+                                      prev.includes(order.id)
+                                        ? prev.filter((id) => id !== order.id)
                                         : [...prev, order.id]
                                     );
                                   }}
-                                  className="mt-0.5 w-4 h-4 rounded border-pink-200 text-pink-500 focus:ring-pink-400 cursor-pointer"
+                                  className="mt-0.5 w-4 h-4 rounded border-slate-300 text-[#0F2C59] focus:ring-[#0F2C59] cursor-pointer shrink-0"
                                 />
-                                <div>
-                                  <span className="font-mono text-[9px] font-bold text-pink-500 uppercase tracking-widest block">
+                                <div className="min-w-0">
+                                  <span className="font-mono text-[11px] font-semibold text-[#0F2C59] block">
                                     #{order.code}
                                   </span>
-                                  <span className="text-xs font-bold text-gray-800 block leading-tight mt-0.5">
+                                  <span className="text-[13px] font-semibold text-[#1B2537] block leading-tight mt-0.5 truncate">
                                     {order.customerName}
                                   </span>
                                 </div>
                               </div>
 
-                              <div className="relative" onClick={(e) => e.stopPropagation()}>
+                              <div className="relative shrink-0" onClick={(e) => e.stopPropagation()}>
                                 <select
                                   value={order.status}
                                   onChange={(e) => updateOrderStatus(order, e.target.value)}
-                                  className="appearance-none text-[0px] w-6 h-6 bg-transparent cursor-pointer focus:outline-none"
+                                  className="appearance-none text-[0px] w-7 h-7 bg-transparent cursor-pointer focus:outline-none"
                                   title="Mover de etapa"
                                 >
                                   {STAGES.map((s) => (
@@ -967,54 +973,52 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
                                   ))}
                                 </select>
                                 <MoreVertical
-                                  size={14}
-                                  className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-gray-400 pointer-events-none hover:text-gray-600"
+                                  size={15}
+                                  className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-[#64748B] pointer-events-none"
                                 />
                               </div>
                             </div>
 
-                            {/* Products and quantity - No images */}
-                            <div className="text-[10px] text-gray-500 font-semibold line-clamp-2 h-7 leading-tight mb-3">
+                            {/* Products and quantity */}
+                            <div className="text-[12px] text-[#64748B] line-clamp-2 leading-snug mb-2">
                               {order.items?.map((i) => `${i.quantity}x ${i.product_name}`).join(", ") || "Sem produtos"}
                             </div>
 
-                            {/* Active Alerts List inside the card */}
+                            {/* Active Alerts List */}
                             {alerts.length > 0 && (
-                                <div className="flex flex-wrap gap-1 mb-3">
-                                  {alerts.map((al, idx) => (
-                                    <span 
-                                      key={idx} 
-                                      className={`px-2 py-0.5 rounded-md text-[8px] font-bold uppercase tracking-wider flex items-center gap-1 border ${
-                                        al.type === 'danger' 
-                                          ? "bg-rose-50 text-rose-600 border-rose-100" 
-                                          : "bg-amber-50 text-amber-600 border-amber-100"
-                                      }`}
-                                    >
-                                      <AlertCircle size={9} />
-                                      {al.text}
-                                    </span>
-                                  ))}
-                                </div>
-                              )}
+                              <div className="flex flex-wrap gap-1 mb-2">
+                                {alerts.map((al, idx) => (
+                                  <span
+                                    key={idx}
+                                    className={`px-2 py-0.5 rounded-[6px] text-[11px] font-medium flex items-center gap-1 border ${
+                                      al.type === "danger"
+                                        ? "bg-rose-50 text-rose-700 border-rose-200/70"
+                                        : "bg-amber-50 text-amber-700 border-amber-200/70"
+                                    }`}
+                                  >
+                                    <AlertCircle size={11} />
+                                    {al.text}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
 
-                            {/* Date of delivery & Priority metrics */}
-                            <div className="flex items-center justify-between pt-2.5 border-t border-pink-50 mt-2">
-                              <div className="flex items-center gap-1.5 text-gray-400 font-semibold text-[10px]">
-                                <Calendar size={11} className={isOverdue ? "text-rose-500" : "text-gray-400"} />
-                                <span className={isOverdue ? "text-rose-600 font-bold" : ""}>
+                            {/* Date of delivery & Priority */}
+                            <div className="flex items-center justify-between pt-2 border-t border-slate-100 mt-1.5">
+                              <div className="flex items-center gap-1.5 text-[#64748B] text-[12px]">
+                                <Calendar size={12} className={isOverdue ? "text-rose-500" : "text-[#64748B]"} />
+                                <span className={isOverdue ? "text-rose-600 font-semibold" : ""}>
                                   {formatFriendlyDate(order.deliveryDate)}
                                 </span>
                               </div>
 
-                              <div className="flex items-center gap-2">
-                                {/* Priority indicator dot */}
-                                <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider border flex items-center gap-1 ${priorityStyle.bg} ${priorityStyle.text} border-pink-100/50`}>
-                                  <span className={`w-1 h-1 rounded-full ${priorityStyle.dot}`} />
-                                  {priorityStyle.label}
-                                </span>
-                              </div>
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[11px] font-medium border flex items-center gap-1 ${priorityStyle.bg} ${priorityStyle.text} border-slate-200/60`}
+                              >
+                                <span className={`w-1.5 h-1.5 rounded-full ${priorityStyle.dot}`} />
+                                {priorityStyle.label}
+                              </span>
                             </div>
-
                           </motion.div>
                         );
                       })}
@@ -1027,32 +1031,46 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
         </div>
       ) : (
         /* LOTES DE PRODUÇÃO VIEW */
-        <div className="space-y-6">
+        <div className="space-y-4">
           {batchSuggestions.length > 0 && (
-            <div className="bg-amber-50/10 backdrop-blur-md border border-amber-200/30 rounded-[22px] p-6 shadow-sm">
-              <div className="flex items-center gap-3 mb-4">
-                <div className="p-2.5 bg-amber-500/85 text-white rounded-xl shadow-sm">
-                  <Zap size={18} />
+            <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4">
+              <div className="flex items-center gap-2.5 mb-3">
+                <div className="w-9 h-9 rounded-[10px] bg-[#D4AF37]/15 text-[#A88334] flex items-center justify-center shrink-0">
+                  <Zap size={16} />
                 </div>
                 <div>
-                  <h3 className="text-xs font-bold text-amber-900 uppercase tracking-widest">Sugestões de Agrupamento de Lote</h3>
-                  <p className="text-[10px] text-amber-600/80 font-semibold mt-0.5">Otimização de setup automático baseada em itens pendentes idênticos</p>
+                  <h3 className="text-[16px] font-semibold text-[#0F2C59] whitespace-nowrap">
+                    Sugestões de Agrupamento de Lote
+                  </h3>
+                  <p className="text-[12px] text-[#64748B]">
+                    Otimização de setup automático baseada em itens pendentes idênticos
+                  </p>
                 </div>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="admin-grid-cards">
                 {batchSuggestions.map((suggestion, idx) => (
-                  <div key={idx} className="bg-white/80 p-5 rounded-[20px] border border-amber-100/30 shadow-xs flex flex-col justify-between hover:shadow-md transition-all">
+                  <div
+                    key={idx}
+                    className="bg-white p-3 rounded-[12px] border border-slate-200/80 shadow-xs flex flex-col justify-between gap-3"
+                  >
                     <div>
-                      <div className="flex items-center justify-between mb-3">
-                        <span className="text-[8px] font-bold text-amber-600 bg-amber-50/50 px-2 py-0.5 rounded uppercase tracking-widest">Otimização</span>
-                        <span className="text-[10px] font-bold text-gray-400">{suggestion.orderIds?.length} Pedidos</span>
+                      <div className="flex items-center justify-between mb-2">
+                        <span className="text-[11px] font-semibold text-[#A88334] bg-[#D4AF37]/12 px-2 py-0.5 rounded-[6px]">
+                          Otimização
+                        </span>
+                        <span className="text-[12px] font-medium text-[#64748B]">
+                          {suggestion.orderIds?.length} Pedidos
+                        </span>
                       </div>
-                      <h4 className="text-xs font-bold text-gray-800 line-clamp-1 mb-1">{suggestion.productNames?.[0]}</h4>
-                      <p className="text-[9px] font-bold text-emerald-600 uppercase tracking-widest mb-4">Aproveitamento Máximo</p>
+                      <h4 className="text-[13px] font-semibold text-[#1B2537] line-clamp-1 mb-0.5">
+                        {suggestion.productNames?.[0]}
+                      </h4>
+                      <p className="text-[12px] font-medium text-emerald-700">Aproveitamento Máximo</p>
                     </div>
-                    <button 
+                    <button
+                      type="button"
                       onClick={() => handleCreateBatch(suggestion)}
-                      className="w-full py-2.5 bg-amber-500/90 hover:bg-amber-600 text-white rounded-xl text-[10px] font-bold uppercase tracking-widest transition-all"
+                      className="admin-btn-primary w-full"
                     >
                       Criar Lote Sugerido
                     </button>
@@ -1063,73 +1081,93 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
           )}
 
           {/* Batches list */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4">
             {batches.length === 0 ? (
-              <div className="col-span-full py-24 text-center text-gray-400 bg-white/75 backdrop-blur-md rounded-[22px] border border-white/80 p-10 shadow-sm">
-                <Package size={48} className="mx-auto text-pink-300 mb-3" />
-                <p className="text-xs font-bold uppercase tracking-wider text-gray-700">Nenhum lote de produção aberto</p>
-                <p className="text-[11px] text-gray-400 mt-1 mb-4">Selecione pedidos e agrupe-os ou clique para iniciar.</p>
-                <button 
-                  onClick={() => setViewMode('pedidos')}
-                  className="px-6 py-2.5 bg-pink-50/30 border border-pink-100/40 hover:bg-pink-100/20 text-pink-600 rounded-xl text-[10px] font-bold uppercase tracking-widest transition-all"
+              <div className="col-span-full py-10 text-center text-[#64748B] admin-glass-surface rounded-[12px] p-4">
+                <Package size={32} className="mx-auto text-[#94A3B8] mb-2" />
+                <p className="text-[14px] font-semibold text-[#1B2537]">Nenhum lote de produção aberto</p>
+                <p className="text-[12px] text-[#64748B] mt-1 mb-3">
+                  Selecione pedidos e agrupe-os ou clique para iniciar.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setViewMode("pedidos")}
+                  className="admin-btn-secondary"
                 >
                   Voltar para Pedidos
                 </button>
               </div>
             ) : (
-              batches.map(batch => (
-                <div 
-                  key={batch.id} 
+              batches.map((batch) => (
+                <div
+                  key={batch.id}
                   onClick={() => setSelectedBatch(batch)}
-                  className="bg-white/75 backdrop-blur-md border border-white/80 rounded-[22px] overflow-hidden shadow-sm hover:shadow-md hover:border-pink-300/50 transition-all cursor-pointer p-6 space-y-4"
+                  className="admin-glass-surface rounded-[12px] hover:border-[#0F2C59]/35 transition-colors cursor-pointer p-3 sm:p-4 space-y-3"
                 >
-                  <div className="flex justify-between items-start border-b border-pink-50 pb-3">
-                    <div>
+                  <div className="flex justify-between items-start border-b border-slate-100 pb-2.5 gap-2">
+                    <div className="min-w-0">
                       <div className="flex items-center gap-2 mb-1">
-                        <span className="text-[9px] font-bold text-gray-400 uppercase tracking-wider">LOTE #{batch.code}</span>
-                        <span className={`px-2 py-0.5 rounded-md text-[8px] font-bold uppercase tracking-widest ${
-                          batch.status === 'concluido' ? 'bg-emerald-50 text-emerald-600' :
-                          batch.status === 'em_producao' ? 'bg-amber-50 text-amber-600' :
-                          'bg-gray-100 text-gray-500'
-                        }`}>
-                          {batch.status.replace('_', ' ')}
+                        <span className="text-[12px] font-mono font-semibold text-[#0F2C59]">
+                          LOTE #{batch.code}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-[6px] text-[11px] font-medium capitalize ${
+                            batch.status === "concluido"
+                              ? "bg-emerald-50 text-emerald-700"
+                              : batch.status === "em_producao"
+                              ? "bg-amber-50 text-amber-700"
+                              : "bg-slate-100 text-[#475569]"
+                          }`}
+                        >
+                          {batch.status.replace("_", " ")}
                         </span>
                       </div>
-                      <h3 className="text-sm font-bold text-gray-800 line-clamp-1">{batch.productNames.join(', ')}</h3>
+                      <h3 className="text-[14px] font-semibold text-[#1B2537] line-clamp-1">
+                        {batch.productNames.join(", ")}
+                      </h3>
                     </div>
-                    <div className="text-right">
-                      <div className="text-lg font-black text-gray-800">{batch.totalQuantity}</div>
-                      <span className="text-[8px] font-bold text-gray-400 uppercase tracking-widest block">Unidades</span>
+                    <div className="text-right shrink-0">
+                      <div className="text-[18px] font-semibold text-[#0F2C59] tabular-nums">
+                        {batch.totalQuantity}
+                      </div>
+                      <span className="text-[11px] text-[#64748B] block">Unidades</span>
                     </div>
                   </div>
 
                   <div>
-                    <span className="text-[9px] font-bold text-gray-400 block uppercase tracking-wider mb-2">Pedidos Vinculados</span>
+                    <span className="text-[12px] font-medium text-[#64748B] block mb-1.5">
+                      Pedidos Vinculados
+                    </span>
                     <div className="flex flex-wrap gap-1.5">
-                      {batch.orderIds.map(orderId => {
-                        const order = orders.find(o => o.id === orderId);
+                      {batch.orderIds.map((orderId) => {
+                        const order = orders.find((o) => o.id === orderId);
                         return (
-                          <span key={orderId} className="px-2 py-1 bg-pink-50/20 border border-pink-100/20 rounded-lg text-[10px] font-bold text-gray-600">
-                            #{order?.code || '???'}
+                          <span
+                            key={orderId}
+                            className="px-2 py-0.5 bg-slate-50 border border-slate-200/80 rounded-[6px] text-[12px] font-mono font-medium text-[#1B2537]"
+                          >
+                            #{order?.code || "???"}
                           </span>
                         );
                       })}
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-3 pt-2" onClick={(e) => e.stopPropagation()}>
-                    {batch.status === 'aberto' && (
-                      <button 
-                        onClick={() => handleUpdateBatchStatus(batch.id, 'em_producao')}
-                        className="flex-1 py-3 bg-gradient-to-b from-pink-400 to-pink-500 hover:from-pink-500 hover:to-pink-600 text-white rounded-xl text-[10px] font-bold uppercase tracking-wider transition-all shadow-sm"
+                  <div className="flex items-center gap-2 pt-1" onClick={(e) => e.stopPropagation()}>
+                    {batch.status === "aberto" && (
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateBatchStatus(batch.id, "em_producao")}
+                        className="admin-btn-primary flex-1"
                       >
                         Iniciar Produção
                       </button>
                     )}
-                    {batch.status === 'em_producao' && (
-                      <button 
-                        onClick={() => handleUpdateBatchStatus(batch.id, 'concluido')}
-                        className="flex-1 py-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-[10px] font-bold uppercase tracking-wider transition-all shadow-sm"
+                    {batch.status === "em_producao" && (
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateBatchStatus(batch.id, "concluido")}
+                        className="min-h-[38px] h-[38px] px-4 flex-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-[10px] text-[13px] font-medium transition-colors cursor-pointer"
                       >
                         Concluir Lote
                       </button>
@@ -1145,59 +1183,76 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
       {/* DETAILED PRODUCTION DRAWER (RESUMO DA PRODUÇÃO) */}
       <AnimatePresence>
         {selectedItem && (
-          <div className="fixed inset-0 z-[150] flex items-center justify-end bg-gray-900/40 backdrop-blur-sm">
+          <div className="fixed inset-0 z-[150] flex items-center justify-end bg-slate-900/50 backdrop-blur-sm">
             <motion.div
               initial={{ x: "100%", opacity: 0.95 }}
               animate={{ x: 0, opacity: 1 }}
               exit={{ x: "100%", opacity: 0.95 }}
               transition={{ type: "spring", damping: 25, stiffness: 220 }}
-              className="bg-[#FDF8F5] w-full max-w-4xl h-full shadow-2xl border-l border-pink-100/40 flex flex-col overflow-hidden"
+              className="bg-[#FAF8F5] w-full max-w-4xl h-full shadow-2xl border-l border-slate-200 flex flex-col overflow-hidden"
             >
               {/* Header */}
-              <div className="p-6 bg-white/85 backdrop-blur-md border-b border-pink-100/40 flex justify-between items-center shrink-0">
-                <div className="flex items-center gap-3">
-                  <div className="p-3 bg-pink-50 border border-pink-100/30 rounded-2xl text-pink-500">
-                    <Package size={24} />
+              <div className="p-3 sm:p-4 bg-white border-b border-slate-200 flex justify-between items-center gap-3 shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="admin-icon-orb w-9 h-9 rounded-[10px] flex items-center justify-center text-[#0F2C59] shrink-0">
+                    <Package size={16} />
                   </div>
-                  <div>
-                    <h3 className="text-base font-bold tracking-tight text-gray-800 leading-tight">Resumo da Produção</h3>
-                    <div className="flex items-center gap-2 mt-0.5">
-                      <span className="text-[10px] font-bold text-pink-500 uppercase tracking-wider">PEDIDO #{selectedItem.code}</span>
-                      <span className="text-pink-200">•</span>
-                      <span className="text-[10px] font-semibold text-gray-500 uppercase">{selectedItem.customerName}</span>
+                  <div className="min-w-0">
+                    <h3 className="text-[16px] font-semibold text-[#0F2C59] leading-tight whitespace-nowrap">
+                      Resumo da Produção
+                    </h3>
+                    <div className="flex items-center gap-2 mt-0.5 text-[12px] text-[#64748B] truncate">
+                      <span className="font-mono font-semibold text-[#0F2C59]">PEDIDO #{selectedItem.code}</span>
+                      <span>•</span>
+                      <span className="truncate">{selectedItem.customerName}</span>
                     </div>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => setSelectedItem(null)}
-                    className="p-2 hover:bg-pink-50/50 rounded-full text-gray-400 hover:text-gray-600 transition-all"
-                  >
-                    <X size={20} />
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedItem(null)}
+                  aria-label="Fechar"
+                  className="w-9 h-9 rounded-[10px] inline-flex items-center justify-center hover:bg-slate-100 text-[#64748B] hover:text-[#1B2537] transition-colors cursor-pointer"
+                >
+                  <X size={18} />
+                </button>
               </div>
 
-              {/* Drawer Scrollable Body containing 7 detailed CARDS */}
-              <div className="flex-1 overflow-y-auto p-6 space-y-6">
-
-                {/* CARD 7 — TIMELINE STATUS FLOW TRACKER */}
-                <div className="bg-white/75 backdrop-blur-md p-6 rounded-[22px] border border-white/80 shadow-sm">
-                  <span className="text-[9px] font-bold uppercase tracking-wider text-gray-400 block mb-4">TIMELINE DE EXECUÇÃO</span>
-                  <div className="grid grid-cols-4 gap-2 relative">
+              {/* Drawer Scrollable Body */}
+              <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-4">
+                {/* TIMELINE STATUS FLOW TRACKER */}
+                <div className="admin-glass-surface p-3 sm:p-4 rounded-[12px]">
+                  <span className="text-[13px] font-semibold text-[#0F2C59] block mb-3">
+                    Linha do Tempo de Execução
+                  </span>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {STAGES.map((st, sIdx) => {
                       const isActive = selectedItem.status === st.id;
-                      const isPast = STAGES.findIndex(s => s.id === selectedItem.status) >= sIdx;
-                      
+                      const isPast = STAGES.findIndex((s) => s.id === selectedItem.status) >= sIdx;
+
                       return (
                         <div key={st.id} className="text-center flex flex-col items-center">
-                          <div className={`w-8 h-8 rounded-full flex items-center justify-center transition-all ${
-                            isActive ? `${st.led} text-white ring-4 ring-offset-2 ring-pink-400/20` : isPast ? `${st.led} text-white` : "bg-gray-100 text-gray-400"
-                          }`}>
-                            {isPast && !isActive ? <Check size={14} /> : <span className="text-xs font-bold">{sIdx + 1}</span>}
+                          <div
+                            className={`w-8 h-8 rounded-full flex items-center justify-center transition-all ${
+                              isActive
+                                ? `${st.led} text-white ring-4 ring-offset-2 ring-[#0F2C59]/15`
+                                : isPast
+                                ? `${st.led} text-white`
+                                : "bg-slate-100 text-[#64748B]"
+                            }`}
+                          >
+                            {isPast && !isActive ? (
+                              <Check size={14} />
+                            ) : (
+                              <span className="text-[12px] font-semibold">{sIdx + 1}</span>
+                            )}
                           </div>
-                          <span className={`text-[9px] font-bold uppercase tracking-wider mt-2 block ${isActive ? st.text : "text-gray-400"}`}>
+                          <span
+                            className={`text-[12px] font-medium mt-1.5 block ${
+                              isActive ? st.text : "text-[#64748B]"
+                            }`}
+                          >
                             {st.label}
                           </span>
                         </div>
@@ -1206,107 +1261,122 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
                   </div>
                 </div>
 
-                {/* Grid Layout of the remaining 6 Cards */}
-                <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
-                  
-                  {/* LEFT SECTION (Span 6) */}
-                  <div className="md:col-span-6 space-y-6">
-                    
-                    {/* CARD 1 — INFORMAÇÕES DO PEDIDO */}
-                    <div className="bg-white/75 backdrop-blur-md p-5 rounded-[22px] border border-white/80 shadow-sm space-y-3">
-                      <span className="text-[9px] font-bold uppercase tracking-wider text-gray-400 block border-b border-pink-50 pb-2">Informações do Pedido</span>
-                      <div className="space-y-2.5 text-xs font-semibold">
-                        <div className="flex justify-between items-center">
-                          <span className="text-gray-400">Cliente:</span>
-                          <span className="text-gray-800">{selectedItem.customerName}</span>
+                {/* Grid Layout */}
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4">
+                  {/* LEFT SECTION */}
+                  <div className="md:col-span-6 space-y-4">
+                    {/* INFORMAÇÕES DO PEDIDO */}
+                    <div className="admin-glass-surface p-3 sm:p-4 rounded-[12px] space-y-2.5">
+                      <span className="text-[14px] font-semibold text-[#0F2C59] block border-b border-slate-100 pb-2">
+                        Informações do Pedido
+                      </span>
+                      <div className="space-y-2 text-[12px]">
+                        <div className="flex justify-between items-center gap-2">
+                          <span className="text-[#64748B]">Cliente:</span>
+                          <span className="text-[#1B2537] font-semibold">{selectedItem.customerName}</span>
                         </div>
                         {selectedItem.contact && (
-                          <div className="flex justify-between items-center">
-                            <span className="text-gray-400">Contato:</span>
-                            <span className="text-gray-800">{selectedItem.contact}</span>
+                          <div className="flex justify-between items-center gap-2">
+                            <span className="text-[#64748B]">Contato:</span>
+                            <span className="text-[#1B2537] font-medium">{selectedItem.contact}</span>
                           </div>
                         )}
-                        <div className="flex justify-between items-center">
-                          <span className="text-gray-400">Data Prevista:</span>
-                          <span className="text-gray-800 font-mono">{formatFriendlyDate(selectedItem.deliveryDate)}</span>
+                        <div className="flex justify-between items-center gap-2">
+                          <span className="text-[#64748B]">Data Prevista:</span>
+                          <span className="text-[#1B2537] font-mono font-medium">
+                            {formatFriendlyDate(selectedItem.deliveryDate)}
+                          </span>
                         </div>
-                        <div className="flex justify-between items-center">
-                          <span className="text-gray-400">Prioridade:</span>
+                        <div className="flex justify-between items-center gap-2">
+                          <span className="text-[#64748B]">Prioridade:</span>
                           {(() => {
                             const pResult = calculateOrderPriority(selectedItem);
                             const pStyle = getPriorityLabelAndDot(pResult.priority);
                             return (
-                              <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase ${pStyle.bg} ${pStyle.text}`}>
+                              <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${pStyle.bg} ${pStyle.text}`}>
                                 {pStyle.label}
                               </span>
                             );
                           })()}
                         </div>
-                        <div className="flex justify-between items-center">
-                          <span className="text-gray-400">Setor/Madrinha:</span>
-                          <span className="text-gray-800">{selectedItem.atelier || "Não definido"}</span>
+                        <div className="flex justify-between items-center gap-2">
+                          <span className="text-[#64748B]">Setor/Madrinha:</span>
+                          <span className="text-[#1B2537] font-medium">{selectedItem.atelier || "Não definido"}</span>
                         </div>
-                        <div className="flex justify-between items-center">
-                          <span className="text-gray-400">Funcionário/Responsável:</span>
-                          <span className="text-gray-800">{selectedItem.responsible || selectedItem.assignee || "Livre"}</span>
+                        <div className="flex justify-between items-center gap-2">
+                          <span className="text-[#64748B]">Responsável:</span>
+                          <span className="text-[#1B2537] font-medium">
+                            {selectedItem.responsible || selectedItem.assignee || "Livre"}
+                          </span>
                         </div>
                       </div>
                     </div>
 
-                    {/* CARD 5 — HISTÓRICO DA PRODUÇÃO */}
-                    <div className="bg-white/75 backdrop-blur-md p-5 rounded-[22px] border border-white/80 shadow-sm space-y-3">
-                      <span className="text-[9px] font-bold uppercase tracking-wider text-gray-400 block border-b border-pink-50 pb-2">Histórico de Produção</span>
-                      <div className="space-y-3 max-h-[160px] overflow-y-auto pr-2 text-xs">
-                        {(!selectedItem.history || selectedItem.history.length === 0) ? (
-                          <div className="text-gray-400 italic text-center py-4">Nenhum log de histórico.</div>
+                    {/* HISTÓRICO DA PRODUÇÃO */}
+                    <div className="admin-glass-surface p-3 sm:p-4 rounded-[12px] space-y-2.5">
+                      <span className="text-[14px] font-semibold text-[#0F2C59] block border-b border-slate-100 pb-2">
+                        Histórico de Produção
+                      </span>
+                      <div className="space-y-2.5 max-h-[160px] overflow-y-auto pr-1 text-[12px]">
+                        {!selectedItem.history || selectedItem.history.length === 0 ? (
+                          <div className="text-[#64748B] text-center py-4">Nenhum log de histórico.</div>
                         ) : (
                           selectedItem.history.map((log, lIdx) => (
-                            <div key={lIdx} className="border-l-2 border-pink-100/50 pl-3 relative space-y-0.5 pb-2">
-                              <span className="w-2 h-2 rounded-full bg-pink-300 absolute -left-1.25 top-1.5" />
-                              <div className="flex justify-between items-center">
-                                <span className="font-bold text-gray-700 capitalize text-[11px]">{log.status.replace('_', ' ')}</span>
-                                <span className="text-[9px] font-semibold text-gray-400">
+                            <div key={lIdx} className="border-l-2 border-[#D4AF37]/60 pl-3 relative space-y-0.5 pb-1.5">
+                              <span className="w-2 h-2 rounded-full bg-[#0F2C59] absolute -left-[5px] top-1.5" />
+                              <div className="flex justify-between items-center gap-2">
+                                <span className="font-semibold text-[#1B2537] capitalize">
+                                  {log.status.replace("_", " ")}
+                                </span>
+                                <span className="text-[11px] text-[#64748B]">
                                   {formatFriendlyDate(log.timestamp)}
                                 </span>
                               </div>
-                              <p className="text-[10px] text-gray-400 font-medium">{log.notes || "Movimentação registrada"}</p>
+                              <p className="text-[12px] text-[#64748B]">{log.notes || "Movimentação registrada"}</p>
                             </div>
                           ))
                         )}
                       </div>
                     </div>
 
-                    {/* CARD 6 — OBSERVAÇÕES */}
-                    <div className="bg-white/75 backdrop-blur-md p-5 rounded-[22px] border border-white/80 shadow-sm space-y-3">
-                      <span className="text-[9px] font-bold uppercase tracking-wider text-gray-400 block border-b border-pink-50 pb-2">Observações da Produção</span>
+                    {/* OBSERVAÇÕES */}
+                    <div className="admin-glass-surface p-3 sm:p-4 rounded-[12px] space-y-2.5">
+                      <span className="text-[14px] font-semibold text-[#0F2C59] block border-b border-slate-100 pb-2">
+                        Observações da Produção
+                      </span>
                       <textarea
                         value={tempObservations}
                         onChange={(e) => setTempObservations(e.target.value)}
                         placeholder="Insira notas de fabricação, especificações adicionais de material ou atrasos..."
-                        className="w-full p-3 bg-pink-50/20 border border-pink-100/30 rounded-2xl text-xs font-semibold text-gray-700 h-24 outline-none focus:border-pink-300 resize-none"
+                        className="admin-form-textarea"
                       />
                       <button
+                        type="button"
                         onClick={handleSaveObservations}
                         disabled={isSavingObservations}
-                        className="w-full py-2.5 bg-gradient-to-b from-pink-400 to-pink-500 hover:from-pink-500 hover:to-pink-600 text-white rounded-xl text-[10px] font-bold uppercase tracking-wider transition-all disabled:opacity-50 flex items-center justify-center gap-1.5"
+                        className="admin-btn-primary w-full flex items-center justify-center gap-1.5 disabled:opacity-50"
                       >
-                        <Save size={13} />
-                        {isSavingObservations ? "Salvando..." : "Salvar Observações"}
+                        <Save size={16} />
+                        <span>{isSavingObservations ? "Salvando..." : "Salvar Observações"}</span>
                       </button>
                     </div>
-
                   </div>
 
-                  {/* RIGHT SECTION (Span 6) */}
-                  <div className="md:col-span-6 space-y-6">
-
-                    {/* CONTROLE DE QUALIDADE CHECKLIST (Always visible on details drawer for best operations) */}
-                    <div className="bg-white/75 backdrop-blur-md p-5 rounded-[22px] border border-pink-200/25 shadow-sm space-y-4">
-                      <div className="flex items-center justify-between border-b border-pink-50 pb-2.5">
-                        <span className="text-[9px] font-bold uppercase tracking-wider text-pink-500 block">Controle de Qualidade</span>
-                        <span className={`px-2 py-0.5 rounded-md text-[8px] font-bold uppercase tracking-widest ${
-                          isQCComplete(selectedItem) ? "bg-emerald-50 text-emerald-600 border border-emerald-100" : "bg-amber-50 text-amber-600 border border-amber-100"
-                        }`}>
+                  {/* RIGHT SECTION */}
+                  <div className="md:col-span-6 space-y-4">
+                    {/* CONTROLE DE QUALIDADE */}
+                    <div className="admin-glass-surface p-3 sm:p-4 rounded-[12px] space-y-3">
+                      <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                        <span className="text-[14px] font-semibold text-[#0F2C59]">
+                          Controle de Qualidade
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-[6px] text-[11px] font-medium border ${
+                            isQCComplete(selectedItem)
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                              : "bg-amber-50 text-amber-700 border-amber-200"
+                          }`}
+                        >
                           {isQCComplete(selectedItem) ? "Conferido & Liberado" : "Pendente"}
                         </span>
                       </div>
@@ -1319,17 +1389,22 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
                           { field: "quantityCorrect" as const, label: "Pedido liberado" },
                         ].map((qcItem) => {
                           const isChecked = selectedItem.deliveryChecklist?.[qcItem.field] || false;
-                          
+
                           return (
                             <button
                               key={qcItem.field}
+                              type="button"
                               onClick={() => handleQCToggle(selectedItem, qcItem.field)}
-                              className="w-full flex items-center justify-between p-3 bg-pink-50/10 border border-pink-100/20 hover:bg-pink-100/15 rounded-2xl transition-all text-left"
+                              className="w-full min-h-[42px] flex items-center justify-between px-3 py-2 bg-white border border-slate-200/80 hover:border-[#0F2C59]/30 rounded-[10px] transition-colors text-left cursor-pointer"
                             >
-                              <span className="text-xs font-semibold text-gray-700">{qcItem.label}</span>
-                              <div className={`w-5 h-5 rounded-lg border flex items-center justify-center transition-all ${
-                                isChecked ? "bg-emerald-500 border-transparent text-white" : "bg-white border-pink-200 text-transparent"
-                              }`}>
+                              <span className="text-[13px] font-medium text-[#1B2537]">{qcItem.label}</span>
+                              <div
+                                className={`w-5 h-5 rounded-[6px] border flex items-center justify-center transition-colors ${
+                                  isChecked
+                                    ? "bg-emerald-500 border-transparent text-white"
+                                    : "bg-white border-slate-300 text-transparent"
+                                }`}
+                              >
                                 <Check size={14} className="stroke-[3]" />
                               </div>
                             </button>
@@ -1338,17 +1413,26 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
                       </div>
                     </div>
 
-                    {/* CARD 2 — PRODUTOS */}
-                    <div className="bg-white/75 backdrop-blur-md p-5 rounded-[22px] border border-white/80 shadow-sm space-y-3">
-                      <span className="text-[9px] font-bold uppercase tracking-wider text-gray-400 block border-b border-pink-50 pb-2">Produtos no Lote</span>
+                    {/* PRODUTOS */}
+                    <div className="admin-glass-surface p-3 sm:p-4 rounded-[12px] space-y-2.5">
+                      <span className="text-[14px] font-semibold text-[#0F2C59] block border-b border-slate-100 pb-2">
+                        Produtos no Lote
+                      </span>
                       <div className="space-y-2">
                         {selectedItem.items?.map((item, idx) => (
-                          <div key={idx} className="p-3 bg-pink-50/10 border border-pink-100/20 rounded-[18px] flex justify-between items-center text-xs">
-                            <div>
-                              <span className="font-bold text-gray-800 block">{item.product_name}</span>
-                              {item.code && <span className="text-[9px] font-mono font-bold text-gray-400">SKU: {item.code}</span>}
+                          <div
+                            key={idx}
+                            className="p-2.5 bg-white border border-slate-200/80 rounded-[10px] flex justify-between items-center text-[13px] gap-2"
+                          >
+                            <div className="min-w-0">
+                              <span className="font-semibold text-[#1B2537] block truncate">
+                                {item.product_name}
+                              </span>
+                              {item.code && (
+                                <span className="text-[11px] font-mono text-[#64748B]">SKU: {item.code}</span>
+                              )}
                             </div>
-                            <span className="font-mono font-bold text-pink-500 bg-pink-50 border border-pink-100/50 px-2 py-1 rounded-lg">
+                            <span className="font-mono font-semibold text-[#0F2C59] bg-[#0F2C59]/8 border border-[#0F2C59]/15 px-2 py-0.5 rounded-[6px] shrink-0">
                               x{item.quantity}
                             </span>
                           </div>
@@ -1356,52 +1440,62 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
                       </div>
                     </div>
 
-                    {/* CARD 3 — COMPONENTES CONSUMIDOS & CARD 4 — CONSUMO DE ESTOQUE */}
-                    <div className="bg-white/75 backdrop-blur-md p-5 rounded-[22px] border border-white/80 shadow-sm space-y-4">
-                      <div className="flex justify-between items-center border-b border-pink-50 pb-2">
-                        <span className="text-[9px] font-bold uppercase tracking-wider text-gray-400 block">Ficha Técnica & Consumo de Estoque</span>
-                        <span className="text-[8px] font-bold text-gray-300 tracking-wider">Demanda Operacional</span>
+                    {/* FICHA TÉCNICA & CONSUMO DE ESTOQUE */}
+                    <div className="admin-glass-surface p-3 sm:p-4 rounded-[12px] space-y-2.5">
+                      <div className="flex justify-between items-center border-b border-slate-100 pb-2">
+                        <span className="text-[14px] font-semibold text-[#0F2C59]">
+                          Ficha Técnica & Consumo
+                        </span>
+                        <span className="text-[12px] text-[#64748B]">Demanda Operacional</span>
                       </div>
 
-                      <div className="space-y-3">
+                      <div className="space-y-2">
                         {getOrderComponents(selectedItem).length === 0 ? (
-                          <div className="text-xs text-gray-400 text-center py-4">Nenhum componente cadastrado na receita destes produtos.</div>
+                          <div className="text-[12px] text-[#64748B] text-center py-4">
+                            Nenhum componente cadastrado na receita destes produtos.
+                          </div>
                         ) : (
                           getOrderComponents(selectedItem).map(({ insumo, quantityNeeded }) => {
                             const isInsufficient = insumo.quantity < quantityNeeded;
                             const isMissing = insumo.quantity === 0;
-                            
+
                             return (
-                              <div key={insumo.id} className="p-3 bg-pink-50/10 border border-pink-100/20 rounded-[18px] space-y-2">
-                                <div className="flex justify-between items-start">
-                                  <div>
-                                    <span className="text-xs font-bold text-gray-700 block">{insumo.name}</span>
-                                    <span className="text-[9px] font-bold text-gray-400 uppercase">{insumo.category}</span>
+                              <div
+                                key={insumo.id}
+                                className="p-2.5 bg-white border border-slate-200/80 rounded-[10px] space-y-1.5"
+                              >
+                                <div className="flex justify-between items-start gap-2">
+                                  <div className="min-w-0">
+                                    <span className="text-[13px] font-semibold text-[#1B2537] block truncate">
+                                      {insumo.name}
+                                    </span>
+                                    <span className="text-[11px] text-[#64748B]">{insumo.category}</span>
                                   </div>
-                                  <div className="text-right">
-                                    <span className="font-mono font-bold text-xs text-gray-800 block">
+                                  <div className="text-right shrink-0">
+                                    <span className="font-mono font-semibold text-[12px] text-[#1B2537] block tabular-nums">
                                       {quantityNeeded} {insumo.unit}
                                     </span>
-                                    <span className="text-[9px] font-bold text-gray-400 block">
+                                    <span className="text-[11px] text-[#64748B] block tabular-nums">
                                       Estoque: {insumo.quantity} {insumo.unit}
                                     </span>
                                   </div>
                                 </div>
 
-                                {/* Stock warning alerts on individual insumo bar */}
                                 {isMissing ? (
-                                  <div className="text-[9px] font-bold text-rose-600 flex items-center gap-1">
-                                    <AlertOctagon size={11} /> Componente em Falta (Estoque Zerado!)
+                                  <div className="text-[12px] font-medium text-rose-600 flex items-center gap-1">
+                                    <AlertOctagon size={12} /> Componente em Falta (Estoque Zerado)
                                   </div>
                                 ) : isInsufficient ? (
-                                  <div className="text-[9px] font-bold text-amber-600 flex items-center gap-1">
-                                    <AlertTriangle size={11} /> Estoque Insuficiente para Demanda
+                                  <div className="text-[12px] font-medium text-amber-600 flex items-center gap-1">
+                                    <AlertTriangle size={12} /> Estoque Insuficiente para Demanda
                                   </div>
                                 ) : (
-                                  <div className="w-full bg-pink-100/30 rounded-full h-1.5 overflow-hidden">
-                                    <div 
+                                  <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
+                                    <div
                                       className="h-full bg-emerald-500 rounded-full"
-                                      style={{ width: `${Math.min(100, (insumo.quantity / quantityNeeded) * 100)}%` }}
+                                      style={{
+                                        width: `${Math.min(100, (insumo.quantity / quantityNeeded) * 100)}%`,
+                                      }}
                                     />
                                   </div>
                                 )}
@@ -1411,11 +1505,8 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
                         )}
                       </div>
                     </div>
-
                   </div>
-
                 </div>
-
               </div>
             </motion.div>
           </div>
@@ -1425,82 +1516,103 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
       {/* DETAILED BATCH SUMMARY DRAWER */}
       <AnimatePresence>
         {selectedBatch && (
-          <div className="fixed inset-0 z-[150] flex items-center justify-end bg-gray-900/40 backdrop-blur-sm">
+          <div className="fixed inset-0 z-[150] flex items-center justify-end bg-slate-900/50 backdrop-blur-sm">
             <motion.div
               initial={{ x: "100%", opacity: 0.95 }}
               animate={{ x: 0, opacity: 1 }}
               exit={{ x: "100%", opacity: 0.95 }}
               transition={{ type: "spring", damping: 25, stiffness: 220 }}
-              className="bg-[#FDF8F5] w-full max-w-2xl h-full shadow-2xl border-l border-pink-100/40 flex flex-col overflow-hidden"
+              className="bg-[#FAF8F5] w-full max-w-2xl h-full shadow-2xl border-l border-slate-200 flex flex-col overflow-hidden"
             >
-              <div className="p-6 bg-white/85 backdrop-blur-md border-b border-pink-100/40 flex justify-between items-center shrink-0">
-                <div className="flex items-center gap-3">
-                  <div className="p-3 bg-pink-50 border border-pink-100/30 text-pink-500 rounded-2xl">
-                    <Zap size={24} />
+              <div className="p-3 sm:p-4 bg-white border-b border-slate-200 flex justify-between items-center shrink-0">
+                <div className="flex items-center gap-2.5">
+                  <div className="admin-icon-orb w-9 h-9 rounded-[10px] flex items-center justify-center text-[#0F2C59]">
+                    <Zap size={16} />
                   </div>
                   <div>
-                    <h3 className="text-base font-bold tracking-tight text-gray-800 leading-tight">Resumo do Lote</h3>
-                    <span className="text-[10px] font-bold text-pink-500 block">LOTE #{selectedBatch.code}</span>
+                    <h3 className="text-[16px] font-semibold text-[#0F2C59] leading-tight whitespace-nowrap">
+                      Resumo do Lote
+                    </h3>
+                    <span className="text-[12px] font-mono font-medium text-[#0F2C59] block">
+                      LOTE #{selectedBatch.code}
+                    </span>
                   </div>
                 </div>
                 <button
+                  type="button"
                   onClick={() => setSelectedBatch(null)}
-                  className="p-2 hover:bg-pink-50/50 rounded-full text-gray-400 hover:text-gray-600"
+                  aria-label="Fechar"
+                  className="w-9 h-9 rounded-[10px] inline-flex items-center justify-center hover:bg-slate-100 text-[#64748B] hover:text-[#1B2537] cursor-pointer"
                 >
-                  <X size={20} />
+                  <X size={18} />
                 </button>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-6 space-y-6">
-                
-                {/* CARD — INFORMAÇÕES DO LOTE */}
-                <div className="bg-white/75 backdrop-blur-md p-5 rounded-[22px] border border-white/80 shadow-sm space-y-3">
-                  <span className="text-[9px] font-bold uppercase tracking-wider text-gray-400 block border-b border-pink-50 pb-2">Informações do Lote</span>
-                  <div className="grid grid-cols-2 gap-4 text-xs font-semibold">
+              <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-4">
+                <div className="admin-glass-surface p-3 sm:p-4 rounded-[12px] space-y-2.5">
+                  <span className="text-[14px] font-semibold text-[#0F2C59] block border-b border-slate-100 pb-2">
+                    Informações do Lote
+                  </span>
+                  <div className="grid grid-cols-2 gap-3 text-[12px]">
                     <div>
-                      <span className="text-gray-400 block">Total de Peças:</span>
-                      <span className="text-gray-800 font-bold text-sm">{selectedBatch.totalQuantity} unidades</span>
+                      <span className="text-[#64748B] block">Total de Peças:</span>
+                      <span className="text-[#1B2537] font-semibold text-[14px]">
+                        {selectedBatch.totalQuantity} unidades
+                      </span>
                     </div>
                     <div>
-                      <span className="text-gray-400 block">Status Operacional:</span>
-                      <span className="text-gray-800 font-bold capitalize">{selectedBatch.status.replace('_', ' ')}</span>
+                      <span className="text-[#64748B] block">Status Operacional:</span>
+                      <span className="text-[#1B2537] font-semibold capitalize">
+                        {selectedBatch.status.replace("_", " ")}
+                      </span>
                     </div>
                   </div>
                 </div>
 
-                {/* CARD — PRODUTOS NO LOTE */}
-                <div className="bg-white/75 backdrop-blur-md p-5 rounded-[22px] border border-white/80 shadow-sm space-y-3">
-                  <span className="text-[9px] font-bold uppercase tracking-wider text-gray-400 block border-b border-pink-50 pb-2">Mix de Produtos</span>
+                <div className="admin-glass-surface p-3 sm:p-4 rounded-[12px] space-y-2.5">
+                  <span className="text-[14px] font-semibold text-[#0F2C59] block border-b border-slate-100 pb-2">
+                    Mix de Produtos
+                  </span>
                   <div className="space-y-2">
                     {selectedBatch.productNames.map((name, index) => (
-                      <div key={index} className="p-2.5 bg-pink-50/10 border border-pink-100/20 rounded-xl font-bold text-xs text-gray-700">
+                      <div
+                        key={index}
+                        className="p-2.5 bg-white border border-slate-200/80 rounded-[10px] font-medium text-[13px] text-[#1B2537]"
+                      >
                         {name}
                       </div>
                     ))}
                   </div>
                 </div>
 
-                {/* CARD — COMPONENTES & ESTOQUE */}
-                <div className="bg-white/75 backdrop-blur-md p-5 rounded-[22px] border border-white/80 shadow-sm space-y-4">
-                  <span className="text-[9px] font-bold uppercase tracking-wider text-gray-400 block border-b border-pink-50 pb-2">Ficha Técnica Consolidada</span>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="admin-glass-surface p-3 sm:p-4 rounded-[12px] space-y-2.5">
+                  <span className="text-[14px] font-semibold text-[#0F2C59] block border-b border-slate-100 pb-2">
+                    Ficha Técnica Consolidada
+                  </span>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                     {selectedBatch.consolidatedInsumos?.map((insumo, idx) => (
-                      <div key={idx} className="p-3 bg-pink-50/10 border border-pink-100/20 rounded-[18px] flex justify-between items-center text-xs">
-                        <span className="font-bold text-gray-700">{insumo.name}</span>
-                        <span className="font-mono font-bold text-gray-950">{insumo.quantity} {insumo.unit}</span>
+                      <div
+                        key={idx}
+                        className="p-2.5 bg-white border border-slate-200/80 rounded-[10px] flex justify-between items-center text-[12px]"
+                      >
+                        <span className="font-medium text-[#1B2537]">{insumo.name}</span>
+                        <span className="font-mono font-semibold text-[#0F2C59] tabular-nums">
+                          {insumo.quantity} {insumo.unit}
+                        </span>
                       </div>
                     ))}
                   </div>
                 </div>
 
-                {/* CARD — PEDIDOS VINCULADOS */}
-                <div className="bg-white/75 backdrop-blur-md p-5 rounded-[22px] border border-white/80 shadow-sm space-y-3">
-                  <span className="text-[9px] font-bold uppercase tracking-wider text-gray-400 block border-b border-pink-50 pb-2">Pedidos Vinculados</span>
+                <div className="admin-glass-surface p-3 sm:p-4 rounded-[12px] space-y-2.5">
+                  <span className="text-[14px] font-semibold text-[#0F2C59] block border-b border-slate-100 pb-2">
+                    Pedidos Vinculados
+                  </span>
                   <div className="space-y-2">
-                    {selectedBatch.orderIds.map(orderId => {
-                      const order = orders.find(o => o.id === orderId);
+                    {selectedBatch.orderIds.map((orderId) => {
+                      const order = orders.find((o) => o.id === orderId);
                       return (
-                        <div 
+                        <div
                           key={orderId}
                           onClick={() => {
                             if (order) {
@@ -1508,19 +1620,20 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
                               setSelectedItem(order);
                             }
                           }}
-                          className="p-3 bg-pink-50/10 border border-pink-100/20 hover:bg-pink-100/15 rounded-[18px] flex justify-between items-center cursor-pointer transition-all text-xs"
+                          className="p-2.5 bg-white border border-slate-200/80 hover:border-[#0F2C59]/30 rounded-[10px] flex justify-between items-center cursor-pointer transition-colors text-[12px]"
                         >
                           <div>
-                            <span className="font-mono font-bold text-pink-500 block">#{order?.code}</span>
-                            <span className="font-bold text-gray-700 block">{order?.customerName}</span>
+                            <span className="font-mono font-semibold text-[#0F2C59] block">
+                              #{order?.code}
+                            </span>
+                            <span className="font-medium text-[#1B2537] block">{order?.customerName}</span>
                           </div>
-                          <ChevronRight size={16} className="text-pink-400" />
+                          <ChevronRight size={16} className="text-[#0F2C59]" />
                         </div>
                       );
                     })}
                   </div>
                 </div>
-
               </div>
             </motion.div>
           </div>
@@ -1530,28 +1643,32 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
       {/* QC BLOCKING WARNING ALERT MODAL */}
       <AnimatePresence>
         {qcAlertOrder && (
-          <div className="fixed inset-0 z-[250] flex items-center justify-center p-4 bg-gray-900/40 backdrop-blur-sm">
+          <div className="fixed inset-0 z-[250] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
             <motion.div
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
-              className="bg-white/90 backdrop-blur-md rounded-[22px] w-full max-w-md shadow-2xl border border-white/80 overflow-hidden"
+              className="bg-white rounded-[12px] w-full max-w-md shadow-2xl border border-slate-200 overflow-hidden"
             >
-              <div className="p-6 bg-gradient-to-r from-rose-500 to-pink-500 text-white flex items-center gap-3">
-                <AlertOctagon size={24} className="animate-bounce" />
-                <div>
-                  <h3 className="text-base font-bold uppercase tracking-wider">Controle de Qualidade Pendente</h3>
-                  <span className="text-[10px] text-white/80 font-semibold block">Pedido #{qcAlertOrder.code} - {qcAlertOrder.customerName}</span>
+              <div className="p-3 sm:p-4 bg-[#0F2C59] text-white flex items-center gap-2.5">
+                <AlertOctagon size={18} className="text-[#D4AF37] shrink-0" />
+                <div className="min-w-0">
+                  <h3 className="text-[15px] font-semibold whitespace-nowrap">
+                    Controle de Qualidade Pendente
+                  </h3>
+                  <span className="text-[12px] text-white/80 block truncate">
+                    Pedido #{qcAlertOrder.code} - {qcAlertOrder.customerName}
+                  </span>
                 </div>
               </div>
 
-              <div className="p-6 space-y-4">
-                <p className="text-xs font-semibold text-gray-600 leading-relaxed">
-                  Para avançar o pedido para <strong className="text-gray-800">"Pronto para Entrega"</strong>, você deve conferir e liberar todos os itens do Controle de Qualidade primeiro!
+              <div className="p-3 sm:p-4 space-y-3">
+                <p className="text-[12px] text-[#475569] leading-relaxed">
+                  Para avançar o pedido para <strong className="text-[#1B2537]">"Pronto para Entrega"</strong>, confira
+                  e libere todos os itens do Controle de Qualidade primeiro.
                 </p>
 
-                {/* Checklist controls directly embedded in warning for lightning fast operation */}
-                <div className="space-y-2.5 p-4 bg-pink-50/10 border border-pink-100/20 rounded-2xl">
+                <div className="space-y-2 p-2.5 bg-slate-50 border border-slate-200/80 rounded-[10px]">
                   {[
                     { field: "productsChecked" as const, label: "Produto conferido" },
                     { field: "personalizationChecked" as const, label: "Personalização conferida" },
@@ -1559,17 +1676,22 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
                     { field: "quantityCorrect" as const, label: "Pedido liberado" },
                   ].map((qcItem) => {
                     const isChecked = qcAlertOrder.deliveryChecklist?.[qcItem.field] || false;
-                    
+
                     return (
                       <button
                         key={qcItem.field}
+                        type="button"
                         onClick={() => handleQCToggle(qcAlertOrder, qcItem.field)}
-                        className="w-full flex items-center justify-between p-2.5 bg-white/60 hover:bg-pink-50/20 rounded-xl border border-pink-100/20 transition-all text-left"
+                        className="w-full min-h-[38px] flex items-center justify-between px-3 py-2 bg-white hover:border-[#0F2C59]/30 rounded-[8px] border border-slate-200/80 transition-colors text-left cursor-pointer"
                       >
-                        <span className="text-xs font-bold text-gray-700">{qcItem.label}</span>
-                        <div className={`w-4 h-4 rounded-md border flex items-center justify-center transition-all ${
-                          isChecked ? "bg-emerald-500 border-transparent text-white" : "bg-white border-pink-200 text-transparent"
-                        }`}>
+                        <span className="text-[12px] font-medium text-[#1B2537]">{qcItem.label}</span>
+                        <div
+                          className={`w-4 h-4 rounded-[4px] border flex items-center justify-center transition-colors ${
+                            isChecked
+                              ? "bg-emerald-500 border-transparent text-white"
+                              : "bg-white border-slate-300 text-transparent"
+                          }`}
+                        >
                           <Check size={11} className="stroke-[3]" />
                         </div>
                       </button>
@@ -1577,11 +1699,11 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
                   })}
                 </div>
 
-                <div className="flex gap-2 pt-2 border-t border-pink-50">
+                <div className="flex gap-2 pt-2 border-t border-slate-100">
                   <button
                     type="button"
                     onClick={() => setQcAlertOrder(null)}
-                    className="flex-1 py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-xs font-bold uppercase tracking-wider transition-all text-center"
+                    className="admin-btn-secondary flex-1"
                   >
                     Fechar
                   </button>
@@ -1591,9 +1713,9 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
                       setSelectedItem(qcAlertOrder);
                       setQcAlertOrder(null);
                     }}
-                    className="flex-1 py-3 bg-gradient-to-b from-pink-400 to-pink-500 hover:from-pink-500 hover:to-pink-600 text-white rounded-xl text-xs font-bold uppercase tracking-wider transition-all text-center shadow-md shadow-pink-500/10"
+                    className="admin-btn-primary flex-1"
                   >
-                    Abrir Resumo Completo
+                    Abrir Resumo
                   </button>
                 </div>
               </div>
@@ -1605,31 +1727,33 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
       {/* TRANSACTION STOCK ERROR WARNING MODAL */}
       <AnimatePresence>
         {errorAlert && (
-          <div className="fixed inset-0 z-[250] flex items-center justify-center p-4 bg-gray-900/40 backdrop-blur-sm">
+          <div className="fixed inset-0 z-[250] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
             <motion.div
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
-              className="bg-white/90 backdrop-blur-md rounded-[22px] w-full max-w-md shadow-2xl border border-white/80 overflow-hidden"
+              className="bg-white rounded-[12px] w-full max-w-md shadow-2xl border border-slate-200 overflow-hidden"
             >
-              <div className="p-6 bg-gradient-to-r from-amber-500 to-rose-500 text-white flex items-center gap-3">
-                <AlertTriangle size={24} className="animate-pulse" />
-                <div>
-                  <h3 className="text-base font-bold uppercase tracking-wider">{errorAlert.title}</h3>
-                  <span className="text-[10px] text-white/80 font-semibold block">Ação bloqueada pelo controle de estoque</span>
+              <div className="p-3 sm:p-4 bg-rose-600 text-white flex items-center gap-2.5">
+                <AlertTriangle size={18} className="shrink-0" />
+                <div className="min-w-0">
+                  <h3 className="text-[15px] font-semibold whitespace-nowrap">{errorAlert.title}</h3>
+                  <span className="text-[12px] text-white/85 block">
+                    Ação bloqueada pelo controle de estoque
+                  </span>
                 </div>
               </div>
 
-              <div className="p-6 space-y-4">
-                <p className="text-xs font-semibold text-gray-600 leading-relaxed">
-                  {errorAlert.message}
-                </p>
+              <div className="p-3 sm:p-4 space-y-3">
+                <p className="text-[13px] text-[#475569] leading-relaxed">{errorAlert.message}</p>
 
                 {errorAlert.warnings && errorAlert.warnings.length > 0 && (
-                  <div className="space-y-2 p-4 bg-amber-50/20 border border-amber-100/30 rounded-2xl max-h-48 overflow-y-auto">
-                    <span className="text-[9px] font-bold uppercase tracking-wider text-amber-600 block mb-1">Itens com Estoque Insuficiente:</span>
+                  <div className="space-y-1.5 p-3 bg-amber-50 border border-amber-200/80 rounded-[10px] max-h-48 overflow-y-auto">
+                    <span className="text-[12px] font-semibold text-amber-800 block mb-1">
+                      Itens com Estoque Insuficiente:
+                    </span>
                     {errorAlert.warnings.map((warning, idx) => (
-                      <div key={idx} className="flex items-start gap-2 text-xs font-bold text-gray-700">
+                      <div key={idx} className="flex items-start gap-2 text-[12px] text-[#1B2537]">
                         <span className="text-rose-500 mt-0.5">•</span>
                         <span>{warning}</span>
                       </div>
@@ -1637,11 +1761,11 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
                   </div>
                 )}
 
-                <div className="flex gap-2 pt-2 border-t border-gray-100">
+                <div className="pt-2 border-t border-slate-100">
                   <button
                     type="button"
                     onClick={() => setErrorAlert(null)}
-                    className="w-full py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-xs font-bold uppercase tracking-wider transition-all text-center"
+                    className="admin-btn-secondary w-full"
                   >
                     Entendido, Voltar
                   </button>
@@ -1651,7 +1775,6 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
           </div>
         )}
       </AnimatePresence>
-
     </div>
   );
 });

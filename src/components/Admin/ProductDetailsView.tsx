@@ -127,188 +127,201 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
   const totalProfit = totalRevenue - cost * totalSold;
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-end bg-black/40 backdrop-blur-sm animate-in fade-in duration-300">
-      <motion.div 
+    <div className="fixed inset-0 z-[100] flex items-center justify-end bg-slate-950/40 backdrop-blur-xs animate-in fade-in duration-200">
+      <motion.div
         initial={{ x: "100%" }}
         animate={{ x: 0 }}
         exit={{ x: "100%" }}
-        transition={{ type: "spring", damping: 25, stiffness: 200 }}
-        className="w-full max-w-4xl h-full bg-[#F5F5F7] shadow-3d-deep flex flex-col relative overflow-hidden"
+        transition={{ type: "spring", damping: 28, stiffness: 260 }}
+        className="w-full max-w-4xl h-full bg-[#F8FAFC] shadow-2xl flex flex-col relative overflow-hidden border-l border-slate-200/80"
       >
-        {/* Header Actions */}
-        <div className="absolute top-4 left-4 sm:top-6 sm:left-6 flex items-center gap-2 z-50">
-           <button onClick={onClose} className="w-10 h-10 rounded-full bg-white border border-[#E5E5EA] shadow-3d-soft flex items-center justify-center text-[#8E8E93] hover:text-[#1C1C1E] transition-all elevated-3d">
-             <X size={20} />
-           </button>
-        </div>
-
-        <div className="absolute top-4 right-4 sm:top-6 sm:right-6 flex flex-wrap items-center justify-end gap-2 sm:gap-3 z-50 max-w-[calc(100%-5rem)]">
-          <button 
-            onClick={() => onEdit(product)}
-            className="flex items-center gap-1.5 sm:gap-2 bg-white border border-[#E5E5EA] px-3 sm:px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest text-[#1C1C1E] shadow-3d-soft elevated-3d hover:bg-[#F5F5F7] transition-all"
-          >
-            <Edit size={14} strokeWidth={2.5} /> Editar
-          </button>
-          <button 
-            onClick={() => onDuplicate(product)}
-            className="flex items-center gap-1.5 sm:gap-2 bg-white border border-[#E5E5EA] px-3 sm:px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest text-[#1C1C1E] shadow-3d-soft elevated-3d hover:bg-[#F5F5F7] transition-all"
-          >
-            <Copy size={14} strokeWidth={2.5} /> Duplicar
-          </button>
-          <button 
-            onClick={() => onStatusToggle(product.id, !(product.isVisible !== false))}
-            className={`flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest shadow-3d-soft elevated-3d transition-all ${
-              product.isVisible !== false 
-                ? 'bg-rose-50 text-rose-600 border border-rose-100' 
-                : 'bg-emerald-50 text-emerald-600 border border-emerald-100'
-            }`}
-          >
-            <Archive size={14} strokeWidth={2.5} /> {product.isVisible !== false ? 'Desativar' : 'Ativar'}
-          </button>
-        </div>
-
-        {/* Content Area */}
-        <div className="flex-1 overflow-y-auto scrollbar-hide">
-          {/* Top Banner / Hero */}
-          <div className="min-h-[15rem] sm:h-64 bg-[#1C1C1E] relative overflow-hidden flex items-end px-5 pb-6 pt-20 sm:p-10 sm:pt-16">
-            <div className="absolute inset-0 opacity-20 pointer-events-none">
-              <div className="absolute top-0 right-0 w-96 h-96 bg-indigo-500 rounded-full blur-[120px] -mr-48 -mt-48" />
-              <div className="absolute bottom-0 left-0 w-64 h-64 bg-emerald-500 rounded-full blur-[100px] -ml-32 -mb-32" />
+        {/* Top Action Bar */}
+        <div className="bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-3 sm:px-4 py-3 flex flex-wrap items-center justify-between gap-2.5 shrink-0 z-50">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Fechar detalhes"
+              className="admin-btn-secondary w-[38px] h-[38px] rounded-[10px] inline-flex items-center justify-center text-[#475569] shrink-0 cursor-pointer"
+            >
+              <X size={16} />
+            </button>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[11px] font-mono text-[#64748B]">#{product.code}</span>
+                <span className={`px-2 py-0.5 rounded-[8px] text-[11px] font-semibold ${product.isVisible !== false ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70' : 'bg-rose-50 text-rose-700 border border-rose-200/70'}`}>
+                  {product.isVisible !== false ? 'Ativo' : 'Inativo'}
+                </span>
+              </div>
+              <h1 className="text-[clamp(1.05rem,2vw,1.25rem)] font-semibold text-[#1E293B] truncate leading-tight">
+                {product.product_name}
+              </h1>
             </div>
+          </div>
 
-            <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-8 relative z-10 w-full">
-              <div className="w-24 h-24 sm:w-36 sm:h-36 lg:w-40 lg:h-40 rounded-[1.75rem] sm:rounded-[2.5rem] bg-white border-4 border-white shadow-3d-deep overflow-hidden shrink-0 elevated-3d">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => onEdit(product)}
+              className="admin-btn-secondary h-[38px] px-3 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Edit size={15} /> Editar
+            </button>
+            <button
+              type="button"
+              onClick={() => onDuplicate(product)}
+              className="admin-btn-secondary h-[38px] px-3 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Copy size={15} /> Duplicar
+            </button>
+            <button
+              type="button"
+              onClick={() => onStatusToggle(product.id, !(product.isVisible !== false))}
+              className={`h-[38px] px-3 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-1.5 border transition-colors cursor-pointer ${
+                product.isVisible !== false
+                  ? 'bg-rose-50 text-rose-700 border-rose-200/80 hover:bg-rose-100'
+                  : 'bg-emerald-50 text-emerald-700 border-emerald-200/80 hover:bg-emerald-100'
+              }`}
+            >
+              <Archive size={15} /> {product.isVisible !== false ? 'Desativar' : 'Ativar'}
+            </button>
+          </div>
+        </div>
+
+        {/* Scrollable Content */}
+        <div className="flex-1 overflow-y-auto">
+          {/* Product Summary Header */}
+          <div className="bg-white border-b border-slate-200/80 p-3 sm:p-4">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-3.5">
+              <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-[12px] bg-slate-50 border border-slate-200/80 overflow-hidden shrink-0">
                 {product.image ? (
                   <img src={product.image} alt={product.product_name} className="w-full h-full object-cover" />
                 ) : (
-                  <div className="w-full h-full bg-[#F5F5F7] flex items-center justify-center text-[#AEAEB2]">
-                    <Box size={48} strokeWidth={1} />
+                  <div className="w-full h-full flex items-center justify-center text-[#94A3B8]">
+                    <Box size={28} strokeWidth={1.5} />
                   </div>
                 )}
               </div>
-              <div className="flex-1 min-w-0 pb-1 sm:pb-4">
-                <div className="flex flex-wrap items-center gap-2 sm:gap-3 mb-2">
-                  <span className="px-3 py-1 bg-white/10 backdrop-blur-md text-white text-[9px] font-black uppercase tracking-widest rounded-full border border-white/10">
+              <div className="flex-1 min-w-0 space-y-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="px-2.5 py-0.5 bg-slate-100 text-[#1E293B] text-[12px] font-medium rounded-[8px]">
                     {product.category || "Sem Categoria"}
                   </span>
                   {product.productType && (
-                    <span className="px-3 py-1 bg-pink-500/20 backdrop-blur-md text-pink-100 text-[9px] font-black uppercase tracking-widest rounded-full border border-pink-300/25">
+                    <span className="px-2.5 py-0.5 bg-pink-50 text-[#BE185D] text-[12px] font-medium rounded-[8px] border border-pink-200/70">
                       {product.productType}
                     </span>
                   )}
-                  <span className="text-[10px] font-mono font-bold text-white/40">#{product.code}</span>
                 </div>
-                <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black text-white tracking-tighter uppercase leading-tight mb-1 break-words">
-                  {product.product_name}
-                </h1>
-                <p className="text-xs sm:text-sm font-bold text-white/50 uppercase tracking-widest">
-                  {[product.category, product.subcategory, product.productType].filter(Boolean).join(" > ") || "Linha Padrão"}
+                <p className="text-[13px] text-[#64748B]">
+                  {[product.category, product.subcategory, product.productType].filter(Boolean).join(" › ") || "Linha padrão"}
                 </p>
               </div>
             </div>
           </div>
 
           {/* Navigation Tabs */}
-          <div className="bg-white border-b border-[#E5E5EA] px-4 sm:px-8 lg:px-10 sticky top-0 z-40">
-            <div className="flex gap-5 sm:gap-10 overflow-x-auto scrollbar-hide">
+          <div className="bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-3 sm:px-4 sticky top-0 z-40">
+            <div className="flex gap-2 overflow-x-auto scrollbar-hide py-2">
               {[
-                { id: "geral", label: "Visão Geral", icon: <Layers size={14} /> },
-                { id: "producao", label: "Produção & Custos", icon: <Calculator size={14} /> },
-                { id: "vendas", label: "Vendas & Performance", icon: <TrendingUp size={14} /> },
-                { id: "historico", label: "Rastreabilidade", icon: <History size={14} /> }
+                { id: "geral", label: "Visão Geral", icon: <Layers size={15} /> },
+                { id: "producao", label: "Produção & Custos", icon: <Calculator size={15} /> },
+                { id: "vendas", label: "Vendas & Performance", icon: <TrendingUp size={15} /> },
+                { id: "historico", label: "Rastreabilidade", icon: <History size={15} /> }
               ].map((tab) => (
                 <button
                   key={tab.id}
+                  type="button"
                   onClick={() => setActiveTab(tab.id as any)}
-                  className={`py-4 sm:py-6 text-[10px] font-black uppercase tracking-[0.15em] sm:tracking-[0.2em] flex items-center gap-2 transition-all relative whitespace-nowrap shrink-0 ${
-                    activeTab === tab.id ? 'text-[#1C1C1E]' : 'text-[#AEAEB2] hover:text-[#1C1C1E]'
+                  className={`h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
+                    activeTab === tab.id
+                      ? 'bg-[#0F2C59] text-white border-[#0F2C59]'
+                      : 'bg-white text-[#64748B] border-slate-200/80 hover:text-[#1E293B]'
                   }`}
                 >
                   {tab.icon}
                   {tab.label}
-                  {activeTab === tab.id && (
-                    <motion.div 
-                      layoutId="activeTabProduct"
-                      className="absolute bottom-0 left-0 right-0 h-1 bg-[#1C1C1E] rounded-t-full"
-                    />
-                  )}
                 </button>
               ))}
             </div>
           </div>
 
           {/* Tab Panels */}
-          <div className="p-4 sm:p-6 lg:p-10">
+          <div className="p-3 sm:p-4 space-y-4">
             <AnimatePresence mode="wait">
               {activeTab === "geral" && (
-                <motion.div 
+                <motion.div
                   key="geral"
-                  initial={{ opacity: 0, y: 10 }}
+                  initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -10 }}
-                  className="space-y-10"
+                  exit={{ opacity: 0, y: -8 }}
+                  className="space-y-4"
                 >
                   {/* KPI Row */}
-                  <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-                    <div className="bg-white border border-[#E5E5EA] p-6 rounded-[2rem] shadow-3d-soft elevated-3d flex flex-col justify-between h-40">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div className="admin-glass-surface p-3 rounded-[12px] flex flex-col justify-between gap-2.5">
                       <div className="flex items-center justify-between">
-                        <div className="w-10 h-10 rounded-2xl bg-[#F5F5F7] flex items-center justify-center text-[#1C1C1E] shadow-inner">
-                          <DollarSign size={20} />
+                        <div className="w-8 h-8 rounded-[8px] bg-slate-50 border border-slate-200/70 flex items-center justify-center text-[#0F2C59]">
+                          <DollarSign size={16} />
                         </div>
-                        <span className="text-[9px] font-black text-emerald-500 uppercase tracking-widest bg-emerald-50 px-2 py-1 rounded-lg">Margem: {Math.round(margin)}%</span>
+                        <span className="text-[12px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/70 px-2 py-0.5 rounded-[8px] tabular-nums">
+                          Margem: {Math.round(margin)}%
+                        </span>
                       </div>
                       <div>
-                        <span className="text-[9px] font-black text-[#8E8E93] uppercase tracking-widest block mb-1">Preço de Venda</span>
-                        <span className="text-2xl font-black text-[#1C1C1E] tracking-tighter">{formatCurrency(product.retail_price || 0)}</span>
+                        <span className="text-[12px] text-[#64748B] block">Preço de venda</span>
+                        <span className="text-[18px] font-semibold text-[#1E293B] tabular-nums">{formatCurrency(product.retail_price || 0)}</span>
                       </div>
                     </div>
 
-                    <div className="bg-white border border-[#E5E5EA] p-6 rounded-[2rem] shadow-3d-soft elevated-3d flex flex-col justify-between h-40">
+                    <div className="admin-glass-surface p-3 rounded-[12px] flex flex-col justify-between gap-2.5">
                       <div className="flex items-center justify-between">
-                        <div className="w-10 h-10 rounded-2xl bg-[#F5F5F7] flex items-center justify-center text-[#1C1C1E] shadow-inner">
-                          <Calculator size={20} />
+                        <div className="w-8 h-8 rounded-[8px] bg-slate-50 border border-slate-200/70 flex items-center justify-center text-[#0F2C59]">
+                          <Calculator size={16} />
                         </div>
-                        <span className="text-[9px] font-black text-rose-500 uppercase tracking-widest bg-rose-50 px-2 py-1 rounded-lg">Fator: {(retailPrice / (cost || 1)).toFixed(1)}x</span>
+                        <span className="text-[12px] font-semibold text-rose-700 bg-rose-50 border border-rose-200/70 px-2 py-0.5 rounded-[8px] tabular-nums">
+                          Fator: {(retailPrice / (cost || 1)).toFixed(1)}x
+                        </span>
                       </div>
                       <div>
-                        <span className="text-[9px] font-black text-[#8E8E93] uppercase tracking-widest block mb-1">Custo Produção</span>
-                        <span className="text-2xl font-black text-[#1C1C1E] tracking-tighter">{formatCurrency(cost)}</span>
+                        <span className="text-[12px] text-[#64748B] block">Custo produção</span>
+                        <span className="text-[18px] font-semibold text-[#1E293B] tabular-nums">{formatCurrency(cost)}</span>
                       </div>
                     </div>
 
-                    <div className="bg-white border border-[#E5E5EA] p-6 rounded-[2rem] shadow-3d-soft elevated-3d flex flex-col justify-between h-40">
+                    <div className="admin-glass-surface p-3 rounded-[12px] flex flex-col justify-between gap-2.5">
                       <div className="flex items-center justify-between">
-                        <div className="w-10 h-10 rounded-2xl bg-[#F5F5F7] flex items-center justify-center text-[#1C1C1E] shadow-inner">
-                          <Package size={20} />
+                        <div className="w-8 h-8 rounded-[8px] bg-slate-50 border border-slate-200/70 flex items-center justify-center text-[#0F2C59]">
+                          <Package size={16} />
                         </div>
-                        <span className={`text-[9px] font-black uppercase tracking-widest px-2 py-1 rounded-lg ${product.stock && product.stock <= 5 ? 'bg-rose-50 text-rose-500' : 'bg-[#F5F5F7] text-[#1C1C1E]'}`}>
+                        <span className={`text-[12px] font-semibold px-2 py-0.5 rounded-[8px] tabular-nums ${product.stock && product.stock <= 5 ? 'bg-rose-50 text-rose-700 border border-rose-200/70' : 'bg-slate-100 text-[#1E293B]'}`}>
                           Mín: {product.minStock || 0}
                         </span>
                       </div>
                       <div>
-                        <span className="text-[9px] font-black text-[#8E8E93] uppercase tracking-widest block mb-1">Estoque Atual</span>
-                        <span className="text-2xl font-black text-[#1C1C1E] tracking-tighter">{product.stock || 0} un</span>
+                        <span className="text-[12px] text-[#64748B] block">Estoque atual</span>
+                        <span className="text-[18px] font-semibold text-[#1E293B] tabular-nums">{product.stock || 0} un</span>
                       </div>
                     </div>
 
-                    <div className="bg-white border border-[#E5E5EA] p-6 rounded-[2rem] shadow-3d-soft elevated-3d flex flex-col justify-between h-40">
+                    <div className="admin-glass-surface p-3 rounded-[12px] flex flex-col justify-between gap-2.5">
                       <div className="flex items-center justify-between">
-                        <div className="w-10 h-10 rounded-2xl bg-[#F5F5F7] flex items-center justify-center text-[#1C1C1E] shadow-inner">
-                          <Clock size={20} />
+                        <div className="w-8 h-8 rounded-[8px] bg-slate-50 border border-slate-200/70 flex items-center justify-center text-[#0F2C59]">
+                          <Clock size={16} />
                         </div>
                       </div>
                       <div>
-                        <span className="text-[9px] font-black text-[#8E8E93] uppercase tracking-widest block mb-1">Tempo de Produção</span>
+                        <span className="text-[12px] text-[#64748B] block">Tempo de produção</span>
                         {(() => {
                           const tiers = normalizeProductionLeadTimeTiers(product.productionLeadTimeTiers);
                           if (tiers.length > 0) {
                             const firstLabel = resolveProductLeadTimeForQty(product, 1).label;
                             return (
                               <>
-                                <span className="text-lg font-black text-[#1C1C1E] tracking-tight block leading-tight">
+                                <span className="text-[16px] font-semibold text-[#1E293B] block leading-tight">
                                   {firstLabel}
                                 </span>
-                                <span className="text-[10px] font-semibold text-[#8E8E93] mt-1 block truncate">
+                                <span className="text-[12px] text-[#64748B] mt-0.5 block truncate">
                                   {tiers.length} faixa(s):{" "}
                                   {tiers
                                     .slice(0, 2)
@@ -321,7 +334,7 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                             );
                           }
                           return (
-                            <span className="text-2xl font-black text-[#1C1C1E] tracking-tighter">
+                            <span className="text-[16px] font-semibold text-[#1E293B]">
                               {resolveProductLeadTimeForQty(product, 1).label}
                             </span>
                           );
@@ -331,80 +344,80 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                   </div>
 
                   {/* Details Sections */}
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-10">
-                    <div className="space-y-6">
-                      <h3 className="text-xs font-black text-[#1C1C1E] uppercase tracking-[0.3em] border-b border-[#E5E5EA] pb-3">Informações de Mercado</h3>
-                      <div className="bg-white border border-[#E5E5EA] rounded-[2.5rem] p-8 space-y-6 shadow-3d-soft elevated-3d">
-                        <div className="flex justify-between items-center py-2 border-b border-[#F5F5F7]">
-                          <span className="text-[10px] font-black text-[#AEAEB2] uppercase tracking-widest">Marca</span>
-                          <span className="text-xs font-bold text-[#1C1C1E]">{product.brand || "Própria"}</span>
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3">
+                      <h2 className="text-[16px] font-semibold text-[#1E293B] border-b border-slate-100 pb-2 whitespace-nowrap">
+                        Informações de mercado
+                      </h2>
+                      <div className="space-y-2 text-[13px]">
+                        <div className="flex justify-between items-center py-1.5 border-b border-slate-100">
+                          <span className="text-[#64748B]">Marca</span>
+                          <span className="font-semibold text-[#1E293B]">{product.brand || "Própria"}</span>
                         </div>
-                        <div className="flex justify-between items-center py-2 border-b border-[#F5F5F7]">
-                          <span className="text-[10px] font-black text-[#AEAEB2] uppercase tracking-widest">Exclusivo</span>
-                          <span className={`text-[10px] font-black uppercase px-2 py-1 rounded-lg ${product.isExclusive ? 'bg-purple-50 text-purple-600' : 'bg-[#F5F5F7] text-[#8E8E93]'}`}>{product.isExclusive ? 'Sim' : 'Não'}</span>
+                        <div className="flex justify-between items-center py-1.5 border-b border-slate-100">
+                          <span className="text-[#64748B]">Exclusivo</span>
+                          <span className={`text-[12px] font-semibold px-2 py-0.5 rounded-[8px] ${product.isExclusive ? 'bg-purple-50 text-purple-700' : 'bg-slate-100 text-[#64748B]'}`}>{product.isExclusive ? 'Sim' : 'Não'}</span>
                         </div>
-                        <div className="flex justify-between items-center py-2 border-b border-[#F5F5F7]">
-                          <span className="text-[10px] font-black text-[#AEAEB2] uppercase tracking-widest">Destaque</span>
-                          <span className={`text-[10px] font-black uppercase px-2 py-1 rounded-lg ${product.isFeatured ? 'bg-amber-50 text-amber-600' : 'bg-[#F5F5F7] text-[#8E8E93]'}`}>{product.isFeatured ? 'Sim' : 'Não'}</span>
+                        <div className="flex justify-between items-center py-1.5 border-b border-slate-100">
+                          <span className="text-[#64748B]">Destaque</span>
+                          <span className={`text-[12px] font-semibold px-2 py-0.5 rounded-[8px] ${product.isFeatured ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-[#64748B]'}`}>{product.isFeatured ? 'Sim' : 'Não'}</span>
                         </div>
-                        <div className="flex flex-col gap-2 py-2">
-                          <span className="text-[10px] font-black text-[#AEAEB2] uppercase tracking-widest">Tags de Busca</span>
-                          <div className="flex flex-wrap gap-2 mt-1">
+                        <div className="pt-1 space-y-1.5">
+                          <span className="text-[12px] font-medium text-[#64748B] block">Tags de busca</span>
+                          <div className="flex flex-wrap gap-1.5">
                             {productTags.length > 0 ? (
                               productTags.map((tag) => (
-                                <span key={tag} className="px-3 py-1.5 bg-[#F5F5F7] border border-[#E5E5EA] text-[9px] font-black text-[#1C1C1E] uppercase tracking-widest rounded-xl shadow-xs">
+                                <span key={tag} className="px-2.5 py-1 bg-slate-50 border border-slate-200/80 text-[12px] font-medium text-[#1E293B] rounded-[8px]">
                                   {tag}
                                 </span>
                               ))
                             ) : (
-                              <span className="text-xs text-[#AEAEB2] font-medium italic">Nenhuma tag cadastrada</span>
+                              <span className="text-[12px] text-[#94A3B8]">Nenhuma tag cadastrada</span>
                             )}
                           </div>
                         </div>
                       </div>
                     </div>
 
-                    <div className="space-y-6">
-                      <h3 className="text-xs font-black text-[#1C1C1E] uppercase tracking-[0.3em] border-b border-[#E5E5EA] pb-3">Posicionamento Web</h3>
-                      <div className="bg-[#1C1C1E] text-white rounded-[2.5rem] p-8 space-y-6 shadow-3d-deep elevated-3d relative overflow-hidden">
-                        <div className="absolute top-0 right-0 w-32 h-32 bg-white/5 rounded-full blur-3xl -mr-16 -mt-16 pointer-events-none" />
-                        
-                        <div className="space-y-2">
-                          <span className="text-[8px] font-black text-white/30 uppercase tracking-[0.2em]">SEO Title</span>
-                          <p className="text-xs font-bold text-white/90 truncate">{product.seoTitle || product.product_name}</p>
+                    <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3">
+                      <h2 className="text-[16px] font-semibold text-[#1E293B] border-b border-slate-100 pb-2 whitespace-nowrap">
+                        Posicionamento Web (SEO)
+                      </h2>
+                      <div className="space-y-2.5 text-[13px]">
+                        <div>
+                          <span className="text-[12px] text-[#64748B] block">SEO Title</span>
+                          <p className="font-semibold text-[#1E293B] truncate">{product.seoTitle || product.product_name}</p>
                         </div>
-                        <div className="space-y-2">
-                          <span className="text-[8px] font-black text-white/30 uppercase tracking-[0.2em]">URL Slug</span>
-                          <p className="text-xs font-mono text-indigo-300">/produtos/{product.slug || "---"}</p>
+                        <div>
+                          <span className="text-[12px] text-[#64748B] block">URL Slug</span>
+                          <p className="font-mono text-[12px] text-[#0F2C59] break-all">/produtos/{product.slug || "---"}</p>
                         </div>
-                        <div className="space-y-2">
-                          <span className="text-[8px] font-black text-white/30 uppercase tracking-[0.2em]">SEO Keywords</span>
-                          <p className="text-[10px] font-medium text-white/50 leading-relaxed">{product.seoKeywords || "Não informado"}</p>
+                        <div>
+                          <span className="text-[12px] text-[#64748B] block">SEO Keywords</span>
+                          <p className="text-[12px] text-[#475569] leading-relaxed">{product.seoKeywords || "Não informado"}</p>
                         </div>
-                        <div className="pt-4 border-t border-white/10">
-                           <div className="flex items-center gap-2 text-emerald-400">
-                             <ShieldCheck size={14} />
-                             <span className="text-[9px] font-black uppercase tracking-widest">Indexação Otimizada</span>
-                           </div>
+                        <div className="pt-2 border-t border-slate-100 flex items-center gap-2 text-emerald-700">
+                          <ShieldCheck size={16} />
+                          <span className="text-[12px] font-semibold">Indexação otimizada</span>
                         </div>
                       </div>
                     </div>
                   </div>
 
                   {allGalleryImages.length > 0 && (
-                    <div className="space-y-4">
-                      <h3 className="text-xs font-black text-[#1C1C1E] uppercase tracking-[0.3em] border-b border-[#E5E5EA] pb-3">
-                        Galeria do Produto ({allGalleryImages.length})
-                      </h3>
-                      <div className="grid grid-cols-3 sm:grid-cols-6 gap-3">
+                    <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3">
+                      <h2 className="text-[16px] font-semibold text-[#1E293B] border-b border-slate-100 pb-2 whitespace-nowrap">
+                        Galeria do produto ({allGalleryImages.length})
+                      </h2>
+                      <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
                         {allGalleryImages.map((imgUrl, idx) => (
                           <div
                             key={`${imgUrl}-${idx}`}
-                            className="relative aspect-square rounded-2xl overflow-hidden border border-[#E5E5EA] bg-white shadow-3d-soft"
+                            className="relative aspect-square rounded-[10px] overflow-hidden border border-slate-200/80 bg-white"
                           >
                             <img src={imgUrl} alt={`${product.product_name} ${idx + 1}`} className="w-full h-full object-cover" />
                             {idx === 0 && (
-                              <span className="absolute bottom-1.5 left-1.5 px-2 py-0.5 rounded-full bg-[#0F2C59]/90 text-white text-[8px] font-black uppercase tracking-wider">
+                              <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded-[6px] bg-[#0F2C59]/90 text-white text-[10px] font-semibold">
                                 Principal
                               </span>
                             )}
@@ -419,71 +432,105 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                     asNumber(product.dimensions?.width, 0) > 0 ||
                     asNumber(product.dimensions?.length, 0) > 0 ||
                     Boolean(product.shippingNotes)) && (
-                    <div className="space-y-4">
-                      <h3 className="text-xs font-black text-[#1C1C1E] uppercase tracking-[0.3em] border-b border-[#E5E5EA] pb-3">
-                        Frete e Embalagem
-                      </h3>
-                      <div className="bg-white border border-[#E5E5EA] rounded-[2rem] p-6 shadow-3d-soft space-y-3">
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                          <div>
-                            <span className="text-[9px] font-black text-[#AEAEB2] uppercase tracking-widest block">Peso</span>
-                            <span className="font-bold text-[#1C1C1E]">{asNumber(product.weight, 0)} g</span>
-                          </div>
-                          <div>
-                            <span className="text-[9px] font-black text-[#AEAEB2] uppercase tracking-widest block">Altura</span>
-                            <span className="font-bold text-[#1C1C1E]">{asNumber(product.dimensions?.height, 0)} cm</span>
-                          </div>
-                          <div>
-                            <span className="text-[9px] font-black text-[#AEAEB2] uppercase tracking-widest block">Largura</span>
-                            <span className="font-bold text-[#1C1C1E]">{asNumber(product.dimensions?.width, 0)} cm</span>
-                          </div>
-                          <div>
-                            <span className="text-[9px] font-black text-[#AEAEB2] uppercase tracking-widest block">Comprimento</span>
-                            <span className="font-bold text-[#1C1C1E]">{asNumber(product.dimensions?.length, 0)} cm</span>
-                          </div>
+                    <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3">
+                      <h2 className="text-[16px] font-semibold text-[#1E293B] border-b border-slate-100 pb-2 whitespace-nowrap">
+                        Frete e embalagem
+                      </h2>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-[13px]">
+                        <div>
+                          <span className="text-[12px] text-[#64748B] block">Peso</span>
+                          <span className="font-semibold text-[#1E293B] tabular-nums">{asNumber(product.weight, 0)} g</span>
                         </div>
-                        {product.shippingNotes && (
-                          <p className="text-xs text-[#475569] leading-relaxed pt-2 border-t border-[#F5F5F7] whitespace-pre-wrap">
-                            {product.shippingNotes}
-                          </p>
-                        )}
+                        <div>
+                          <span className="text-[12px] text-[#64748B] block">Altura</span>
+                          <span className="font-semibold text-[#1E293B] tabular-nums">{asNumber(product.dimensions?.height, 0)} cm</span>
+                        </div>
+                        <div>
+                          <span className="text-[12px] text-[#64748B] block">Largura</span>
+                          <span className="font-semibold text-[#1E293B] tabular-nums">{asNumber(product.dimensions?.width, 0)} cm</span>
+                        </div>
+                        <div>
+                          <span className="text-[12px] text-[#64748B] block">Comprimento</span>
+                          <span className="font-semibold text-[#1E293B] tabular-nums">{asNumber(product.dimensions?.length, 0)} cm</span>
+                        </div>
                       </div>
+                      {product.shippingNotes && (
+                        <p className="text-[13px] text-[#475569] leading-relaxed pt-2 border-t border-slate-100 whitespace-pre-wrap">
+                          {product.shippingNotes}
+                        </p>
+                      )}
                     </div>
                   )}
 
-                  <div className="space-y-6">
-                    <h3 className="text-xs font-black text-[#1C1C1E] uppercase tracking-[0.3em] border-b border-[#E5E5EA] pb-3">Descrição Estratégica</h3>
-                    <div className="bg-white border border-[#E5E5EA] rounded-[2.5rem] p-8 shadow-3d-soft elevated-3d">
-                       <p className="text-sm text-[#1C1C1E] leading-relaxed font-medium whitespace-pre-wrap opacity-80">
-                         {product.description || "Nenhuma descrição detalhada informada para este item."}
-                       </p>
-                    </div>
+                  <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-2.5">
+                    <h2 className="text-[16px] font-semibold text-[#1E293B] border-b border-slate-100 pb-2 whitespace-nowrap">
+                      Descrição estratégica
+                    </h2>
+                    <p className="text-[13px] text-[#334155] leading-relaxed whitespace-pre-wrap">
+                      {product.description || "Nenhuma descrição detalhada informada para este item."}
+                    </p>
                   </div>
                 </motion.div>
               )}
 
               {activeTab === "producao" && (
-                <motion.div 
+                <motion.div
                   key="producao"
-                  initial={{ opacity: 0, y: 10 }}
+                  initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -10 }}
-                  className="space-y-10"
+                  exit={{ opacity: 0, y: -8 }}
+                  className="space-y-4"
                 >
-                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-                    <div className="lg:col-span-2 space-y-6">
-                      <h3 className="text-xs font-black text-[#1C1C1E] uppercase tracking-[0.3em] border-b border-[#E5E5EA] pb-3">Ficha Técnica Integrada</h3>
-                      <div className="bg-white border border-[#E5E5EA] rounded-[2.5rem] overflow-hidden shadow-3d-soft elevated-3d">
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                    <div className="lg:col-span-2 admin-glass-surface rounded-[12px] overflow-hidden">
+                      <div className="p-3 sm:p-4 border-b border-slate-200/80 flex items-center justify-between gap-2">
+                        <h2 className="text-[16px] font-semibold text-[#1E293B] whitespace-nowrap">
+                          Ficha técnica integrada
+                        </h2>
+                        <span className="text-[13px] font-semibold text-[#0F2C59] tabular-nums">
+                          Total: {formatCurrency(cost)}
+                        </span>
+                      </div>
+
+                      {/* Mobile (< md) Card Fallback */}
+                      <div className="md:hidden divide-y divide-slate-100">
+                        {productInsumos.length > 0 ? (
+                          productInsumos.map((item, idx) => {
+                            const insumo = safeInsumos.find((i) => i?.id === item?.insumoId);
+                            const itemQty = asNumber(item?.quantity, 0);
+                            const itemSubtotal = calculateInsumoLineCost(item, insumo, safeInsumos);
+                            const unitCostVal = getEffectiveInsumoUnitCost(insumo, safeInsumos);
+                            const unitLabel = getUnitShortLabel(item?.unit || insumo?.unit);
+                            return (
+                              <div key={idx} className="p-3 space-y-1">
+                                <div className="flex items-start justify-between gap-2">
+                                  <span className="text-[13px] font-semibold text-[#1E293B]">{insumo?.name || "Insumo não encontrado"}</span>
+                                  <span className="text-[13px] font-semibold text-[#1E293B] tabular-nums">{formatCurrency(itemSubtotal)}</span>
+                                </div>
+                                <div className="flex items-center justify-between text-[12px] text-[#64748B] tabular-nums">
+                                  <span>{itemQty} {unitLabel}</span>
+                                  <span>{formatUnitCost(unitCostVal)}/{getUnitShortLabel(insumo?.unit || unitLabel)}</span>
+                                </div>
+                              </div>
+                            );
+                          })
+                        ) : (
+                          <div className="p-6 text-center text-[13px] text-[#64748B]">Nenhuma composição definida</div>
+                        )}
+                      </div>
+
+                      {/* Desktop Table */}
+                      <div className="hidden md:block overflow-x-auto">
                         <table className="w-full text-left">
                           <thead>
-                            <tr className="bg-[#F5F5F7] border-b border-[#E5E5EA]">
-                              <th className="px-8 py-4 text-[9px] font-black text-[#8E8E93] uppercase tracking-widest">Insumo / Componente</th>
-                              <th className="px-8 py-4 text-[9px] font-black text-[#8E8E93] uppercase tracking-widest text-center">Quantidade</th>
-                              <th className="px-8 py-4 text-[9px] font-black text-[#8E8E93] uppercase tracking-widest text-right">Custo Unit.</th>
-                              <th className="px-8 py-4 text-[9px] font-black text-[#8E8E93] uppercase tracking-widest text-right">Subtotal</th>
+                            <tr className="bg-slate-50/80 border-b border-slate-200/80">
+                              <th className="px-3.5 py-2.5 text-[12px] font-semibold text-[#64748B]">Insumo / Componente</th>
+                              <th className="px-3.5 py-2.5 text-[12px] font-semibold text-[#64748B] text-center">Quantidade</th>
+                              <th className="px-3.5 py-2.5 text-[12px] font-semibold text-[#64748B] text-right">Custo unit.</th>
+                              <th className="px-3.5 py-2.5 text-[12px] font-semibold text-[#64748B] text-right">Subtotal</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-[#F5F5F7]">
+                          <tbody className="divide-y divide-slate-100">
                             {productInsumos.length > 0 ? (
                               productInsumos.map((item, idx) => {
                                 const insumo = safeInsumos.find((i) => i?.id === item?.insumoId);
@@ -494,155 +541,152 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                                 const isMfg = isManufacturedComponent(insumo);
                                 const prodMode = getComponentProductionMode(insumo);
                                 return (
-                                  <tr key={idx} className="hover:bg-[#FAFAFA] transition-colors">
-                                    <td className="px-8 py-4">
+                                  <tr key={idx} className="hover:bg-slate-50/70 transition-colors">
+                                    <td className="px-3.5 py-2.5">
                                       <div className="flex flex-col">
                                         <div className="flex items-center gap-1.5 flex-wrap">
-                                          <span className="text-xs font-black text-[#1C1C1E] uppercase tracking-tighter">{insumo?.name || "Insumo não encontrado"}</span>
+                                          <span className="text-[13px] font-medium text-[#1E293B]">{insumo?.name || "Insumo não encontrado"}</span>
                                           {insumo?.code && (
-                                            <span className="font-mono text-[9px] px-1.5 py-0.5 rounded bg-[#F5F5F7] text-[#64748B] border border-[#E5E5EA]">
+                                            <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-100 text-[#64748B]">
                                               {insumo.code}
                                             </span>
                                           )}
                                           {isMfg && (
-                                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200/70">
+                                            <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200/70">
                                               {prodMode === "sob_encomenda" ? "Sob encomenda" : "Fabricado"}
                                             </span>
                                           )}
                                         </div>
-                                        <span className="text-[9px] font-bold text-[#AEAEB2] uppercase tracking-widest">
+                                        <span className="text-[12px] text-[#64748B]">
                                           {[insumo?.category, insumo?.subcategory].filter(Boolean).join(" › ")}
                                         </span>
                                       </div>
                                     </td>
-                                    <td className="px-8 py-4 text-center">
-                                      <span className="text-[10px] font-black text-[#1C1C1E] bg-[#F5F5F7] px-3 py-1 rounded-lg border border-[#E5E5EA]">
+                                    <td className="px-3.5 py-2.5 text-center">
+                                      <span className="text-[12px] font-semibold text-[#1E293B] bg-slate-100 px-2 py-0.5 rounded-[8px] tabular-nums">
                                         {itemQty} {unitLabel}
                                       </span>
                                     </td>
-                                    <td className="px-8 py-4 text-right">
-                                      <span className="text-[11px] font-bold text-[#8E8E93] font-mono">
-                                        {formatUnitCost(unitCostVal)}/{getUnitShortLabel(insumo?.unit || unitLabel)}
-                                      </span>
+                                    <td className="px-3.5 py-2.5 text-right text-[12px] text-[#64748B] font-mono tabular-nums">
+                                      {formatUnitCost(unitCostVal)}/{getUnitShortLabel(insumo?.unit || unitLabel)}
                                     </td>
-                                    <td className="px-8 py-4 text-right">
-                                      <span className="text-[11px] font-black text-[#1C1C1E] font-mono">{formatCurrency(itemSubtotal)}</span>
+                                    <td className="px-3.5 py-2.5 text-right text-[13px] font-semibold text-[#1E293B] tabular-nums">
+                                      {formatCurrency(itemSubtotal)}
                                     </td>
                                   </tr>
                                 );
                               })
                             ) : (
                               <tr>
-                                <td colSpan={4} className="px-8 py-12 text-center text-[#AEAEB2]">
-                                  <div className="flex flex-col items-center gap-3">
-                                    <AlertTriangle size={32} strokeWidth={1} />
-                                    <span className="text-[10px] font-black uppercase tracking-widest">Nenhuma composição definida</span>
+                                <td colSpan={4} className="px-4 py-8 text-center text-[#64748B]">
+                                  <div className="flex flex-col items-center gap-2">
+                                    <AlertTriangle size={22} />
+                                    <span className="text-[13px]">Nenhuma composição definida</span>
                                   </div>
                                 </td>
                               </tr>
                             )}
                           </tbody>
-                          <tfoot className="bg-[#1C1C1E] text-white">
+                          <tfoot className="bg-slate-50 border-t border-slate-200/80">
                             <tr>
-                              <td colSpan={3} className="px-8 py-5 text-[10px] font-black uppercase tracking-widest text-white/50">Custo Total de Materiais</td>
-                              <td className="px-8 py-5 text-right text-lg font-black tracking-tighter">{formatCurrency(cost)}</td>
+                              <td colSpan={3} className="px-3.5 py-3 text-[13px] font-semibold text-[#1E293B]">Custo total de materiais e operação</td>
+                              <td className="px-3.5 py-3 text-right text-[15px] font-semibold text-[#0F2C59] tabular-nums">{formatCurrency(cost)}</td>
                             </tr>
                           </tfoot>
                         </table>
                       </div>
                     </div>
 
-                    <div className="space-y-6">
-                      <h3 className="text-xs font-black text-[#1C1C1E] uppercase tracking-[0.3em] border-b border-[#E5E5EA] pb-3">Calculadora de Lucratividade</h3>
-                      <div className="bg-white border border-[#E5E5EA] rounded-[2.5rem] p-8 space-y-8 shadow-3d-soft elevated-3d">
-                        <div className="space-y-4">
-                          <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-widest text-[#8E8E93]">
-                            <span>Preço de Venda</span>
-                            <span className="text-[#1C1C1E]">{formatCurrency(product.retail_price || 0)}</span>
-                          </div>
-                          <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-widest text-[#8E8E93]">
-                            <span>Fabricação / Composição (-)</span>
-                            <span>{formatCurrency(manufacturingCost)}</span>
-                          </div>
-                          {additionalCosts > 0 && (
-                            <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-widest text-[#8E8E93]">
-                              <span>Custos Complementares (-)</span>
-                              <span>{formatCurrency(additionalCosts)}</span>
-                            </div>
-                          )}
-                          {laborCost > 0 && (
-                            <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-widest text-[#8E8E93]">
-                              <span>Mão de Obra (-)</span>
-                              <span>{formatCurrency(laborCost)}</span>
-                            </div>
-                          )}
-                          <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-widest text-rose-500">
-                            <span>Custo Total (-)</span>
-                            <span>{formatCurrency(cost)}</span>
-                          </div>
-                          <div className="pt-4 border-t border-[#F5F5F7] flex justify-between items-center">
-                            <span className="text-xs font-black uppercase tracking-widest text-[#1C1C1E]">Lucro Bruto Un.</span>
-                            <span className={`text-xl font-black tracking-tighter ${profit >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>{formatCurrency(profit)}</span>
-                          </div>
+                    <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3">
+                      <h2 className="text-[16px] font-semibold text-[#1E293B] border-b border-slate-100 pb-2 whitespace-nowrap">
+                        Lucratividade
+                      </h2>
+                      <div className="space-y-2 text-[13px]">
+                        <div className="flex justify-between items-center text-[#64748B]">
+                          <span>Preço de venda</span>
+                          <span className="font-semibold text-[#1E293B] tabular-nums">{formatCurrency(product.retail_price || 0)}</span>
                         </div>
-
-                        {linkedAddons.length > 0 && (
-                          <div className="pt-4 border-t border-[#F5F5F7] space-y-2.5">
-                            <h4 className="text-[10px] font-black text-[#1C1C1E] uppercase tracking-[0.2em] flex items-center gap-1.5">
-                              <Sparkles size={13} className="text-[#A88334]" /> Adicionais disponíveis ({linkedAddons.length})
-                            </h4>
-                            <div className="space-y-1.5">
-                              {linkedAddons.map((addon) => {
-                                const isStock = normalizeAddonSourceType(addon) === "stock";
-                                return (
-                                  <div
-                                    key={addon.id}
-                                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#F5F5F7] border border-[#E5E5EA] text-xs"
-                                  >
-                                    <div className="min-w-0">
-                                      <p className="font-bold text-[#1C1C1E] truncate flex items-center gap-1.5">
-                                        {isStock ? <Package size={11} className="text-[#0F2C59]" /> : <Wrench size={11} className="text-[#A88334]" />}
-                                        {addon.name}
-                                        {addon.active === false && (
-                                          <span className="text-[9px] text-rose-600 font-semibold">(Inativo)</span>
-                                        )}
-                                      </p>
-                                      <p className="text-[10px] text-[#8E8E93]">
-                                        {isStock ? (addon.sourceCode || "Estoque") : "Serviço"} • {getAddonChargeModeLabel(addon.chargeMode, true)}
-                                      </p>
-                                    </div>
-                                    <span className="font-black text-[#0F2C59] shrink-0">
-                                      {formatCurrency(addon.price)}
-                                    </span>
-                                  </div>
-                                );
-                              })}
-                            </div>
+                        <div className="flex justify-between items-center text-[#64748B]">
+                          <span>Fabricação / Composição (-)</span>
+                          <span className="tabular-nums">{formatCurrency(manufacturingCost)}</span>
+                        </div>
+                        {additionalCosts > 0 && (
+                          <div className="flex justify-between items-center text-[#64748B]">
+                            <span>Custos complementares (-)</span>
+                            <span className="tabular-nums">{formatCurrency(additionalCosts)}</span>
                           </div>
                         )}
-
-                        <div className="p-6 bg-emerald-50/50 rounded-2xl border border-emerald-100/50 space-y-2">
-                           <div className="flex justify-between items-center">
-                             <span className="text-[9px] font-black text-emerald-700 uppercase tracking-widest">Markup Atual</span>
-                             <span className="text-xs font-black text-emerald-700">{(retailPrice / (cost || 1)).toFixed(2)}x</span>
-                           </div>
-                           <div className="w-full bg-emerald-100 rounded-full h-1.5 mt-2">
-                             <div className="bg-emerald-500 h-1.5 rounded-full" style={{ width: `${Math.min(margin, 100)}%` }} />
-                           </div>
-                           <p className="text-[8px] font-bold text-emerald-600/70 uppercase tracking-widest mt-2 text-center">Sua margem está saudável para este item.</p>
+                        {laborCost > 0 && (
+                          <div className="flex justify-between items-center text-[#64748B]">
+                            <span>Mão de obra (-)</span>
+                            <span className="tabular-nums">{formatCurrency(laborCost)}</span>
+                          </div>
+                        )}
+                        <div className="flex justify-between items-center text-rose-600 font-medium">
+                          <span>Custo total (-)</span>
+                          <span className="tabular-nums">{formatCurrency(cost)}</span>
                         </div>
+                        <div className="pt-2.5 border-t border-slate-100 flex justify-between items-center">
+                          <span className="font-semibold text-[#1E293B]">Lucro bruto un.</span>
+                          <span className={`text-[16px] font-semibold tabular-nums ${profit >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>{formatCurrency(profit)}</span>
+                        </div>
+                      </div>
 
-                        <div className="space-y-4 pt-4">
-                          <h4 className="text-[9px] font-black text-[#AEAEB2] uppercase tracking-[0.2em] border-b border-[#F5F5F7] pb-2">Preços Sugeridos</h4>
-                          <div className="grid grid-cols-2 gap-3">
-                            <div className="p-3 bg-[#F5F5F7] rounded-xl border border-[#E5E5EA]">
-                              <span className="text-[8px] font-black text-[#8E8E93] uppercase tracking-widest block">Margem 40%</span>
-                              <span className="text-xs font-black text-[#1C1C1E]">{formatCurrency(cost / 0.6)}</span>
-                            </div>
-                            <div className="p-3 bg-[#F5F5F7] rounded-xl border border-[#E5E5EA]">
-                              <span className="text-[8px] font-black text-[#8E8E93] uppercase tracking-widest block">Margem 50%</span>
-                              <span className="text-xs font-black text-[#1C1C1E]">{formatCurrency(cost / 0.5)}</span>
-                            </div>
+                      {linkedAddons.length > 0 && (
+                        <div className="pt-2.5 border-t border-slate-100 space-y-2">
+                          <h4 className="text-[13px] font-semibold text-[#1E293B] flex items-center gap-1.5">
+                            <Sparkles size={14} className="text-[#A88334]" /> Adicionais disponíveis ({linkedAddons.length})
+                          </h4>
+                          <div className="space-y-1.5">
+                            {linkedAddons.map((addon) => {
+                              const isStock = normalizeAddonSourceType(addon) === "stock";
+                              return (
+                                <div
+                                  key={addon.id}
+                                  className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-[10px] bg-slate-50 border border-slate-200/80 text-[12px]"
+                                >
+                                  <div className="min-w-0">
+                                    <p className="font-semibold text-[#1E293B] truncate flex items-center gap-1">
+                                      {isStock ? <Package size={12} className="text-[#0F2C59]" /> : <Wrench size={12} className="text-[#A88334]" />}
+                                      {addon.name}
+                                      {addon.active === false && (
+                                        <span className="text-[11px] text-rose-600">(Inativo)</span>
+                                      )}
+                                    </p>
+                                    <p className="text-[11px] text-[#64748B]">
+                                      {isStock ? (addon.sourceCode || "Estoque") : "Serviço"} • {getAddonChargeModeLabel(addon.chargeMode, true)}
+                                    </p>
+                                  </div>
+                                  <span className="font-semibold text-[#0F2C59] shrink-0 tabular-nums">
+                                    {formatCurrency(addon.price)}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="p-3 bg-emerald-50/70 rounded-[10px] border border-emerald-200/70 space-y-1.5">
+                        <div className="flex justify-between items-center text-[12px]">
+                          <span className="font-semibold text-emerald-800">Markup atual</span>
+                          <span className="font-semibold text-emerald-800 tabular-nums">{(retailPrice / (cost || 1)).toFixed(2)}x</span>
+                        </div>
+                        <div className="w-full bg-emerald-100 rounded-full h-1.5">
+                          <div className="bg-emerald-600 h-1.5 rounded-full" style={{ width: `${Math.max(0, Math.min(margin, 100))}%` }} />
+                        </div>
+                      </div>
+
+                      <div className="pt-2 border-t border-slate-100 space-y-2">
+                        <h4 className="text-[12px] font-semibold text-[#64748B]">Preços sugeridos</h4>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="p-2.5 bg-slate-50 rounded-[10px] border border-slate-200/80">
+                            <span className="text-[11px] text-[#64748B] block">Margem 40%</span>
+                            <span className="text-[13px] font-semibold text-[#1E293B] tabular-nums">{formatCurrency(cost / 0.6)}</span>
+                          </div>
+                          <div className="p-2.5 bg-slate-50 rounded-[10px] border border-slate-200/80">
+                            <span className="text-[11px] text-[#64748B] block">Margem 50%</span>
+                            <span className="text-[13px] font-semibold text-[#1E293B] tabular-nums">{formatCurrency(cost / 0.5)}</span>
                           </div>
                         </div>
                       </div>
@@ -652,72 +696,111 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
               )}
 
               {activeTab === "vendas" && (
-                <motion.div 
+                <motion.div
                   key="vendas"
-                  initial={{ opacity: 0, y: 10 }}
+                  initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -10 }}
-                  className="space-y-10"
+                  exit={{ opacity: 0, y: -8 }}
+                  className="space-y-4"
                 >
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                    <div className="bg-[#1C1C1E] text-white p-8 rounded-[2.5rem] shadow-3d-deep elevated-3d">
-                       <ShoppingCart className="text-indigo-400 mb-4" size={24} />
-                       <span className="text-[10px] font-black text-white/40 uppercase tracking-widest block mb-1">Volume de Vendas</span>
-                       <div className="text-3xl font-black tracking-tighter mb-2">{totalSold} <span className="text-xs text-white/30">unidades</span></div>
-                       <p className="text-[10px] font-bold text-white/50 uppercase tracking-wider">Histórico total registrado</p>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div className="admin-glass-surface p-3 sm:p-4 rounded-[12px]">
+                      <div className="flex items-center justify-between mb-1.5">
+                        <span className="text-[12px] text-[#64748B]">Volume de vendas</span>
+                        <ShoppingCart className="text-[#0F2C59]" size={16} />
+                      </div>
+                      <div className="text-[20px] font-semibold text-[#1E293B] tabular-nums">
+                        {totalSold} <span className="text-[12px] font-normal text-[#64748B]">unidades</span>
+                      </div>
                     </div>
 
-                    <div className="bg-white border border-[#E5E5EA] p-8 rounded-[2.5rem] shadow-3d-soft elevated-3d">
-                       <TrendingUp className="text-emerald-500 mb-4" size={24} />
-                       <span className="text-[10px] font-black text-[#8E8E93] uppercase tracking-widest block mb-1">Receita Gerada</span>
-                       <div className="text-3xl font-black text-[#1C1C1E] tracking-tighter mb-2">{formatCurrency(totalRevenue)}</div>
-                       <p className="text-[10px] font-bold text-[#AEAEB2] uppercase tracking-wider">Vendas brutas totais</p>
+                    <div className="admin-glass-surface p-3 sm:p-4 rounded-[12px]">
+                      <div className="flex items-center justify-between mb-1.5">
+                        <span className="text-[12px] text-[#64748B]">Receita gerada</span>
+                        <TrendingUp className="text-emerald-600" size={16} />
+                      </div>
+                      <div className="text-[20px] font-semibold text-[#1E293B] tabular-nums">{formatCurrency(totalRevenue)}</div>
                     </div>
 
-                    <div className="bg-white border border-[#E5E5EA] p-8 rounded-[2.5rem] shadow-3d-soft elevated-3d">
-                       <Calculator className="text-indigo-500 mb-4" size={24} />
-                       <span className="text-[10px] font-black text-[#8E8E93] uppercase tracking-widest block mb-1">Lucro Acumulado</span>
-                       <div className="text-3xl font-black text-[#1C1C1E] tracking-tighter mb-2">{formatCurrency(totalProfit)}</div>
-                       <p className="text-[10px] font-bold text-[#AEAEB2] uppercase tracking-wider">Descontando custos diretos</p>
+                    <div className="admin-glass-surface p-3 sm:p-4 rounded-[12px]">
+                      <div className="flex items-center justify-between mb-1.5">
+                        <span className="text-[12px] text-[#64748B]">Lucro acumulado</span>
+                        <Calculator className="text-indigo-600" size={16} />
+                      </div>
+                      <div className="text-[20px] font-semibold text-[#1E293B] tabular-nums">{formatCurrency(totalProfit)}</div>
                     </div>
                   </div>
 
-                  <div className="space-y-6">
-                    <h3 className="text-xs font-black text-[#1C1C1E] uppercase tracking-[0.3em] border-b border-[#E5E5EA] pb-3">Últimos Pedidos com este Produto</h3>
-                    <div className="bg-white border border-[#E5E5EA] rounded-[2.5rem] overflow-hidden shadow-3d-soft elevated-3d">
+                  <div className="admin-glass-surface rounded-[12px] overflow-hidden">
+                    <div className="p-3 sm:p-4 border-b border-slate-200/80">
+                      <h2 className="text-[16px] font-semibold text-[#1E293B] whitespace-nowrap">
+                        Últimos pedidos com este produto
+                      </h2>
+                    </div>
+
+                    {/* Mobile (< md) Card List */}
+                    <div className="md:hidden divide-y divide-slate-100">
+                      {productOrders.length > 0 ? (
+                        productOrders.slice(0, 10).map((order) => {
+                          const item = asArray<any>(order?.items).find((i) => i && (i.id === product?.id || i.productId === product?.id));
+                          return (
+                            <div key={order.id} className="p-3 flex items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="text-[13px] font-semibold text-[#1E293B] truncate">
+                                  #{order.code} · {order.customerName}
+                                </p>
+                                <p className="text-[12px] text-[#64748B] tabular-nums">
+                                  {safeFormatISO(order.createdAt, "dd/MM/yyyy")} · {item?.quantity} un
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onClose();
+                                  window.dispatchEvent(new CustomEvent('edit-order', { detail: order.id }));
+                                }}
+                                title="Abrir pedido"
+                                className="admin-btn-secondary w-[38px] h-[38px] rounded-[10px] inline-flex items-center justify-center shrink-0 cursor-pointer"
+                              >
+                                <ChevronRight size={16} />
+                              </button>
+                            </div>
+                          );
+                        })
+                      ) : (
+                        <div className="p-6 text-center text-[13px] text-[#64748B]">Nenhuma venda registrada ainda</div>
+                      )}
+                    </div>
+
+                    {/* Desktop Table */}
+                    <div className="hidden md:block overflow-x-auto">
                       <table className="w-full text-left">
                         <thead>
-                          <tr className="bg-[#F5F5F7] border-b border-[#E5E5EA]">
-                            <th className="px-8 py-4 text-[9px] font-black text-[#8E8E93] uppercase tracking-widest">Pedido</th>
-                            <th className="px-8 py-4 text-[9px] font-black text-[#8E8E93] uppercase tracking-widest">Cliente</th>
-                            <th className="px-8 py-4 text-[9px] font-black text-[#8E8E93] uppercase tracking-widest text-center">Data</th>
-                            <th className="px-8 py-4 text-[9px] font-black text-[#8E8E93] uppercase tracking-widest text-center">Qtd</th>
-                            <th className="px-8 py-4 text-[9px] font-black text-[#8E8E93] uppercase tracking-widest text-right">Ações</th>
+                          <tr className="bg-slate-50/80 border-b border-slate-200/80">
+                            <th className="px-4 py-2.5 text-[12px] font-semibold text-[#64748B]">Pedido</th>
+                            <th className="px-4 py-2.5 text-[12px] font-semibold text-[#64748B]">Cliente</th>
+                            <th className="px-4 py-2.5 text-[12px] font-semibold text-[#64748B] text-center">Data</th>
+                            <th className="px-4 py-2.5 text-[12px] font-semibold text-[#64748B] text-center">Qtd</th>
+                            <th className="px-4 py-2.5 text-[12px] font-semibold text-[#64748B] text-right">Ações</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-[#F5F5F7]">
+                        <tbody className="divide-y divide-slate-100">
                           {productOrders.length > 0 ? (
                             productOrders.slice(0, 10).map((order) => {
                               const item = asArray<any>(order?.items).find((i) => i && (i.id === product?.id || i.productId === product?.id));
                               return (
-                                <tr key={order.id} className="hover:bg-[#FAFAFA] transition-colors group">
-                                  <td className="px-8 py-4">
-                                    <span className="text-xs font-black text-[#1C1C1E] font-mono">#{order.code}</span>
+                                <tr key={order.id} className="hover:bg-slate-50/70 transition-colors">
+                                  <td className="px-4 py-2.5 text-[13px] font-semibold text-[#1E293B] font-mono">#{order.code}</td>
+                                  <td className="px-4 py-2.5 text-[13px] font-medium text-[#1E293B]">{order.customerName}</td>
+                                  <td className="px-4 py-2.5 text-center text-[12px] text-[#64748B] tabular-nums">
+                                    {safeFormatISO(order.createdAt, "dd/MM/yyyy")}
                                   </td>
-                                  <td className="px-8 py-4">
-                                    <span className="text-xs font-bold text-[#1C1C1E] uppercase">{order.customerName}</span>
-                                  </td>
-                                  <td className="px-8 py-4 text-center">
-                                    <span className="text-[10px] font-bold text-[#8E8E93] uppercase tracking-widest">
-                                      {safeFormatISO(order.createdAt, "dd/MM/yyyy")}
-                                    </span>
-                                  </td>
-                                  <td className="px-8 py-4 text-center">
-                                    <span className="text-xs font-black text-[#1C1C1E] bg-[#F5F5F7] px-2.5 py-1 rounded-lg border border-[#E5E5EA]">
+                                  <td className="px-4 py-2.5 text-center">
+                                    <span className="text-[12px] font-semibold text-[#1E293B] bg-slate-100 px-2 py-0.5 rounded-[8px] tabular-nums">
                                       {item?.quantity} un
                                     </span>
                                   </td>
-                                  <td className="px-8 py-4 text-right">
+                                  <td className="px-4 py-2.5 text-right">
                                     <button
                                       type="button"
                                       onClick={() => {
@@ -725,9 +808,9 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                                         window.dispatchEvent(new CustomEvent('edit-order', { detail: order.id }));
                                       }}
                                       title="Abrir pedido"
-                                      className="p-2 text-[#AEAEB2] hover:text-[#1C1C1E] hover:bg-white rounded-xl shadow-xs border border-transparent hover:border-[#E5E5EA] transition-all cursor-pointer"
+                                      className="admin-btn-secondary w-8 h-8 rounded-[8px] inline-flex items-center justify-center text-[#475569] cursor-pointer"
                                     >
-                                      <ChevronRight size={16} />
+                                      <ChevronRight size={15} />
                                     </button>
                                   </td>
                                 </tr>
@@ -735,13 +818,8 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                             })
                           ) : (
                             <tr>
-                              <td colSpan={5} className="px-8 py-20 text-center text-[#AEAEB2]">
-                                <div className="flex flex-col items-center gap-4">
-                                  <div className="w-16 h-16 rounded-[1.5rem] bg-[#F5F5F7] flex items-center justify-center shadow-inner">
-                                    <ShoppingCart size={32} strokeWidth={1} />
-                                  </div>
-                                  <span className="text-[10px] font-black uppercase tracking-widest">Nenhuma venda registrada ainda</span>
-                                </div>
+                              <td colSpan={5} className="px-4 py-8 text-center text-[13px] text-[#64748B]">
+                                Nenhuma venda registrada ainda
                               </td>
                             </tr>
                           )}
@@ -753,98 +831,78 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
               )}
 
               {activeTab === "historico" && (
-                <motion.div 
+                <motion.div
                   key="historico"
-                  initial={{ opacity: 0, y: 10 }}
+                  initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -10 }}
-                  className="space-y-10"
+                  exit={{ opacity: 0, y: -8 }}
+                  className="space-y-3"
                 >
-                   <div className="relative pl-8">
-                     <div className="absolute left-0 top-2 bottom-2 w-px bg-[#E5E5EA]" />
-                     
-                     <div className="space-y-12">
-                       {productLogs.length > 0 ? (
-                         productLogs.map((log, idx) => {
-                           const logDate = safeToDate(log?.timestamp) || new Date();
-                           const logChanges = asArray<any>(log?.details?.changes);
-                           return (
-                             <div key={idx} className="relative group">
-                               <div className="absolute -left-10 top-0 w-4 h-4 rounded-full bg-white border-4 border-[#1C1C1E] z-10 group-hover:scale-125 transition-transform shadow-md" />
-                               
-                               <div className="bg-white border border-[#E5E5EA] p-8 rounded-[2.5rem] shadow-3d-soft elevated-3d hover:shadow-3d-deep transition-all">
-                                  <div className="flex justify-between items-start mb-6">
-                                    <div>
-                                      <div className="flex items-center gap-3 mb-2">
-                                        <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${
-                                          log.action === 'Criação' ? 'bg-emerald-50 text-emerald-600 border border-emerald-100' :
-                                          log.action === 'Exclusão Lógica' ? 'bg-rose-50 text-rose-600 border border-rose-100' :
-                                          'bg-indigo-50 text-indigo-600 border border-indigo-100'
-                                        }`}>
-                                          {log.action || "Registro"}
-                                        </span>
-                                        <div className="w-1 h-1 rounded-full bg-[#E5E5EA]" />
-                                        <span className="text-[10px] font-bold text-[#8E8E93] uppercase tracking-widest">
-                                          {safeFormatISO(logDate, "dd/MM/yyyy HH:mm")}
-                                        </span>
-                                      </div>
-                                      <div className="flex items-center gap-2">
-                                        <div className="w-8 h-8 rounded-xl bg-[#F5F5F7] flex items-center justify-center shadow-inner">
-                                          <ArrowUpRight size={14} className="text-[#AEAEB2]" />
-                                        </div>
-                                        <h4 className="text-base font-black text-[#1C1C1E] uppercase tracking-tighter">{log.resourceName || product.product_name}</h4>
-                                      </div>
-                                    </div>
+                  {productLogs.length > 0 ? (
+                    productLogs.map((log, idx) => {
+                      const logDate = safeToDate(log?.timestamp) || new Date();
+                      const logChanges = asArray<any>(log?.details?.changes);
+                      return (
+                        <div key={idx} className="admin-glass-surface p-3 sm:p-4 rounded-[12px] space-y-2.5">
+                          <div className="flex flex-wrap justify-between items-start gap-2">
+                            <div>
+                              <div className="flex items-center gap-2 mb-1">
+                                <span className={`px-2 py-0.5 rounded-[8px] text-[11px] font-semibold ${
+                                  log.action === 'Criação' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70' :
+                                  log.action === 'Exclusão Lógica' ? 'bg-rose-50 text-rose-700 border border-rose-200/70' :
+                                  'bg-indigo-50 text-indigo-700 border border-indigo-200/70'
+                                }`}>
+                                  {log.action || "Registro"}
+                                </span>
+                                <span className="text-[12px] text-[#64748B] tabular-nums">
+                                  {safeFormatISO(logDate, "dd/MM/yyyy HH:mm")}
+                                </span>
+                              </div>
+                              <h4 className="text-[14px] font-semibold text-[#1E293B] flex items-center gap-1.5">
+                                <ArrowUpRight size={14} className="text-[#64748B]" />
+                                {log.resourceName || product.product_name}
+                              </h4>
+                            </div>
 
-                                    <div className="text-right">
-                                      <span className="text-[9px] font-black text-[#AEAEB2] uppercase tracking-widest block mb-1">Responsável</span>
-                                      <span className="text-xs font-bold text-[#1C1C1E] uppercase">{log.user?.name || log.user?.email || "Sistema"}</span>
-                                    </div>
+                            <div className="text-right">
+                              <span className="text-[11px] text-[#64748B] block">Responsável</span>
+                              <span className="text-[12px] font-semibold text-[#1E293B]">{log.user?.name || log.user?.email || "Sistema"}</span>
+                            </div>
+                          </div>
+
+                          {logChanges.length > 0 && (
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 pt-2 border-t border-slate-100">
+                              {logChanges.map((change: any, cidx: number) => (
+                                <div key={cidx} className="p-2.5 bg-slate-50 rounded-[10px] border border-slate-200/70">
+                                  <span className="text-[11px] font-semibold text-[#64748B] mb-1 block">{change.field}</span>
+                                  <div className="flex items-center gap-1.5 text-[12px] overflow-hidden">
+                                    <span className="text-rose-500 line-through truncate max-w-[90px]">{JSON.stringify(change.from)}</span>
+                                    <ChevronRight size={12} className="text-[#94A3B8] shrink-0" />
+                                    <span className="text-emerald-700 font-medium truncate">{JSON.stringify(change.to)}</span>
                                   </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
 
-                                  {logChanges.length > 0 && (
-                                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 pt-6 border-t border-[#F5F5F7]">
-                                      {logChanges.map((change: any, cidx: number) => (
-                                        <div key={cidx} className="p-4 bg-[#F5F5F7] rounded-2xl border border-[#E5E5EA]/50 shadow-inner">
-                                          <span className="text-[8px] font-black text-[#AEAEB2] uppercase tracking-[0.2em] mb-1.5 block">{change.field}</span>
-                                          <div className="flex items-center gap-2 text-[10px] font-bold overflow-hidden">
-                                            <span className="text-rose-400 line-through truncate max-w-[80px]">{JSON.stringify(change.from)}</span>
-                                            <ChevronRight size={10} className="text-[#AEAEB2] shrink-0" />
-                                            <span className="text-emerald-600 truncate">{JSON.stringify(change.to)}</span>
-                                          </div>
-                                        </div>
-                                      ))}
-                                    </div>
-                                  )}
-
-                                  {log.details?.observations && (
-                                    <div className="mt-4 p-4 bg-amber-50/50 border border-amber-100 rounded-2xl text-[10px] font-bold text-amber-700 uppercase tracking-wide">
-                                      {log.details.observations}
-                                    </div>
-                                  )}
-                               </div>
-                             </div>
-                           );
-                         })
-                       ) : (
-                         <div className="py-20 text-center opacity-40">
-                           <History size={48} className="text-[#AEAEB2] mx-auto mb-6" strokeWidth={1} />
-                           <p className="text-[10px] font-black uppercase tracking-widest">Nenhum histórico de alterações disponível</p>
-                         </div>
-                       )}
-                     </div>
-                   </div>
+                          {log.details?.observations && (
+                            <div className="p-2.5 bg-amber-50/70 border border-amber-200/70 rounded-[10px] text-[12px] font-medium text-amber-800">
+                              {log.details.observations}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  ) : (
+                    <div className="admin-glass-surface rounded-[12px] py-10 text-center text-[#64748B]">
+                      <History size={28} className="mx-auto mb-2 text-[#94A3B8]" />
+                      <p className="text-[13px]">Nenhum histórico de alterações disponível</p>
+                    </div>
+                  )}
                 </motion.div>
               )}
             </AnimatePresence>
           </div>
-        </div>
-
-        {/* Floating Footer Meta */}
-        <div className="absolute bottom-6 left-10 text-[9px] font-black text-[#AEAEB2] uppercase tracking-[0.3em] flex items-center gap-4">
-           <span>ERP System - Protocol {asString(product?.id, "--------").substring(0, 8)}</span>
-           <div className="w-1 h-1 rounded-full bg-[#E5E5EA]" />
-           <span>Last Sync: {new Date().toLocaleTimeString()}</span>
         </div>
       </motion.div>
     </div>

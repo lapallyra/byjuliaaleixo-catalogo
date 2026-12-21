@@ -1,5 +1,5 @@
 import React, { useState, useRef } from "react";
-import { Upload, X, ImageIcon, Loader2, Ban } from "lucide-react";
+import { Upload, X, Loader2, Ban } from "lucide-react";
 import {
   uploadImage,
   compressImage,
@@ -35,7 +35,6 @@ export const ImageUpload: React.FC<ImageUploadProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
 
-    // Validate type
     const allowedTypes = ["image/png", "image/jpeg", "image/webp"];
     if (!allowedTypes.includes(file.type)) {
       setError("Formato não suportado.");
@@ -48,9 +47,7 @@ export const ImageUpload: React.FC<ImageUploadProps> = ({
     setUploadProgress(0);
 
     try {
-      console.log('Starting compression...');
       const compressedFile = await compressImage(file);
-      console.log('Compression complete, starting upload...');
       const { promise, task } = uploadImage(
         compressedFile,
         path,
@@ -60,7 +57,6 @@ export const ImageUpload: React.FC<ImageUploadProps> = ({
       );
       uploadTaskRef.current = task;
       const url = await promise;
-      console.log('Upload complete, URL:', url);
       onUploadComplete(url);
     } catch (err: any) {
       console.error('Upload Error Details:', err);
@@ -103,51 +99,53 @@ export const ImageUpload: React.FC<ImageUploadProps> = ({
   };
 
   return (
-    <div className="space-y-2">
-      <label className="text-[10px] uppercase font-black text-[#A09898] ml-2">
+    <div className="space-y-1.5">
+      <label className="admin-form-label">
         {label}
       </label>
 
       <div
-        className={`relative rounded-3xl border-2 border-dashed transition-all overflow-hidden flex items-center justify-center min-h-[160px] bg-white ${
+        className={`relative rounded-[12px] border-2 border-dashed transition-all overflow-hidden flex items-center justify-center min-h-[150px] bg-white ${
           currentUrl
-            ? "border-lilac/30"
-            : "border-[#F0E6D2] hover:border-lilac/30"
+            ? "border-[#0F2C59]/25"
+            : "border-slate-200 hover:border-[#0F2C59]/40"
         }`}
         onDragOver={handleDragOver}
         onDrop={handleDrop}
       >
         {currentUrl ? (
-          <div className="relative group w-full h-full p-2 flex items-center justify-center">
+          <div className="relative group w-full h-full p-2.5 flex items-center justify-center">
             <ImageWithFallback
               src={currentUrl}
               alt="Preview"
-              className="max-h-[140px] rounded-2xl object-contain shadow-sm"
+              className="max-h-[132px] rounded-[10px] object-contain"
               referrerPolicy="no-referrer"
             />
             <button
+              type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 onRemove();
               }}
-              className="absolute top-4 right-4 p-2 bg-rose-500 text-white rounded-full opacity-0 group-hover:opacity-100 transition-all shadow-lg hover:scale-110"
+              className="absolute top-2.5 right-2.5 w-8 h-8 flex items-center justify-center bg-rose-600 text-white rounded-[10px] opacity-90 group-hover:opacity-100 transition-all shadow-sm hover:bg-rose-700"
+              title="Remover imagem"
             >
-              <X size={14} />
+              <X size={16} />
             </button>
           </div>
         ) : (
           <div
             onClick={() => fileInputRef.current?.click()}
-            className="flex flex-col items-center gap-3 p-8 cursor-pointer w-full text-center"
+            className="flex flex-col items-center gap-2 p-4 cursor-pointer w-full text-center"
           >
-            <div className="p-4 bg-lilac/5 text-lilac rounded-full">
-              <Upload size={24} />
+            <div className="w-10 h-10 bg-[#0F2C59]/8 text-[#0F2C59] rounded-[10px] flex items-center justify-center">
+              <Upload size={16} />
             </div>
-            <div className="space-y-1">
-              <p className="text-xs font-black text-slate-900">
+            <div className="space-y-0.5">
+              <p className="text-[13px] font-semibold text-[#1B2537]">
                 Clique ou arraste a imagem
               </p>
-              <p className="text-[9px] font-bold text-[#A09898] uppercase tracking-widest">
+              <p className="text-[12px] text-[#64748B]">
                 PNG, JPG ou WEBP até 5MB
               </p>
             </div>
@@ -155,22 +153,23 @@ export const ImageUpload: React.FC<ImageUploadProps> = ({
         )}
 
         {isUploading && (
-          <div className="absolute inset-0 bg-white/90 backdrop-blur-sm flex flex-col items-center justify-center p-6 z-10">
-            <Loader2 size={24} className="text-lilac animate-spin mb-4" />
+          <div className="absolute inset-0 bg-white/95 backdrop-blur-xs flex flex-col items-center justify-center p-4 z-10">
+            <Loader2 size={20} className="text-[#0F2C59] animate-spin mb-2" />
             <div className="w-full max-w-[200px] h-1.5 bg-slate-100 rounded-full overflow-hidden">
               <div
-                className="h-full bg-lilac transition-all duration-300"
+                className="h-full bg-[#0F2C59] transition-all duration-300"
                 style={{ width: `${uploadProgress}%` }}
               />
             </div>
-            <p className="text-[10px] font-black text-lilac mt-2 uppercase tracking-widest">
+            <p className="text-[12px] font-semibold text-[#0F2C59] mt-2">
               Enviando... {uploadProgress}%
             </p>
             <button
+              type="button"
               onClick={cancelUpload}
-              className="mt-4 flex items-center gap-1 text-[10px] font-bold text-slate-9000 hover:text-rose-600"
+              className="mt-2.5 admin-btn-secondary admin-btn-compact text-rose-600"
             >
-              <Ban size={12} /> Cancelar
+              <Ban size={14} /> Cancelar
             </button>
           </div>
         )}
@@ -185,10 +184,11 @@ export const ImageUpload: React.FC<ImageUploadProps> = ({
       </div>
 
       {error && (
-        <p className="text-[10px] font-bold text-slate-9000 ml-2 mt-1 uppercase tracking-widest flex items-center gap-1">
-          <X size={10} /> {error}
+        <p className="text-[12px] font-medium text-rose-600 mt-1 flex items-center gap-1">
+          <X size={14} /> {error}
         </p>
       )}
     </div>
   );
 };
+

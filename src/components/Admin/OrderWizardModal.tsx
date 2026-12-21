@@ -30,8 +30,9 @@ import {
   OrderOperationType,
   OrderPayment,
   CheckoutAddon,
+  Insumo,
 } from "../../types";
-import { addCustomer, subscribeToAddons } from "../../services/firebaseService";
+import { addCustomer, subscribeToAddons, subscribeToInsumos } from "../../services/firebaseService";
 import { OrderItemAddonsSelector } from "../OrderItemAddonsSelector";
 import {
   computeOrderItemTotals,
@@ -39,6 +40,8 @@ import {
   getLinkedAddonsForProduct,
   normalizeSelectedAddonsForItem,
 } from "../../utils/addons";
+import { calculateOrderMaterialRequirements } from "../../utils/orderMaterials";
+import { OrderMaterialSummaryPanel } from "./OrderMaterialSummaryPanel";
 import { WholesaleTiersTable } from "../WholesaleTiersTable";
 import { WholesalePersonalizationListEditor } from "../WholesalePersonalizationListEditor";
 import {
@@ -77,6 +80,7 @@ import { formatCep } from "../../utils/address";
 
 interface OrderWizardModalProps {
   products: Product[];
+  insumos?: Insumo[];
   customers: Customer[];
   companyId?: CompanyId;
   onClose: () => void;
@@ -119,6 +123,7 @@ const PAYMENT_METHODS = [
 
 export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
   products,
+  insumos: propInsumos,
   customers,
   companyId,
   onClose,
@@ -171,6 +176,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
 
   const [items, setItems] = useState<CartItem[]>([]);
   const [allAddons, setAllAddons] = useState<CheckoutAddon[]>([]);
+  const [subscribedInsumos, setSubscribedInsumos] = useState<Insumo[]>([]);
 
   useEffect(() => {
     const unsub = subscribeToAddons((data) => {
@@ -178,6 +184,16 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
     });
     return () => unsub();
   }, []);
+
+  useEffect(() => {
+    if (propInsumos) return;
+    const unsub = subscribeToInsumos((data) => {
+      setSubscribedInsumos((data || []) as Insumo[]);
+    });
+    return () => unsub();
+  }, [propInsumos]);
+
+  const effectiveInsumos = propInsumos ?? subscribedInsumos;
   const [deliveryType, setDeliveryType] = useState<"retirada" | "delivery" | "shipping">(
     "retirada"
   );
@@ -631,6 +647,16 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
     return computeOrderSubtotalFromItems(items);
   }, [items]);
 
+  const materialEvaluation = useMemo(
+    () =>
+      calculateOrderMaterialRequirements(items, {
+        products,
+        insumos: effectiveInsumos,
+        addons: allAddons,
+      }),
+    [items, products, effectiveInsumos, allAddons]
+  );
+
   const todayBrazilIso = useMemo(() => getTodayBrazilISODate(), []);
 
   const orderLeadTime = useMemo(
@@ -1014,9 +1040,9 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
       : parseFloat(currentPaymentAmount || "0");
 
   const wizardContent = (
-    <div className="w-full flex flex-col gap-5">
+    <div className="w-full flex flex-col gap-4">
       {/* Compact Header */}
-      <div className="admin-glass-surface rounded-[16px] px-4 py-3.5 sm:px-5 sm:py-4 flex items-center justify-between gap-3">
+      <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
@@ -1029,7 +1055,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
           </button>
 
           <div className="min-w-0 flex items-center gap-2.5">
-            <h1 className="text-[20px] font-semibold not-italic text-[#1E293B] tracking-[-0.02em] leading-tight whitespace-nowrap">
+            <h1 className="text-[clamp(1.125rem,2vw,1.25rem)] font-semibold not-italic text-[#1E293B] tracking-[-0.02em] leading-tight whitespace-nowrap">
               Novo pedido
             </h1>
           </div>
@@ -1050,10 +1076,10 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
         id="new-order-form"
         onSubmit={handleSave}
         noValidate
-        className="grid grid-cols-1 lg:grid-cols-12 items-start gap-5 w-full"
+        className="grid grid-cols-1 lg:grid-cols-12 items-start gap-4 w-full"
       >
         {/* Left Main Form Column (~70%) */}
-        <div className="lg:col-span-8 admin-glass-surface rounded-[16px] p-4 sm:p-5 flex flex-col gap-5 min-w-0">
+        <div className="lg:col-span-8 admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col gap-4 min-w-0">
           {formError && (
             <div
               role="alert"
@@ -2667,7 +2693,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
         {/* ==============================================================
             05 — RESUMO DO PEDIDO (~30% Sticky Desktop / Bottom Mobile)
             ============================================================== */}
-        <aside className="lg:col-span-4 lg:sticky lg:top-4 admin-wizard-summary p-4 sm:p-5 flex flex-col gap-4 min-w-0">
+        <aside className="lg:col-span-4 lg:sticky lg:top-4 admin-wizard-summary rounded-[12px] p-3 sm:p-4 flex flex-col gap-3.5 min-w-0">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-[16px] font-semibold text-[#1E293B] tracking-[-0.01em] whitespace-nowrap">
               05 — Resumo do pedido
@@ -2805,6 +2831,14 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
             </div>
           </div>
 
+          {/* Live Recursive Material Analysis, Replenishment & Real Capacity */}
+          {items.length > 0 && (
+            <OrderMaterialSummaryPanel
+              evaluation={materialEvaluation}
+              variant="sidebar"
+            />
+          )}
+
           {/* Primary & Secondary Actions */}
           <div className="pt-2 border-t border-slate-200/75 flex flex-col gap-2">
             <button
@@ -2838,7 +2872,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
         <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-900/35 backdrop-blur-sm animate-in fade-in duration-150">
           <form
             onSubmit={handleCreateCustomer}
-            className="admin-glass-surface w-full max-w-md rounded-[16px] p-5 shadow-2xl animate-in zoom-in-95 duration-150 flex flex-col gap-4"
+            className="admin-glass-surface w-full max-w-md rounded-[12px] p-4 shadow-2xl animate-in zoom-in-95 duration-150 flex flex-col gap-3.5"
           >
             <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
               <h3 className="text-[16px] font-semibold text-[#1E293B] whitespace-nowrap">
@@ -2918,6 +2952,6 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
   );
 
   return (
-    <div className="w-full pb-10 animate-in fade-in duration-200">{wizardContent}</div>
+    <div className="w-full pb-4 animate-in fade-in duration-200">{wizardContent}</div>
   );
 };

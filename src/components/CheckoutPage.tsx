@@ -26,7 +26,9 @@ import {
   Loader2,
   MapPin,
   Gift,
-  Calendar
+  Calendar,
+  ShieldAlert,
+  ShieldCheck
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { 
@@ -79,7 +81,8 @@ import {
   CompanyId, 
   AppConfig,
   Variation,
-  CheckoutAddon
+  CheckoutAddon,
+  PendingOrderBalanceItem
 } from "../types";
 import { useAuth } from "./AuthProvider";
 import { LoadingScreen } from "./LoadingScreen";
@@ -261,6 +264,25 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
   const [siteSettings, setSiteSettings] = useState<any>(null);
   const [globalSettings, setGlobalSettings] = useState<any>(null);
   const [summaryCopied, setSummaryCopied] = useState(false);
+
+  // Pending balance identification & ownership confirmation states
+  const [pendingLookupStatus, setPendingLookupStatus] = useState<
+    | "idle"
+    | "confirmed_with_pending"
+    | "confirmed_clear"
+    | "ownership_verification_required"
+    | "awaiting_cpf_confirmation"
+    | "no_match"
+  >("idle");
+  const [pendingOrders, setPendingOrders] = useState<PendingOrderBalanceItem[]>([]);
+  const [pendingTotalAmount, setPendingTotalAmount] = useState<number>(0);
+  const [pendingMaskedName, setPendingMaskedName] = useState<string>("");
+  const [pendingLookupLoading, setPendingLookupLoading] = useState<boolean>(false);
+  const [pendingLookupMessage, setPendingLookupMessage] = useState<string>("");
+  const [ownershipPhoneLast4, setOwnershipPhoneLast4] = useState<string>("");
+  const [ownershipVerifyError, setOwnershipVerifyError] = useState<string | null>(null);
+  const [pendingBalanceSyncNotice, setPendingBalanceSyncNotice] = useState<string | null>(null);
+  const lastLookupSignatureRef = React.useRef<string>("");
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -483,6 +505,21 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                 entrega: (fetched.deliveryType === "retirada" || (fetched.deliveryType as any) === "pickup") ? "pickup" : "delivery"
               }));
 
+              if (
+                fetched.paymentStatus !== "paid" &&
+                fetched.pendingBalanceSettlementStatus !== "settled" &&
+                Array.isArray(fetched.pendingBalanceOrders) &&
+                fetched.pendingBalanceOrders.length > 0 &&
+                Number(fetched.pendingBalanceAmount || 0) > 0
+              ) {
+                setPendingOrders(fetched.pendingBalanceOrders);
+                setPendingTotalAmount(Number(fetched.pendingBalanceAmount));
+                setPendingLookupStatus("confirmed_with_pending");
+              } else {
+                setPendingOrders([]);
+                setPendingTotalAmount(0);
+              }
+
               const isLegacyPartialPaid =
                 isLegacySignalOrder(fetched) && fetched.paymentStatus === "partial";
               const paymentApproved =
@@ -643,10 +680,15 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
     fetchData();
   }, [urlId, urlCode, isAdmin, firebaseUser]);
 
-  const persistOrderUpdate = async (orderId: string, updateData: Partial<Order>): Promise<any> => {
+  const persistOrderUpdate = async (
+    orderId: string,
+    updateData: Partial<Order>,
+    phoneLast4Override?: string
+  ): Promise<any> => {
     let saved = false;
     let serverOrder: any = null;
     let serverErrorMsg = "";
+    const effectiveLast4 = (phoneLast4Override ?? ownershipPhoneLast4).replace(/\D/g, "").slice(0, 4);
     try {
       const adminHeaders = isAdmin ? await getAdminAuthHeaders() : {};
       const response = await fetch('/api/checkout/update-order', {
@@ -656,7 +698,11 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
           'X-Personalization-Session': getOrCreatePersonalizationSessionId(),
           ...adminHeaders,
         },
-        body: JSON.stringify({ orderId, updateData })
+        body: JSON.stringify({
+          orderId,
+          updateData,
+          ...(effectiveLast4 ? { ownershipPhoneLast4: effectiveLast4 } : {}),
+        })
       });
       const result = await response.json().catch(() => null);
       if (response.ok && result?.success) {
@@ -686,6 +732,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
     setIsPaying(true);
     setPayingError(null);
     setPaymentMismatchError(null);
+    setPendingBalanceSyncNotice(null);
     setPaymentModality("full");
     try {
       const response = await fetch('/api/payment/create-preference', {
@@ -707,6 +754,35 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
 
       if (!response.ok || !data?.success) {
         throw new Error(data?.error || data?.message || "Falha ao gerar link Mercado Pago.");
+      }
+
+      if (typeof data?.pendingBalanceAmount === "number") {
+        const nextOrders = Array.isArray(data.pendingBalanceOrders) ? data.pendingBalanceOrders : [];
+        const nextPendingAmt = Number(data.pendingBalanceAmount || 0);
+        const nextConsolidated = Number(data.consolidatedTotal ?? (total + nextPendingAmt));
+        setPendingOrders(nextOrders);
+        setPendingTotalAmount(nextPendingAmt);
+        setPendingLookupStatus(nextPendingAmt > 0 ? "confirmed_with_pending" : "confirmed_clear");
+        setOrder((prev) =>
+          prev
+            ? {
+                ...prev,
+                pendingBalanceAmount: nextPendingAmt,
+                pendingBalanceOrders: nextOrders,
+                consolidatedTotal: nextConsolidated,
+              }
+            : prev
+        );
+
+        if (data.balancesUpdated) {
+          setPendingBalanceSyncNotice(
+            nextPendingAmt > 0
+              ? `Os valores pendentes foram atualizados em tempo real para R$ ${nextPendingAmt.toFixed(2).replace(".", ",")} (novo total: R$ ${nextConsolidated.toFixed(2).replace(".", ",")}). Confira o resumo abaixo e clique novamente em Realizar pagamento.`
+              : `Suas pendências anteriores foram quitadas e o total foi atualizado para R$ ${nextConsolidated.toFixed(2).replace(".", ",")}. Confira o resumo abaixo e clique novamente em Realizar pagamento.`
+          );
+          setIsPaying(false);
+          return;
+        }
       }
 
       const initPoint = data?.initPoint;
@@ -868,6 +944,145 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
   const effectiveFreight = isPickupSelected ? 0 : (order?.source === "admin" ? freight : localDeliveryFee);
   const total = Math.max(0, subtotal - discount + effectiveFreight + pickupFee);
 
+  const isOrderAlreadyPaid = order?.paymentStatus === "paid";
+  const effectivePendingOrders: PendingOrderBalanceItem[] = React.useMemo(() => {
+    if (isOrderAlreadyPaid || order?.pendingBalanceSettlementStatus === "settled") return [];
+    if (pendingLookupStatus === "confirmed_with_pending") return pendingOrders;
+    if (pendingLookupStatus === "idle" && Array.isArray(order?.pendingBalanceOrders)) {
+      return order.pendingBalanceOrders;
+    }
+    return [];
+  }, [isOrderAlreadyPaid, order?.pendingBalanceSettlementStatus, order?.pendingBalanceOrders, pendingLookupStatus, pendingOrders]);
+
+  const effectivePendingAmount = React.useMemo(() => {
+    if (isOrderAlreadyPaid || order?.pendingBalanceSettlementStatus === "settled") return 0;
+    if (pendingLookupStatus === "confirmed_with_pending") {
+      return Number(pendingTotalAmount.toFixed(2));
+    }
+    if (pendingLookupStatus === "idle") {
+      return Number(Number(order?.pendingBalanceAmount || 0).toFixed(2));
+    }
+    return 0;
+  }, [isOrderAlreadyPaid, order?.pendingBalanceSettlementStatus, order?.pendingBalanceAmount, pendingLookupStatus, pendingTotalAmount]);
+
+  const effectiveConsolidatedTotal = Number((total + effectivePendingAmount).toFixed(2));
+
+  const settledPendingOrdersList = React.useMemo(
+    () => (Array.isArray(order?.settledPendingOrders) ? order.settledPendingOrders : []),
+    [order?.settledPendingOrders]
+  );
+  const settledPendingTotalAmount = React.useMemo(
+    () => Number(settledPendingOrdersList.reduce((acc, item) => acc + Number(item.settledAmount || 0), 0).toFixed(2)),
+    [settledPendingOrdersList]
+  );
+
+  const runPendingBalanceLookup = React.useCallback(
+    async (overrideLast4?: string, force = false) => {
+      if (isOrderAlreadyPaid || order?.pendingBalanceSettlementStatus === "settled") return;
+
+      const cpfDigits = customerForm.cpfCnpj.replace(/\D/g, "");
+      const phoneDigits = customerForm.contato.replace(/\D/g, "");
+      const nameTrim = customerForm.nome.trim();
+      const validCpfOrCnpj =
+        (cpfDigits.length === 11 && validateCPF(cpfDigits)) ||
+        (cpfDigits.length === 14 && validateCNPJ(cpfDigits));
+
+      const hasEnoughInput = validCpfOrCnpj || phoneDigits.length >= 10 || nameTrim.length >= 4;
+      if (!hasEnoughInput) {
+        lastLookupSignatureRef.current = "";
+        setPendingLookupStatus("idle");
+        setPendingOrders([]);
+        setPendingTotalAmount(0);
+        setPendingMaskedName("");
+        setPendingLookupMessage("");
+        return;
+      }
+
+      const effectiveLast4 = (overrideLast4 ?? ownershipPhoneLast4).replace(/\D/g, "").slice(0, 4);
+      const signature = [
+        validCpfOrCnpj ? cpfDigits : "",
+        phoneDigits,
+        nameTrim.toLowerCase(),
+        order?.id || "",
+        effectiveLast4,
+      ].join("|");
+
+      if (!force && signature === lastLookupSignatureRef.current) {
+        return;
+      }
+      lastLookupSignatureRef.current = signature;
+
+      setPendingLookupLoading(true);
+      try {
+        const res = await fetch("/api/checkout/check-pending-balances", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            cpfCnpj: validCpfOrCnpj ? customerForm.cpfCnpj.trim() : "",
+            name: nameTrim,
+            contact: customerForm.contato.trim(),
+            currentOrderId: order?.id || "",
+            currentOrderCode: order?.code || "",
+            ownershipPhoneLast4: effectiveLast4,
+          }),
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data?.success) {
+          return;
+        }
+
+        const nextStatus = (data.status || "no_match") as typeof pendingLookupStatus;
+        setPendingLookupStatus(nextStatus);
+        setPendingMaskedName(typeof data.maskedCustomerName === "string" ? data.maskedCustomerName : "");
+        setPendingLookupMessage(typeof data.message === "string" ? data.message : "");
+
+        if (data.ownershipConfirmed && Array.isArray(data.pendingOrders) && Number(data.pendingTotalAmount || 0) > 0) {
+          setPendingOrders(data.pendingOrders);
+          setPendingTotalAmount(Number(data.pendingTotalAmount));
+          setOwnershipVerifyError(null);
+        } else {
+          setPendingOrders([]);
+          setPendingTotalAmount(0);
+          if (overrideLast4 && nextStatus === "ownership_verification_required") {
+            setOwnershipVerifyError("Os últimos 4 dígitos informados não correspondem ao WhatsApp cadastrado para este CPF/CNPJ.");
+          } else {
+            setOwnershipVerifyError(null);
+          }
+        }
+      } catch (err) {
+        console.warn("Aviso ao consultar pendências do cliente:", err);
+      } finally {
+        setPendingLookupLoading(false);
+      }
+    },
+    [
+      isOrderAlreadyPaid,
+      order?.pendingBalanceSettlementStatus,
+      order?.id,
+      order?.code,
+      customerForm.cpfCnpj,
+      customerForm.contato,
+      customerForm.nome,
+      ownershipPhoneLast4,
+    ]
+  );
+
+  useEffect(() => {
+    if (loading || isOrderAlreadyPaid || (step !== 2 && step !== 3)) return;
+    const timer = window.setTimeout(() => {
+      runPendingBalanceLookup(undefined, false);
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [
+    loading,
+    isOrderAlreadyPaid,
+    step,
+    customerForm.cpfCnpj,
+    customerForm.contato,
+    customerForm.nome,
+    runPendingBalanceLookup,
+  ]);
+
   const todayBrazilIso = React.useMemo(() => getTodayBrazilISODate(), []);
 
   const orderLeadTime = React.useMemo(
@@ -969,7 +1184,18 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
     } else {
       lines.push(`*Entrega Local:* R$ ${effectiveFreight.toFixed(2).replace(".", ",")}`);
     }
-    lines.push(`*Total:* R$ ${total.toFixed(2).replace(".", ",")}`);
+    lines.push(`*Valor da compra atual:* R$ ${total.toFixed(2).replace(".", ",")}`);
+    if (effectivePendingAmount > 0 && effectivePendingOrders.length > 0) {
+      const codes = effectivePendingOrders.map((p) => `#${p.code} (R$ ${p.remainingAmount.toFixed(2).replace(".", ",")})`).join(", ");
+      lines.push(`*Valor pendente de compras anteriores:* + R$ ${effectivePendingAmount.toFixed(2).replace(".", ",")} [${codes}]`);
+      lines.push(`*Valor total a pagar:* R$ ${effectiveConsolidatedTotal.toFixed(2).replace(".", ",")}`);
+    } else if (settledPendingOrdersList.length > 0 && settledPendingTotalAmount > 0) {
+      const codes = settledPendingOrdersList.map((p) => `#${p.code} (R$ ${p.settledAmount.toFixed(2).replace(".", ",")})`).join(", ");
+      lines.push(`*Pendências anteriores quitadas:* + R$ ${settledPendingTotalAmount.toFixed(2).replace(".", ",")} [${codes}]`);
+      lines.push(`*Total pago consolidado:* R$ ${(total + settledPendingTotalAmount).toFixed(2).replace(".", ",")}`);
+    } else {
+      lines.push(`*Total:* R$ ${total.toFixed(2).replace(".", ",")}`);
+    }
 
     const statusLabel =
       order?.paymentStatus === "paid"
@@ -1230,6 +1456,13 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
       return;
     }
 
+    if (pendingLookupStatus === "ownership_verification_required") {
+      failStep2Validation(
+        "Confirme a titularidade do CPF/CNPJ usando os últimos 4 dígitos do WhatsApp cadastrado ou corrija o CPF/CNPJ antes de continuar."
+      );
+      return;
+    }
+
     const isPickup = customerForm.entrega === "pickup";
 
     if (isPickup) {
@@ -1319,7 +1552,15 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
           ...structuredAddressFields,
         };
 
-        const savedOrder = await persistOrderUpdate(order.id, updatedData);
+        const savedOrder = await persistOrderUpdate(order.id, updatedData, ownershipPhoneLast4);
+
+        if (savedOrder) {
+          const srvPendingAmt = Number(savedOrder.pendingBalanceAmount || 0);
+          const srvPendingList = Array.isArray(savedOrder.pendingBalanceOrders) ? savedOrder.pendingBalanceOrders : [];
+          setPendingTotalAmount(srvPendingAmt);
+          setPendingOrders(srvPendingList);
+          setPendingLookupStatus(srvPendingAmt > 0 ? "confirmed_with_pending" : "confirmed_clear");
+        }
 
         try {
           await syncCustomerFromCheckout(effectiveCompanyId, {
@@ -1391,6 +1632,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
           observations: combinedObservations,
           source: "catalog",
           idempotencyKey: idempotencyKeyRef.current,
+          ...(ownershipPhoneLast4.replace(/\D/g, "").length === 4
+            ? { ownershipPhoneLast4: ownershipPhoneLast4.replace(/\D/g, "").slice(0, 4) }
+            : {}),
         };
 
         let createdOrderId = "";
@@ -1416,6 +1660,15 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
             createdTrackingToken = result.trackingToken || result.order?.trackingToken || "";
             createdTotal = typeof result.total === "number" ? result.total : total;
             createdOrderFromServer = result.order || null;
+            const srvPendingAmt = Number(result.pendingBalanceAmount ?? result.order?.pendingBalanceAmount ?? 0);
+            const srvPendingList = Array.isArray(result.pendingBalanceOrders)
+              ? result.pendingBalanceOrders
+              : Array.isArray(result.order?.pendingBalanceOrders)
+                ? result.order.pendingBalanceOrders
+                : [];
+            setPendingTotalAmount(srvPendingAmt);
+            setPendingOrders(srvPendingList);
+            setPendingLookupStatus(srvPendingAmt > 0 ? "confirmed_with_pending" : "confirmed_clear");
           } else if (response.status >= 400 && response.status < 500 && result?.error) {
             throw new Error(result.error);
           } else {
@@ -1702,11 +1955,40 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
             )}
           </div>
           
-          <div className="pt-6 border-t border-lilac/10">
-            <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Total Geral Líquido</label>
-            <div className="text-3xl font-black text-slate-900 tracking-tighter mt-1">
-              R$ {total.toFixed(2).replace('.', ',')}
-            </div>
+          <div className="pt-6 border-t border-lilac/10 space-y-2.5">
+            {effectivePendingAmount > 0 ? (
+              <>
+                <div className="flex items-center justify-between text-xs text-[#1B2537]/80">
+                  <span className="font-semibold">Valor da compra atual</span>
+                  <span className="font-bold text-[#0F2C59] tabular-nums">
+                    R$ {total.toFixed(2).replace('.', ',')}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-xs text-[#D90429] bg-[#FFF5F6] border border-[#FF1E38]/60 rounded-xl px-3 py-2">
+                  <span className="font-bold">Valor pendente anterior</span>
+                  <span className="font-black tabular-nums">
+                    + R$ {effectivePendingAmount.toFixed(2).replace('.', ',')}
+                  </span>
+                </div>
+                <div className="pt-1">
+                  <label className="text-[10px] font-black text-[#0F2C59] uppercase tracking-widest leading-none">
+                    Valor Total a Pagar
+                  </label>
+                  <div className="text-3xl font-black text-[#0F2C59] tracking-tighter mt-1 tabular-nums">
+                    R$ {effectiveConsolidatedTotal.toFixed(2).replace('.', ',')}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">
+                  Valor Total a Pagar
+                </label>
+                <div className="text-3xl font-black text-slate-900 tracking-tighter mt-1 tabular-nums">
+                  R$ {total.toFixed(2).replace('.', ',')}
+                </div>
+              </>
+            )}
             {isLegacySignalOrder(order) && order?.paymentStatus === "partial" && resolveOrderRemainingAmount(order) > 0 && (
               <div className="mt-4 p-3.5 rounded-2xl bg-[#FAF8F5] border border-[#D4AF37]/25 space-y-1.5 text-xs">
                 <div className="flex justify-between font-bold text-[#0F2C59]">
@@ -2725,6 +3007,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                         value={customerForm.cpfCnpj}
                         onChange={(e) => {
                           setStep2Error(null);
+                          setOwnershipPhoneLast4("");
+                          setOwnershipVerifyError(null);
                           setCustomerForm({ ...customerForm, cpfCnpj: formatCpfCnpjInput(e.target.value) });
                         }}
                       />
@@ -2902,6 +3186,127 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                     </div>
                   </div>
                 </div>
+
+                {/* Identificação automática de pendências financeiras e validação de titularidade */}
+                {pendingLookupLoading && (
+                  <div className="mt-5 p-3.5 rounded-2xl bg-[#FAF8F5] border border-[#D4AF37]/30 flex items-center gap-2.5 text-xs font-semibold text-[#0F2C59]">
+                    <Loader2 size={15} className="animate-spin text-[#A88334] shrink-0" />
+                    <span>Verificando histórico cadastral...</span>
+                  </div>
+                )}
+
+                {!pendingLookupLoading && pendingLookupStatus === "awaiting_cpf_confirmation" && (
+                  <div className="mt-5 p-3.5 rounded-2xl bg-[#FAF8F5] border border-[#D4AF37]/40 flex items-start gap-2.5 text-xs text-[#1B2537]">
+                    <ShieldCheck size={16} className="text-[#A88334] shrink-0 mt-0.5" />
+                    <span>
+                      {pendingLookupMessage ||
+                        "Encontramos um cadastro com nome ou WhatsApp semelhante. Informe seu CPF/CNPJ para validar sua titularidade com segurança."}
+                    </span>
+                  </div>
+                )}
+
+                {!pendingLookupLoading && pendingLookupStatus === "ownership_verification_required" && (
+                  <div
+                    role="alert"
+                    className="mt-5 p-4 sm:p-5 rounded-2xl bg-amber-50/90 border-2 border-amber-400 space-y-3"
+                  >
+                    <div className="flex items-start gap-2.5">
+                      <ShieldAlert size={18} className="text-amber-700 shrink-0 mt-0.5" />
+                      <div className="space-y-1 text-xs text-amber-950">
+                        <p className="font-bold">Confirmação de titularidade necessária</p>
+                        <p className="leading-relaxed">
+                          O CPF/CNPJ informado corresponde ao cadastro{" "}
+                          <strong>{pendingMaskedName || "existente"}</strong>, mas o nome e o WhatsApp preenchidos diferem dos dados cadastrados. Para evitar cobrança incorreta, corrija o CPF/CNPJ ou informe os{" "}
+                          <strong>4 últimos dígitos do WhatsApp cadastrado</strong> para confirmar a titularidade.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center">
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={4}
+                        placeholder="Últimos 4 dígitos do WhatsApp"
+                        value={ownershipPhoneLast4}
+                        onChange={(e) => {
+                          setOwnershipVerifyError(null);
+                          setOwnershipPhoneLast4(e.target.value.replace(/\D/g, "").slice(0, 4));
+                        }}
+                        className="sm:max-w-[230px] bg-white border border-amber-300 rounded-xl px-4 py-2.5 text-sm font-bold text-[#1B2537] tracking-widest outline-none focus:border-[#0F2C59] tabular-nums"
+                      />
+                      <button
+                        type="button"
+                        disabled={ownershipPhoneLast4.replace(/\D/g, "").length !== 4 || pendingLookupLoading}
+                        onClick={() => runPendingBalanceLookup(ownershipPhoneLast4, true)}
+                        className="px-4 py-2.5 rounded-xl bg-[#0F2C59] hover:bg-[#163B75] disabled:opacity-50 text-white text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
+                      >
+                        Confirmar titularidade
+                      </button>
+                    </div>
+                    {ownershipVerifyError && (
+                      <p className="text-xs font-semibold text-rose-700">{ownershipVerifyError}</p>
+                    )}
+                  </div>
+                )}
+
+                {!pendingLookupLoading &&
+                  pendingLookupStatus === "confirmed_with_pending" &&
+                  effectivePendingAmount > 0 &&
+                  effectivePendingOrders.length > 0 && (
+                    <div
+                      role="alert"
+                      className="mt-5 rounded-2xl border-2 border-[#FF1E38] bg-[#FFF5F6] shadow-[0_0_18px_rgba(255,30,56,0.28)] p-4 sm:p-5 space-y-3"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-start gap-2.5">
+                          <AlertCircle size={19} className="text-[#FF1E38] shrink-0 mt-0.5" />
+                          <div className="space-y-1">
+                            <p className="text-xs font-extrabold uppercase tracking-wider text-[#B8001F]">
+                              Pendência Financeira Identificada
+                            </p>
+                            <p className="text-xs sm:text-sm font-bold text-[#7A0014] leading-snug">
+                              Esse valor consta em aberto e será somado nessa compra atual.
+                            </p>
+                          </div>
+                        </div>
+                        <span className="text-base sm:text-lg font-black text-[#D90429] tabular-nums shrink-0">
+                          R$ {effectivePendingAmount.toFixed(2).replace(".", ",")}
+                        </span>
+                      </div>
+
+                      <div className="bg-white/95 rounded-xl border border-[#FF1E38]/30 divide-y divide-[#FF1E38]/15 px-3.5">
+                        {effectivePendingOrders.map((pend) => (
+                          <div
+                            key={pend.orderId}
+                            className="py-2.5 flex items-center justify-between gap-3 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <p className="font-bold text-[#1B2537] tabular-nums">
+                                Pedido #{pend.code}
+                              </p>
+                              {pend.paidAmount > 0 ? (
+                                <p className="text-[11px] text-[#1B2537]/70 tabular-nums">
+                                  Total R$ {pend.originalTotal.toFixed(2).replace(".", ",")} · Já pago R${" "}
+                                  {pend.paidAmount.toFixed(2).replace(".", ",")}
+                                </p>
+                              ) : (
+                                <p className="text-[11px] text-[#1B2537]/70">
+                                  Saldo total em aberto
+                                </p>
+                              )}
+                            </div>
+                            <span className="font-black text-[#D90429] tabular-nums shrink-0">
+                              R$ {pend.remainingAmount.toFixed(2).replace(".", ",")}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+
+                      <p className="text-[11px] text-[#7A0014]/85 leading-relaxed">
+                        Na próxima etapa você poderá conferir separadamente o valor desta compra, o saldo pendente anterior e o valor total consolidado antes de pagar.
+                      </p>
+                    </div>
+                  )}
 
                 <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <button
@@ -3172,6 +3577,72 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                   </div>
                 )}
 
+                {pendingBalanceSyncNotice && (
+                  <div
+                    role="status"
+                    className="p-3.5 bg-amber-50 text-amber-950 border border-amber-300 rounded-xl text-xs font-semibold flex items-start gap-2.5"
+                  >
+                    <AlertCircle size={16} className="text-amber-700 shrink-0 mt-0.5" />
+                    <span>{pendingBalanceSyncNotice}</span>
+                  </div>
+                )}
+
+                {effectivePendingAmount > 0 && effectivePendingOrders.length > 0 && (
+                  <div
+                    role="alert"
+                    className="rounded-2xl border-2 border-[#FF1E38] bg-[#FFF5F6] shadow-[0_0_20px_rgba(255,30,56,0.3)] p-4 sm:p-5 space-y-3"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-start gap-2.5">
+                        <AlertCircle size={20} className="text-[#FF1E38] shrink-0 mt-0.5" />
+                        <div className="space-y-1">
+                          <p className="text-xs font-extrabold uppercase tracking-wider text-[#B8001F]">
+                            Saldo Pendente de Compras Anteriores
+                          </p>
+                          <p className="text-xs sm:text-sm font-bold text-[#7A0014] leading-snug">
+                            Esse valor consta em aberto e será somado nessa compra atual.
+                          </p>
+                        </div>
+                      </div>
+                      <span className="text-base sm:text-xl font-black text-[#D90429] tabular-nums shrink-0">
+                        + R$ {effectivePendingAmount.toFixed(2).replace(".", ",")}
+                      </span>
+                    </div>
+
+                    <div className="bg-white rounded-xl border border-[#FF1E38]/30 divide-y divide-[#FF1E38]/15 px-3.5">
+                      {effectivePendingOrders.map((pend) => (
+                        <div
+                          key={pend.orderId}
+                          className="py-2.5 flex items-center justify-between gap-3 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-bold text-[#1B2537] tabular-nums">
+                              Pedido #{pend.code}
+                            </p>
+                            {pend.paidAmount > 0 ? (
+                              <p className="text-[11px] text-[#1B2537]/70 tabular-nums">
+                                Valor original R$ {pend.originalTotal.toFixed(2).replace(".", ",")} · Já pago R${" "}
+                                {pend.paidAmount.toFixed(2).replace(".", ",")}
+                              </p>
+                            ) : (
+                              <p className="text-[11px] text-[#1B2537]/70">
+                                Saldo restante em aberto
+                              </p>
+                            )}
+                          </div>
+                          <span className="font-black text-[#D90429] tabular-nums shrink-0">
+                            R$ {pend.remainingAmount.toFixed(2).replace(".", ",")}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+
+                    <p className="text-[11px] text-[#7A0014]/85 leading-relaxed">
+                      Após a aprovação oficial do Mercado Pago, o pedido atual será liberado e todos os pedidos anteriores listados acima serão quitados automaticamente.
+                    </p>
+                  </div>
+                )}
+
                 <div className="rounded-2xl border border-[#D4AF37]/35 bg-[#FAF8F5] p-5 sm:p-6 space-y-4">
                   {/* Produtos e quantidades */}
                   <div className="space-y-2">
@@ -3252,10 +3723,26 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                       </div>
                     )}
 
+                    <div className="border-t border-[#D4AF37]/20 pt-2.5 flex items-center justify-between">
+                      <span className="font-bold text-[#1B2537]">Valor da compra atual</span>
+                      <span className="font-bold text-[#0F2C59] tabular-nums">
+                        R$ {total.toFixed(2).replace(".", ",")}
+                      </span>
+                    </div>
+
+                    {effectivePendingAmount > 0 && (
+                      <div className="flex items-center justify-between text-[#D90429] font-bold bg-[#FFF5F6] border border-[#FF1E38]/40 rounded-lg px-3 py-2">
+                        <span>Valor pendente de compras anteriores</span>
+                        <span className="tabular-nums">
+                          + R$ {effectivePendingAmount.toFixed(2).replace(".", ",")}
+                        </span>
+                      </div>
+                    )}
+
                     <div className="border-t border-[#D4AF37]/25 pt-3 flex items-center justify-between">
                       <span className="text-sm font-bold text-[#0F2C59]">Valor total a pagar</span>
                       <span className="text-xl font-black text-[#0F2C59] tabular-nums">
-                        R$ {total.toFixed(2).replace(".", ",")}
+                        R$ {effectiveConsolidatedTotal.toFixed(2).replace(".", ",")}
                       </span>
                     </div>
                   </div>
@@ -3270,12 +3757,12 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                     <span>
                       {isPaying
                         ? "Conectando ao Mercado Pago..."
-                        : `Realizar pagamento (R$ ${total.toFixed(2).replace(".", ",")})`}
+                        : `Realizar pagamento (R$ ${effectiveConsolidatedTotal.toFixed(2).replace(".", ",")})`}
                     </span>
                   </button>
 
                   <p className="text-[11px] text-center text-[#1B2537]/65 leading-relaxed">
-                    Ambiente seguro Mercado Pago (Pix ou cartão). O valor cobrado é validado automaticamente pelo nosso servidor.
+                    Ambiente seguro Mercado Pago (Pix ou cartão). O valor cobrado é revalidado automaticamente pelo nosso servidor antes do pagamento.
                   </p>
                 </div>
               </section>
@@ -3433,6 +3920,31 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                 </div>
               )}
 
+              {/* Confirmação de quitação automática de pendências anteriores */}
+              {order?.paymentStatus === "paid" && settledPendingOrdersList.length > 0 && (
+                <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 sm:p-5 space-y-2.5 text-left">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-bold uppercase tracking-wider text-emerald-800 flex items-center gap-2">
+                      <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
+                      Pendências anteriores quitadas automaticamente
+                    </p>
+                    <span className="text-sm font-black text-emerald-800 tabular-nums">
+                      R$ {settledPendingTotalAmount.toFixed(2).replace(".", ",")}
+                    </span>
+                  </div>
+                  <div className="bg-white rounded-xl border border-emerald-200/70 divide-y divide-emerald-100 px-3.5">
+                    {settledPendingOrdersList.map((item) => (
+                      <div key={item.orderId} className="py-2 flex items-center justify-between text-xs">
+                        <span className="font-bold text-[#1B2537] tabular-nums">Pedido #{item.code}</span>
+                        <span className="font-bold text-emerald-700 tabular-nums">
+                          R$ {Number(item.settledAmount || 0).toFixed(2).replace(".", ",")} · Quitado
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Resumo Completo do Pedido */}
               <div className="bg-[#FAF8F5] border border-[#D4AF37]/25 p-4 sm:p-6 rounded-2xl space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pb-4 border-b border-[#D4AF37]/20 text-xs">
@@ -3455,8 +3967,21 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                   <div>
                     <p className="text-[10px] font-bold uppercase text-[#A88334]">Total / Pago</p>
                     <p className="font-bold text-[#0F2C59] text-sm mt-0.5 tabular-nums">
-                      R$ {total.toFixed(2).replace(".", ",")}
+                      R$ {(order?.paymentStatus === "paid" && settledPendingTotalAmount > 0
+                        ? total + settledPendingTotalAmount
+                        : effectiveConsolidatedTotal
+                      ).toFixed(2).replace(".", ",")}
                     </p>
+                    {settledPendingTotalAmount > 0 && order?.paymentStatus === "paid" && (
+                      <p className="text-[11px] font-semibold text-emerald-700 mt-0.5 tabular-nums">
+                        Compra atual R$ {total.toFixed(2).replace(".", ",")} + Pendências R$ {settledPendingTotalAmount.toFixed(2).replace(".", ",")}
+                      </p>
+                    )}
+                    {effectivePendingAmount > 0 && order?.paymentStatus !== "paid" && (
+                      <p className="text-[11px] font-semibold text-[#D90429] mt-0.5 tabular-nums">
+                        Compra atual R$ {total.toFixed(2).replace(".", ",")} + Pendências R$ {effectivePendingAmount.toFixed(2).replace(".", ",")}
+                      </p>
+                    )}
                     {resolveOrderPaidAmount(order) > 0 && resolveOrderRemainingAmount(order) > 0 && (
                       <p className="text-[11px] font-semibold text-[#A88334] mt-0.5 tabular-nums">
                         Pago: R$ {resolveOrderPaidAmount(order).toFixed(2).replace(".", ",")} · Restante: R$ {resolveOrderRemainingAmount(order).toFixed(2).replace(".", ",")}

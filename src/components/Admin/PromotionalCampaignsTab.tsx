@@ -182,13 +182,11 @@ export function PromotionalCampaignsTab({ products }: PromotionalCampaignsTabPro
         onBack={closeModal}
         icon={<Megaphone size={18} />}
       >
-        <div className="w-full bg-white rounded-2xl sm:rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="w-full admin-glass-surface rounded-[12px] overflow-hidden">
           <form onSubmit={handleSave} className="flex flex-col">
-            <div className="p-4 sm:p-6 md:p-8 space-y-6">
-              <div className="space-y-2">
-                <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
-                  Nome da Campanha
-                </label>
+            <div className="p-3 sm:p-4 space-y-4">
+              <div>
+                <label className="admin-form-label">Nome da Campanha</label>
                 <input
                   type="text"
                   required
@@ -200,14 +198,12 @@ export function PromotionalCampaignsTab({ products }: PromotionalCampaignsTabPro
                     })
                   }
                   placeholder="Ex: Black Friday 2024"
-                  className="w-full h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl px-6 text-sm focus:bg-white transition-colors outline-none"
+                  className="admin-form-input"
                 />
               </div>
 
-              <div className="space-y-2">
-                <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
-                  Descrição
-                </label>
+              <div>
+                <label className="admin-form-label">Descrição</label>
                 <textarea
                   value={editingCampaign?.description || ""}
                   onChange={(e) =>
@@ -217,14 +213,12 @@ export function PromotionalCampaignsTab({ products }: PromotionalCampaignsTabPro
                     })
                   }
                   placeholder="Descrição da campanha..."
-                  className="w-full bg-slate-50 border border-[#E5E5EA] rounded-2xl px-6 py-4 text-sm focus:bg-white transition-colors outline-none resize-none min-h-[100px]"
+                  className="admin-form-textarea resize-none"
                 />
               </div>
 
-              <div className="space-y-2">
-                <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
-                  Frase de Marketing
-                </label>
+              <div>
+                <label className="admin-form-label">Frase de Marketing</label>
                 <input
                   type="text"
                   value={editingCampaign?.marketing_phrase || ""}
@@ -235,15 +229,13 @@ export function PromotionalCampaignsTab({ products }: PromotionalCampaignsTabPro
                     })
                   }
                   placeholder="Ex: Aproveite nossos descontos!"
-                  className="w-full h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl px-6 text-sm focus:bg-white transition-colors outline-none"
+                  className="admin-form-input"
                 />
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                <div className="space-y-2">
-                  <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
-                    Data de Início
-                  </label>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3">
+                <div>
+                  <label className="admin-form-label">Data de Início</label>
                   <input
                     type="datetime-local"
                     value={editingCampaign?.startDate || ""}
@@ -253,14 +245,12 @@ export function PromotionalCampaignsTab({ products }: PromotionalCampaignsTabPro
                         startDate: e.target.value,
                       })
                     }
-                    className="w-full h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl px-6 text-sm focus:bg-white transition-colors outline-none"
+                    className="admin-form-input"
                   />
                 </div>
 
-                <div className="space-y-2">
-                  <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
-                    Data de Término
-                  </label>
+                <div>
+                  <label className="admin-form-label">Data de Término</label>
                   <input
                     type="datetime-local"
                     value={editingCampaign?.endDate || ""}
@@ -270,21 +260,19 @@ export function PromotionalCampaignsTab({ products }: PromotionalCampaignsTabPro
                         endDate: e.target.value,
                       })
                     }
-                    className="w-full h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl px-6 text-sm focus:bg-white transition-colors outline-none"
+                    className="admin-form-input"
                   />
                 </div>
               </div>
 
-              <div className="border-t border-slate-100 pt-8 space-y-6">
-                <h4 className="text-xs font-semibold uppercase tracking-widest text-slate-900">
+              <div className="border-t border-slate-200/70 pt-4 space-y-3">
+                <h4 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59]">
                   Configurações Adicionais
                 </h4>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
-                      Banner Desktop (opcional)
-                    </label>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3">
+                  <div>
+                    <label className="admin-form-label">Banner Desktop (opcional)</label>
                     <ImageUpload
                       label="Upload do Banner"
                       path="promotional_campaigns"
@@ -294,10 +282,8 @@ export function PromotionalCampaignsTab({ products }: PromotionalCampaignsTabPro
                     />
                   </div>
 
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
-                      Banner Mobile (opcional)
-                    </label>
+                  <div>
+                    <label className="admin-form-label">Banner Mobile (opcional)</label>
                     <ImageUpload
                       label="Upload do Banner Mobile"
                       path="promotional_campaigns"
@@ -308,42 +294,38 @@ export function PromotionalCampaignsTab({ products }: PromotionalCampaignsTabPro
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
-                      Cor Temática
-                    </label>
-                    <div className="flex items-center gap-3">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3">
+                  <div>
+                    <label className="admin-form-label">Cor Temática</label>
+                    <div className="flex items-center gap-2.5">
                       <input
                         type="color"
-                        value={editingCampaign?.theme_color || "#3b82f6"}
+                        value={editingCampaign?.theme_color || "#0F2C59"}
                         onChange={(e) =>
                           setEditingCampaign({
                             ...editingCampaign,
                             theme_color: e.target.value,
                           })
                         }
-                        className="w-14 h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl p-1.5 cursor-pointer focus:ring-4 focus:ring-slate-100 transition-all outline-none"
+                        className="w-[42px] h-[42px] bg-white border border-slate-300 rounded-[10px] p-1 cursor-pointer shrink-0"
                       />
                       <input
                         type="text"
-                        value={editingCampaign?.theme_color || "#3b82f6"}
+                        value={editingCampaign?.theme_color || "#0F2C59"}
                         onChange={(e) =>
                           setEditingCampaign({
                             ...editingCampaign,
                             theme_color: e.target.value,
                           })
                         }
-                        placeholder="#3b82f6"
-                        className="flex-1 h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl px-6 text-sm font-bold uppercase focus:bg-white focus:ring-4 focus:ring-slate-100 transition-all outline-none"
+                        placeholder="#0F2C59"
+                        className="admin-form-input uppercase font-mono"
                       />
                     </div>
                   </div>
 
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
-                      Prioridade (Menor = Mais importante)
-                    </label>
+                  <div>
+                    <label className="admin-form-label">Prioridade (Menor = Mais importante)</label>
                     <input
                       type="number"
                       value={editingCampaign?.priority || 1}
@@ -354,29 +336,31 @@ export function PromotionalCampaignsTab({ products }: PromotionalCampaignsTabPro
                         })
                       }
                       min="1"
-                      className="w-full h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl px-6 text-sm focus:bg-white transition-colors outline-none"
+                      className="admin-form-input"
                     />
                   </div>
                 </div>
               </div>
 
-              <div className="border-t border-slate-100 pt-8 space-y-6">
-                <h4 className="text-xs font-semibold uppercase tracking-widest text-slate-900 flex items-center justify-between">
-                  Produtos Vinculados
-                  <span className="bg-indigo-100 text-indigo-700 px-2 py-1 rounded-full text-[10px]">
+              <div className="border-t border-slate-200/70 pt-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59]">
+                    Produtos Vinculados
+                  </h4>
+                  <span className="bg-[#0F2C59]/10 text-[#0F2C59] px-2.5 py-0.5 rounded-[8px] text-[12px] font-medium">
                     {editingCampaign?.products?.length || 0} selecionados
                   </span>
-                </h4>
+                </div>
 
-                <div className="space-y-4">
+                <div className="space-y-2.5">
                   <div className="relative">
-                    <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#64748B]" size={16} />
                     <input
                       type="text"
                       placeholder="Buscar produtos para vincular..."
                       value={productSearchTerm}
                       onChange={(e) => setProductSearchTerm(e.target.value)}
-                      className="w-full pl-10 pr-4 h-12 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:border-indigo-500 transition-colors outline-none"
+                      className="admin-form-input pl-9"
                     />
                   </div>
 
@@ -386,12 +370,12 @@ export function PromotionalCampaignsTab({ products }: PromotionalCampaignsTabPro
                         const product = products.find(p => p.id === productId);
                         if (!product) return null;
                         return (
-                          <div key={productId} className="flex items-center gap-2 bg-indigo-50 text-indigo-700 px-3 py-1.5 rounded-lg text-sm border border-indigo-100">
+                          <div key={productId} className="flex items-center gap-2 bg-[#0F2C59]/8 text-[#0F2C59] px-2.5 py-1 rounded-[8px] text-[13px] font-medium border border-[#0F2C59]/15">
                             <span className="max-w-[200px] truncate">{product.product_name}</span>
                             <button
                               type="button"
                               onClick={() => toggleProduct(productId)}
-                              className="text-indigo-400 hover:text-indigo-700 transition-colors"
+                              className="text-[#64748B] hover:text-rose-600 transition-colors cursor-pointer"
                             >
                               <X size={14} />
                             </button>
@@ -402,7 +386,7 @@ export function PromotionalCampaignsTab({ products }: PromotionalCampaignsTabPro
                   )}
 
                   {productSearchTerm && availableProductsForSearch.length > 0 && (
-                    <div className="bg-white border border-slate-200 rounded-xl max-h-48 overflow-y-auto shadow-sm">
+                    <div className="bg-white border border-slate-200 rounded-[10px] max-h-48 overflow-y-auto shadow-sm">
                       {availableProductsForSearch.map(product => (
                         <button
                           key={product.id}
@@ -411,42 +395,37 @@ export function PromotionalCampaignsTab({ products }: PromotionalCampaignsTabPro
                             toggleProduct(product.id);
                             setProductSearchTerm("");
                           }}
-                          className="w-full text-left px-4 py-3 hover:bg-slate-50 border-b border-slate-100 last:border-0 text-sm flex items-center justify-between group"
+                          className="w-full text-left px-3 py-2.5 hover:bg-slate-50 border-b border-slate-100 last:border-0 text-[13px] flex items-center justify-between group cursor-pointer"
                         >
-                          <span className="text-slate-700 group-hover:text-slate-900 truncate pr-4">{product.product_name}</span>
-                          <Plus size={16} className="text-slate-400 group-hover:text-indigo-600 flex-shrink-0" />
+                          <span className="text-[#1B2537] truncate pr-3">{product.product_name}</span>
+                          <Plus size={16} className="text-[#64748B] group-hover:text-[#0F2C59] shrink-0" />
                         </button>
                       ))}
                     </div>
                   )}
 
                   {productSearchTerm && availableProductsForSearch.length === 0 && (
-                    <div className="text-center py-4 text-sm text-slate-500 bg-slate-50 rounded-xl border border-slate-100">
+                    <div className="text-center py-3 text-[12px] text-[#64748B] bg-slate-50 rounded-[10px] border border-slate-200/70">
                       Nenhum produto disponível encontrado.
                     </div>
                   )}
                 </div>
               </div>
 
-              {/* Produto Exclusivo da Edição */}
-              <div className="border-t border-slate-100 pt-8 space-y-6">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h4 className="text-xs font-semibold uppercase tracking-widest text-slate-900 flex items-center gap-2">
-                      <Sparkles size={14} className="text-amber-500" />
-                      Produto Exclusivo da Edição
-                    </h4>
-                    <p className="text-[11px] text-slate-500 mt-0.5">
-                      Produto destaque da edição exibido na campanha com os selos "Exclusivo" e "Edição {editingCampaign?.edition_year || new Date().getFullYear()}".
-                    </p>
-                  </div>
+              <div className="border-t border-slate-200/70 pt-4 space-y-3">
+                <div>
+                  <h4 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59] flex items-center gap-2">
+                    <Sparkles size={16} className="text-[#D4AF37]" />
+                    Produto Exclusivo da Edição
+                  </h4>
+                  <p className="text-[12px] text-[#64748B] mt-0.5">
+                    Produto destaque da edição exibido na campanha com os selos "Exclusivo" e "Edição {editingCampaign?.edition_year || new Date().getFullYear()}".
+                  </p>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div className="sm:col-span-1 space-y-2">
-                    <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
-                      Ano da Edição
-                    </label>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
+                  <div className="sm:col-span-1">
+                    <label className="admin-form-label">Ano da Edição</label>
                     <input
                       type="number"
                       min="2020"
@@ -458,15 +437,13 @@ export function PromotionalCampaignsTab({ products }: PromotionalCampaignsTabPro
                           edition_year: parseInt(e.target.value) || new Date().getFullYear(),
                         })
                       }
-                      className="w-full h-12 bg-slate-50 border border-slate-200 rounded-xl px-4 text-sm font-bold focus:bg-white outline-none"
+                      className="admin-form-input font-semibold"
                       placeholder="2026"
                     />
                   </div>
 
-                  <div className="sm:col-span-2 space-y-2">
-                    <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
-                      Selecionar dos Produtos Vinculados
-                    </label>
+                  <div className="sm:col-span-2">
+                    <label className="admin-form-label">Selecionar dos Produtos Vinculados</label>
                     <select
                       value={editingCampaign?.exclusive_product_id || ""}
                       onChange={(e) =>
@@ -476,7 +453,7 @@ export function PromotionalCampaignsTab({ products }: PromotionalCampaignsTabPro
                           edition_year: editingCampaign?.edition_year || new Date().getFullYear(),
                         })
                       }
-                      className="w-full h-12 bg-slate-50 border border-slate-200 rounded-xl px-4 text-sm font-medium focus:bg-white outline-none"
+                      className="admin-form-select"
                     >
                       <option value="">Nenhum (usar padrão)</option>
                       {products.map((p) => (
@@ -488,35 +465,34 @@ export function PromotionalCampaignsTab({ products }: PromotionalCampaignsTabPro
                   </div>
                 </div>
 
-                {/* Selected Exclusive Preview */}
                 {editingCampaign?.exclusive_product_id && (
                   (() => {
                     const selectedProd = products.find(p => p.id === editingCampaign.exclusive_product_id);
                     if (!selectedProd) return null;
                     return (
-                      <div className="p-4 bg-amber-50/60 border border-amber-200/80 rounded-2xl flex items-center justify-between gap-4">
-                        <div className="flex items-center gap-4 min-w-0">
-                          <div className="w-14 h-14 rounded-xl overflow-hidden bg-white shrink-0 border border-amber-200 shadow-xs">
+                      <div className="p-3 bg-[#FCF9F3] border border-[#D4AF37]/40 rounded-[10px] flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-12 h-12 rounded-[8px] overflow-hidden bg-white shrink-0 border border-[#D4AF37]/30">
                             <img src={selectedProd.image || selectedProd.main_image} alt="" className="w-full h-full object-cover" />
                           </div>
                           <div className="min-w-0">
-                            <div className="flex items-center gap-2 mb-1 flex-wrap">
-                              <span className="inline-flex items-center gap-1 text-[9px] font-extrabold uppercase tracking-widest bg-amber-500 text-white px-2 py-0.5 rounded-full shadow-xs">
-                                <Sparkles size={10} />
+                            <div className="flex items-center gap-1.5 mb-0.5 flex-wrap">
+                              <span className="inline-flex items-center gap-1 text-[12px] font-medium bg-[#D4AF37] text-[#0F2C59] px-2 py-0.5 rounded-[6px]">
+                                <Sparkles size={12} />
                                 Exclusivo
                               </span>
-                              <span className="text-[9px] font-extrabold uppercase tracking-widest bg-slate-900 text-white px-2 py-0.5 rounded-full shadow-xs">
+                              <span className="text-[12px] font-medium bg-[#0F2C59] text-white px-2 py-0.5 rounded-[6px]">
                                 Edição {editingCampaign?.edition_year || new Date().getFullYear()}
                               </span>
                             </div>
-                            <p className="text-sm font-bold text-slate-900 truncate">{selectedProd.product_name}</p>
-                            <p className="text-xs text-amber-900/70 font-medium">R$ {selectedProd.current_price?.toFixed(2).replace('.', ',')}</p>
+                            <p className="text-[13px] font-semibold text-[#0F2C59] truncate">{selectedProd.product_name}</p>
+                            <p className="text-[12px] text-[#64748B]">R$ {selectedProd.current_price?.toFixed(2).replace('.', ',')}</p>
                           </div>
                         </div>
                         <button
                           type="button"
                           onClick={() => setEditingCampaign({ ...editingCampaign, exclusive_product_id: undefined })}
-                          className="p-2 text-rose-500 hover:bg-rose-100/50 rounded-xl transition-colors shrink-0 cursor-pointer"
+                          className="p-2 text-rose-600 hover:bg-rose-50 rounded-[8px] transition-colors shrink-0 cursor-pointer"
                           title="Remover produto exclusivo"
                         >
                           <Trash2 size={16} />
@@ -527,13 +503,13 @@ export function PromotionalCampaignsTab({ products }: PromotionalCampaignsTabPro
                 )}
               </div>
 
-              <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100 flex flex-col justify-center min-h-[72px]">
-                <label className="flex items-center gap-3 cursor-pointer group">
+              <div className="bg-slate-50/80 p-3 rounded-[10px] border border-slate-200/80 flex items-center justify-between">
+                <label className="flex items-center gap-3 cursor-pointer">
                   <div
-                    className={`w-12 h-6 rounded-full p-1 transition-all duration-300 ${editingCampaign?.active ?? true ? "bg-emerald-500" : "bg-slate-200"}`}
+                    className={`w-11 h-6 rounded-full p-0.5 transition-all duration-200 ${editingCampaign?.active ?? true ? "bg-emerald-500" : "bg-slate-300"}`}
                   >
                     <div
-                      className={`w-4 h-4 bg-white rounded-full shadow-sm transition-all duration-300 ${editingCampaign?.active ?? true ? "ml-6" : "ml-0"}`}
+                      className={`w-5 h-5 bg-white rounded-full shadow-sm transition-all duration-200 ${editingCampaign?.active ?? true ? "translate-x-5" : "translate-x-0"}`}
                     />
                   </div>
                   <input
@@ -547,30 +523,30 @@ export function PromotionalCampaignsTab({ products }: PromotionalCampaignsTabPro
                       })
                     }
                   />
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 group-hover:text-slate-900">
-                    Status Ativa
+                  <span className="text-[13px] font-medium text-[#1B2537]">
+                    Campanha ativa
                   </span>
                 </label>
               </div>
 
               {formError && (
-                <div className="bg-rose-50 border border-rose-200 text-rose-700 px-6 py-4 rounded-2xl text-xs font-medium flex items-center gap-3 animate-in fade-in duration-300">
-                  <AlertCircle size={18} className="flex-shrink-0" />
+                <div className="bg-rose-50 border border-rose-200 text-rose-700 px-3 py-2.5 rounded-[10px] text-[13px] flex items-center gap-2">
+                  <AlertCircle size={16} className="shrink-0" />
                   <span>{formError}</span>
                 </div>
               )}
 
-              <div className="flex flex-wrap justify-end gap-4 pt-6 border-t border-slate-100">
+              <div className="flex flex-wrap justify-end gap-2.5 pt-3 border-t border-slate-200/70">
                 <button
                   type="button"
                   onClick={closeModal}
-                  className="px-8 py-4 rounded-2xl text-[10px] font-medium tracking-normal text-[#8E8E93] hover:text-slate-900 transition-all"
+                  className="admin-btn-secondary min-h-[44px] md:min-h-[38px] md:h-[38px] px-4 rounded-[10px] text-[13px] font-medium cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="bg-[#0F2C59] text-white px-8 py-4 rounded-2xl text-sm font-medium hover:bg-[#091d3d] transition-all shadow-xl active:scale-95"
+                  className="admin-btn-primary min-h-[44px] md:min-h-[38px] md:h-[38px] px-4 rounded-[10px] text-[13px] font-medium cursor-pointer"
                 >
                   Salvar Campanha
                 </button>
@@ -583,16 +559,20 @@ export function PromotionalCampaignsTab({ products }: PromotionalCampaignsTabPro
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
-        <div>
-          <h2 className="text-xl font-bold text-slate-900 flex items-center gap-3">
-            <Megaphone className="text-indigo-600" size={24} />
-            Campanhas Promocionais
-          </h2>
-          <p className="text-sm text-slate-500 mt-1">
-            Gerencie campanhas independentes com regras de período e produtos
-          </p>
+    <div className="space-y-4">
+      <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col sm:flex-row justify-between sm:items-center gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="admin-icon-orb w-10 h-10 rounded-[10px] flex items-center justify-center shrink-0 text-[#0F2C59]">
+            <Megaphone size={18} className="text-[#D4AF37]" />
+          </div>
+          <div className="min-w-0">
+            <h2 className="whitespace-nowrap text-[clamp(1.125rem,2vw,1.25rem)] font-semibold text-[#0F2C59] truncate">
+              Campanhas Promocionais
+            </h2>
+            <p className="text-[12px] text-[#64748B] truncate">
+              Gerencie campanhas independentes com regras de período e produtos
+            </p>
+          </div>
         </div>
         <button
           onClick={() => {
@@ -602,31 +582,29 @@ export function PromotionalCampaignsTab({ products }: PromotionalCampaignsTabPro
               products: [],
             });
           }}
-          className="bg-black text-white px-6 py-3 rounded-2xl flex items-center gap-2 hover:scale-105 transition-all shadow-xl shadow-black/10 active:scale-95 whitespace-nowrap"
+          className="admin-btn-primary inline-flex items-center justify-center gap-2 min-h-[44px] md:min-h-[38px] md:h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium cursor-pointer whitespace-nowrap shrink-0"
         >
-          <Plus size={20} />
+          <Plus size={16} />
           <span>Nova Campanha</span>
         </button>
       </div>
 
-      <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 space-y-6">
-        <div className="flex flex-col sm:flex-row gap-4">
-          <div className="relative flex-1">
-            <Search
-              className="absolute left-4 top-1/2 -translate-y-1/2 text-[#8E8E93]"
-              size={20}
-            />
-            <input
-              type="text"
-              placeholder="Buscar campanhas..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-12 pr-4 h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl text-sm focus:bg-white transition-colors outline-none"
-            />
-          </div>
+      <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3">
+        <div className="relative">
+          <Search
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-[#64748B]"
+            size={16}
+          />
+          <input
+            type="text"
+            placeholder="Buscar campanhas..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="admin-form-input pl-9"
+          />
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="admin-grid-cards">
           {filteredCampaigns.map((campaign) => {
             const status = getCampaignStatus(campaign);
             const { label, color, icon: StatusIcon, bgColor } = statusConfig[status];
@@ -634,58 +612,61 @@ export function PromotionalCampaignsTab({ products }: PromotionalCampaignsTabPro
             return (
             <div
               key={campaign.id}
-              className="group relative bg-white border border-slate-100 rounded-3xl p-6 hover:shadow-xl transition-all duration-300 hover:border-indigo-100 flex flex-col"
+              className="group relative bg-white border border-slate-200/80 rounded-[12px] p-3 sm:p-4 hover:border-[#0F2C59]/30 transition-all duration-200 flex flex-col"
             >
-              <div className="absolute top-4 right-4 flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity z-10">
-                <button
-                  onClick={() => openModal(campaign)}
-                  className="p-2 bg-indigo-50 text-indigo-600 rounded-xl hover:bg-indigo-100 transition-colors"
-                >
-                  <Edit2 size={16} />
-                </button>
-                <button
-                  onClick={() => handleDelete(campaign.id)}
-                  className="p-2 bg-rose-50 text-rose-600 rounded-xl hover:bg-rose-100 transition-colors"
-                >
-                  <Trash2 size={16} />
-                </button>
-              </div>
-
-              {campaign.banner && (
-                <div className="mb-4 -mx-6 -mt-6 overflow-hidden rounded-t-3xl h-32 relative">
-                  <img src={campaign.banner} alt={campaign.name} className="w-full h-full object-cover" />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/40 to-transparent" />
-                </div>
-              )}
-
-              <div className={`flex items-center gap-4 mb-6 ${campaign.banner ? '-mt-10 relative z-10' : ''}`}>
-                <div 
-                  className={`w-12 h-12 rounded-2xl flex items-center justify-center text-white shadow-sm border-2 border-white`}
-                  style={{ backgroundColor: campaign.theme_color || '#3b82f6' }}
-                >
-                  <Megaphone size={24} />
-                </div>
-                <div className={campaign.banner ? 'pt-6' : ''}>
-                  <h3 className="font-bold text-slate-900 line-clamp-1">{campaign.name}</h3>
-                  <div className="flex items-center gap-2 mt-1">
-                    <span className={`inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${bgColor} ${color}`}>
-                      <StatusIcon size={10} />
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div
+                    className="w-10 h-10 rounded-[10px] flex items-center justify-center text-white shrink-0 border border-white shadow-xs"
+                    style={{ backgroundColor: campaign.theme_color || '#0F2C59' }}
+                  >
+                    <Megaphone size={16} />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-[15px] font-semibold text-[#0F2C59] truncate">{campaign.name}</h3>
+                    <span className={`inline-flex items-center gap-1 text-[12px] font-medium px-2 py-0.5 rounded-[8px] mt-0.5 ${bgColor} ${color}`}>
+                      <StatusIcon size={12} />
                       {label}
                     </span>
                   </div>
                 </div>
+
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openModal(campaign)}
+                    className="admin-btn-secondary admin-btn-compact w-8 h-8 rounded-[8px] flex items-center justify-center text-[#0F2C59] cursor-pointer"
+                    title="Editar campanha"
+                  >
+                    <Edit2 size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(campaign.id)}
+                    className="admin-btn-secondary admin-btn-compact w-8 h-8 rounded-[8px] flex items-center justify-center text-rose-600 hover:bg-rose-50 cursor-pointer"
+                    title="Excluir campanha"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
               </div>
 
-              <div className="mt-auto space-y-3 pt-4 border-t border-slate-50">
-                <div className="flex justify-between items-center text-xs">
-                  <span className="text-slate-500">Produtos Vinculados</span>
-                  <span className="font-medium text-slate-900">
+              {campaign.banner && (
+                <div className="mb-3 overflow-hidden rounded-[10px] h-24 border border-slate-200/70">
+                  <img src={campaign.banner} alt={campaign.name} className="w-full h-full object-cover" />
+                </div>
+              )}
+
+              <div className="mt-auto space-y-1.5 pt-2.5 border-t border-slate-200/70">
+                <div className="flex justify-between items-center text-[13px]">
+                  <span className="text-[#64748B]">Produtos Vinculados</span>
+                  <span className="font-semibold text-[#0F2C59]">
                     {campaign.products.length}
                   </span>
                 </div>
-                <div className="flex justify-between items-center text-xs">
-                  <span className="text-slate-500">Prioridade</span>
-                  <span className="font-medium text-slate-900">
+                <div className="flex justify-between items-center text-[13px]">
+                  <span className="text-[#64748B]">Prioridade</span>
+                  <span className="font-semibold text-[#0F2C59]">
                     {campaign.priority}
                   </span>
                 </div>
@@ -696,11 +677,11 @@ export function PromotionalCampaignsTab({ products }: PromotionalCampaignsTabPro
         </div>
 
         {filteredCampaigns.length === 0 && (
-          <div className="text-center py-12">
-            <div className="w-16 h-16 bg-slate-50 rounded-full flex items-center justify-center mx-auto mb-4">
-              <Search className="text-slate-400" size={24} />
+          <div className="text-center py-8">
+            <div className="admin-icon-orb w-10 h-10 rounded-[10px] flex items-center justify-center mx-auto mb-2 text-[#64748B]">
+              <Search size={18} />
             </div>
-            <p className="text-slate-500">Nenhuma campanha encontrada</p>
+            <p className="text-[13px] text-[#64748B]">Nenhuma campanha encontrada</p>
           </div>
         )}
       </div>

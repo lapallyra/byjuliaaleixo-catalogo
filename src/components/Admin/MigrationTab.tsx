@@ -1,15 +1,13 @@
 import React, { useState } from "react";
-import { Play, AlertCircle, CheckCircle2, Shield, Users, RefreshCw } from "lucide-react";
-import { collection, getDocs, doc, writeBatch, query, where, limit } from "firebase/firestore";
+import { Play, AlertCircle, Shield, Users, RefreshCw } from "lucide-react";
+import { collection, getDocs, doc, writeBatch } from "firebase/firestore";
 import { db } from "../../lib/firebase";
 import { createAuditLog } from "../../services/auditService";
-import { useAuth } from "../AuthProvider";
 import { Customer, Order } from "../../types";
 import { normalizePhone, resolveOrderCustomer } from "../../utils/customerUtils";
 import { appConfirm } from "../AppDialogProvider";
 
 export const MigrationTab: React.FC = () => {
-  const { user } = useAuth();
   const [loading, setLoading] = useState(false);
   const [dupLoading, setDupLoading] = useState(false);
   const [logs, setLogs] = useState<string[]>([]);
@@ -23,7 +21,7 @@ export const MigrationTab: React.FC = () => {
     if (!(await appConfirm({ title: "Iniciar migração", message: "Iniciar migração de pedidos sem customerId?", confirmText: "Iniciar" }))) return;
     setLoading(true);
     setLogs([]);
-    
+
     try {
       addLog("Iniciando carregamento de clientes...");
       const customersSnap = await getDocs(collection(db, "customers"));
@@ -33,16 +31,15 @@ export const MigrationTab: React.FC = () => {
       addLog("Buscando pedidos...");
       const ordersSnap = await getDocs(collection(db, "orders"));
       const allOrders = ordersSnap.docs.map(d => ({ id: d.id, ...d.data() } as Order));
-      
+
       const ordersWithoutId = allOrders.filter(o => !o.customerId);
       addLog(`Encontrados ${ordersWithoutId.length} pedidos sem customerId.`);
 
       let processed = 0;
       let updated = 0;
       let notFound = 0;
-      
-      // Lotes de 500 (limite do batch no Firestore)
-      const batchSize = 400; 
+
+      const batchSize = 400;
       for (let i = 0; i < ordersWithoutId.length; i += batchSize) {
         const batch = writeBatch(db);
         const chunk = ordersWithoutId.slice(i, i + batchSize);
@@ -51,7 +48,7 @@ export const MigrationTab: React.FC = () => {
         for (const order of chunk) {
           processed++;
           const matchedCustomer = resolveOrderCustomer(order, customers);
-          
+
           if (matchedCustomer && matchedCustomer.id) {
             batch.update(doc(db, "orders", order.id!), { customerId: matchedCustomer.id });
             updated++;
@@ -92,7 +89,7 @@ export const MigrationTab: React.FC = () => {
     try {
       const customersSnap = await getDocs(collection(db, "customers"));
       const customers = customersSnap.docs.map(d => ({ id: d.id, ...d.data() } as Customer));
-      
+
       const byEmail = new Map<string, Customer[]>();
       const byPhone = new Map<string, Customer[]>();
       const byCpf = new Map<string, Customer[]>();
@@ -101,11 +98,11 @@ export const MigrationTab: React.FC = () => {
         if (c.email) {
           const e = c.email.toLowerCase().trim();
           if (e) {
-             if (!byEmail.has(e)) byEmail.set(e, []);
-             byEmail.get(e)!.push(c);
+            if (!byEmail.has(e)) byEmail.set(e, []);
+            byEmail.get(e)!.push(c);
           }
         }
-        
+
         const phone = normalizePhone(c.contact);
         if (phone) {
           if (!byPhone.has(phone)) byPhone.set(phone, []);
@@ -139,37 +136,48 @@ export const MigrationTab: React.FC = () => {
   };
 
   return (
-    <div className="p-8 max-w-6xl mx-auto space-y-8">
-      <div>
-        <h2 className="text-2xl font-bold text-[#3D2E24] mb-2 font-display tracking-tight">Saneamento de Dados</h2>
-        <p className="text-[#3D2E24]/60 text-sm">
-          Execute rotinas de migração progressiva e auditoria de relacionamentos do CRM.
-        </p>
+    <div className="space-y-4">
+      <div className="flex items-center gap-3">
+        <div className="admin-icon-orb w-9 h-9 rounded-[10px] shrink-0">
+          <RefreshCw size={16} />
+        </div>
+        <div className="min-w-0">
+          <h2 className="whitespace-nowrap text-[clamp(1.125rem,2vw,1.25rem)] font-semibold text-[#0F2C59] leading-tight">
+            Saneamento de Dados
+          </h2>
+          <p className="text-[12px] text-[#64748B]">
+            Execute rotinas de migração progressiva e auditoria de relacionamentos do CRM
+          </p>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-        <div className="bg-white rounded-2xl p-6 border border-[#3D2E24]/10 shadow-sm">
-          <div className="flex items-center gap-3 mb-4">
-            <div className="w-10 h-10 rounded-full bg-[#cca062]/20 flex items-center justify-center text-[#cca062]">
-              <RefreshCw className="w-5 h-5" />
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
+        <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-[10px] bg-[#D4AF37]/15 flex items-center justify-center text-[#A88334] shrink-0">
+              <RefreshCw size={16} />
             </div>
             <div>
-              <h3 className="font-bold text-[#3D2E24]">Migração Progressiva</h3>
-              <p className="text-xs text-[#3D2E24]/60">Vincular pedidos legados ao customerId correto.</p>
+              <h3 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59]">
+                Migração Progressiva
+              </h3>
+              <p className="text-[12px] text-[#64748B]">Vincular pedidos legados ao customerId correto.</p>
             </div>
           </div>
+
           <button
+            type="button"
             onClick={handleMigration}
             disabled={loading}
-            className="w-full bg-[#3D2E24] text-white py-3 rounded-lg text-sm font-semibold hover:bg-[#3D2E24]/90 disabled:opacity-50 transition-colors flex items-center justify-center gap-2"
+            className="admin-btn-primary w-full justify-center disabled:opacity-50"
           >
-            {loading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
-            {loading ? "Processando..." : "Iniciar Migração de Pedidos"}
+            {loading ? <RefreshCw size={16} className="animate-spin" /> : <Play size={16} />}
+            <span>{loading ? "Processando..." : "Iniciar Migração de Pedidos"}</span>
           </button>
 
           {logs.length > 0 && (
-            <div className="mt-4 bg-[#F8F7F5] rounded-xl p-4 h-64 overflow-y-auto border border-[#3D2E24]/5">
-              <ul className="space-y-2 font-mono text-[10px] text-[#3D2E24]/70">
+            <div className="bg-slate-50 rounded-[10px] p-3 max-h-56 overflow-y-auto border border-slate-200/80">
+              <ul className="space-y-1.5 font-mono text-[12px] text-[#1B2537]">
                 {logs.map((log, i) => (
                   <li key={i}>{log}</li>
                 ))}
@@ -178,36 +186,42 @@ export const MigrationTab: React.FC = () => {
           )}
         </div>
 
-        <div className="bg-white rounded-2xl p-6 border border-[#3D2E24]/10 shadow-sm">
-          <div className="flex items-center gap-3 mb-4">
-            <div className="w-10 h-10 rounded-full bg-[#3D2E24]/10 flex items-center justify-center text-[#3D2E24]">
-              <Users className="w-5 h-5" />
+        <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-[10px] bg-[#0F2C59]/10 flex items-center justify-center text-[#0F2C59] shrink-0">
+              <Users size={16} />
             </div>
             <div>
-              <h3 className="font-bold text-[#3D2E24]">Auditoria de Duplicados</h3>
-              <p className="text-xs text-[#3D2E24]/60">Identificar clientes com informações repetidas.</p>
+              <h3 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59]">
+                Auditoria de Duplicados
+              </h3>
+              <p className="text-[12px] text-[#64748B]">Identificar clientes com informações repetidas.</p>
             </div>
           </div>
+
           <button
+            type="button"
             onClick={checkDuplicates}
             disabled={dupLoading}
-            className="w-full bg-white border border-[#3D2E24]/20 text-[#3D2E24] py-3 rounded-lg text-sm font-semibold hover:bg-[#F8F7F5] disabled:opacity-50 transition-colors flex items-center justify-center gap-2"
+            className="admin-btn-secondary w-full justify-center disabled:opacity-50"
           >
-            {dupLoading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <AlertCircle className="w-4 h-4" />}
-            {dupLoading ? "Analisando..." : "Verificar Duplicidades"}
+            {dupLoading ? <RefreshCw size={16} className="animate-spin" /> : <AlertCircle size={16} />}
+            <span>{dupLoading ? "Analisando..." : "Verificar Duplicidades"}</span>
           </button>
 
           {duplicates.length > 0 && (
-            <div className="mt-4 bg-[#F8F7F5] rounded-xl p-4 max-h-64 overflow-y-auto border border-[#3D2E24]/5 space-y-4">
-              <p className="text-xs font-bold text-[#3D2E24]">Grupos Duplicados Encontrados ({duplicates.length})</p>
+            <div className="bg-slate-50 rounded-[10px] p-3 max-h-56 overflow-y-auto border border-slate-200/80 space-y-2.5">
+              <p className="text-[13px] font-semibold text-[#0F2C59]">
+                Grupos Duplicados Encontrados ({duplicates.length})
+              </p>
               {duplicates.map((d, i) => (
-                <div key={i} className="bg-white p-3 rounded-lg border border-[#3D2E24]/10 shadow-sm">
-                  <p className="text-[10px] font-bold text-[#cca062] mb-2">{d.type}: {d.value}</p>
-                  <div className="space-y-1">
+                <div key={i} className="bg-white p-2.5 rounded-[10px] border border-slate-200 space-y-1">
+                  <p className="text-[12px] font-semibold text-[#A88334]">{d.type}: {d.value}</p>
+                  <div className="space-y-0.5">
                     {d.group.map((c: Customer) => (
-                      <div key={c.id} className="text-[10px] text-[#3D2E24]/70 flex justify-between">
-                        <span>{c.name || 'Sem nome'}</span>
-                        <span className="opacity-50">{c.id}</span>
+                      <div key={c.id} className="text-[12px] text-[#1B2537] flex justify-between gap-2">
+                        <span className="truncate">{c.name || 'Sem nome'}</span>
+                        <span className="text-[#64748B] font-mono shrink-0">{c.id}</span>
                       </div>
                     ))}
                   </div>
@@ -215,15 +229,16 @@ export const MigrationTab: React.FC = () => {
               ))}
             </div>
           )}
-          
+
           {!dupLoading && duplicates.length === 0 && logs.length === 0 && (
-             <div className="mt-4 flex flex-col items-center justify-center h-48 bg-[#F8F7F5] rounded-xl border border-[#3D2E24]/5">
-               <Shield className="w-8 h-8 text-[#3D2E24]/20 mb-2" />
-               <p className="text-xs font-medium text-[#3D2E24]/40">Relatório de auditoria limpo</p>
-             </div>
+            <div className="flex flex-col items-center justify-center py-8 bg-slate-50/70 rounded-[10px] border border-slate-200/70">
+              <Shield className="w-6 h-6 text-[#64748B] mb-1.5" />
+              <p className="text-[12px] text-[#64748B]">Relatório de auditoria limpo</p>
+            </div>
           )}
         </div>
       </div>
     </div>
   );
 };
+

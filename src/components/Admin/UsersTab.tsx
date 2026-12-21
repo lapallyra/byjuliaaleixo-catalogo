@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Plus, User, Shield, CheckCircle2, XCircle, Search, Edit2 } from "lucide-react";
-import { collection, query, getDocs, doc, setDoc, deleteDoc, updateDoc } from "firebase/firestore";
+import { collection, query, getDocs, doc, setDoc, updateDoc } from "firebase/firestore";
 import { db } from "../../lib/firebase";
 import { AdminUser, UserRole } from "../../types";
 import { AdminFormPageShell } from "./AdminFormPageShell";
@@ -28,7 +28,7 @@ export const UsersTab: React.FC = () => {
     try {
       const q = query(collection(db, "admin_users"));
       const snap = await getDocs(q);
-      const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as AdminUser));
+      const data = snap.docs.map(docSnap => ({ id: docSnap.id, ...docSnap.data() } as AdminUser));
       setUsers(data);
     } catch (error) {
       console.error("Error fetching users:", error);
@@ -83,8 +83,8 @@ export const UsersTab: React.FC = () => {
     setIsModalOpen(true);
   };
 
-  const filteredUsers = users.filter(u => 
-    u.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
+  const filteredUsers = users.filter(u =>
+    u.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
     u.email.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
@@ -95,41 +95,45 @@ export const UsersTab: React.FC = () => {
         subtitle="Gerencie os dados e o perfil de acesso ao painel"
         breadcrumb={editingUser ? "Usuários / Editar Usuário" : "Usuários / Novo Usuário"}
         onBack={() => setIsModalOpen(false)}
-        icon={<User size={18} />}
+        icon={<User size={16} />}
       >
-        <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
-          <form onSubmit={handleSave} className="p-4 sm:p-6 md:p-8 space-y-5">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Nome Completo</label>
+        <div className="admin-glass-surface rounded-[12px] overflow-hidden">
+          <form onSubmit={handleSave} className="p-3 sm:p-4 space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3">
+              <div>
+                <label className="admin-form-label">Nome Completo</label>
                 <input
                   type="text"
                   required
                   value={name}
                   onChange={e => setName(e.target.value)}
-                  className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-sm outline-none focus:border-pink-500 focus:ring-1 focus:ring-pink-500 transition-all text-slate-800 font-medium"
+                  className="admin-form-input"
                 />
               </div>
 
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">E-mail de Acesso (Google)</label>
+              <div>
+                <label className="admin-form-label">E-mail de Acesso (Google)</label>
                 <input
                   type="email"
                   required
                   value={email}
                   disabled={!!editingUser}
                   onChange={e => setEmail(e.target.value)}
-                  className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-sm outline-none focus:border-pink-500 focus:ring-1 focus:ring-pink-500 transition-all text-slate-800 font-medium disabled:bg-slate-50 disabled:text-slate-500"
+                  className="admin-form-input disabled:bg-slate-50 disabled:text-slate-500"
                 />
-                {!editingUser && <p className="text-[10px] text-slate-400">O usuário precisará usar este e-mail do Google para fazer login.</p>}
+                {!editingUser && (
+                  <p className="text-[12px] text-[#64748B] mt-1">
+                    O usuário precisará usar este e-mail do Google para fazer login.
+                  </p>
+                )}
               </div>
 
-              <div className="space-y-1.5 md:col-span-2">
-                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Perfil de Acesso</label>
+              <div className="md:col-span-2">
+                <label className="admin-form-label">Perfil de Acesso</label>
                 <select
                   value={role}
                   onChange={e => setRole(e.target.value as UserRole)}
-                  className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-sm outline-none focus:border-pink-500 focus:ring-1 focus:ring-pink-500 transition-all text-slate-800 font-medium"
+                  className="admin-form-select"
                 >
                   <option value="ADMINISTRADOR">Administrador (Acesso Total)</option>
                   <option value="ATENDIMENTO">Atendimento (Clientes, Pedidos, Orçamentos)</option>
@@ -139,27 +143,27 @@ export const UsersTab: React.FC = () => {
               </div>
             </div>
 
-            <div className="pt-2">
-              <label className="flex items-center gap-3 cursor-pointer">
+            <div className="pt-1">
+              <label className="inline-flex items-center gap-3 cursor-pointer">
                 <div className={`w-10 h-6 rounded-full p-1 transition-colors ${active ? 'bg-emerald-500' : 'bg-slate-300'}`}>
                   <div className={`w-4 h-4 bg-white rounded-full shadow-sm transition-transform ${active ? 'translate-x-4' : 'translate-x-0'}`} />
                 </div>
-                <span className="text-sm font-bold text-slate-700">Usuário Ativo</span>
+                <span className="text-[13px] font-semibold text-[#1B2537]">Usuário Ativo</span>
                 <input type="checkbox" className="hidden" checked={active} onChange={e => setActive(e.target.checked)} />
               </label>
             </div>
 
-            <div className="pt-6 border-t border-slate-100 flex flex-wrap justify-end gap-3">
+            <div className="pt-3 border-t border-slate-100 flex flex-wrap justify-end gap-2.5">
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="px-5 py-2.5 text-slate-500 hover:bg-slate-100 rounded-xl text-xs font-bold transition-colors"
+                className="admin-btn-secondary"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
-                className="px-6 py-2.5 bg-[#0F2C59] hover:bg-[#091d3d] text-white rounded-xl text-xs font-bold transition-colors shadow-sm"
+                className="admin-btn-primary"
               >
                 Salvar Usuário
               </button>
@@ -171,104 +175,159 @@ export const UsersTab: React.FC = () => {
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-xl font-bold text-slate-800 tracking-tight">Usuários e Permissões</h2>
-          <p className="text-sm text-slate-500 mt-1">Gerencie os acessos ao painel administrativo</p>
+    <div className="space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="admin-icon-orb w-9 h-9 rounded-[10px] shrink-0">
+            <Shield size={16} />
+          </div>
+          <div className="min-w-0">
+            <h2 className="whitespace-nowrap text-[clamp(1.125rem,2vw,1.25rem)] font-semibold text-[#0F2C59] leading-tight">
+              Usuários e Permissões
+            </h2>
+            <p className="text-[12px] text-[#64748B]">
+              Gerencie os acessos ao painel administrativo
+            </p>
+          </div>
         </div>
         <button
+          type="button"
           onClick={openNew}
-          className="bg-pink-500 text-white px-5 py-2.5 rounded-xl text-xs font-bold hover:bg-pink-600 transition-colors flex items-center gap-2 shadow-sm"
+          className="admin-btn-primary shrink-0"
         >
           <Plus size={16} />
           Novo Usuário
         </button>
       </div>
 
-      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
-        <div className="p-4 border-b border-slate-100 flex items-center justify-between">
-          <div className="relative w-full max-w-sm">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+      <div className="admin-glass-surface rounded-[12px] overflow-hidden">
+        <div className="p-3 sm:p-4 border-b border-slate-100 flex items-center justify-between gap-3">
+          <div className="relative w-full sm:max-w-sm">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#64748B] pointer-events-none" size={16} />
             <input
               type="text"
               placeholder="Buscar por nome ou e-mail..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-pink-500 focus:ring-1 focus:ring-pink-500 transition-all"
+              className="admin-form-input pl-9"
             />
           </div>
+          <span className="text-[12px] font-medium text-[#64748B] whitespace-nowrap shrink-0">
+            {filteredUsers.length} usuário(s)
+          </span>
         </div>
 
         {loading ? (
-          <div className="p-10 text-center text-slate-500 text-sm">Carregando usuários...</div>
+          <div className="p-6 text-center text-[#64748B] text-[13px]">Carregando usuários...</div>
+        ) : filteredUsers.length === 0 ? (
+          <div className="p-6 text-center text-[#64748B] text-[13px]">
+            Nenhum usuário encontrado.
+          </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="bg-slate-50 border-b border-slate-100">
-                  <th className="px-6 py-4 text-[10px] font-bold text-slate-500 uppercase tracking-wider">Usuário</th>
-                  <th className="px-6 py-4 text-[10px] font-bold text-slate-500 uppercase tracking-wider">Perfil de Acesso</th>
-                  <th className="px-6 py-4 text-[10px] font-bold text-slate-500 uppercase tracking-wider">Status</th>
-                  <th className="px-6 py-4 text-[10px] font-bold text-slate-500 uppercase tracking-wider text-right">Ações</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredUsers.length === 0 ? (
-                  <tr>
-                    <td colSpan={4} className="px-6 py-10 text-center text-slate-500 text-sm">
-                      Nenhum usuário encontrado.
-                    </td>
+          <>
+            {/* Mobile Card List */}
+            <div className="md:hidden divide-y divide-slate-100">
+              {filteredUsers.map(user => (
+                <div key={user.id} className="p-3 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-9 h-9 bg-[#0F2C59]/10 text-[#0F2C59] rounded-[10px] flex items-center justify-center font-semibold text-[13px] shrink-0">
+                        {user.name.charAt(0).toUpperCase()}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[13px] font-semibold text-[#1B2537] truncate">{user.name}</div>
+                        <div className="text-[12px] text-[#64748B] truncate">{user.email}</div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openEdit(user)}
+                      className="admin-btn-secondary admin-btn-compact shrink-0"
+                      title="Editar usuário"
+                    >
+                      <Edit2 size={16} />
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[8px] text-[12px] font-medium bg-[#0F2C59]/8 text-[#0F2C59] border border-[#0F2C59]/15">
+                      <Shield size={14} />
+                      {user.role}
+                    </span>
+                    {user.active ? (
+                      <span className="inline-flex items-center gap-1.5 text-emerald-600 text-[12px] font-medium">
+                        <CheckCircle2 size={14} /> Ativo
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 text-[#64748B] text-[12px] font-medium">
+                        <XCircle size={14} /> Inativo
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-slate-50/80 border-b border-slate-100">
+                    <th className="px-4 py-3 text-[12px] font-semibold text-[#64748B]">Usuário</th>
+                    <th className="px-4 py-3 text-[12px] font-semibold text-[#64748B]">Perfil de Acesso</th>
+                    <th className="px-4 py-3 text-[12px] font-semibold text-[#64748B]">Status</th>
+                    <th className="px-4 py-3 text-[12px] font-semibold text-[#64748B] text-right">Ações</th>
                   </tr>
-                ) : (
-                  filteredUsers.map(user => (
-                    <tr key={user.id} className="hover:bg-slate-50/50 transition-colors">
-                      <td className="px-6 py-4">
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredUsers.map(user => (
+                    <tr key={user.id} className="hover:bg-slate-50/60 transition-colors">
+                      <td className="px-4 py-3">
                         <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 bg-pink-50 text-pink-500 rounded-full flex items-center justify-center font-bold text-sm">
+                          <div className="w-9 h-9 bg-[#0F2C59]/10 text-[#0F2C59] rounded-[10px] flex items-center justify-center font-semibold text-[13px] shrink-0">
                             {user.name.charAt(0).toUpperCase()}
                           </div>
                           <div>
-                            <div className="text-sm font-bold text-slate-800">{user.name}</div>
-                            <div className="text-xs text-slate-500">{user.email}</div>
+                            <div className="text-[13px] font-semibold text-[#1B2537]">{user.name}</div>
+                            <div className="text-[12px] text-[#64748B]">{user.email}</div>
                           </div>
                         </div>
                       </td>
-                      <td className="px-6 py-4">
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wide bg-blue-50 text-blue-600 border border-blue-100">
-                          <Shield size={12} />
+                      <td className="px-4 py-3">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[8px] text-[12px] font-medium bg-[#0F2C59]/8 text-[#0F2C59] border border-[#0F2C59]/15">
+                          <Shield size={14} />
                           {user.role}
                         </span>
                       </td>
-                      <td className="px-6 py-4">
+                      <td className="px-4 py-3">
                         {user.active ? (
-                          <span className="inline-flex items-center gap-1.5 text-emerald-600 text-[11px] font-semibold">
+                          <span className="inline-flex items-center gap-1.5 text-emerald-600 text-[12px] font-medium">
                             <CheckCircle2 size={14} /> Ativo
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1.5 text-slate-400 text-[11px] font-semibold">
+                          <span className="inline-flex items-center gap-1.5 text-[#64748B] text-[12px] font-medium">
                             <XCircle size={14} /> Inativo
                           </span>
                         )}
                       </td>
-                      <td className="px-6 py-4 text-right">
+                      <td className="px-4 py-3 text-right">
                         <button
+                          type="button"
                           onClick={() => openEdit(user)}
-                          className="p-2 text-slate-400 hover:text-pink-500 hover:bg-pink-50 rounded-lg transition-colors"
+                          className="admin-btn-ghost admin-btn-compact"
                           title="Editar usuário"
                         >
                           <Edit2 size={16} />
                         </button>
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
-
     </div>
   );
 };
+

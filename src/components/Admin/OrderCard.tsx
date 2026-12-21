@@ -166,7 +166,7 @@ export const OrderCard: React.FC<OrderCardProps> = ({
         orchestrator.registerInteraction();
         onViewDetails(order.id!);
       }}
-      className={`admin-orders-card relative p-4 cursor-pointer flex flex-col justify-between ${
+      className={`admin-orders-card relative p-3 sm:p-4 cursor-pointer flex flex-col justify-between ${
         isMenuOpen ? "z-50" : "z-10"
       } ${isSelected ? "admin-orders-card-selected" : ""}`}
     >

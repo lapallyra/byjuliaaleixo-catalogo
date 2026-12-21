@@ -5,6 +5,7 @@ import type {
   InsumoCategory,
   InsumoSubcategory,
   InsumoTaxonomy,
+  InsumoTaxonomyScope,
   InsumoUnit,
   PurchasePackageType,
 } from "../types";
@@ -371,61 +372,138 @@ export function cleanInsumoTaxonomyName(value: unknown): string {
     .slice(0, MAX_INSUMO_TAXONOMY_NAME_LENGTH);
 }
 
+export function getItemTaxonomyScope(
+  item: Partial<Componente> | null | undefined
+): InsumoTaxonomyScope {
+  if (isManufacturedComponent(item) || item?.classification === "componente") {
+    return "componente";
+  }
+  return "insumo";
+}
+
+export function resolveInsumoCategoryScope(
+  category: Partial<InsumoCategory> | null | undefined,
+  existingItems?: Partial<Componente>[]
+): InsumoTaxonomyScope {
+  if (category?.scope === "insumo" || category?.scope === "componente") {
+    return category.scope;
+  }
+
+  if (category && existingItems && existingItems.length > 0) {
+    const catId = category.id;
+    const catNorm = normalizeInsumoTaxonomyName(category.normalizedName || category.name);
+    let usedInInsumo = false;
+    let usedInComponente = false;
+
+    for (const item of asArray<Partial<Componente>>(existingItems)) {
+      const sameId = Boolean(catId && item.categoryId && item.categoryId === catId);
+      const sameName = Boolean(
+        catNorm && normalizeInsumoTaxonomyName(item.category) === catNorm
+      );
+      if (!sameId && !sameName) continue;
+      if (getItemTaxonomyScope(item) === "componente") {
+        usedInComponente = true;
+      } else {
+        usedInInsumo = true;
+      }
+    }
+
+    if (usedInComponente && !usedInInsumo) return "componente";
+  }
+
+  return "insumo";
+}
+
+export function categoryMatchesTaxonomyScope(
+  category: Partial<InsumoCategory> | null | undefined,
+  targetScope: InsumoTaxonomyScope,
+  existingItems?: Partial<Componente>[]
+): boolean {
+  if (!category) return false;
+  if (category.scope === "insumo" || category.scope === "componente") {
+    return category.scope === targetScope;
+  }
+  return resolveInsumoCategoryScope(category, existingItems) === targetScope;
+}
+
 export function isDuplicateInsumoCategoryName(
   categories: InsumoCategory[],
   name: string,
-  excludeId?: string
+  excludeId?: string,
+  scope?: InsumoTaxonomyScope
 ): boolean {
   const normalized = normalizeInsumoTaxonomyName(name);
   if (!normalized) return false;
-  return asArray<InsumoCategory>(categories).some(
-    (c) =>
-      c.id !== excludeId &&
-      normalizeInsumoTaxonomyName(c.normalizedName || c.name) === normalized
-  );
+  return asArray<InsumoCategory>(categories).some((c) => {
+    if (c.id === excludeId) return false;
+    if (scope && resolveInsumoCategoryScope(c) !== scope) return false;
+    return normalizeInsumoTaxonomyName(c.normalizedName || c.name) === normalized;
+  });
 }
 
 export function isDuplicateInsumoSubcategoryName(
   subcategories: InsumoSubcategory[],
   categoryId: string,
   name: string,
-  excludeId?: string
+  excludeId?: string,
+  scope?: InsumoTaxonomyScope
 ): boolean {
   const normalized = normalizeInsumoTaxonomyName(name);
   if (!normalized || !categoryId) return false;
-  return asArray<InsumoSubcategory>(subcategories).some(
-    (s) =>
-      s.id !== excludeId &&
-      s.categoryId === categoryId &&
-      normalizeInsumoTaxonomyName(s.normalizedName || s.name) === normalized
-  );
+  return asArray<InsumoSubcategory>(subcategories).some((s) => {
+    if (s.id === excludeId) return false;
+    if (s.categoryId !== categoryId) return false;
+    if (scope && s.scope && s.scope !== scope) return false;
+    return normalizeInsumoTaxonomyName(s.normalizedName || s.name) === normalized;
+  });
 }
 
 export function getSortedInsumoCategories(
   taxonomy: InsumoTaxonomy,
-  options?: { onlyActive?: boolean; includeId?: string | null }
+  options?: {
+    onlyActive?: boolean;
+    includeId?: string | null;
+    scope?: InsumoTaxonomyScope;
+    existingItems?: Partial<Componente>[];
+  }
 ): InsumoCategory[] {
   const onlyActive = options?.onlyActive ?? false;
   const includeId = options?.includeId || null;
+  const targetScope = options?.scope;
+  const existingItems = options?.existingItems;
   return asArray<InsumoCategory>(taxonomy.categories)
-    .filter((c) => !onlyActive || c.active !== false || c.id === includeId)
+    .filter((c) => {
+      if (c.id === includeId) return true;
+      if (onlyActive && c.active === false) return false;
+      if (targetScope && !categoryMatchesTaxonomyScope(c, targetScope, existingItems)) {
+        return false;
+      }
+      return true;
+    })
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.name.localeCompare(b.name, "pt-BR"));
 }
 
 export function getInsumoSubcategoriesForCategory(
   taxonomy: InsumoTaxonomy,
   categoryId: string | null | undefined,
-  options?: { onlyActive?: boolean; includeId?: string | null }
+  options?: {
+    onlyActive?: boolean;
+    includeId?: string | null;
+    scope?: InsumoTaxonomyScope;
+  }
 ): InsumoSubcategory[] {
   if (!categoryId) return [];
   const onlyActive = options?.onlyActive ?? false;
   const includeId = options?.includeId || null;
+  const targetScope = options?.scope;
   return asArray<InsumoSubcategory>(taxonomy.subcategories)
-    .filter(
-      (s) =>
-        s.categoryId === categoryId &&
-        (!onlyActive || s.active !== false || s.id === includeId)
-    )
+    .filter((s) => {
+      if (s.categoryId !== categoryId) return false;
+      if (s.id === includeId) return true;
+      if (onlyActive && s.active === false) return false;
+      if (targetScope && s.scope && s.scope !== targetScope) return false;
+      return true;
+    })
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.name.localeCompare(b.name, "pt-BR"));
 }
 
@@ -443,6 +521,7 @@ export function resolveInsumoClassification(
 ): ResolvedInsumoClassification {
   const categories = asArray<InsumoCategory>(taxonomy.categories);
   const subcategories = asArray<InsumoSubcategory>(taxonomy.subcategories);
+  const itemScope = getItemTaxonomyScope(insumo);
 
   const rawCategory = cleanInsumoTaxonomyName(insumo?.category);
   const rawSubcategory = cleanInsumoTaxonomyName(insumo?.subcategory);
@@ -453,6 +532,11 @@ export function resolveInsumoClassification(
     (insumo?.categoryId ? categories.find((c) => c.id === insumo.categoryId) : undefined) ||
     (normCategory
       ? categories.find(
+          (c) =>
+            normalizeInsumoTaxonomyName(c.normalizedName || c.name) === normCategory &&
+            (!c.scope || c.scope === itemScope)
+        ) ||
+        categories.find(
           (c) => normalizeInsumoTaxonomyName(c.normalizedName || c.name) === normCategory
         )
       : undefined);
@@ -467,6 +551,12 @@ export function resolveInsumoClassification(
       : undefined) ||
     (matchedCategory && normSubcategory
       ? subcategories.find(
+          (s) =>
+            s.categoryId === matchedCategory.id &&
+            normalizeInsumoTaxonomyName(s.normalizedName || s.name) === normSubcategory &&
+            (!s.scope || s.scope === itemScope)
+        ) ||
+        subcategories.find(
           (s) =>
             s.categoryId === matchedCategory.id &&
             normalizeInsumoTaxonomyName(s.normalizedName || s.name) === normSubcategory
@@ -872,6 +962,137 @@ export function getEffectiveInsumoUnitCost(
   return Number.isFinite(legacyVal) && legacyVal >= 0 ? legacyVal : 0;
 }
 
+export interface ExpandedStockRequirement {
+  insumoId: string;
+  quantity: number;
+  unit: InsumoUnit;
+  /** Trace of made-to-order component names expanded to reach this leaf material */
+  expandedFrom?: string[];
+}
+
+function expandStockRequirementsRecursive(
+  insumoId: string,
+  quantity: number,
+  unit: InsumoUnit | string | undefined,
+  itemsMap: Map<string, Partial<Componente>>,
+  visited: Set<string>,
+  componentTrail: string[]
+): ExpandedStockRequirement[] {
+  const safeQty = asNumber(quantity, 0);
+  if (!insumoId || safeQty <= 0) return [];
+
+  const target = itemsMap.get(insumoId);
+  if (!target) {
+    return [
+      {
+        insumoId,
+        quantity: roundDecimalPrecision(safeQty, 6),
+        unit: normalizeInsumoUnit(unit || "unid"),
+        ...(componentTrail.length > 0 ? { expandedFrom: [componentTrail.join(" › ")] } : {}),
+      },
+    ];
+  }
+
+  const targetUnit = normalizeInsumoUnit(target.unit || "unid");
+  const requestedUnit = unit ? normalizeInsumoUnit(unit) : targetUnit;
+  const convertedQty = convertUnitQuantity(safeQty, requestedUnit, targetUnit) ?? safeQty;
+
+  const isMadeToOrder =
+    isManufacturedComponent(target) &&
+    getComponentProductionMode(target) === "sob_encomenda" &&
+    asArray<ComponentCompositionItem>(target.composition).length > 0;
+
+  if (!isMadeToOrder) {
+    return [
+      {
+        insumoId,
+        quantity: roundDecimalPrecision(convertedQty, 6),
+        unit: targetUnit,
+        ...(componentTrail.length > 0 ? { expandedFrom: [componentTrail.join(" › ")] } : {}),
+      },
+    ];
+  }
+
+  // Guard against circular composition without ever requiring physical stock for a made-to-order component
+  if (visited.has(insumoId)) {
+    return [];
+  }
+
+  const yieldQty = Math.max(0.000001, asNumber(target.recipeYield, 1));
+  const multiplier = convertedQty / yieldQty;
+  const nextVisited = new Set(visited);
+  nextVisited.add(insumoId);
+  const nextTrail = [...componentTrail, asString(target.name, insumoId)];
+
+  const aggregated = new Map<
+    string,
+    { insumoId: string; quantity: number; unit: InsumoUnit; expandedFromSet: Set<string> }
+  >();
+
+  for (const compItem of asArray<ComponentCompositionItem>(target.composition)) {
+    if (!compItem?.insumoId) continue;
+    const childReqQty = asNumber(compItem.quantity, 0) * multiplier;
+    if (childReqQty <= 0) continue;
+
+    const expanded = expandStockRequirementsRecursive(
+      compItem.insumoId,
+      childReqQty,
+      compItem.unit,
+      itemsMap,
+      nextVisited,
+      nextTrail
+    );
+
+    for (const entry of expanded) {
+      const existing = aggregated.get(entry.insumoId);
+      if (existing) {
+        const convertedEntryQty =
+          entry.unit === existing.unit
+            ? entry.quantity
+            : convertUnitQuantity(entry.quantity, entry.unit, existing.unit) ?? entry.quantity;
+        existing.quantity = roundDecimalPrecision(existing.quantity + convertedEntryQty, 6);
+        for (const p of entry.expandedFrom || []) {
+          existing.expandedFromSet.add(p);
+        }
+      } else {
+        aggregated.set(entry.insumoId, {
+          insumoId: entry.insumoId,
+          quantity: entry.quantity,
+          unit: entry.unit,
+          expandedFromSet: new Set(entry.expandedFrom || []),
+        });
+      }
+    }
+  }
+
+  return Array.from(aggregated.values()).map((row) => ({
+    insumoId: row.insumoId,
+    quantity: row.quantity,
+    unit: row.unit,
+    ...(row.expandedFromSet.size > 0
+      ? { expandedFrom: Array.from(row.expandedFromSet) }
+      : {}),
+  }));
+}
+
+/**
+ * Recursively expands a single stock requirement (including multi-level `sob_encomenda` recipes)
+ * and returns leaf stock deductions with component expansion lineage (`expandedFrom`).
+ */
+export function expandStockRequirementsDetailedForItem(
+  insumoId: string,
+  quantity: number,
+  unit: InsumoUnit | string | undefined,
+  allItems: Partial<Componente>[],
+  visited: Set<string> = new Set()
+): ExpandedStockRequirement[] {
+  const itemsMap = new Map<string, Partial<Componente>>();
+  for (const item of asArray<Partial<Componente>>(allItems)) {
+    if (item?.id) itemsMap.set(item.id, item);
+  }
+  return expandStockRequirementsRecursive(insumoId, quantity, unit, itemsMap, visited, []);
+}
+
 /**
  * Expands a single stock requirement (from a product technical sheet or order item)
  * into leaf stock deductions to prevent double-deducting raw materials:
@@ -886,62 +1107,13 @@ export function expandStockRequirementsForItem(
   allItems: Partial<Componente>[],
   visited: Set<string> = new Set()
 ): Array<{ insumoId: string; quantity: number; unit: InsumoUnit }> {
-  const safeQty = asNumber(quantity, 0);
-  if (!insumoId || safeQty <= 0) return [];
-
-  const itemsMap = new Map<string, Partial<Componente>>();
-  for (const item of asArray<Partial<Componente>>(allItems)) {
-    if (item?.id) itemsMap.set(item.id, item);
-  }
-
-  const target = itemsMap.get(insumoId);
-  if (!target) {
-    return [{ insumoId, quantity: safeQty, unit: normalizeInsumoUnit(unit || "unid") }];
-  }
-
-  const targetUnit = normalizeInsumoUnit(target.unit || "unid");
-  const requestedUnit = unit ? normalizeInsumoUnit(unit) : targetUnit;
-  const convertedQty = convertUnitQuantity(safeQty, requestedUnit, targetUnit) ?? safeQty;
-
-  const isMadeToOrder =
-    isManufacturedComponent(target) &&
-    getComponentProductionMode(target) === "sob_encomenda" &&
-    asArray<ComponentCompositionItem>(target.composition).length > 0;
-
-  if (!isMadeToOrder || visited.has(insumoId)) {
-    return [{ insumoId, quantity: roundDecimalPrecision(convertedQty, 6), unit: targetUnit }];
-  }
-
-  const yieldQty = Math.max(0.000001, asNumber(target.recipeYield, 1));
-  const multiplier = convertedQty / yieldQty;
-  const nextVisited = new Set(visited);
-  nextVisited.add(insumoId);
-
-  const aggregated = new Map<string, { insumoId: string; quantity: number; unit: InsumoUnit }>();
-
-  for (const compItem of asArray<ComponentCompositionItem>(target.composition)) {
-    if (!compItem?.insumoId) continue;
-    const childReqQty = asNumber(compItem.quantity, 0) * multiplier;
-    if (childReqQty <= 0) continue;
-
-    const expanded = expandStockRequirementsForItem(
-      compItem.insumoId,
-      childReqQty,
-      compItem.unit,
-      allItems,
-      nextVisited
-    );
-
-    for (const entry of expanded) {
-      const existing = aggregated.get(entry.insumoId);
-      if (existing) {
-        existing.quantity = roundDecimalPrecision(existing.quantity + entry.quantity, 6);
-      } else {
-        aggregated.set(entry.insumoId, { ...entry });
-      }
-    }
-  }
-
-  return Array.from(aggregated.values());
+  return expandStockRequirementsDetailedForItem(insumoId, quantity, unit, allItems, visited).map(
+    ({ insumoId: id, quantity: qty, unit: u }) => ({
+      insumoId: id,
+      quantity: qty,
+      unit: u,
+    })
+  );
 }
+
 

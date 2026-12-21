@@ -7,7 +7,7 @@ import {
 } from './adminDesignTokens';
 
 /* ============================================================================
- * 1. BUTTONS (Primary, Secondary, Ghost, Danger)
+ * 1. BUTTONS (38px desktop / 44px mobile touch, 13px Poppins, 16px icons, 10px radius)
  * ========================================================================== */
 
 export type AdminButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
@@ -30,9 +30,9 @@ const BUTTON_VARIANT_CLASS: Record<AdminButtonVariant, string> = {
 };
 
 const BUTTON_SIZE_CLASS: Record<AdminButtonSize, string> = {
-  sm: 'h-[40px] px-3.5 text-[14px] gap-1.5',
-  md: 'h-[42px] px-4 text-[14px] gap-2',
-  icon: 'h-[40px] w-[40px] p-0 justify-center',
+  sm: 'min-h-[40px] md:min-h-[38px] md:h-[38px] px-3 text-[13px] gap-1.5',
+  md: 'min-h-[44px] md:min-h-[38px] md:h-[38px] px-3.5 text-[13px] gap-2',
+  icon: 'min-h-[40px] w-[40px] md:min-h-[38px] md:h-[38px] md:w-[38px] p-0 justify-center',
 };
 
 export const AdminButton = React.forwardRef<HTMLButtonElement, AdminButtonProps>(
@@ -56,12 +56,12 @@ export const AdminButton = React.forwardRef<HTMLButtonElement, AdminButtonProps>
         ref={ref}
         type={type}
         disabled={disabled || loading}
-        className={`admin-btn-base inline-flex items-center justify-center whitespace-nowrap shrink-0 rounded-[12px] font-medium transition-all duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none ${BUTTON_VARIANT_CLASS[variant]} ${BUTTON_SIZE_CLASS[size]} ${className}`}
+        className={`admin-btn-base inline-flex items-center justify-center whitespace-nowrap shrink-0 rounded-[10px] font-medium transition-all duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none ${BUTTON_VARIANT_CLASS[variant]} ${BUTTON_SIZE_CLASS[size]} ${className}`}
         {...rest}
       >
-        {leftIcon && <span className="shrink-0 flex items-center">{leftIcon}</span>}
+        {leftIcon && <span className="shrink-0 flex items-center [&>svg]:w-4 [&>svg]:h-4">{leftIcon}</span>}
         {children}
-        {rightIcon && <span className="shrink-0 flex items-center">{rightIcon}</span>}
+        {rightIcon && <span className="shrink-0 flex items-center [&>svg]:w-4 [&>svg]:h-4">{rightIcon}</span>}
       </button>
     );
   }
@@ -69,7 +69,7 @@ export const AdminButton = React.forwardRef<HTMLButtonElement, AdminButtonProps>
 AdminButton.displayName = 'AdminButton';
 
 /* ============================================================================
- * 2. INPUTS, TEXTAREAS, SELECTS (16px font, 42px height, 12px radius)
+ * 2. INPUTS, TEXTAREAS, SELECTS (42px desktop / 44px+16px mobile, 13px label, 10px radius)
  * ========================================================================== */
 
 export interface AdminInputProps
@@ -100,27 +100,27 @@ export const AdminInput = React.forwardRef<HTMLInputElement, AdminInputProps>(
     const generatedId = React.useId();
     const fieldId = id || generatedId;
     return (
-      <div className={`flex flex-col gap-1.5 w-full ${containerClassName}`}>
+      <div className={`flex flex-col gap-1.5 w-full min-w-0 ${containerClassName}`}>
         {label && (
           <label
             htmlFor={fieldId}
-            className="text-[14px] font-medium text-[#1E293B] leading-snug"
+            className="text-[13px] font-medium text-[#334155] leading-snug"
           >
             {label}
           </label>
         )}
-        <div className="relative flex items-center w-full">
+        <div className="relative flex items-center w-full min-w-0">
           {leftIcon && (
-            <span className="pointer-events-none absolute left-3.5 text-[#64748B] flex items-center">
+            <span className="pointer-events-none absolute left-3 text-[#64748B] flex items-center [&>svg]:w-4 [&>svg]:h-4">
               {leftIcon}
             </span>
           )}
           <input
             ref={ref}
             id={fieldId}
-            className={`admin-field-control w-full h-[42px] rounded-[12px] text-[16px] text-[#1E293B] placeholder:text-[#94A3B8] transition-all duration-200 ${
-              leftIcon ? 'pl-10' : 'px-3.5'
-            } ${rightSlot ? 'pr-10' : 'pr-3.5'} ${
+            className={`admin-field-control w-full min-h-[44px] md:min-h-[42px] md:h-[42px] rounded-[10px] text-[16px] md:text-[14px] text-[#1E293B] placeholder:text-[#94A3B8] transition-all duration-200 ${
+              leftIcon ? 'pl-9' : 'px-3'
+            } ${rightSlot ? 'pr-9' : 'pr-3'} ${
               error ? 'border-rose-400 focus:border-rose-500' : ''
             } ${className}`}
             {...rest}
@@ -168,11 +168,11 @@ export const AdminTextarea = React.forwardRef<
     const generatedId = React.useId();
     const fieldId = id || generatedId;
     return (
-      <div className={`flex flex-col gap-1.5 w-full ${containerClassName}`}>
+      <div className={`flex flex-col gap-1.5 w-full min-w-0 ${containerClassName}`}>
         {label && (
           <label
             htmlFor={fieldId}
-            className="text-[14px] font-medium text-[#1E293B] leading-snug"
+            className="text-[13px] font-medium text-[#334155] leading-snug"
           >
             {label}
           </label>
@@ -181,7 +181,7 @@ export const AdminTextarea = React.forwardRef<
           ref={ref}
           id={fieldId}
           rows={rows}
-          className={`admin-field-control w-full min-h-[88px] rounded-[12px] px-3.5 py-2.5 text-[16px] text-[#1E293B] placeholder:text-[#94A3B8] transition-all duration-200 ${
+          className={`admin-field-control w-full min-h-[82px] rounded-[10px] px-3 py-2.5 text-[16px] md:text-[14px] text-[#1E293B] placeholder:text-[#94A3B8] transition-all duration-200 ${
             error ? 'border-rose-400 focus:border-rose-500' : ''
           } ${className}`}
           {...rest}
@@ -229,20 +229,20 @@ export const AdminSelect = React.forwardRef<HTMLSelectElement, AdminSelectProps>
     const generatedId = React.useId();
     const fieldId = id || generatedId;
     return (
-      <div className={`flex flex-col gap-1.5 w-full ${containerClassName}`}>
+      <div className={`flex flex-col gap-1.5 w-full min-w-0 ${containerClassName}`}>
         {label && (
           <label
             htmlFor={fieldId}
-            className="text-[14px] font-medium text-[#1E293B] leading-snug"
+            className="text-[13px] font-medium text-[#334155] leading-snug"
           >
             {label}
           </label>
         )}
-        <div className="relative w-full">
+        <div className="relative w-full min-w-0">
           <select
             ref={ref}
             id={fieldId}
-            className={`admin-field-control w-full h-[42px] appearance-none rounded-[12px] pl-3.5 pr-9 text-[16px] text-[#1E293B] transition-all duration-200 cursor-pointer ${
+            className={`admin-field-control w-full min-h-[44px] md:min-h-[42px] md:h-[42px] appearance-none rounded-[10px] pl-3 pr-9 text-[16px] md:text-[14px] text-[#1E293B] transition-all duration-200 cursor-pointer ${
               error ? 'border-rose-400 focus:border-rose-500' : ''
             } ${className}`}
             {...rest}
@@ -322,7 +322,7 @@ export const AdminCheckbox: React.FC<AdminCheckboxProps> = ({
       </span>
       {(label || description) && (
         <span className="flex flex-col">
-          {label && <span className="text-[14px] font-medium text-[#1E293B]">{label}</span>}
+          {label && <span className="text-[13px] font-medium text-[#1E293B]">{label}</span>}
           {description && <span className="text-[12px] text-[#64748B]">{description}</span>}
         </span>
       )}
@@ -349,7 +349,7 @@ export const AdminSwitch: React.FC<AdminSwitchProps> = ({
 }) => {
   return (
     <div
-      className={`inline-flex items-center gap-3 ${
+      className={`inline-flex items-center gap-2.5 ${
         disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
       } ${className}`}
       onClick={() => !disabled && onChange(!checked)}
@@ -375,7 +375,7 @@ export const AdminSwitch: React.FC<AdminSwitchProps> = ({
       </button>
       {(label || description) && (
         <div className="flex flex-col">
-          {label && <span className="text-[14px] font-medium text-[#1E293B]">{label}</span>}
+          {label && <span className="text-[13px] font-medium text-[#1E293B]">{label}</span>}
           {description && <span className="text-[12px] text-[#64748B]">{description}</span>}
         </div>
       )}
@@ -384,7 +384,7 @@ export const AdminSwitch: React.FC<AdminSwitchProps> = ({
 };
 
 /* ============================================================================
- * 4. CARDS & STAT INDICATORS (16px radius, translucent glass + pastel glow)
+ * 4. CARDS & STAT INDICATORS (12px radius, 12-16px padding, translucent glass)
  * ========================================================================== */
 
 export interface AdminCardProps extends React.HTMLAttributes<HTMLDivElement> {
@@ -403,8 +403,8 @@ export const AdminCard: React.FC<AdminCardProps> = ({
 }) => {
   return (
     <div
-      className={`${ADMIN_REFLECTION_CLASS[tint]} rounded-[16px] ${
-        padded ? 'p-5 sm:p-6' : ''
+      className={`${ADMIN_REFLECTION_CLASS[tint]} rounded-[12px] ${
+        padded ? 'p-3 sm:p-4' : ''
       } ${elevated ? 'admin-glass-elevated' : ''} ${className}`}
       {...rest}
     >
@@ -436,19 +436,19 @@ export const AdminStatCard: React.FC<AdminStatCardProps> = ({
     <AdminCard
       tint={tint}
       onClick={onClick}
-      className={`flex items-start justify-between gap-4 ${
+      className={`flex items-start justify-between gap-3 ${
         onClick ? 'cursor-pointer hover:-translate-y-0.5 transition-transform duration-200' : ''
       } ${className}`}
     >
-      <div className="min-w-0 flex-1 space-y-1">
+      <div className="min-w-0 flex-1 space-y-0.5">
         <p className="text-[12px] font-medium text-[#64748B] truncate">{label}</p>
-        <div className="text-[22px] font-semibold text-[#1E293B] tabular-nums tracking-[-0.02em] truncate">
+        <div className="text-[20px] font-semibold text-[#1E293B] tabular-nums tracking-[-0.02em] truncate">
           {value}
         </div>
         {helper && <p className="text-[12px] text-[#64748B] truncate">{helper}</p>}
       </div>
       {icon && (
-        <div className="admin-icon-orb w-10 h-10 rounded-[12px] flex items-center justify-center shrink-0 text-[#1E293B]">
+        <div className="admin-icon-orb w-9 h-9 rounded-[10px] flex items-center justify-center shrink-0 text-[#1E293B] [&>svg]:w-4 [&>svg]:h-4">
           {icon}
         </div>
       )}
@@ -465,7 +465,7 @@ export const AdminTableContainer: React.FC<{
   className?: string;
 }> = ({ children, className = '' }) => (
   <div
-    className={`admin-glass-surface rounded-[16px] overflow-hidden w-full ${className}`}
+    className={`admin-glass-surface rounded-[12px] overflow-hidden w-full ${className}`}
   >
     <div className="w-full overflow-x-auto">{children}</div>
   </div>
@@ -520,13 +520,13 @@ export const AdminTabs: React.FC<AdminTabsProps> = ({
             role="tab"
             aria-selected={isActive}
             onClick={() => onChange(tab.id)}
-            className={`admin-btn-compact inline-flex items-center gap-1.5 h-[36px] px-3.5 rounded-[10px] text-[14px] font-medium whitespace-nowrap shrink-0 transition-all duration-200 cursor-pointer ${
+            className={`admin-btn-compact inline-flex items-center gap-1.5 h-[36px] px-3 rounded-[10px] text-[13px] font-medium whitespace-nowrap shrink-0 transition-all duration-200 cursor-pointer ${
               isActive
                 ? 'admin-tab-item-active text-[#1E293B]'
                 : 'admin-tab-item-idle text-[#64748B] hover:text-[#1E293B]'
             }`}
           >
-            {tab.icon && <span className="shrink-0 flex items-center">{tab.icon}</span>}
+            {tab.icon && <span className="shrink-0 flex items-center [&>svg]:w-4 [&>svg]:h-4">{tab.icon}</span>}
             <span>{tab.label}</span>
             {typeof tab.count === 'number' && (
               <span className="text-[12px] text-[#64748B] tabular-nums ml-0.5">
@@ -545,7 +545,7 @@ export const AdminFilterBar: React.FC<{
   className?: string;
 }> = ({ children, className = '' }) => (
   <div
-    className={`admin-glass-surface rounded-[16px] p-3.5 sm:p-4 flex flex-wrap items-center gap-3 w-full ${className}`}
+    className={`admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-wrap items-center gap-2.5 sm:gap-3 w-full ${className}`}
   >
     {children}
   </div>
@@ -587,18 +587,18 @@ export const AdminModal: React.FC<AdminModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[220] flex items-center justify-center p-4 bg-slate-900/20 backdrop-blur-sm"
+      className="fixed inset-0 z-[220] flex items-center justify-center p-3 sm:p-4 bg-slate-900/20 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       onClick={onClose}
     >
       <div
-        className={`admin-glass-surface admin-glass-elevated w-full ${maxWidthClassName} rounded-[16px] flex flex-col max-h-[90dvh] overflow-hidden`}
+        className={`admin-glass-surface admin-glass-elevated w-full ${maxWidthClassName} rounded-[12px] flex flex-col max-h-[90dvh] overflow-hidden`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-4 px-6 py-4 border-b border-slate-200/70">
+        <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-200/70">
           <div className="min-w-0">
-            <h2 className="text-[16px] font-semibold text-[#1E293B] truncate">
+            <h2 className="whitespace-nowrap text-[16px] font-semibold text-[#1E293B] truncate">
               {title}
             </h2>
             {subtitle && (
@@ -611,12 +611,12 @@ export const AdminModal: React.FC<AdminModalProps> = ({
             aria-label="Fechar janela"
             className="admin-btn-ghost admin-btn-compact w-9 h-9 rounded-[10px] flex items-center justify-center text-[#64748B] hover:text-[#1E293B] shrink-0 cursor-pointer"
           >
-            <X size={18} />
+            <X size={16} />
           </button>
         </div>
-        <div className="p-6 overflow-y-auto flex-1">{children}</div>
+        <div className="p-3 sm:p-4 overflow-y-auto flex-1">{children}</div>
         {footer && (
-          <div className="px-6 py-4 border-t border-slate-200/70 flex flex-wrap items-center justify-end gap-3 bg-white/60">
+          <div className="px-4 py-3 border-t border-slate-200/70 flex flex-wrap items-center justify-end gap-2.5 bg-white/60">
             {footer}
           </div>
         )}
@@ -626,7 +626,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
 };
 
 /* ============================================================================
- * 8. HEADERS (Page Header 24px semibold, Section Header 16px semibold)
+ * 8. HEADERS (Page Header 20px semibold, Section Header 16px semibold)
  * ========================================================================== */
 
 export interface AdminPageHeaderProps {
@@ -645,7 +645,7 @@ export const AdminPageHeader: React.FC<AdminPageHeaderProps> = ({
   className = '',
 }) => (
   <div
-    className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 ${className}`}
+    className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3 pb-3 ${className}`}
   >
     <div className="min-w-0 space-y-0.5">
       {breadcrumb && (
@@ -653,11 +653,11 @@ export const AdminPageHeader: React.FC<AdminPageHeaderProps> = ({
       )}
       <h1 className={ADMIN_TOKENS.typography.pageTitle}>{title}</h1>
       {subtitle && (
-        <p className="text-[14px] text-[#64748B] truncate">{subtitle}</p>
+        <p className="text-[12px] text-[#64748B] truncate">{subtitle}</p>
       )}
     </div>
     {actions && (
-      <div className="flex flex-wrap items-center gap-2.5 shrink-0">{actions}</div>
+      <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>
     )}
   </div>
 );
@@ -675,7 +675,7 @@ export const AdminSectionHeader: React.FC<AdminSectionHeaderProps> = ({
   actions,
   className = '',
 }) => (
-  <div className={`flex items-center justify-between gap-3 mb-4 ${className}`}>
+  <div className={`flex items-center justify-between gap-3 mb-3 ${className}`}>
     <div className="min-w-0">
       <h2 className={ADMIN_TOKENS.typography.sectionTitle}>{title}</h2>
       {subtitle && <p className="text-[12px] text-[#64748B] mt-0.5">{subtitle}</p>}
@@ -704,20 +704,20 @@ export const AdminEmptyState: React.FC<AdminEmptyStateProps> = ({
   className = '',
 }) => (
   <div
-    className={`admin-glass-surface rounded-[16px] px-6 py-12 flex flex-col items-center justify-center text-center gap-3 ${className}`}
+    className={`admin-glass-surface rounded-[12px] px-4 py-8 flex flex-col items-center justify-center text-center gap-2.5 ${className}`}
   >
     {icon && (
-      <div className="admin-icon-orb w-12 h-12 rounded-[14px] flex items-center justify-center text-[#64748B]">
+      <div className="admin-icon-orb w-10 h-10 rounded-[10px] flex items-center justify-center text-[#64748B]">
         {icon}
       </div>
     )}
     <div className="space-y-1 max-w-sm">
       <h3 className="text-[16px] font-semibold text-[#1E293B]">{title}</h3>
       {description && (
-        <p className="text-[14px] text-[#64748B] leading-relaxed">{description}</p>
+        <p className="text-[12px] text-[#64748B] leading-relaxed">{description}</p>
       )}
     </div>
-    {action && <div className="mt-2">{action}</div>}
+    {action && <div className="mt-1">{action}</div>}
   </div>
 );
 
@@ -739,7 +739,7 @@ export const AdminBadge: React.FC<{
   className?: string;
 }> = ({ children, tone = 'neutral', className = '' }) => (
   <span
-    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-[8px] border text-[12px] font-medium whitespace-nowrap ${BADGE_TONE_CLASS[tone]} ${className}`}
+    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[8px] border text-[12px] font-medium whitespace-nowrap ${BADGE_TONE_CLASS[tone]} ${className}`}
   >
     {children}
   </span>

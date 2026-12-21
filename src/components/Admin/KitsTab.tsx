@@ -315,13 +315,13 @@ export const KitsTab: React.FC<KitsTabProps> = ({ products, insumos }) => {
               <button
                 type="button"
                 onClick={() => setAddingItem(!addingItem)}
-                className="admin-btn-secondary h-[36px] px-3.5 rounded-[10px] text-[13px] font-medium text-[#1E293B] cursor-pointer"
+                className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium text-[#1E293B] cursor-pointer"
               >
                 {addingItem ? "Ocultar busca avançada" : "+ Insumos / Adicionais"}
               </button>
             }
           >
-            <div className="space-y-4">
+            <div className="space-y-3">
               <div>
                 <label htmlFor="kit-select-product" className="admin-form-label">
                   Adicionar produto existente ao kit
@@ -347,14 +347,14 @@ export const KitsTab: React.FC<KitsTabProps> = ({ products, insumos }) => {
               </div>
 
               {addingItem && (
-                <div className="p-4 rounded-[12px] border border-slate-200/85 bg-slate-50/50 space-y-3">
+                <div className="p-3 sm:p-4 rounded-[12px] border border-slate-200/85 bg-slate-50/50 space-y-3">
                   <div className="grid grid-cols-3 gap-2">
                     {(["product", "insumo", "addon"] as const).map((typeKey) => (
                       <button
                         key={typeKey}
                         type="button"
                         onClick={() => setItemTypeToAdd(typeKey)}
-                        className={`h-[36px] rounded-[10px] text-[13px] font-medium border cursor-pointer transition-colors ${
+                        className={`h-[38px] rounded-[10px] text-[13px] font-medium border cursor-pointer transition-colors ${
                           itemTypeToAdd === typeKey
                             ? "admin-wizard-option-active"
                             : "bg-white border-slate-200/80 text-[#64748B]"
@@ -565,90 +565,102 @@ export const KitsTab: React.FC<KitsTabProps> = ({ products, insumos }) => {
   }
 
   return (
-    <div className="space-y-8 animate-in fade-in">
-      <header className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-6 rounded-2xl border border-[#E5E5EA]">
-        <div>
-          <h2 className="text-xl font-medium text-slate-800 uppercase tracking-tighter flex items-center gap-3">
-            <Layers className="text-[#1C1C1E]" /> Gestão de Kits
-          </h2>
-          <p className="text-[10px] tracking-normal text-[#8E8E93] font-bold mt-1">
-            Crie kits promocionais com estoque dinâmico
-          </p>
+    <div className="space-y-4 animate-in fade-in w-full">
+      <header className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="admin-icon-orb w-[38px] h-[38px] rounded-[10px] flex items-center justify-center text-[#0F2C59] shrink-0">
+            <Layers size={16} strokeWidth={1.85} />
+          </div>
+          <div className="min-w-0">
+            <h1 className="whitespace-nowrap text-[clamp(1.125rem,2vw,1.25rem)] font-semibold text-[#1E293B] tracking-[-0.015em] leading-tight">
+              Gestão de Kits
+            </h1>
+            <p className="text-[12px] text-[#64748B] mt-0.5">
+              Crie kits promocionais com estoque dinâmico
+            </p>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
-          <button
-            onClick={openNew}
-            className="flex items-center gap-2 bg-[#0F2C59] hover:bg-[#163a75] text-white px-6 py-2.5 rounded-2xl text-[10px] font-bold tracking-normal shadow-md hover:scale-[1.02] active:scale-95 transition-all cursor-pointer"
-          >
-            <Plus size={16} className="text-[#D4AF37]" /> Novo Kit
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={openNew}
+          className="admin-btn-primary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+        >
+          <Plus size={16} /> Novo kit
+        </button>
       </header>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+      <div className="admin-grid-cards">
         {kits.map(kit => (
-          <div key={kit.id} className="bg-white p-6 rounded-2xl border border-[#E5E5EA] shadow-sm relative group overflow-hidden">
-             {kit.kitType === 'monte_seu_kit' && (
-               <div className="absolute top-4 left-4 bg-emerald-100 text-emerald-800 text-[8px] px-2 py-1 rounded-full font-medium tracking-normal z-10 shadow-sm border border-emerald-200">
-                 Monte seu Kit
-               </div>
-             )}
-             {kit.kitType === 'kit_pronto' && (
-               <div className="absolute top-4 left-4 bg-indigo-100 text-indigo-800 text-[8px] px-2 py-1 rounded-full font-medium tracking-normal z-10 shadow-sm border border-indigo-200">
-                 Kit Pronto
-               </div>
-             )}
-            <div className="aspect-square mb-4 rounded-xl overflow-hidden relative border border-[#E5E5EA] group-hover:shadow-md transition-shadow">
-               <img src={kit.image} className="w-full h-full object-cover" alt="Kit" />
-            </div>
+          <div key={kit.id} className="admin-glass-surface p-3 sm:p-4 rounded-[12px] relative group overflow-hidden flex flex-col justify-between gap-3">
             <div>
-              <h3 className="font-bold text-slate-800 text-sm uppercase mb-1 truncate">{kit.product_name}</h3>
-              <div className="flex gap-2 items-center mb-4">
-                 <span className="text-xl font-medium text-[#1C1C1E]">{formatCurrency(kit.current_price)}</span>
-                 {kit.kitDiscountPercentage ? <span className="text-[10px] text-slate-400 font-bold bg-slate-100 px-2 py-1 rounded-full line-through">{formatCurrency(kit.original_price)}</span> : null}
+              {kit.kitType === 'monte_seu_kit' && (
+                <div className="absolute top-2.5 left-2.5 bg-emerald-50 text-emerald-700 text-[11px] px-2 py-0.5 rounded-[8px] font-semibold z-10 border border-emerald-200/80">
+                  Monte seu Kit
+                </div>
+              )}
+              {kit.kitType === 'kit_pronto' && (
+                <div className="absolute top-2.5 left-2.5 bg-indigo-50 text-indigo-700 text-[11px] px-2 py-0.5 rounded-[8px] font-semibold z-10 border border-indigo-200/80">
+                  Kit Pronto
+                </div>
+              )}
+              <div className="aspect-[4/3] mb-3 rounded-[10px] overflow-hidden relative border border-slate-200/80 bg-slate-50">
+                <img src={kit.image} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" alt={kit.product_name || "Kit"} />
               </div>
-              <div className="text-[10px] uppercase font-medium text-slate-500 bg-slate-100 p-2 rounded-lg text-center">
-                 Estoque: {Math.min(...(kit.kitItems?.map(item => {
-                     if (item.type === 'product') {
-                         const p = normalProducts.find(x => x.id === item.id);
-                         return p ? Math.floor((p.stock || 0) / item.quantity) : 0;
-                     }
-                     if (item.type === 'insumo') {
-                         const i = companyInsumos.find(x => x.id === item.id);
-                         return i ? Math.floor((i.quantity || 0) / item.quantity) : 0;
-                     }
-                     return 999;
-                 }) || [0]))} unid.
+              <h3 className="font-semibold text-[#1E293B] text-[14px] mb-1 truncate">{kit.product_name}</h3>
+              <div className="flex gap-2 items-center mb-2.5 tabular-nums">
+                <span className="text-[16px] font-semibold text-[#0F2C59]">{formatCurrency(kit.current_price)}</span>
+                {kit.kitDiscountPercentage ? <span className="text-[12px] text-[#64748B] bg-slate-100 px-2 py-0.5 rounded-[8px] line-through">{formatCurrency(kit.original_price)}</span> : null}
+              </div>
+              <div className="text-[12px] font-medium text-[#64748B] bg-slate-50 border border-slate-200/70 px-2.5 py-1.5 rounded-[10px] text-center tabular-nums">
+                Estoque disponível: {Math.min(...(kit.kitItems?.map(item => {
+                    if (item.type === 'product') {
+                        const p = normalProducts.find(x => x.id === item.id);
+                        return p ? Math.floor((p.stock || 0) / item.quantity) : 0;
+                    }
+                    if (item.type === 'insumo') {
+                        const i = companyInsumos.find(x => x.id === item.id);
+                        return i ? Math.floor((i.quantity || 0) / item.quantity) : 0;
+                    }
+                    return 999;
+                }) || [0]))} unid.
               </div>
             </div>
-            <div className="flex gap-2 mt-4 pt-4 border-t border-[#E5E5EA]">
-               <button onClick={() => handleEdit(kit)} className="flex-1 bg-slate-50 text-slate-600 hover:bg-[#F5F5F7] border border-[#E5E5EA] hover:text-[#1C1C1E] py-2 rounded-xl text-[10px] uppercase font-medium tracking-widest transition-all">
-                  Editar Kit
-               </button>
-               <button onClick={() => {
-                 setFormData({ ...kit, id: undefined, product_name: `${kit.product_name} (Cópia)` });
-                 setIsModalOpen(true);
-               }} className="p-2 border border-[#E5E5EA] rounded-xl text-slate-500 hover:bg-slate-50 hover:text-[#1C1C1E] transition-colors">
-                  <Layers size={16} />
-               </button>
-               <button
-                 type="button"
-                 onClick={async () => {
-                 if (await appConfirm({ title: "Excluir kit", message: "Tem certeza que deseja deletar este kit?", danger: true, confirmText: "Excluir" })) {
-                   await deleteProduct(kit.id);
-                   appToast("Kit excluído com sucesso.", "success");
-                 }
-               }} className="p-2 border border-rose-100 rounded-xl text-rose-300 hover:bg-rose-50 hover:text-rose-500 transition-colors">
-                  <Trash2 size={16} />
-               </button>
+            <div className="flex gap-2 pt-2.5 border-t border-slate-100">
+              <button type="button" onClick={() => handleEdit(kit)} className="flex-1 admin-btn-secondary h-[38px] rounded-[10px] text-[13px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                <Edit size={14} /> Editar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFormData({ ...kit, id: undefined, product_name: `${kit.product_name} (Cópia)` });
+                  setIsModalOpen(true);
+                }}
+                title="Duplicar kit"
+                className="w-[38px] h-[38px] admin-btn-secondary rounded-[10px] inline-flex items-center justify-center text-[#64748B] cursor-pointer"
+              >
+                <Layers size={15} />
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  if (await appConfirm({ title: "Excluir kit", message: "Tem certeza que deseja deletar este kit?", danger: true, confirmText: "Excluir" })) {
+                    await deleteProduct(kit.id);
+                    appToast("Kit excluído com sucesso.", "success");
+                  }
+                }}
+                title="Excluir kit"
+                className="w-[38px] h-[38px] border border-rose-200/70 bg-rose-50 rounded-[10px] text-rose-600 hover:bg-rose-100 inline-flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <Trash2 size={15} />
+              </button>
             </div>
           </div>
         ))}
         {kits.length === 0 && (
-          <div className="col-span-full py-20 flex flex-col items-center justify-center text-center bg-white rounded-2xl border border-dashed border-[#E5E5EA]">
-             <PackagePlus size={48} className="text-[#E5D5C5] mb-4" />
-             <p className="text-slate-500 font-medium text-sm tracking-normal">Nenhum kit criado</p>
-             <p className="text-[10px] text-slate-400 tracking-normal mt-2 max-w-sm">Crie kits para oferecer combinações de produtos com desconto aos seus clientes.</p>
+          <div className="col-span-full admin-glass-surface py-10 px-4 flex flex-col items-center justify-center text-center rounded-[12px] border-dashed">
+            <PackagePlus size={28} className="text-[#94A3B8] mb-2" />
+            <p className="text-[#1E293B] font-semibold text-[15px]">Nenhum kit criado</p>
+            <p className="text-[12px] text-[#64748B] mt-1 max-w-sm">Crie kits para oferecer combinações de produtos com desconto aos seus clientes.</p>
           </div>
         )}
       </div>

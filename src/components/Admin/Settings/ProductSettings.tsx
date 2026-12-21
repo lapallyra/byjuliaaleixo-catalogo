@@ -50,92 +50,100 @@ export const ProductSettings: React.FC = () => {
   };
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-4">
       <div className="flex items-center gap-3">
-        <div className="p-2.5 rounded-xl bg-purple-100/50 text-purple-600">
-          <Package size={22} />
+        <div className="admin-icon-orb w-9 h-9 rounded-[10px] flex items-center justify-center text-[#0F2C59] shrink-0">
+          <Package size={16} />
         </div>
-        <h3 className="text-lg font-medium text-[#1C1C1E] tracking-normal">Configurações de Produtos</h3>
+        <h3 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59]">
+          Configurações de Produtos
+        </h3>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className="bg-white p-6 rounded-2xl border border-[#E5E5EA] shadow-[0_4px_20px_rgb(0,0,0,0.03)] space-y-6">
-          <div className="flex items-center gap-3 border-b border-[#E5E5EA] pb-4">
-             <Upload size={20} className="text-[#8E8E93]" />
-             <div className="flex-1">
-               <p className="text-sm font-semibold text-[#1C1C1E]">Upload Permitido</p>
-               <p className="text-xs text-[#8E8E93]">Permite que clientes enviem imagens/arquivos.</p>
-             </div>
-             <label className="relative inline-flex items-center cursor-pointer">
-               <input type="checkbox" className="sr-only peer" checked={allowUpload} onChange={() => { const v = !allowUpload; setAllowUpload(v); persistField("product_allow_upload", v); }} />
-               <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#1C1C1E]"></div>
-             </label>
+      <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3">
+        <div className="flex items-center justify-between gap-3 border-b border-slate-200/70 pb-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <Upload size={16} className="text-[#64748B] shrink-0" />
+            <div className="min-w-0">
+              <p className="text-[13px] font-medium text-[#1B2537]">Upload Permitido</p>
+              <p className="text-[12px] text-[#64748B]">Permite que clientes enviem imagens/arquivos.</p>
+            </div>
           </div>
+          <label className="relative inline-flex items-center cursor-pointer shrink-0">
+            <input type="checkbox" className="sr-only peer" checked={allowUpload} onChange={() => { const v = !allowUpload; setAllowUpload(v); persistField("product_allow_upload", v); }} />
+            <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#0F2C59]"></div>
+          </label>
+        </div>
 
-          <div className="flex items-center gap-3 border-b border-[#E5E5EA] pb-4">
-             <Layers size={20} className="text-[#8E8E93]" />
-             <div className="flex-1">
-               <p className="text-sm font-semibold text-[#1C1C1E]">Limite de Arquivos</p>
-               <p className="text-xs text-[#8E8E93]">Máximo de arquivos por produto.</p>
-             </div>
-             <input
-               type="number"
-               min="1"
-               max="20"
-               className="w-16 p-2 text-center text-sm border border-[#E5E5EA] rounded-xl outline-none focus:border-[#1C1C1E]"
-               value={fileLimit}
-               onChange={(e) => setFileLimit(e.target.value)}
-               onBlur={() => persistField("product_file_limit", Number(fileLimit) || 5)}
-             />
+        <div className="flex items-center justify-between gap-3 border-b border-slate-200/70 pb-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <Layers size={16} className="text-[#64748B] shrink-0" />
+            <div className="min-w-0">
+              <p className="text-[13px] font-medium text-[#1B2537]">Limite de Arquivos</p>
+              <p className="text-[12px] text-[#64748B]">Máximo de arquivos por produto.</p>
+            </div>
           </div>
+          <input
+            type="number"
+            min="1"
+            max="20"
+            className="admin-form-input !w-20 text-center shrink-0"
+            value={fileLimit}
+            onChange={(e) => setFileLimit(e.target.value)}
+            onBlur={() => persistField("product_file_limit", Number(fileLimit) || 5)}
+          />
+        </div>
 
-          <div className="flex items-center gap-3 border-b border-[#E5E5EA] pb-4">
-             <Type size={20} className="text-[#8E8E93]" />
-             <div className="flex-1">
-               <p className="text-sm font-semibold text-[#1C1C1E]">Personalização Obrigatória</p>
-               <p className="text-xs text-[#8E8E93]">Exige preenchimento de campos para adicionar.</p>
-             </div>
-             <label className="relative inline-flex items-center cursor-pointer">
-               <input type="checkbox" className="sr-only peer" checked={requireCustom} onChange={() => { const v = !requireCustom; setRequireCustom(v); persistField("product_require_custom", v); }} />
-               <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#1C1C1E]"></div>
-             </label>
+        <div className="flex items-center justify-between gap-3 border-b border-slate-200/70 pb-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <Type size={16} className="text-[#64748B] shrink-0" />
+            <div className="min-w-0">
+              <p className="text-[13px] font-medium text-[#1B2537]">Personalização Obrigatória</p>
+              <p className="text-[12px] text-[#64748B]">Exige preenchimento de campos para adicionar.</p>
+            </div>
           </div>
-          
-          <div className="flex flex-col gap-2 border-b border-[#E5E5EA] pb-4">
-             <p className="text-sm font-semibold text-[#1C1C1E]">Campos Personalizados Padrão</p>
-             <div className="flex flex-wrap gap-2">
-                {defaultFields.map((fieldName) => (
-                  <button
-                    key={fieldName}
-                    type="button"
-                    onClick={() => handleRemoveField(fieldName)}
-                    title="Clique para remover"
-                    className="bg-[#F5F5F7] border border-[#E5E5EA] text-[#1C1C1E] text-xs px-3 py-1.5 rounded-lg hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700 transition-colors cursor-pointer"
-                  >
-                    {fieldName} ×
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={handleAddField}
-                  className="bg-white border border-dashed border-[#E5E5EA] text-[#8E8E93] text-xs px-3 py-1.5 rounded-lg cursor-pointer hover:border-[#1C1C1E] hover:text-[#1C1C1E] transition-colors"
-                >
-                  + Adicionar
-                </button>
-             </div>
-          </div>
+          <label className="relative inline-flex items-center cursor-pointer shrink-0">
+            <input type="checkbox" className="sr-only peer" checked={requireCustom} onChange={() => { const v = !requireCustom; setRequireCustom(v); persistField("product_require_custom", v); }} />
+            <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#0F2C59]"></div>
+          </label>
+        </div>
 
-          <div className="flex items-center gap-3">
-             <Shield size={20} className="text-[#8E8E93]" />
-             <div className="flex-1">
-               <p className="text-sm font-semibold text-[#1C1C1E]">Produtos Exclusivos</p>
-               <p className="text-xs text-[#8E8E93]">Apenas clientes cadastrados podem visualizar.</p>
-             </div>
-             <label className="relative inline-flex items-center cursor-pointer">
-               <input type="checkbox" className="sr-only peer" checked={exclusiveProducts} onChange={() => { const v = !exclusiveProducts; setExclusiveProducts(v); persistField("product_exclusive", v); }} />
-               <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#1C1C1E]"></div>
-             </label>
+        <div className="flex flex-col gap-2 border-b border-slate-200/70 pb-3">
+          <p className="text-[13px] font-medium text-[#1B2537]">Campos Personalizados Padrão</p>
+          <div className="flex flex-wrap gap-2">
+            {defaultFields.map((fieldName) => (
+              <button
+                key={fieldName}
+                type="button"
+                onClick={() => handleRemoveField(fieldName)}
+                title="Clique para remover"
+                className="admin-btn-secondary admin-btn-compact px-3 rounded-[10px] text-[12px] hover:border-rose-300 hover:text-rose-700"
+              >
+                {fieldName} ×
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={handleAddField}
+              className="admin-btn-secondary admin-btn-compact px-3 rounded-[10px] border-dashed text-[12px] text-[#0F2C59]"
+            >
+              + Adicionar
+            </button>
           </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <Shield size={16} className="text-[#64748B] shrink-0" />
+            <div className="min-w-0">
+              <p className="text-[13px] font-medium text-[#1B2537]">Produtos Exclusivos</p>
+              <p className="text-[12px] text-[#64748B]">Apenas clientes cadastrados podem visualizar.</p>
+            </div>
+          </div>
+          <label className="relative inline-flex items-center cursor-pointer shrink-0">
+            <input type="checkbox" className="sr-only peer" checked={exclusiveProducts} onChange={() => { const v = !exclusiveProducts; setExclusiveProducts(v); persistField("product_exclusive", v); }} />
+            <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#0F2C59]"></div>
+          </label>
         </div>
       </div>
     </div>

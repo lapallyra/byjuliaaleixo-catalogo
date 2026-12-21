@@ -1,13 +1,11 @@
 import React, { useState } from "react";
-import { Download, Upload, AlertTriangle, CheckCircle2, Shield, Database, FileJson, Clock } from "lucide-react";
-import { collection, getDocs, doc, setDoc, writeBatch } from "firebase/firestore";
+import { Download, Upload, AlertTriangle, Shield, Database, Clock } from "lucide-react";
+import { collection, getDocs, doc, writeBatch } from "firebase/firestore";
 import { db } from "../../lib/firebase";
 import { createAuditLog } from "../../services/auditService";
-import { useAuth } from "../AuthProvider";
 import { appConfirm, appPrompt, appAlert, appToast } from "../AppDialogProvider";
 
 export const BackupTab: React.FC = () => {
-  const { user } = useAuth();
   const [loading, setLoading] = useState(false);
   const [restoreLoading, setRestoreLoading] = useState(false);
   const [lastBackupDate, setLastBackupDate] = useState<string | null>(localStorage.getItem('last_backup_date'));
@@ -32,23 +30,23 @@ export const BackupTab: React.FC = () => {
 
   const handleExport = async () => {
     if (!(await appConfirm({ title: "Backup completo", message: "Iniciar backup completo do banco de dados? Isso pode levar alguns instantes.", confirmText: "Iniciar backup" }))) return;
-    
+
     setLoading(true);
     try {
       const backupData: Record<string, any> = {};
-      
+
       for (const colName of COLLECTIONS) {
         const querySnapshot = await getDocs(collection(db, colName));
-        backupData[colName] = querySnapshot.docs.map(doc => ({
-          id: doc.id,
-          ...doc.data()
+        backupData[colName] = querySnapshot.docs.map(docSnap => ({
+          id: docSnap.id,
+          ...docSnap.data()
         }));
       }
 
       const backupJSON = JSON.stringify(backupData, null, 2);
       const blob = new Blob([backupJSON], { type: "application/json" });
       const url = URL.createObjectURL(blob);
-      
+
       const a = document.createElement("a");
       a.href = url;
       a.download = `erp_backup_${new Date().toISOString().split('T')[0]}.json`;
@@ -61,8 +59,8 @@ export const BackupTab: React.FC = () => {
       setLastBackupDate(now);
       localStorage.setItem('last_backup_date', now);
 
-      await createAuditLog('Configurações', 'Exportação', 'backup_full', 'Backup do Sistema', { 
-        details: `Backup completo realizado. Coleções: ${COLLECTIONS.join(', ')}` 
+      await createAuditLog('Configurações', 'Exportação', 'backup_full', 'Backup do Sistema', {
+        details: `Backup completo realizado. Coleções: ${COLLECTIONS.join(', ')}`
       });
 
       appToast("Backup realizado com sucesso!", "success");
@@ -105,10 +103,9 @@ export const BackupTab: React.FC = () => {
       const text = await restoreFile.text();
       const backupData = JSON.parse(text);
 
-      // We process collection by collection in chunks of 500 (Firestore batch limit)
       for (const colName of Object.keys(backupData)) {
-        if (!COLLECTIONS.includes(colName)) continue; // security check
-        
+        if (!COLLECTIONS.includes(colName)) continue;
+
         const docs = backupData[colName];
         if (!Array.isArray(docs)) continue;
 
@@ -120,7 +117,7 @@ export const BackupTab: React.FC = () => {
           if (!id) continue;
 
           const docRef = doc(db, colName, id);
-          batch.set(docRef, data); // Overwrite or create
+          batch.set(docRef, data);
           count++;
 
           if (count === 490) {
@@ -129,14 +126,14 @@ export const BackupTab: React.FC = () => {
             count = 0;
           }
         }
-        
+
         if (count > 0) {
           await batch.commit();
         }
       }
 
-      await createAuditLog('Configurações', 'Restauração', 'restore_full', 'Restauração do Sistema', { 
-        details: `Restauração realizada a partir do arquivo: ${restoreFile.name}` 
+      await createAuditLog('Configurações', 'Restauração', 'restore_full', 'Restauração do Sistema', {
+        details: `Restauração realizada a partir do arquivo: ${restoreFile.name}`
       });
 
       appToast("Restauração concluída com sucesso!", "success");
@@ -150,111 +147,123 @@ export const BackupTab: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-bold text-slate-800 tracking-tight">Backup e Recuperação</h2>
-        <p className="text-sm text-slate-500 mt-1">Gerencie a segurança dos dados e continuidade da operação</p>
+    <div className="space-y-4">
+      <div className="flex items-center gap-3">
+        <div className="admin-icon-orb w-9 h-9 rounded-[10px] shrink-0">
+          <Database size={16} />
+        </div>
+        <div className="min-w-0">
+          <h2 className="whitespace-nowrap text-[clamp(1.125rem,2vw,1.25rem)] font-semibold text-[#0F2C59] leading-tight">
+            Backup e Recuperação
+          </h2>
+          <p className="text-[12px] text-[#64748B]">
+            Gerencie a segurança dos dados e continuidade da operação
+          </p>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
         {/* EXPORT SECTION */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
-          <div className="flex items-center gap-3 mb-4">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
-              <Database size={20} />
+        <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col justify-between space-y-3">
+          <div className="space-y-3">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-[10px] bg-[#0F2C59]/10 text-[#0F2C59] flex items-center justify-center shrink-0">
+                <Database size={16} />
+              </div>
+              <div>
+                <h3 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59]">
+                  Exportar Backup
+                </h3>
+                <p className="text-[12px] text-[#64748B]">Baixar cópia local do banco de dados</p>
+              </div>
             </div>
-            <div>
-              <h3 className="font-bold text-slate-800">Exportar Backup</h3>
-              <p className="text-xs text-slate-500">Baixar cópia local do banco de dados</p>
-            </div>
-          </div>
 
-          <div className="space-y-4">
-            <div className="bg-slate-50 p-4 rounded-xl border border-slate-100">
-              <div className="flex items-start gap-3">
-                <Shield className="text-emerald-500 shrink-0 mt-0.5" size={16} />
-                <div>
-                  <p className="text-sm font-semibold text-slate-700">Dados incluídos no backup:</p>
-                  <p className="text-xs text-slate-500 mt-1">Clientes, Pedidos, Produtos, Estoque, Financeiro, Configurações, Usuários, Campanhas, Cupons e Auditoria.</p>
-                </div>
+            <div className="bg-slate-50/80 p-3 rounded-[10px] border border-slate-200/80 flex items-start gap-2.5">
+              <Shield className="text-emerald-600 shrink-0 mt-0.5" size={16} />
+              <div>
+                <p className="text-[13px] font-semibold text-[#1B2537]">Dados incluídos no backup:</p>
+                <p className="text-[12px] text-[#64748B] mt-0.5">
+                  Clientes, Pedidos, Produtos, Estoque, Financeiro, Configurações, Usuários, Campanhas, Cupons e Auditoria.
+                </p>
               </div>
             </div>
 
             {lastBackupDate && (
-              <div className="flex items-center gap-2 text-xs text-slate-500">
+              <div className="flex items-center gap-2 text-[12px] text-[#64748B]">
                 <Clock size={14} />
-                <span>Último backup realizado em: <strong>{lastBackupDate}</strong></span>
+                <span>Último backup realizado em: <strong className="text-[#1B2537]">{lastBackupDate}</strong></span>
               </div>
             )}
-
-            <button
-              onClick={handleExport}
-              disabled={loading}
-              className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-4 rounded-xl shadow-sm transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
-            >
-              {loading ? (
-                <span>Gerando Backup...</span>
-              ) : (
-                <>
-                  <Download size={18} />
-                  Fazer Download do Backup (JSON)
-                </>
-              )}
-            </button>
           </div>
+
+          <button
+            type="button"
+            onClick={handleExport}
+            disabled={loading}
+            className="admin-btn-primary w-full justify-center disabled:opacity-50"
+          >
+            {loading ? (
+              <span>Gerando Backup...</span>
+            ) : (
+              <>
+                <Download size={16} />
+                <span>Fazer Download do Backup (JSON)</span>
+              </>
+            )}
+          </button>
         </div>
 
         {/* IMPORT SECTION */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm relative overflow-hidden">
-          <div className="absolute top-0 left-0 w-full h-1 bg-red-500"></div>
-          
-          <div className="flex items-center gap-3 mb-4">
-            <div className="w-10 h-10 rounded-xl bg-red-50 text-red-600 flex items-center justify-center">
-              <AlertTriangle size={20} />
+        <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col justify-between space-y-3 border-t-2 border-t-rose-500">
+          <div className="space-y-3">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-[10px] bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                <AlertTriangle size={16} />
+              </div>
+              <div>
+                <h3 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59]">
+                  Restaurar Sistema
+                </h3>
+                <p className="text-[12px] text-[#64748B]">Recuperar dados de um backup anterior</p>
+              </div>
             </div>
-            <div>
-              <h3 className="font-bold text-slate-800">Restaurar Sistema</h3>
-              <p className="text-xs text-slate-500">Recuperar dados de um backup anterior</p>
-            </div>
-          </div>
 
-          <div className="space-y-4">
-            <div className="bg-red-50 p-4 rounded-xl border border-red-100 text-red-800">
-              <p className="text-xs font-semibold uppercase tracking-wider mb-1">Atenção Crítica</p>
-              <p className="text-xs">
+            <div className="bg-rose-50/70 p-3 rounded-[10px] border border-rose-200 text-rose-800">
+              <p className="text-[12px] font-semibold uppercase tracking-wide mb-0.5">Atenção Crítica</p>
+              <p className="text-[12px] leading-relaxed">
                 A restauração irá <strong>sobrescrever</strong> os dados atuais pelas informações contidas no arquivo de backup. Esta operação não pode ser desfeita.
               </p>
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-2">Arquivo de Backup (.json)</label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="file"
-                  accept=".json"
-                  onChange={(e) => setRestoreFile(e.target.files?.[0] || null)}
-                  className="block w-full text-sm text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-pink-50 file:text-pink-700 hover:file:bg-pink-100 transition-colors"
-                />
-              </div>
+              <label className="admin-form-label">Arquivo de Backup (.json)</label>
+              <input
+                type="file"
+                accept=".json"
+                onChange={(e) => setRestoreFile(e.target.files?.[0] || null)}
+                className="block w-full text-[13px] text-[#64748B] file:mr-3 file:h-[38px] file:px-3.5 file:rounded-[10px] file:border file:border-slate-200 file:text-[13px] file:font-semibold file:bg-white file:text-[#0F2C59] hover:file:bg-slate-50 transition-colors cursor-pointer"
+              />
             </div>
-
-            <button
-              onClick={handleRestore}
-              disabled={!restoreFile || restoreLoading}
-              className="w-full bg-red-600 hover:bg-red-700 text-white font-bold py-3 px-4 rounded-xl shadow-sm transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
-            >
-              {restoreLoading ? (
-                <span>Restaurando Dados...</span>
-              ) : (
-                <>
-                  <Upload size={18} />
-                  Restaurar Banco de Dados
-                </>
-              )}
-            </button>
           </div>
+
+          <button
+            type="button"
+            onClick={handleRestore}
+            disabled={!restoreFile || restoreLoading}
+            className="admin-btn-danger w-full justify-center disabled:opacity-50"
+          >
+            {restoreLoading ? (
+              <span>Restaurando Dados...</span>
+            ) : (
+              <>
+                <Upload size={16} />
+                <span>Restaurar Banco de Dados</span>
+              </>
+            )}
+          </button>
         </div>
       </div>
     </div>
   );
 };
+

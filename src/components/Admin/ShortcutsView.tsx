@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, Keyboard } from 'lucide-react';
+import { Keyboard } from 'lucide-react';
 
 export const ShortcutsView: React.FC = () => {
   const shortcuts = [
@@ -12,16 +12,27 @@ export const ShortcutsView: React.FC = () => {
   ];
 
   return (
-    <div className="bg-white rounded-2xl p-8 border border-slate-100 shadow-sm">
-      <h3 className="text-xl font-medium text-slate-900 mb-6">Atalhos de Teclado</h3>
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+    <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3">
+      <div className="flex items-center gap-2.5">
+        <div className="admin-icon-orb w-9 h-9 rounded-[10px] shrink-0">
+          <Keyboard size={16} />
+        </div>
+        <h3 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59]">
+          Atalhos de Teclado
+        </h3>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3">
         {shortcuts.map((s, i) => (
-          <div key={i} className="flex items-center justify-between p-4 bg-slate-50 rounded-xl">
-            <span className="font-mono text-xs font-bold bg-white px-3 py-2 rounded-lg border border-slate-200">{s.key}</span>
-            <span className="text-xs font-medium text-slate-600">{s.desc}</span>
+          <div key={i} className="flex items-center justify-between gap-3 p-3 bg-slate-50/80 border border-slate-200/80 rounded-[10px]">
+            <span className="font-mono text-[12px] font-semibold bg-white text-[#0F2C59] px-2.5 py-1 rounded-[8px] border border-slate-200 shrink-0">
+              {s.key}
+            </span>
+            <span className="text-[12px] font-medium text-[#1B2537] text-right">{s.desc}</span>
           </div>
         ))}
       </div>
     </div>
   );
 };
+

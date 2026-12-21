@@ -185,7 +185,7 @@ export const CustomerFormPage: React.FC<CustomerFormPageProps> = ({
           icon={<User size={16} strokeWidth={1.75} />}
           tint="rose"
         >
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
             <div>
               <label htmlFor="customer-name" className="admin-form-label">
                 Nome completo <span className="text-rose-500">*</span>
@@ -291,12 +291,12 @@ export const CustomerFormPage: React.FC<CustomerFormPageProps> = ({
           icon={<MapPin size={16} strokeWidth={1.75} />}
           tint="lilac"
         >
-          <div className="grid grid-cols-1 md:grid-cols-6 gap-3.5">
+          <div className="grid grid-cols-1 md:grid-cols-6 gap-3">
             <div className="md:col-span-2">
               <label htmlFor="customer-cep" className="admin-form-label">
                 CEP
               </label>
-              <div className="flex gap-2">
+              <div className="admin-field-with-action">
                 <input
                   id="customer-cep"
                   type="text"
@@ -315,7 +315,7 @@ export const CustomerFormPage: React.FC<CustomerFormPageProps> = ({
                   type="button"
                   onClick={() => void lookupCep(formData.zipCode, true)}
                   disabled={isSearchingCep}
-                  className="admin-btn-secondary h-[42px] px-3.5 rounded-[12px] text-[13px] font-medium flex items-center gap-1.5 shrink-0 cursor-pointer"
+                  className="admin-btn-secondary h-[38px] px-3 rounded-[10px] text-[13px] font-medium flex items-center gap-1.5 shrink-0 cursor-pointer"
                   title="Buscar CEP"
                 >
                   {isSearchingCep ? (

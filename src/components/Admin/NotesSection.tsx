@@ -27,16 +27,16 @@ export const NotesSection: React.FC<NotesSectionProps> = ({ notes, onChange, typ
   };
 
   return (
-    <div className="space-y-4 pt-4 border-t border-[#E5E5EA]">
-      <h5 className="text-[10px] font-extrabold uppercase tracking-widest text-[#cca062] flex items-center justify-between">
-        {type === 'internal' ? 'Observações Internas Operacionais' : 'Notas Comerciais (Interações, Preferências, Oportunidades)'}
-      </h5>
-      <div className="space-y-2">
+    <div className="space-y-3 pt-3 border-t border-slate-200/80">
+      <span className="admin-form-label mb-0">
+        {type === 'internal' ? 'Observações internas operacionais' : 'Notas comerciais (interações, preferências, oportunidades)'}
+      </span>
+      <div className="space-y-2.5">
         {safeNotes.map((n, idx) => {
           const parsedDate = safeToDate(n.date);
           return (
-            <div key={n.id || idx} className="bg-[#FAF9F6] p-3 rounded-xl border border-[#E5E5EA] text-xs">
-              <p className="text-[#8E8E93] text-[9px] mb-1">
+            <div key={n.id || idx} className="bg-slate-50/75 p-3 rounded-[10px] border border-slate-200/80 text-[13px] text-[#1B2537]">
+              <p className="text-[#64748B] text-[12px] mb-1">
                 {parsedDate ? parsedDate.toLocaleDateString("pt-BR") : "---"} - {n.userName || "Sistema"}
               </p>
               {n.note}
@@ -47,10 +47,16 @@ export const NotesSection: React.FC<NotesSectionProps> = ({ notes, onChange, typ
           value={newNote}
           onChange={(e) => setNewNote(e.target.value)}
           placeholder={`Adicionar nova nota ${type === 'internal' ? 'interna' : 'comercial'}...`}
-          className="w-full bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl px-4 py-2.5 text-xs outline-none"
+          className="admin-form-textarea"
           rows={2}
         />
-        <button type="button" onClick={addNote} className="w-full bg-[#1C1C1E] text-white py-2 rounded-xl text-xs font-bold">Adicionar Nota</button>
+        <button
+          type="button"
+          onClick={addNote}
+          className="admin-btn-primary w-full h-[38px] rounded-[10px] text-[13px] font-semibold cursor-pointer"
+        >
+          Adicionar nota
+        </button>
       </div>
     </div>
   );

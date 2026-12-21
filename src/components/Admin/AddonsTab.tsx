@@ -249,16 +249,16 @@ export const AddonsTab: React.FC<AddonsTabProps> = React.memo(({ products = [], 
       >
         <form onSubmit={handleSave} noValidate className="w-full flex flex-col">
           {isStockSource && (
-            <div className="mb-3 px-4 py-3 rounded-[14px] bg-blue-50/80 border border-blue-200/70 text-[12px] text-[#0F2C59] flex flex-wrap items-center justify-between gap-2">
+            <div className="mb-3 p-3 rounded-[12px] bg-blue-50/80 border border-blue-200/70 text-[12px] text-[#0F2C59] flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Package size={15} className="shrink-0" />
+                <Package size={16} className="shrink-0" />
                 <span>
                   Origem no Estoque: <strong>{editingAddon?.sourceCode || linkedStockItem?.code || "Vinculado"}</strong>
                   {" "}— Alterações de valor de venda, descrição e status são sincronizadas automaticamente com o cadastro do item no Estoque (sem alterar o custo interno ou saldo).
                 </span>
               </div>
               {linkedStockItem && (
-                <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-white border border-blue-200/70">
+                <span className="text-[12px] font-semibold px-2.5 py-0.5 rounded-[8px] bg-white border border-blue-200/70">
                   Saldo atual: {linkedStockItem.quantity} {linkedStockItem.unit}
                 </span>
               )}
@@ -266,8 +266,8 @@ export const AddonsTab: React.FC<AddonsTabProps> = React.memo(({ products = [], 
           )}
 
           {!editingAddon?.id && (
-            <div className="mb-3 px-4 py-3 rounded-[14px] bg-amber-50/70 border border-amber-200/70 text-[12px] text-amber-900 flex items-center gap-2">
-              <Wrench size={15} className="shrink-0" />
+            <div className="mb-3 p-3 rounded-[12px] bg-amber-50/70 border border-amber-200/70 text-[12px] text-amber-900 flex items-center gap-2">
+              <Wrench size={16} className="shrink-0" />
               <span>
                 Este cadastro cria um <strong>serviço adicional</strong> (sem baixa de estoque). Para criar adicionais físicos vinculados ao estoque, ative a opção <strong>&ldquo;Disponível como adicional?&rdquo;</strong> no cadastro do insumo ou componente.
               </span>
@@ -306,7 +306,7 @@ export const AddonsTab: React.FC<AddonsTabProps> = React.memo(({ products = [], 
                   <textarea
                     rows={3}
                     placeholder="Descreva o acabamento, detalhe ou condição deste adicional..."
-                    className="admin-form-input resize-y min-h-[82px] py-2.5"
+                    className="admin-form-textarea"
                     value={editingAddon?.description || ""}
                     onChange={(e) =>
                       setEditingAddon((prev) => ({
@@ -358,7 +358,7 @@ export const AddonsTab: React.FC<AddonsTabProps> = React.memo(({ products = [], 
               <div className="space-y-1">
                 <label className="admin-form-label">Regra de cobrança</label>
                 <select
-                  className="admin-form-input"
+                  className="admin-form-select"
                   value={chargeMode}
                   onChange={(e) =>
                     setEditingAddon((prev) => ({
@@ -370,7 +370,7 @@ export const AddonsTab: React.FC<AddonsTabProps> = React.memo(({ products = [], 
                   <option value="per_unit">Por unidade do produto</option>
                   <option value="per_item">Valor fixo por item do pedido</option>
                 </select>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-[12px] text-[#64748B]">
                   {chargeMode === "per_item"
                     ? "Cobrado 1 vez por linha do item (multiplica apenas pela qtd. do adicional)."
                     : "Multiplica pela quantidade do adicional e pela quantidade do produto."}
@@ -387,7 +387,7 @@ export const AddonsTab: React.FC<AddonsTabProps> = React.memo(({ products = [], 
                       active: !prev?.active,
                     }))
                   }
-                  className={`w-full h-[42px] px-4 rounded-[12px] text-[13px] font-medium border transition-colors ${
+                  className={`w-full h-[42px] px-3.5 rounded-[10px] text-[13px] font-medium border transition-colors cursor-pointer ${
                     editingAddon?.active
                       ? "bg-emerald-50/80 border-emerald-200/80 text-emerald-700"
                       : "bg-slate-50 border-slate-200 text-rose-600"
@@ -411,23 +411,24 @@ export const AddonsTab: React.FC<AddonsTabProps> = React.memo(({ products = [], 
   }
 
   return (
-    <div className="space-y-5 animate-in fade-in duration-500 pb-6 w-full">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-2xl bg-[#0F2C59]/10 text-[#0F2C59]">
-            <Sparkles size={22} />
+    <div className="space-y-4 animate-in fade-in duration-300 w-full">
+      <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="admin-icon-orb w-[38px] h-[38px] rounded-[10px] flex items-center justify-center text-[#0F2C59] shrink-0">
+            <Sparkles size={16} strokeWidth={1.85} />
           </div>
-          <div>
-            <h3 className="text-[clamp(1.1rem,2vw,1.35rem)] font-bold text-[#0F2C59] whitespace-nowrap">
+          <div className="min-w-0">
+            <h1 className="whitespace-nowrap text-[clamp(1.125rem,2vw,1.25rem)] font-semibold text-[#1E293B] tracking-[-0.015em] leading-tight">
               Adicionais e Serviços
-            </h3>
-            <p className="text-[11px] text-slate-500 font-medium">
+            </h1>
+            <p className="text-[12px] text-[#64748B] mt-0.5">
               Itens físicos sincronizados do Estoque e serviços avulsos sem baixa de estoque
             </p>
           </div>
         </div>
 
         <button
+          type="button"
           onClick={() => {
             setEditingAddon({
               name: "",
@@ -440,22 +441,22 @@ export const AddonsTab: React.FC<AddonsTabProps> = React.memo(({ products = [], 
             });
             setIsModalOpen(true);
           }}
-          className="flex items-center justify-center gap-2 px-5 py-2.5 bg-[#0F2C59] text-white rounded-xl font-semibold text-xs hover:bg-[#1a3d75] transition-colors shadow-sm"
+          className="admin-btn-primary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
         >
           <Plus size={16} /> Novo serviço adicional
         </button>
       </div>
 
-      <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
+      <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center">
         <div className="relative flex-1">
           <Search
-            className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-[#64748B]"
             size={16}
           />
           <input
             type="text"
             placeholder="Buscar por nome, descrição ou código (INS/CMP)..."
-            className="w-full bg-white border border-slate-200 rounded-xl pl-11 pr-4 py-2.5 text-sm outline-none focus:border-[#0F2C59] transition-colors"
+            className="admin-form-input !pl-9"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -473,10 +474,8 @@ export const AddonsTab: React.FC<AddonsTabProps> = React.memo(({ products = [], 
               key={chip.id}
               type="button"
               onClick={() => setFilter(chip.id)}
-              className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold border transition-colors ${
-                filter === chip.id
-                  ? "bg-[#0F2C59] text-white border-[#0F2C59]"
-                  : "bg-white text-slate-600 border-slate-200 hover:border-slate-300"
+              className={`admin-filter-chip admin-btn-compact cursor-pointer ${
+                filter === chip.id ? "admin-filter-chip-active" : ""
               }`}
             >
               {chip.label}
@@ -486,8 +485,8 @@ export const AddonsTab: React.FC<AddonsTabProps> = React.memo(({ products = [], 
       </div>
 
       {loading ? (
-        <div className="h-52 flex items-center justify-center">
-          <div className="w-8 h-8 border-4 border-[#0F2C59] border-t-transparent rounded-full animate-spin" />
+        <div className="h-44 flex items-center justify-center">
+          <div className="w-7 h-7 border-[3px] border-[#0F2C59] border-t-transparent rounded-full animate-spin" />
         </div>
       ) : (
         <div className="space-y-2.5">
@@ -507,9 +506,9 @@ export const AddonsTab: React.FC<AddonsTabProps> = React.memo(({ products = [], 
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: Math.min(idx * 0.02, 0.2) }}
-                className="bg-white rounded-xl border border-slate-200/90 p-3.5 flex flex-col md:flex-row md:items-center gap-4 hover:border-[#0F2C59]/30 hover:shadow-sm transition-all"
+                className="admin-glass-surface rounded-[12px] p-3 flex flex-col md:flex-row md:items-center gap-3 hover:border-slate-300 transition-all"
               >
-                <div className="w-14 h-14 rounded-lg bg-slate-50 overflow-hidden shrink-0 border border-slate-100 flex items-center justify-center">
+                <div className="w-12 h-12 rounded-[10px] bg-slate-50 overflow-hidden shrink-0 border border-slate-200/80 flex items-center justify-center">
                   {addon.image && addon.image.length > 5 ? (
                     <img
                       src={addon.image}
@@ -517,19 +516,19 @@ export const AddonsTab: React.FC<AddonsTabProps> = React.memo(({ products = [], 
                       className="w-full h-full object-cover"
                     />
                   ) : isStock ? (
-                    <Package size={22} className="text-[#0F2C59]/60" />
+                    <Package size={18} className="text-[#0F2C59]/70" />
                   ) : (
-                    <Wrench size={22} className="text-[#A88334]" />
+                    <Wrench size={18} className="text-[#A88334]" />
                   )}
                 </div>
 
                 <div className="flex-1 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h4 className="text-sm font-bold text-slate-900 truncate">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <h4 className="text-[14px] font-semibold text-[#1E293B] truncate">
                       {addon.name}
                     </h4>
                     <span
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold border ${
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[8px] text-[11px] font-semibold border ${
                         isStock
                           ? "bg-blue-50 text-[#0F2C59] border-blue-200/80"
                           : "bg-amber-50 text-amber-800 border-amber-200/80"
@@ -537,25 +536,25 @@ export const AddonsTab: React.FC<AddonsTabProps> = React.memo(({ products = [], 
                     >
                       {isStock ? (
                         <>
-                          <Package size={10} /> Físico
+                          <Package size={11} /> Físico
                           {addon.sourceCode || linkedStockItem?.code
                             ? ` • ${addon.sourceCode || linkedStockItem?.code}`
                             : ""}
                         </>
                       ) : (
                         <>
-                          <Wrench size={10} /> Serviço
+                          <Wrench size={11} /> Serviço
                         </>
                       )}
                     </span>
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-medium bg-slate-100 text-slate-700">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-[8px] text-[11px] font-medium bg-slate-100 text-[#475569]">
                       {getAddonChargeModeLabel(chargeMode, true)}
                     </span>
                     <span
-                      className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold ${
+                      className={`inline-flex items-center px-2 py-0.5 rounded-[8px] text-[11px] font-semibold ${
                         addon.active !== false
                           ? "bg-emerald-50 text-emerald-700"
-                          : "bg-slate-100 text-slate-500"
+                          : "bg-slate-100 text-[#64748B]"
                       }`}
                     >
                       {addon.active !== false ? "Ativo" : "Inativo"}
@@ -563,37 +562,35 @@ export const AddonsTab: React.FC<AddonsTabProps> = React.memo(({ products = [], 
                   </div>
 
                   {addon.description && (
-                    <p className="text-xs text-slate-500 mt-1 line-clamp-1">
+                    <p className="text-[12px] text-[#64748B] mt-0.5 line-clamp-1">
                       {addon.description}
                     </p>
                   )}
 
-                  <div className="flex flex-wrap items-center gap-3 mt-1.5 text-[11px] text-slate-500">
+                  <div className="flex flex-wrap items-center gap-3 mt-1 text-[12px] text-[#64748B]">
                     <span className="inline-flex items-center gap-1">
-                      <Link2 size={11} />
+                      <Link2 size={12} />
                       {linkedCount}{" "}
                       {linkedCount === 1 ? "produto vinculado" : "produtos vinculados"}
                     </span>
                     {isStock && linkedStockItem && (
                       <span>
-                        Saldo: <strong className="text-slate-700">{linkedStockItem.quantity} {linkedStockItem.unit}</strong>
+                        Saldo: <strong className="text-[#1E293B]">{linkedStockItem.quantity} {linkedStockItem.unit}</strong>
                       </span>
                     )}
                     {!isStock && <span>Sem baixa de estoque</span>}
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between md:justify-end gap-4 shrink-0">
+                <div className="flex items-center justify-between md:justify-end gap-3 shrink-0">
                   <div className="text-left md:text-right">
-                    <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide">
-                      Venda
-                    </p>
-                    <p className="text-base font-bold text-[#0F2C59]">
+                    <p className="text-[12px] text-[#64748B]">Venda</p>
+                    <p className="text-[15px] font-semibold text-[#0F2C59] tabular-nums">
                       {formatCurrency(addon.price)}
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => {
@@ -604,16 +601,16 @@ export const AddonsTab: React.FC<AddonsTabProps> = React.memo(({ products = [], 
                         });
                         setIsModalOpen(true);
                       }}
-                      className="flex items-center gap-1.5 px-3 py-2 bg-slate-50 text-slate-700 rounded-lg hover:bg-[#0F2C59] hover:text-white transition-colors text-[11px] font-semibold border border-slate-200"
+                      className="admin-btn-secondary h-[38px] px-3 rounded-[10px] inline-flex items-center gap-1.5 text-[13px] font-medium cursor-pointer"
                     >
-                      <Edit2 size={13} /> Editar
+                      <Edit2 size={14} /> Editar
                     </button>
                     <button
                       type="button"
                       onClick={() => handleDeleteOrPause(addon)}
-                      className="flex items-center gap-1.5 px-3 py-2 bg-slate-50 text-slate-600 rounded-lg hover:bg-rose-600 hover:text-white transition-colors text-[11px] font-semibold border border-slate-200"
+                      className="h-[38px] px-3 bg-white hover:bg-rose-50 text-[#475569] hover:text-rose-700 hover:border-rose-200 rounded-[10px] inline-flex items-center gap-1.5 text-[13px] font-medium border border-slate-200/80 transition-colors cursor-pointer"
                     >
-                      <Trash2 size={13} /> {isStock ? (addon.active !== false ? "Pausar" : "Ativar") : "Excluir"}
+                      <Trash2 size={14} /> {isStock ? (addon.active !== false ? "Pausar" : "Ativar") : "Excluir"}
                     </button>
                   </div>
                 </div>
@@ -622,12 +619,12 @@ export const AddonsTab: React.FC<AddonsTabProps> = React.memo(({ products = [], 
           })}
 
           {filteredAddons.length === 0 && (
-            <div className="py-16 text-center rounded-2xl bg-white border-2 border-dashed border-slate-200 flex flex-col items-center justify-center px-4">
-              <Sparkles size={32} className="mb-3 text-slate-300" />
-              <p className="text-sm font-semibold text-slate-600">
+            <div className="admin-glass-surface py-10 text-center rounded-[12px] border-dashed flex flex-col items-center justify-center px-4">
+              <Sparkles size={26} className="mb-2 text-[#94A3B8]" />
+              <p className="text-[15px] font-semibold text-[#1E293B]">
                 Nenhum adicional encontrado
               </p>
-              <p className="text-xs text-slate-400 mt-1 max-w-md">
+              <p className="text-[12px] text-[#64748B] mt-1 max-w-md">
                 Ative &ldquo;Disponível como adicional?&rdquo; em insumos ou componentes no Estoque, ou cadastre um serviço adicional acima.
               </p>
             </div>

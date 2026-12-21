@@ -221,44 +221,44 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
   }
 
   return (
-    <div className="space-y-4 animate-in fade-in duration-300 w-full pb-20">
+    <div className="space-y-4 animate-in fade-in duration-300 w-full pb-4">
       {/* HEADER SECTION */}
-      <div className="admin-glass-surface rounded-[16px] px-4 py-3.5 sm:px-5 sm:py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
+      <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="admin-icon-orb w-[42px] h-[42px] rounded-[12px] flex items-center justify-center text-[#DB2777] shrink-0">
-            <Package size={20} strokeWidth={1.75} />
+          <div className="admin-icon-orb w-[38px] h-[38px] rounded-[10px] flex items-center justify-center text-[#DB2777] shrink-0">
+            <Package size={16} strokeWidth={1.85} />
           </div>
           <div className="min-w-0">
-            <h1 className="whitespace-nowrap text-[20px] font-semibold not-italic text-[#1E293B] tracking-[-0.015em] leading-tight">
+            <h1 className="whitespace-nowrap text-[clamp(1.125rem,2vw,1.25rem)] font-semibold not-italic text-[#1E293B] tracking-[-0.015em] leading-tight">
               Módulo de Produtos
             </h1>
-            <p className="text-[13px] font-medium text-[#64748B] mt-0.5 tabular-nums">
+            <p className="text-[12px] font-medium text-[#64748B] mt-0.5 tabular-nums">
               {filteredProducts.length} {filteredProducts.length === 1 ? "item ativo" : "itens ativos"}
             </p>
           </div>
         </div>
 
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
-          <div className="relative w-full sm:w-72 md:w-80">
+          <div className="relative w-full sm:w-64 md:w-72">
             <Search
               size={16}
               strokeWidth={1.75}
-              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#64748B]"
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#64748B]"
             />
             <input
               type="text"
               placeholder="Buscar por nome, código ou categoria..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="admin-product-search w-full h-[40px] pl-10 pr-3.5 rounded-[12px] text-[14px] text-[#1E293B] placeholder:text-[#94A3B8] outline-none"
+              className="admin-product-search w-full h-[42px] pl-9 pr-3 rounded-[10px] text-[13px] text-[#1E293B] placeholder:text-[#94A3B8] outline-none"
             />
           </div>
           <button
             type="button"
             onClick={() => setIsClassificationManagerOpen(true)}
-            className="admin-btn-secondary h-[40px] px-3.5 rounded-[12px] text-[13px] font-medium whitespace-nowrap inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer"
+            className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
           >
-            <FolderTree size={15} strokeWidth={1.85} />
+            <FolderTree size={16} strokeWidth={1.85} />
             <span>Classificações</span>
           </button>
           <button
@@ -267,7 +267,7 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
               setEditingProduct(null);
               setIsFormOpen(true);
             }}
-            className="admin-btn-primary h-[40px] px-4 rounded-[12px] text-[13.5px] font-medium whitespace-nowrap inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer"
+            className="admin-btn-primary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
           >
             <Plus size={16} strokeWidth={2} />
             <span>Novo cadastro</span>
@@ -476,249 +476,325 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
       {/* PRODUCTS DISPLAY */}
       {filteredProducts.length > 0 ? (
         viewMode === "grid" ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-8 px-4">
-            <AnimatePresence mode="popLayout">
-              {paginatedProducts.map((product) => {
-                const cost = calculateProductCost(product, insumos);
-                const marginVal = product.retail_price ? ((product.retail_price - cost) / product.retail_price) * 100 : 0;
-                
-                return (
-                  <motion.div
-                    key={product.id}
-                    layout
-                    initial={{ opacity: 0, y: 20 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, scale: 0.95 }}
-                    onClick={() => handleOpenDetails(product)}
-                    className="group bg-white rounded-[2.5rem] border border-[#E5E5EA] overflow-hidden hover:shadow-3d-deep transition-all duration-500 cursor-pointer elevated-3d flex flex-col h-full relative"
-                  >
-                    {/* Status Badge */}
-                    <div className="absolute top-6 left-6 z-10 flex flex-col gap-2">
-                       <span className={`px-3 py-1 rounded-full text-[8px] font-black uppercase tracking-[0.2em] shadow-sm elevated-3d ${product.isVisible !== false ? 'bg-emerald-500 text-white' : 'bg-rose-500 text-white'}`}>
-                        {product.isVisible !== false ? 'Ativo' : 'Inativo'}
-                       </span>
-                       <span className="px-3 py-1 rounded-full bg-white/90 backdrop-blur-md border border-[#E5E5EA] text-[8px] font-black text-[#1C1C1E] uppercase tracking-[0.2em] shadow-sm elevated-3d">
-                        {product.type || 'fabricado'}
-                       </span>
-                    </div>
+          <div className="space-y-4">
+            <div className="admin-grid-cards">
+              <AnimatePresence mode="popLayout">
+                {paginatedProducts.map((product) => {
+                  const cost = calculateProductCost(product, insumos);
+                  const marginVal = product.retail_price ? ((product.retail_price - cost) / product.retail_price) * 100 : 0;
 
-                    {/* Image Section */}
-                    <div className="aspect-[4/3] relative overflow-hidden bg-[#F5F5F7]">
-                       <ImageWithFallback 
-                         src={product.main_image} 
-                         alt={product.product_name}
-                         className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700 ease-out"
-                       />
-                       <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
-                    </div>
+                  return (
+                    <motion.div
+                      key={product.id}
+                      layout
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.97 }}
+                      onClick={() => handleOpenDetails(product)}
+                      className="group admin-glass-surface rounded-[12px] overflow-hidden hover:border-slate-300 transition-all duration-200 cursor-pointer flex flex-col h-full relative"
+                    >
+                      {/* Status Badge */}
+                      <div className="absolute top-2.5 left-2.5 z-10 flex items-center gap-1.5">
+                        <span className={`px-2 py-0.5 rounded-[8px] text-[11px] font-semibold ${product.isVisible !== false ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'}`}>
+                          {product.isVisible !== false ? 'Ativo' : 'Inativo'}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-[8px] bg-white/95 border border-slate-200/80 text-[11px] font-medium text-[#1E293B]">
+                          {product.type || 'fabricado'}
+                        </span>
+                      </div>
 
-                    {/* Info Section */}
-                    <div className="p-8 flex flex-col flex-1 space-y-6">
-                       <div>
-                         <div className="flex items-center justify-between gap-2 mb-1">
-                           <span className="text-[9px] font-black text-[#8E8E93] uppercase tracking-widest truncate">
-                             {resolveProductClassification(product, taxonomy).formattedPath || product.category || "Sem classificação"}
-                           </span>
-                           <span className="text-[9px] font-mono font-bold text-[#AEAEB2] uppercase shrink-0">#{product.code}</span>
-                         </div>
-                         <h3 className="text-sm font-black text-[#1C1C1E] uppercase leading-tight group-hover:text-indigo-600 transition-colors line-clamp-1">{product.product_name}</h3>
-                       </div>
+                      {/* Image Section */}
+                      <div className="aspect-[4/3] relative overflow-hidden bg-slate-50 border-b border-slate-100">
+                        <ImageWithFallback
+                          src={product.main_image}
+                          alt={product.product_name}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 ease-out"
+                        />
+                      </div>
 
-                       <div className="grid grid-cols-2 gap-4 border-t border-[#F5F5F7] pt-6">
-                         <div className="space-y-1">
-                           <p className="text-[8px] font-bold text-[#8E8E93] uppercase tracking-widest">Preço Venda</p>
-                           <p className="text-base font-black text-[#1C1C1E] tracking-tighter">{formatCurrency(product.retail_price)}</p>
-                         </div>
-                         <div className="space-y-1 text-right">
-                           <p className="text-[8px] font-bold text-[#8E8E93] uppercase tracking-widest">Margem</p>
-                           <p className={`text-sm font-black ${marginVal > 40 ? 'text-emerald-500' : 'text-amber-500'}`}>
-                             {Math.round(marginVal)}%
-                           </p>
-                         </div>
-                       </div>
-
-                       <div className="flex items-center justify-between gap-3 pt-2">
-                          <div className="flex items-center gap-2">
-                             <div className="w-8 h-8 rounded-xl bg-[#F5F5F7] flex items-center justify-center text-[#8E8E93] group-hover:bg-[#1C1C1E] group-hover:text-white transition-all shadow-inner">
-                               <TrendingUp size={14} />
-                             </div>
-                             <span className="text-[10px] font-black text-[#1C1C1E] uppercase tracking-widest">{(product as any).soldCount || 0} Vendas</span>
+                      {/* Info Section */}
+                      <div className="p-3 sm:p-4 flex flex-col flex-1 justify-between gap-3">
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[12px] font-medium text-[#64748B] truncate">
+                              {resolveProductClassification(product, taxonomy).formattedPath || product.category || "Sem classificação"}
+                            </span>
+                            <span className="text-[11px] font-mono text-[#64748B] shrink-0">#{product.code}</span>
                           </div>
-                          <div className="flex items-center gap-2">
-                             <button
-                               type="button"
-                               onClick={(e) => {
-                                 e.stopPropagation();
-                                 setProductToDelete(product.id!);
-                               }}
-                               title="Excluir Produto"
-                               className="p-2 rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-100 border border-rose-200/50 transition-all cursor-pointer"
-                             >
-                               <Trash2 size={14} />
-                             </button>
-                             <Eye size={14} className="text-[#8E8E93]" />
-                             <span className="text-[10px] font-black text-[#8E8E93] uppercase tracking-widest">Ver Detalhes</span>
+                          <h3 className="text-[14px] font-semibold text-[#1E293B] leading-snug group-hover:text-[#0F2C59] transition-colors line-clamp-1">
+                            {product.product_name}
+                          </h3>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2.5 border-t border-slate-100 pt-2.5">
+                          <div>
+                            <p className="text-[12px] text-[#64748B]">Preço de venda</p>
+                            <p className="text-[15px] font-semibold text-[#1E293B] tabular-nums">{formatCurrency(product.retail_price)}</p>
                           </div>
-                       </div>
-                    </div>
-                  </motion.div>
-                );
-              })}
-            </AnimatePresence>
+                          <div className="text-right">
+                            <p className="text-[12px] text-[#64748B]">Margem</p>
+                            <p className={`text-[14px] font-semibold tabular-nums ${marginVal > 40 ? 'text-emerald-600' : 'text-amber-600'}`}>
+                              {Math.round(marginVal)}%
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                          <div className="flex items-center gap-1.5 text-[12px] font-medium text-[#64748B]">
+                            <TrendingUp size={15} />
+                            <span className="tabular-nums">{(product as any).soldCount || 0} vendas</span>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setEditingProduct(product);
+                                setIsFormOpen(true);
+                              }}
+                              title="Editar produto"
+                              className="w-8 h-8 rounded-[8px] admin-btn-secondary inline-flex items-center justify-center text-[#475569] cursor-pointer"
+                            >
+                              <Edit size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setProductToDelete(product.id!);
+                              }}
+                              title="Excluir produto"
+                              className="w-8 h-8 rounded-[8px] bg-rose-50 text-rose-600 hover:bg-rose-100 border border-rose-200/70 inline-flex items-center justify-center transition-colors cursor-pointer"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </motion.div>
+                  );
+                })}
+              </AnimatePresence>
+            </div>
+
             {/* Pagination Controls */}
-            <div className="col-span-full flex items-center justify-between p-4 bg-white rounded-2xl border border-[#E5E5EA]">
-              <div className="text-xs text-[#8E8E93]">
+            <div className="admin-glass-surface rounded-[12px] p-3 flex flex-col sm:flex-row items-center justify-between gap-2.5">
+              <div className="text-[12px] text-[#64748B] tabular-nums">
                 Exibindo {((currentPage - 1) * rowsPerPage) + 1} - {Math.min(currentPage * rowsPerPage, filteredProducts.length)} de {filteredProducts.length}
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <select
                   value={rowsPerPage}
                   onChange={(e) => {
                     setRowsPerPage(Number(e.target.value));
                     setCurrentPage(1);
                   }}
-                  className="px-2 py-1 text-xs border rounded-lg"
+                  className="admin-filter-select h-[36px] px-2.5 text-[12px]"
                 >
                   {[10, 20, 50, 100].map(v => <option key={v} value={v}>{v} por página</option>)}
                 </select>
-                <button disabled={currentPage === 1} onClick={() => setCurrentPage(p => p - 1)} className="px-3 py-1 text-xs border rounded-lg disabled:opacity-50">Anterior</button>
-                <span className="text-xs font-bold">{currentPage} de {Math.max(1, totalPages)}</span>
-                <button disabled={currentPage >= totalPages} onClick={() => setCurrentPage(p => p + 1)} className="px-3 py-1 text-xs border rounded-lg disabled:opacity-50">Próximo</button>
+                <button disabled={currentPage === 1} onClick={() => setCurrentPage(p => p - 1)} className="admin-btn-secondary h-[36px] px-3 rounded-[10px] text-[12px] disabled:opacity-50 cursor-pointer">Anterior</button>
+                <span className="text-[12px] font-semibold text-[#1E293B] tabular-nums px-1">{currentPage} / {Math.max(1, totalPages)}</span>
+                <button disabled={currentPage >= totalPages} onClick={() => setCurrentPage(p => p + 1)} className="admin-btn-secondary h-[36px] px-3 rounded-[10px] text-[12px] disabled:opacity-50 cursor-pointer">Próximo</button>
               </div>
             </div>
           </div>
         ) : (
-          <div className="px-4 overflow-hidden">
-            <div className="bg-white rounded-[2.5rem] border border-[#E5E5EA] overflow-hidden elevated-3d shadow-3d-soft">
+          <div className="admin-glass-surface rounded-[12px] overflow-hidden">
+            {/* Mobile (< md) Card List */}
+            <div className="md:hidden divide-y divide-slate-100">
+              {paginatedProducts.map((product) => {
+                const cost = calculateProductCost(product, insumos);
+                const marginVal = product.retail_price ? ((product.retail_price - cost) / product.retail_price) * 100 : 0;
+                return (
+                  <div
+                    key={product.id}
+                    onClick={() => handleOpenDetails(product)}
+                    className="p-3 flex flex-col gap-2.5 hover:bg-slate-50/70 transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-start gap-3">
+                      <div className="w-12 h-12 rounded-[10px] bg-slate-50 overflow-hidden border border-slate-200/80 shrink-0">
+                        <ImageWithFallback src={product.main_image} alt={product.product_name} className="w-full h-full object-cover" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-mono text-[#64748B]">#{product.code}</span>
+                          <span className={`px-2 py-0.5 rounded-[8px] text-[11px] font-semibold ${product.isVisible !== false ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70' : 'bg-rose-50 text-rose-700 border border-rose-200/70'}`}>
+                            {product.isVisible !== false ? 'Ativo' : 'Inativo'}
+                          </span>
+                        </div>
+                        <p className="text-[13px] font-semibold text-[#1E293B] truncate mt-0.5">{product.product_name}</p>
+                        <p className="text-[12px] text-[#64748B] truncate">
+                          {resolveProductClassification(product, taxonomy).formattedPath || product.category || "Sem classificação"}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                      <div className="flex items-center gap-3 text-[12px] tabular-nums">
+                        <span className="font-semibold text-[#1E293B]">{formatCurrency(product.retail_price)}</span>
+                        <span className={`font-semibold ${marginVal > 40 ? 'text-emerald-600' : 'text-amber-600'}`}>
+                          {Math.round(marginVal)}% margem
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          onClick={() => handleDuplicate(product)}
+                          title="Duplicar"
+                          className="w-8 h-8 rounded-[8px] admin-btn-secondary inline-flex items-center justify-center text-[#64748B]"
+                        >
+                          <Copy size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setEditingProduct(product); setIsFormOpen(true); }}
+                          title="Editar"
+                          className="w-8 h-8 rounded-[8px] admin-btn-secondary inline-flex items-center justify-center text-[#475569]"
+                        >
+                          <Edit size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setProductToDelete(product.id!)}
+                          title="Excluir"
+                          className="w-8 h-8 rounded-[8px] bg-rose-50 border border-rose-200/70 text-rose-600 inline-flex items-center justify-center"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop (>= md) Compact Table */}
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left">
                 <thead>
-                  <tr className="bg-[#F5F5F7] border-b border-[#E5E5EA]">
-                    <th className="px-8 py-5 text-[10px] font-black text-[#8E8E93] uppercase tracking-[0.2em]">Produto</th>
-                    <th className="px-8 py-5 text-[10px] font-black text-[#8E8E93] uppercase tracking-[0.2em]">Tipo/Categoria</th>
-                    <th className="px-8 py-5 text-[10px] font-black text-[#8E8E93] uppercase tracking-[0.2em]">Comercial</th>
-                    <th className="px-8 py-5 text-[10px] font-black text-[#8E8E93] uppercase tracking-[0.2em]">Métricas</th>
-                    <th className="px-8 py-5 text-[10px] font-black text-[#8E8E93] uppercase tracking-[0.2em] text-center">Status</th>
-                    <th className="px-8 py-5 text-[10px] font-black text-[#8E8E93] uppercase tracking-[0.2em] text-right">Ações</th>
+                  <tr className="bg-slate-50/80 border-b border-slate-200/80">
+                    <th className="px-4 py-3 text-[12px] font-semibold text-[#64748B]">Produto</th>
+                    <th className="px-4 py-3 text-[12px] font-semibold text-[#64748B]">Tipo / Classificação</th>
+                    <th className="px-4 py-3 text-[12px] font-semibold text-[#64748B]">Preço / Custo</th>
+                    <th className="px-4 py-3 text-[12px] font-semibold text-[#64748B]">Métricas</th>
+                    <th className="px-4 py-3 text-[12px] font-semibold text-[#64748B] text-center">Status</th>
+                    <th className="px-4 py-3 text-[12px] font-semibold text-[#64748B] text-right">Ações</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#F5F5F7]">
+                <tbody className="divide-y divide-slate-100">
                   {paginatedProducts.map((product) => {
                     const cost = calculateProductCost(product, insumos);
                     const marginVal = product.retail_price ? ((product.retail_price - cost) / product.retail_price) * 100 : 0;
-                    
+
                     return (
-                      <tr 
-                        key={product.id} 
+                      <tr
+                        key={product.id}
                         onClick={() => handleOpenDetails(product)}
-                        className="hover:bg-[#FAFAFA] transition-all cursor-pointer group"
+                        className="hover:bg-slate-50/70 transition-colors cursor-pointer group"
                       >
-                        <td className="px-8 py-6">
-                          <div className="flex items-center gap-4">
-                            <div className="w-12 h-12 rounded-2xl bg-[#F5F5F7] overflow-hidden border border-[#E5E5EA] shadow-inner group-hover:scale-105 transition-transform">
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 rounded-[10px] bg-slate-50 overflow-hidden border border-slate-200/80 shrink-0">
                               <ImageWithFallback src={product.main_image} alt={product.product_name} className="w-full h-full object-cover" />
                             </div>
-                            <div>
-                              <div className="flex items-center gap-1.5 mb-0.5">
-                                <p className="text-[10px] font-mono text-[#AEAEB2] uppercase tracking-widest">#{product.code}</p>
-                              </div>
-                              <p className="text-xs font-black text-[#1C1C1E] uppercase">{product.product_name}</p>
+                            <div className="min-w-0">
+                              <p className="text-[11px] font-mono text-[#64748B]">#{product.code}</p>
+                              <p className="text-[13px] font-semibold text-[#1E293B] truncate max-w-[240px]">{product.product_name}</p>
                             </div>
                           </div>
                         </td>
-                        <td className="px-8 py-6">
-                          <div className="space-y-1">
-                            <p className="text-[10px] font-black text-[#1C1C1E] uppercase tracking-widest">{product.type || 'Fabricado'}</p>
-                            <p className="text-[10px] font-bold text-[#8E8E93] tracking-wide">
-                              {resolveProductClassification(product, taxonomy).formattedPath || product.category || "Sem classificação"}
-                            </p>
+                        <td className="px-4 py-3">
+                          <p className="text-[13px] font-medium text-[#1E293B] capitalize">{product.type || 'Fabricado'}</p>
+                          <p className="text-[12px] text-[#64748B] truncate max-w-[220px]">
+                            {resolveProductClassification(product, taxonomy).formattedPath || product.category || "Sem classificação"}
+                          </p>
+                        </td>
+                        <td className="px-4 py-3 tabular-nums">
+                          <p className="text-[13px] font-semibold text-[#1E293B]">{formatCurrency(product.retail_price)}</p>
+                          <p className="text-[12px] text-[#64748B]">Custo: {formatCurrency(cost)}</p>
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className={`px-2 py-0.5 rounded-[8px] text-[12px] font-semibold tabular-nums ${marginVal > 40 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70' : 'bg-amber-50 text-amber-700 border border-amber-200/70'}`}>
+                              {Math.round(marginVal)}% margem
+                            </span>
+                            <span className="text-[12px] text-[#64748B] tabular-nums">
+                              {(product as any).soldCount || 0} vendas
+                            </span>
                           </div>
                         </td>
-                        <td className="px-8 py-6">
-                          <div className="space-y-1">
-                            <p className="text-xs font-black text-[#1C1C1E] tracking-tighter">{formatCurrency(product.retail_price)}</p>
-                            <p className="text-[9px] font-bold text-[#AEAEB2] uppercase">Custo: {formatCurrency(cost)}</p>
-                          </div>
-                        </td>
-                        <td className="px-8 py-6">
-                          <div className="flex items-center gap-3">
-                            <div className={`px-2 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest ${marginVal > 40 ? 'bg-emerald-50 text-emerald-600 border border-emerald-100' : 'bg-amber-50 text-amber-600 border border-amber-100'}`}>
-                              {Math.round(marginVal)}% Margem
-                            </div>
-                            <div className="text-[9px] font-black text-[#8E8E93] uppercase tracking-widest">
-                               {(product as any).soldCount || 0} Vendas
-                            </div>
-                          </div>
-                        </td>
-                        <td className="px-8 py-6 text-center">
-                          <span className={`inline-flex px-3 py-1 rounded-full text-[8px] font-black uppercase tracking-[0.2em] ${product.isVisible !== false ? 'bg-emerald-500 text-white shadow-[0_2px_10px_rgba(16,185,129,0.3)]' : 'bg-rose-500 text-white shadow-[0_2px_10px_rgba(244,63,94,0.3)]'}`}>
+                        <td className="px-4 py-3 text-center">
+                          <span className={`inline-flex px-2.5 py-0.5 rounded-[8px] text-[12px] font-semibold ${product.isVisible !== false ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70' : 'bg-rose-50 text-rose-700 border border-rose-200/70'}`}>
                             {product.isVisible !== false ? 'Ativo' : 'Inativo'}
                           </span>
                         </td>
-                        <td className="px-8 py-6 text-right">
-                           <div className="flex items-center justify-end gap-2">
-                              <button
-                                type="button"
-                                onClick={(e) => { e.stopPropagation(); handleDuplicate(product); }}
-                                title="Duplicar"
-                                className="p-2.5 bg-white border border-[#E5E5EA] rounded-xl text-[#8E8E93] hover:text-[#1C1C1E] hover:border-[#1C1C1E]/20 transition-all shadow-sm cursor-pointer"
-                              >
-                                <Copy size={14} />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(e) => { e.stopPropagation(); setEditingProduct(product); setIsFormOpen(true); }}
-                                title="Editar"
-                                className="p-2.5 bg-white border border-[#E5E5EA] rounded-xl text-[#8E8E93] hover:text-[#1C1C1E] hover:border-[#1C1C1E]/20 transition-all shadow-sm cursor-pointer"
-                              >
-                                <Edit size={14} />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(e) => { e.stopPropagation(); setProductToDelete(product.id!); }}
-                                title="Excluir"
-                                className="p-2.5 bg-rose-50 border border-rose-200/70 rounded-xl text-rose-600 hover:bg-rose-100 transition-all shadow-sm cursor-pointer"
-                              >
-                                <Trash2 size={14} />
-                              </button>
-                           </div>
+                        <td className="px-4 py-3 text-right">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={(e) => { e.stopPropagation(); handleDuplicate(product); }}
+                              title="Duplicar"
+                              className="w-8 h-8 admin-btn-secondary rounded-[8px] text-[#64748B] hover:text-[#1E293B] inline-flex items-center justify-center cursor-pointer"
+                            >
+                              <Copy size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => { e.stopPropagation(); setEditingProduct(product); setIsFormOpen(true); }}
+                              title="Editar"
+                              className="w-8 h-8 admin-btn-secondary rounded-[8px] text-[#64748B] hover:text-[#1E293B] inline-flex items-center justify-center cursor-pointer"
+                            >
+                              <Edit size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => { e.stopPropagation(); setProductToDelete(product.id!); }}
+                              title="Excluir"
+                              className="w-8 h-8 bg-rose-50 border border-rose-200/70 rounded-[8px] text-rose-600 hover:bg-rose-100 inline-flex items-center justify-center transition-colors cursor-pointer"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );
                   })}
                 </tbody>
               </table>
-              {/* Pagination Controls */}
-              <div className="flex items-center justify-between p-4 bg-white border-t border-[#E5E5EA]">
-                <div className="text-xs text-[#8E8E93]">
-                  Exibindo {((currentPage - 1) * rowsPerPage) + 1} - {Math.min(currentPage * rowsPerPage, filteredProducts.length)} de {filteredProducts.length}
-                </div>
-                <div className="flex items-center gap-2">
-                  <select
-                    value={rowsPerPage}
-                    onChange={(e) => {
-                      setRowsPerPage(Number(e.target.value));
-                      setCurrentPage(1);
-                    }}
-                    className="px-2 py-1 text-xs border rounded-lg"
-                  >
-                    {[10, 20, 50, 100].map(v => <option key={v} value={v}>{v} por página</option>)}
-                  </select>
-                  <button disabled={currentPage === 1} onClick={() => setCurrentPage(p => p - 1)} className="px-3 py-1 text-xs border rounded-lg disabled:opacity-50">Anterior</button>
-                  <span className="text-xs font-bold">{currentPage} de {Math.max(1, totalPages)}</span>
-                  <button disabled={currentPage >= totalPages} onClick={() => setCurrentPage(p => p + 1)} className="px-3 py-1 text-xs border rounded-lg disabled:opacity-50">Próximo</button>
-                </div>
+            </div>
+
+            {/* Pagination Controls */}
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-2.5 p-3 bg-white border-t border-slate-200/80">
+              <div className="text-[12px] text-[#64748B] tabular-nums">
+                Exibindo {((currentPage - 1) * rowsPerPage) + 1} - {Math.min(currentPage * rowsPerPage, filteredProducts.length)} de {filteredProducts.length}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={rowsPerPage}
+                  onChange={(e) => {
+                    setRowsPerPage(Number(e.target.value));
+                    setCurrentPage(1);
+                  }}
+                  className="admin-filter-select h-[36px] px-2.5 text-[12px]"
+                >
+                  {[10, 20, 50, 100].map(v => <option key={v} value={v}>{v} por página</option>)}
+                </select>
+                <button disabled={currentPage === 1} onClick={() => setCurrentPage(p => p - 1)} className="admin-btn-secondary h-[36px] px-3 rounded-[10px] text-[12px] disabled:opacity-50 cursor-pointer">Anterior</button>
+                <span className="text-[12px] font-semibold text-[#1E293B] tabular-nums px-1">{currentPage} / {Math.max(1, totalPages)}</span>
+                <button disabled={currentPage >= totalPages} onClick={() => setCurrentPage(p => p + 1)} className="admin-btn-secondary h-[36px] px-3 rounded-[10px] text-[12px] disabled:opacity-50 cursor-pointer">Próximo</button>
               </div>
             </div>
           </div>
         )
       ) : (
-        <div className="py-24 text-center">
-          <div className="w-24 h-24 bg-white rounded-[2.5rem] border border-[#E5E5EA] flex items-center justify-center mx-auto mb-8 elevated-3d shadow-3d-soft">
-             <AlertTriangle size={40} className="text-[#AEAEB2]" />
+        <div className="admin-glass-surface rounded-[12px] py-10 px-4 text-center">
+          <div className="w-12 h-12 bg-slate-50 rounded-[10px] border border-slate-200/80 flex items-center justify-center mx-auto mb-3 text-[#64748B]">
+            <AlertTriangle size={22} />
           </div>
-          <h3 className="text-xl font-black text-[#1C1C1E] uppercase tracking-tighter italic">Nenhum produto encontrado</h3>
-          <p className="text-[#8E8E93] text-sm mt-3 font-medium max-w-sm mx-auto">Tente ajustar seus filtros ou busca para localizar o item desejado.</p>
-          <button 
+          <h3 className="text-[16px] font-semibold text-[#1E293B]">Nenhum produto encontrado</h3>
+          <p className="text-[13px] text-[#64748B] mt-1 max-w-sm mx-auto">Tente ajustar seus filtros ou busca para localizar o item desejado.</p>
+          <button
+            type="button"
             onClick={() => {
               setSearchTerm("");
               setFilterType("all");
@@ -727,7 +803,7 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
               setFilterSubcategoryId("");
               setFilterProductTypeId("");
             }}
-            className="mt-8 text-[10px] font-black uppercase tracking-widest text-indigo-600 hover:text-indigo-700 underline underline-offset-4 cursor-pointer"
+            className="mt-4 admin-btn-secondary h-[38px] px-4 rounded-[10px] text-[13px] font-medium cursor-pointer"
           >
             Limpar todos os filtros
           </button>
@@ -735,7 +811,6 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
       )}
 
       {/* DRAWERS & CONFIRMAÇÕES (CONSULTA / RESUMO) */}
-
       {activeProduct && (
         <ProductDetailsView
           product={activeProduct}
@@ -756,27 +831,28 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
         />
       )}
 
-      {/* Delete Confirmation Modal (Optional but good practice) */}
+      {/* Delete Confirmation Modal */}
       <AnimatePresence>
         {productToDelete && (
-          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[300] flex items-center justify-center p-4">
-            <motion.div 
-              initial={{ scale: 0.9, opacity: 0 }}
+          <div className="fixed inset-0 bg-slate-950/40 backdrop-blur-xs z-[300] flex items-center justify-center p-4">
+            <motion.div
+              initial={{ scale: 0.96, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.9, opacity: 0 }}
-              className="bg-white rounded-[2.5rem] p-10 max-w-sm w-full text-center elevated-3d shadow-3d-deep"
+              exit={{ scale: 0.96, opacity: 0 }}
+              className="admin-glass-surface rounded-[12px] p-4 sm:p-5 max-w-sm w-full text-center"
             >
-              <div className="w-16 h-16 bg-rose-50 rounded-2xl flex items-center justify-center text-rose-500 mx-auto mb-6">
-                <Trash2 size={32} />
+              <div className="w-11 h-11 bg-rose-50 border border-rose-200/70 rounded-[10px] flex items-center justify-center text-rose-600 mx-auto mb-3">
+                <Trash2 size={20} />
               </div>
-              <h3 className="text-base font-black text-[#1C1C1E] uppercase tracking-tight mb-2">Confirmar Exclusão</h3>
-              <p className="text-xs text-[#8E8E93] font-medium leading-relaxed mb-8">
+              <h3 className="text-[16px] font-semibold text-[#1E293B] mb-1">Confirmar exclusão</h3>
+              <p className="text-[13px] text-[#64748B] leading-relaxed mb-4">
                 Tem certeza que deseja remover este produto? Esta ação não pode ser desfeita.
               </p>
-              <div className="flex gap-4">
-                <button 
+              <div className="flex gap-2.5">
+                <button
+                  type="button"
                   onClick={() => setProductToDelete(null)}
-                  className="flex-1 py-4 bg-[#F5F5F7] text-[#8E8E93] rounded-2xl text-[10px] font-black uppercase tracking-widest hover:bg-[#E5E5EA] transition-all"
+                  className="flex-1 admin-btn-secondary h-[38px] rounded-[10px] text-[13px] font-medium cursor-pointer"
                 >
                   Cancelar
                 </button>
@@ -792,7 +868,7 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
                       setProductToDelete(null);
                     }
                   }}
-                  className="flex-1 py-4 bg-rose-500 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest hover:bg-rose-600 shadow-lg shadow-rose-200 transition-all cursor-pointer"
+                  className="flex-1 h-[38px] bg-rose-600 hover:bg-rose-700 text-white rounded-[10px] text-[13px] font-medium transition-colors cursor-pointer"
                 >
                   Excluir
                 </button>

@@ -511,40 +511,42 @@ export const MediaCenterTab: React.FC<MediaCenterTabProps> = React.memo(({ produ
 
   return (
     <div
-      className="space-y-8 animate-in fade-in duration-500 pb-12 select-none"
+      className="space-y-4 animate-in fade-in duration-300 w-full select-none"
       onDragOver={handleDragOver}
       onDrop={handleDrop}
     >
       {/* HEADER SECTION */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div className="flex items-center gap-4">
-          <div className="p-3 rounded-2xl bg-white border border-[#E5E5EA] text-[#1C1C1E] shadow-sm">
-            <UploadCloud size={24} />
+      <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="admin-icon-orb w-[38px] h-[38px] rounded-[10px] flex items-center justify-center text-[#0F2C59] shrink-0">
+            <UploadCloud size={16} strokeWidth={1.85} />
           </div>
-          <div>
-            <h3 className="text-xl font-bold text-[#1C1C1E] tracking-tight">
+          <div className="min-w-0">
+            <h1 className="whitespace-nowrap text-[clamp(1.125rem,2vw,1.25rem)] font-semibold text-[#1E293B] tracking-[-0.015em] leading-tight">
               Central de Mídia
-            </h3>
-            <p className="text-[10px] text-[#8E8E93] font-bold uppercase tracking-widest mt-1">
-              Biblioteca de Arquivos • Vitrine & Madrinha dos Personalizados
+            </h1>
+            <p className="text-[12px] text-[#64748B] mt-0.5">
+              Biblioteca de arquivos da vitrine e do painel
             </p>
           </div>
         </div>
 
         {/* Action Buttons */}
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
+            type="button"
             onClick={() => setIsNewFolderOpen(true)}
-            className="flex items-center gap-2 px-4 py-2.5 bg-white border border-[#E5E5EA] hover:border-[#1C1C1E] text-[#1C1C1E] rounded-xl font-semibold text-xs tracking-wide transition-all shadow-sm active:scale-95 cursor-pointer"
+            className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <FolderPlus size={16} /> Nova Pasta
+            <FolderPlus size={16} /> Nova pasta
           </button>
 
           <button
+            type="button"
             onClick={triggerFileInput}
-            className="flex items-center gap-2 px-5 py-2.5 bg-[#1C1C1E] text-white hover:bg-black rounded-xl font-semibold text-xs tracking-wide transition-all shadow-md active:scale-95 cursor-pointer"
+            className="admin-btn-primary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <UploadCloud size={16} /> Upload Arquivos
+            <UploadCloud size={16} /> Upload arquivos
           </button>
           <input
             type="file"
@@ -557,14 +559,14 @@ export const MediaCenterTab: React.FC<MediaCenterTabProps> = React.memo(({ produ
       </div>
 
       {/* TOP CONTROLS: SEARCH, FILTERS, VIEW MODES */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center bg-white p-4 rounded-2xl border border-[#E5E5EA] shadow-xs">
+      <div className="admin-glass-surface rounded-[12px] p-3 grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-center">
         {/* Search */}
         <div className="relative lg:col-span-5">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#8E8E93]" size={15} />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#64748B]" size={16} />
           <input
             type="text"
-            placeholder="PESQUISAR ARQUIVO PELO NOME..."
-            className="w-full bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl pl-10 pr-4 py-2.5 text-xs font-semibold uppercase tracking-wider outline-none focus:border-[#1C1C1E] transition-all"
+            placeholder="Pesquisar arquivo pelo nome..."
+            className="admin-form-input !pl-9"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
@@ -575,42 +577,41 @@ export const MediaCenterTab: React.FC<MediaCenterTabProps> = React.memo(({ produ
           {["ALL", "PNG", "WEBP", "JPG", "SVG", "PDF", "OTHER"].map((filter) => (
             <button
               key={filter}
+              type="button"
               onClick={() => setFormatFilter(filter)}
-              className={`px-3 py-1.5 rounded-lg text-[10px] font-bold tracking-wider uppercase border transition-all cursor-pointer ${
-                formatFilter === filter
-                  ? "bg-[#1C1C1E] text-white border-[#1C1C1E]"
-                  : "bg-white text-[#8E8E93] border-[#E5E5EA] hover:border-[#1C1C1E]"
+              className={`admin-filter-chip admin-btn-compact cursor-pointer ${
+                formatFilter === filter ? "admin-filter-chip-active" : ""
               }`}
             >
-              {filter}
+              {filter === "ALL" ? "Todos" : filter === "OTHER" ? "Outros" : filter}
             </button>
           ))}
         </div>
 
         {/* Layout Mode */}
-        <div className="lg:col-span-2 flex items-center justify-end gap-1.5 border-t lg:border-t-0 pt-2 lg:pt-0">
-          <button
-            onClick={() => setViewMode("grid")}
-            className={`p-2 rounded-lg border transition-all cursor-pointer ${
-              viewMode === "grid"
-                ? "bg-[#F5F5F7] text-[#1C1C1E] border-[#E5E5EA]"
-                : "bg-white text-[#8E8E93] border-transparent hover:border-[#E5E5EA]"
-            }`}
-            title="Visualização em Grade"
-          >
-            <Grid size={16} />
-          </button>
-          <button
-            onClick={() => setViewMode("list")}
-            className={`p-2 rounded-lg border transition-all cursor-pointer ${
-              viewMode === "list"
-                ? "bg-[#F5F5F7] text-[#1C1C1E] border-[#E5E5EA]"
-                : "bg-white text-[#8E8E93] border-transparent hover:border-[#E5E5EA]"
-            }`}
-            title="Visualização em Lista"
-          >
-            <List size={16} />
-          </button>
+        <div className="lg:col-span-2 flex items-center justify-end gap-1.5">
+          <div className="admin-view-switch inline-flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setViewMode("grid")}
+              className={`admin-view-toggle-btn admin-btn-compact inline-flex items-center justify-center cursor-pointer ${
+                viewMode === "grid" ? "admin-view-toggle-btn-active" : ""
+              }`}
+              title="Visualização em grade"
+            >
+              <Grid size={16} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("list")}
+              className={`admin-view-toggle-btn admin-btn-compact inline-flex items-center justify-center cursor-pointer ${
+                viewMode === "list" ? "admin-view-toggle-btn-active" : ""
+              }`}
+              title="Visualização em lista"
+            >
+              <List size={16} />
+            </button>
+          </div>
         </div>
       </div>
 
@@ -618,47 +619,48 @@ export const MediaCenterTab: React.FC<MediaCenterTabProps> = React.memo(({ produ
       <AnimatePresence>
         {uploadQueue.length > 0 && (
           <motion.div
-            initial={{ opacity: 0, y: -10 }}
+            initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            className="bg-[#fffdfa] border border-[#e8dcc8] rounded-2xl p-4 space-y-3 shadow-md"
+            exit={{ opacity: 0, y: -8 }}
+            className="admin-glass-surface rounded-[12px] p-3 space-y-2 border-amber-200/80"
           >
-            <h4 className="text-[10px] uppercase font-bold text-[#cca062] tracking-widest flex items-center gap-2">
-              <Sparkles size={14} /> Fila de Envios ({uploadQueue.length})
+            <h4 className="text-[13px] font-semibold text-[#0F2C59] flex items-center gap-1.5">
+              <Sparkles size={15} className="text-[#D4AF37]" /> Fila de envios ({uploadQueue.length})
             </h4>
             <div className="space-y-2 max-h-32 overflow-y-auto">
               {uploadQueue.map((item) => (
-                <div key={item.id} className="flex items-center justify-between gap-4 bg-white p-2.5 rounded-xl border border-[#E5E5EA]">
+                <div key={item.id} className="flex items-center justify-between gap-3 bg-slate-50 p-2 rounded-[10px] border border-slate-200/80">
                   <div className="min-w-0 flex-1 space-y-1">
-                    <p className="text-xs font-semibold truncate text-[#1C1C1E]">
+                    <p className="text-[13px] font-medium truncate text-[#1E293B]">
                       {item.name}
                     </p>
                     <div className="flex items-center gap-2">
-                      <div className="h-1.5 flex-1 bg-[#F5F5F7] rounded-full overflow-hidden">
+                      <div className="h-1.5 flex-1 bg-slate-200 rounded-full overflow-hidden">
                         <div
-                          className="h-full bg-[#1C1C1E] transition-all duration-300"
+                          className="h-full bg-[#0F2C59] transition-all duration-300"
                           style={{ width: `${item.progress}%` }}
                         />
                       </div>
-                      <span className="text-[9px] font-bold text-[#8E8E93]">
+                      <span className="text-[12px] font-semibold text-[#64748B] tabular-nums">
                         {item.progress}%
                       </span>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div>
                     {item.status === "completed" ? (
-                      <span className="text-[9px] font-bold text-[#34C759] uppercase bg-green-50 px-2 py-0.5 rounded-md border border-green-200">
+                      <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-[8px] border border-emerald-200/70">
                         Sucesso
                       </span>
                     ) : item.status === "error" ? (
-                      <span className="text-[9px] font-bold text-[#FF3B30] uppercase bg-red-50 px-2 py-0.5 rounded-md border border-red-200">
+                      <span className="text-[11px] font-semibold text-rose-700 bg-rose-50 px-2 py-0.5 rounded-[8px] border border-rose-200/70">
                         Erro
                       </span>
                     ) : (
                       <button
+                        type="button"
                         onClick={() => cancelQueueUpload(item)}
-                        className="p-1 hover:bg-[#F5F5F7] rounded-md text-[#8E8E93] hover:text-[#FF3B30] transition-colors"
-                        title="Cancelar Envio"
+                        className="p-1 hover:bg-white rounded-[8px] text-[#64748B] hover:text-rose-600 transition-colors cursor-pointer"
+                        title="Cancelar envio"
                       >
                         <X size={14} />
                       </button>
@@ -671,18 +673,19 @@ export const MediaCenterTab: React.FC<MediaCenterTabProps> = React.memo(({ produ
         )}
       </AnimatePresence>
 
-      {/* BREADCRUMBS & INNER DIRECTORY INDICATOR */}
-      <div className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#8E8E93] bg-[#F5F5F7] px-4 py-3 rounded-xl border border-[#E5E5EA]">
+      {/* BREADCRUMBS */}
+      <div className="admin-glass-surface rounded-[12px] px-3 py-2 flex flex-wrap items-center gap-1.5 text-[13px] text-[#64748B]">
         {getBreadcrumbs().map((crumb, idx) => (
           <React.Fragment key={crumb.id || "root"}>
-            {idx > 0 && <ChevronRight size={14} className="text-[#D1D1D6]" />}
+            {idx > 0 && <ChevronRight size={14} className="text-[#94A3B8]" />}
             <button
+              type="button"
               onClick={() => {
                 setCurrentFolderId(crumb.id);
                 setSelectedFile(null);
               }}
-              className={`hover:text-[#1C1C1E] transition-colors cursor-pointer ${
-                currentFolderId === crumb.id ? "text-[#1C1C1E] font-bold" : ""
+              className={`hover:text-[#1E293B] transition-colors cursor-pointer ${
+                currentFolderId === crumb.id ? "text-[#0F2C59] font-semibold" : "font-medium"
               }`}
             >
               {crumb.name}
@@ -691,70 +694,71 @@ export const MediaCenterTab: React.FC<MediaCenterTabProps> = React.memo(({ produ
         ))}
       </div>
 
-      {/* DRAG-DROP SENSITIVE ZONE AND MAIN LIBRARY CONTENT */}
-      <div className="relative min-h-[400px] bg-[#fffdfa] border border-[#E5E5EA] rounded-3xl p-6 shadow-xs flex flex-col justify-between">
+      {/* DRAG-DROP ZONE AND MAIN LIBRARY CONTENT */}
+      <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 min-h-[300px] flex flex-col justify-between">
         {loading ? (
-          <div className="h-64 flex items-center justify-center flex-1">
-            <div className="w-8 h-8 border-4 border-[#1C1C1E] border-t-transparent rounded-full animate-spin" />
+          <div className="h-44 flex items-center justify-center flex-1">
+            <div className="w-7 h-7 border-[3px] border-[#0F2C59] border-t-transparent rounded-full animate-spin" />
           </div>
         ) : filteredFolders.length === 0 && filteredFiles.length === 0 ? (
-          <div className="flex flex-col items-center justify-center text-center p-12 flex-1">
-            <UploadCloud size={48} className="text-[#D1D1D6] mb-4" />
-            <h4 className="text-sm font-bold text-[#1C1C1E]">Arraste arquivos aqui</h4>
-            <p className="text-xs text-[#8E8E93] max-w-sm mt-1">
+          <div className="flex flex-col items-center justify-center text-center py-10 px-4 flex-1">
+            <UploadCloud size={30} className="text-[#94A3B8] mb-2" />
+            <h4 className="text-[15px] font-semibold text-[#1E293B]">Arraste arquivos aqui</h4>
+            <p className="text-[12px] text-[#64748B] max-w-sm mt-1">
               Selecione pastas acima ou arraste imagens diretamente para esta área para iniciar o upload automático.
             </p>
           </div>
         ) : (
-          <div className="space-y-8 flex-1">
+          <div className="space-y-4 flex-1">
             {/* SUBFOLDERS SECTION */}
             {filteredFolders.length > 0 && (
-              <div className="space-y-3">
-                <h4 className="text-[10px] uppercase font-bold text-[#8E8E93] tracking-widest block ml-1">
+              <div className="space-y-2.5">
+                <h2 className="text-[16px] font-semibold text-[#1E293B] whitespace-nowrap">
                   Pastas ({filteredFolders.length})
-                </h4>
-                <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4">
+                </h2>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
                   {filteredFolders.map((folder) => (
                     <div
                       key={folder.id}
-                      className="group relative bg-white border border-[#E5E5EA] hover:border-[#1C1C1E] hover:shadow-md rounded-2xl p-4 flex flex-col justify-between items-start gap-4 transition-all"
+                      className="group relative bg-white border border-slate-200/80 hover:border-slate-300 rounded-[12px] p-3 flex flex-col justify-between items-start gap-2 transition-all"
                     >
-                      {/* Folder visual row */}
                       <div
                         onClick={() => setCurrentFolderId(folder.id)}
-                        className="w-full flex flex-col gap-2 cursor-pointer"
+                        className="w-full flex flex-col gap-1.5 cursor-pointer"
                       >
-                        <Folder className="text-[#cca062] group-hover:scale-105 transition-transform" size={32} />
-                        <span className="text-xs font-bold text-[#1C1C1E] line-clamp-2 truncate">
+                        <Folder className="text-[#D4AF37] group-hover:scale-105 transition-transform" size={24} />
+                        <span className="text-[13px] font-medium text-[#1E293B] truncate">
                           {folder.name}
                         </span>
                       </div>
 
-                      {/* Folder contextual actions overlay */}
-                      <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1 bg-white/90 backdrop-blur-md px-1 py-0.5 rounded-lg border border-[#E5E5EA]">
+                      <div className="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity self-end">
                         <button
+                          type="button"
                           onClick={() => {
                             setRenamingItem({ type: "folder", item: folder });
                             setRenamingName(folder.name);
                           }}
-                          className="p-1 hover:bg-[#F5F5F7] rounded text-[#8E8E93] hover:text-[#1C1C1E]"
+                          className="p-1 hover:bg-slate-100 rounded-[6px] text-[#64748B] hover:text-[#1E293B] cursor-pointer"
                           title="Renomear"
                         >
-                          <Edit3 size={11} />
+                          <Edit3 size={12} />
                         </button>
                         <button
+                          type="button"
                           onClick={() => setMovingItem({ type: "folder", item: folder })}
-                          className="p-1 hover:bg-[#F5F5F7] rounded text-[#8E8E93] hover:text-[#1C1C1E]"
+                          className="p-1 hover:bg-slate-100 rounded-[6px] text-[#64748B] hover:text-[#1E293B] cursor-pointer"
                           title="Mover"
                         >
-                          <Move size={11} />
+                          <Move size={12} />
                         </button>
                         <button
+                          type="button"
                           onClick={() => handleDeleteItem("folder", folder)}
-                          className="p-1 hover:bg-rose-50 rounded text-[#8E8E93] hover:text-[#FF3B30]"
+                          className="p-1 hover:bg-rose-50 rounded-[6px] text-[#64748B] hover:text-rose-600 cursor-pointer"
                           title="Excluir"
                         >
-                          <Trash2 size={11} />
+                          <Trash2 size={12} />
                         </button>
                       </div>
                     </div>
@@ -765,14 +769,13 @@ export const MediaCenterTab: React.FC<MediaCenterTabProps> = React.memo(({ produ
 
             {/* FILES LIBRARY SECTION */}
             {filteredFiles.length > 0 && (
-              <div className="space-y-3">
-                <h4 className="text-[10px] uppercase font-bold text-[#8E8E93] tracking-widest block ml-1">
+              <div className="space-y-2.5">
+                <h2 className="text-[16px] font-semibold text-[#1E293B] whitespace-nowrap">
                   Arquivos ({filteredFiles.length})
-                </h4>
+                </h2>
 
-                {/* VIEW GRID MODE */}
                 {viewMode === "grid" ? (
-                  <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-6">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
                     {filteredFiles.map((file) => {
                       const icon = getFileIcon(file.format);
                       const isSelected = selectedFile?.id === file.id;
@@ -780,15 +783,14 @@ export const MediaCenterTab: React.FC<MediaCenterTabProps> = React.memo(({ produ
                       return (
                         <div
                           key={file.id}
-                          className={`group relative bg-white border rounded-2xl overflow-hidden transition-all flex flex-col justify-between shadow-xs hover:shadow-md cursor-pointer ${
+                          className={`group relative bg-white border rounded-[12px] overflow-hidden transition-all flex flex-col justify-between cursor-pointer ${
                             isSelected
-                              ? "border-[#1C1C1E] ring-2 ring-[#1C1C1E]/5 shadow-sm"
-                              : "border-[#E5E5EA] hover:border-dark-gray/30"
+                              ? "border-[#0F2C59] ring-2 ring-[#0F2C59]/15"
+                              : "border-slate-200/80 hover:border-slate-300"
                           }`}
                           onClick={() => setSelectedFile(file)}
                         >
-                          {/* Miniature Preview container */}
-                          <div className="relative aspect-square bg-[#F5F5F7] border-b border-[#E5E5EA] flex items-center justify-center overflow-hidden">
+                          <div className="relative aspect-square bg-slate-50 border-b border-slate-100 flex items-center justify-center overflow-hidden">
                             {icon === null ? (
                               <ImageWithFallback
                                 src={file.url}
@@ -800,66 +802,69 @@ export const MediaCenterTab: React.FC<MediaCenterTabProps> = React.memo(({ produ
                               icon
                             )}
 
-                            {/* Badge with Format */}
-                            <div className="absolute top-2.5 left-2.5 px-2 py-0.5 bg-white/90 backdrop-blur-md text-[8px] font-bold uppercase tracking-wider text-[#1C1C1E] border border-[#E5E5EA] rounded-md">
+                            <div className="absolute top-2 left-2 px-1.5 py-0.5 bg-white/95 text-[10px] font-semibold uppercase text-[#1E293B] border border-slate-200/80 rounded-[6px]">
                               {file.format}
                             </div>
                           </div>
 
-                          {/* Detail summary */}
-                          <div className="p-3.5 space-y-1">
-                            <p className="text-[11px] font-bold text-[#1C1C1E] truncate" title={file.name}>
+                          <div className="p-2.5 space-y-0.5">
+                            <p className="text-[13px] font-medium text-[#1E293B] truncate" title={file.name}>
                               {file.name}
                             </p>
-                            <p className="text-[9px] font-semibold text-[#8E8E93] uppercase tracking-wider flex items-center justify-between">
+                            <p className="text-[11px] text-[#64748B] flex items-center justify-between tabular-nums">
                               <span>{formatBytes(file.size)}</span>
                               <span>{file.dimensions !== "-" ? file.dimensions : ""}</span>
                             </p>
                           </div>
 
-                          {/* Quick Operations panel inside card */}
-                          <div className="absolute top-2.5 right-2.5 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1 bg-white/95 backdrop-blur-md p-1 rounded-lg border border-[#E5E5EA] shadow-sm" onClick={(e) => e.stopPropagation()}>
+                          <div className="absolute top-2 right-2 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity flex items-center gap-0.5 bg-white/95 p-0.5 rounded-[8px] border border-slate-200/80" onClick={(e) => e.stopPropagation()}>
                             <button
+                              type="button"
                               onClick={() => setSelectedFile(file)}
-                              className="p-1 hover:bg-[#F5F5F7] rounded text-[#8E8E93] hover:text-[#1C1C1E]"
-                              title="Ver Detalhes"
+                              className="p-1 hover:bg-slate-100 rounded-[6px] text-[#64748B] hover:text-[#1E293B]"
+                              title="Ver detalhes"
                             >
                               <Eye size={12} />
                             </button>
                             <button
+                              type="button"
                               onClick={() => {
                                 setRenamingItem({ type: "file", item: file });
                                 setRenamingName(file.name);
                               }}
-                              className="p-1 hover:bg-[#F5F5F7] rounded text-[#8E8E93] hover:text-[#1C1C1E]"
+                              className="p-1 hover:bg-slate-100 rounded-[6px] text-[#64748B] hover:text-[#1E293B]"
                               title="Renomear"
                             >
                               <Edit3 size={12} />
                             </button>
                             <button
+                              type="button"
                               onClick={() => setMovingItem({ type: "file", item: file })}
-                              className="p-1 hover:bg-[#F5F5F7] rounded text-[#8E8E93] hover:text-[#1C1C1E]"
-                              title="Mover de Pasta"
+                              className="p-1 hover:bg-slate-100 rounded-[6px] text-[#64748B] hover:text-[#1E293B]"
+                              title="Mover"
                             >
                               <Move size={12} />
                             </button>
                             <button
+                              type="button"
                               onClick={() => handleDuplicateFile(file)}
-                              className="p-1 hover:bg-[#F5F5F7] rounded text-[#8E8E93] hover:text-[#1C1C1E]"
+                              className="p-1 hover:bg-slate-100 rounded-[6px] text-[#64748B] hover:text-[#1E293B]"
                               title="Duplicar"
                             >
                               <Copy size={12} />
                             </button>
                             <button
+                              type="button"
                               onClick={() => handleCopyUrl(file.url)}
-                              className="p-1 hover:bg-[#F5F5F7] rounded text-[#8E8E93] hover:text-[#1C1C1E]"
-                              title="Copiar Link"
+                              className="p-1 hover:bg-slate-100 rounded-[6px] text-[#64748B] hover:text-[#1E293B]"
+                              title="Copiar link"
                             >
                               <ExternalLink size={12} />
                             </button>
                             <button
+                              type="button"
                               onClick={() => handleDeleteItem("file", file)}
-                              className="p-1 hover:bg-rose-50 rounded text-[#8E8E93] hover:text-[#FF3B30]"
+                              className="p-1 hover:bg-rose-50 rounded-[6px] text-[#64748B] hover:text-rose-600"
                               title="Excluir"
                             >
                               <Trash2 size={12} />
@@ -870,8 +875,7 @@ export const MediaCenterTab: React.FC<MediaCenterTabProps> = React.memo(({ produ
                     })}
                   </div>
                 ) : (
-                  /* VIEW LIST MODE */
-                  <div className="border border-[#E5E5EA] rounded-2xl overflow-hidden bg-white shadow-xs divide-y divide-[#E5E5EA]">
+                  <div className="border border-slate-200/80 rounded-[12px] overflow-hidden bg-white divide-y divide-slate-100">
                     {filteredFiles.map((file) => {
                       const icon = getFileIcon(file.format);
                       const isSelected = selectedFile?.id === file.id;
@@ -880,13 +884,12 @@ export const MediaCenterTab: React.FC<MediaCenterTabProps> = React.memo(({ produ
                         <div
                           key={file.id}
                           onClick={() => setSelectedFile(file)}
-                          className={`flex items-center justify-between p-3.5 hover:bg-[#F5F5F7] transition-colors cursor-pointer ${
-                            isSelected ? "bg-[#F5F5F7]" : ""
+                          className={`flex items-center justify-between p-3 hover:bg-slate-50/70 transition-colors cursor-pointer gap-3 ${
+                            isSelected ? "bg-slate-50" : ""
                           }`}
                         >
-                          <div className="flex items-center gap-4 min-w-0 flex-1">
-                            {/* Small thumbnail */}
-                            <div className="w-10 h-10 rounded-lg bg-[#F5F5F7] border border-[#E5E5EA] overflow-hidden shrink-0 flex items-center justify-center">
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
+                            <div className="w-10 h-10 rounded-[8px] bg-slate-50 border border-slate-200/80 overflow-hidden shrink-0 flex items-center justify-center">
                               {icon === null ? (
                                 <ImageWithFallback
                                   src={file.url}
@@ -900,11 +903,11 @@ export const MediaCenterTab: React.FC<MediaCenterTabProps> = React.memo(({ produ
                             </div>
 
                             <div className="min-w-0 flex-1">
-                              <p className="text-xs font-bold text-[#1C1C1E] truncate">
+                              <p className="text-[13px] font-medium text-[#1E293B] truncate">
                                 {file.name}
                               </p>
-                              <div className="flex items-center gap-3 text-[9px] font-bold text-[#8E8E93] uppercase tracking-wider mt-0.5">
-                                <span className="bg-white border border-[#E5E5EA] px-1.5 py-0.5 rounded text-[8px] text-[#1C1C1E]">
+                              <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#64748B] mt-0.5 tabular-nums">
+                                <span className="bg-slate-100 px-1.5 py-0.5 rounded uppercase font-semibold text-[#1E293B]">
                                   {file.format}
                                 </span>
                                 <span>{formatBytes(file.size)}</span>
@@ -914,31 +917,33 @@ export const MediaCenterTab: React.FC<MediaCenterTabProps> = React.memo(({ produ
                             </div>
                           </div>
 
-                          {/* Row Actions menu */}
-                          <div className="flex items-center gap-1.5 shrink-0 ml-4" onClick={(e) => e.stopPropagation()}>
+                          <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
                             <button
+                              type="button"
                               onClick={() => handleCopyUrl(file.url)}
-                              className="p-2 border border-[#E5E5EA] hover:border-[#1C1C1E] rounded-xl text-[#8E8E93] hover:text-[#1C1C1E] transition-colors"
+                              className="admin-btn-secondary w-8 h-8 rounded-[8px] text-[#64748B] hover:text-[#1E293B] inline-flex items-center justify-center cursor-pointer"
                               title="Copiar URL"
                             >
-                              <ExternalLink size={13} />
+                              <ExternalLink size={14} />
                             </button>
                             <button
+                              type="button"
                               onClick={() => {
                                 setRenamingItem({ type: "file", item: file });
                                 setRenamingName(file.name);
                               }}
-                              className="p-2 border border-[#E5E5EA] hover:border-[#1C1C1E] rounded-xl text-[#8E8E93] hover:text-[#1C1C1E] transition-colors"
+                              className="admin-btn-secondary w-8 h-8 rounded-[8px] text-[#64748B] hover:text-[#1E293B] inline-flex items-center justify-center cursor-pointer"
                               title="Renomear"
                             >
-                              <Edit3 size={13} />
+                              <Edit3 size={14} />
                             </button>
                             <button
+                              type="button"
                               onClick={() => handleDeleteItem("file", file)}
-                              className="p-2 border border-[#E5E5EA] hover:border-[#FF3B30] hover:bg-rose-50 rounded-xl text-[#8E8E93] hover:text-[#FF3B30] transition-colors"
+                              className="w-8 h-8 bg-rose-50 border border-rose-200/70 rounded-[8px] text-rose-600 hover:bg-rose-100 inline-flex items-center justify-center transition-colors cursor-pointer"
                               title="Excluir"
                             >
-                              <Trash2 size={13} />
+                              <Trash2 size={14} />
                             </button>
                           </div>
                         </div>
@@ -955,92 +960,88 @@ export const MediaCenterTab: React.FC<MediaCenterTabProps> = React.memo(({ produ
       {/* DETALHES SIDEBAR PANEL */}
       <AnimatePresence>
         {selectedFile && (
-          <div className="fixed inset-0 bg-black/5 backdrop-blur-xs z-[100] flex justify-end" onClick={() => setSelectedFile(null)}>
+          <div className="fixed inset-0 bg-slate-950/35 backdrop-blur-xs z-[100] flex justify-end" onClick={() => setSelectedFile(null)}>
             <motion.div
               initial={{ x: "100%" }}
               animate={{ x: 0 }}
               exit={{ x: "100%" }}
               transition={{ type: "spring", damping: 30, stiffness: 300 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md bg-white h-full shadow-2xl overflow-y-auto flex flex-col border-l border-[#E5E5EA]"
+              className="w-full max-w-md bg-white h-full shadow-2xl overflow-y-auto flex flex-col border-l border-slate-200"
             >
-              {/* Panel Header */}
-              <div className="px-6 py-5 border-b border-[#E5E5EA] flex items-center justify-between shrink-0 bg-[#F5F5F7]">
+              <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between shrink-0 bg-slate-50/70">
                 <div className="flex items-center gap-2.5">
-                  <div className="p-1.5 bg-white border border-[#E5E5EA] rounded-lg text-[#1C1C1E]">
-                    <Eye size={16} />
+                  <div className="w-8 h-8 bg-white border border-slate-200/80 rounded-[8px] text-[#0F2C59] flex items-center justify-center">
+                    <Eye size={15} />
                   </div>
                   <div>
-                    <h4 className="text-xs font-bold text-[#1C1C1E]">
-                      Detalhes do Arquivo
+                    <h4 className="text-[14px] font-semibold text-[#1E293B]">
+                      Detalhes do arquivo
                     </h4>
-                    <p className="text-[9px] text-[#8E8E93] font-bold uppercase tracking-wider">
-                      Uso & Especificações do Arquivo
+                    <p className="text-[11px] text-[#64748B]">
+                      Uso e especificações
                     </p>
                   </div>
                 </div>
                 <button
+                  type="button"
                   onClick={() => setSelectedFile(null)}
-                  className="p-1.5 hover:bg-white rounded-xl text-[#8E8E93] hover:text-[#1C1C1E] transition-colors cursor-pointer border border-transparent hover:border-[#E5E5EA]"
+                  className="admin-btn-secondary w-[38px] h-[38px] rounded-[10px] inline-flex items-center justify-center text-[#64748B] cursor-pointer"
                 >
                   <X size={16} />
                 </button>
               </div>
 
-              {/* Sidebar Body */}
-              <div className="p-6 space-y-8 flex-1">
-                {/* Preview Image Frame */}
-                <div className="aspect-square bg-[#F5F5F7] rounded-2xl border border-[#E5E5EA] overflow-hidden flex items-center justify-center relative p-4 shadow-inner">
+              <div className="p-4 space-y-4 flex-1">
+                <div className="aspect-square bg-slate-50 rounded-[12px] border border-slate-200/80 overflow-hidden flex items-center justify-center p-3">
                   {getFileIcon(selectedFile.format) === null ? (
                     <ImageWithFallback
                       src={selectedFile.url}
                       alt={selectedFile.name}
-                      className="max-w-full max-h-full object-contain rounded-lg"
+                      className="max-w-full max-h-full object-contain rounded-[8px]"
                       referrerPolicy="no-referrer"
                     />
                   ) : (
-                    <div className="scale-150">{getFileIcon(selectedFile.format)}</div>
+                    <div className="scale-125">{getFileIcon(selectedFile.format)}</div>
                   )}
                 </div>
 
-                {/* Specs metadata */}
-                <div className="space-y-4">
-                  <h4 className="text-[10px] uppercase font-bold text-[#8E8E93] tracking-widest border-b border-[#E5E5EA] pb-2">
-                    Metadados Técnicos
+                <div className="space-y-2.5">
+                  <h4 className="text-[14px] font-semibold text-[#1E293B] border-b border-slate-100 pb-1.5">
+                    Metadados técnicos
                   </h4>
 
-                  <div className="grid grid-cols-2 gap-x-4 gap-y-3 text-xs">
+                  <div className="grid grid-cols-2 gap-2.5 text-[12px]">
                     <div>
-                      <span className="text-[9px] font-bold text-[#8E8E93] block uppercase">Nome</span>
-                      <span className="font-bold text-[#1C1C1E] break-all">{selectedFile.name}</span>
+                      <span className="text-[#64748B] block">Nome</span>
+                      <span className="font-semibold text-[#1E293B] break-all">{selectedFile.name}</span>
                     </div>
                     <div>
-                      <span className="text-[9px] font-bold text-[#8E8E93] block uppercase">Formato</span>
-                      <span className="font-bold text-[#1C1C1E] uppercase">{selectedFile.format}</span>
+                      <span className="text-[#64748B] block">Formato</span>
+                      <span className="font-semibold text-[#1E293B] uppercase">{selectedFile.format}</span>
                     </div>
                     <div>
-                      <span className="text-[9px] font-bold text-[#8E8E93] block uppercase">Peso / Tamanho</span>
-                      <span className="font-bold text-[#1C1C1E]">{formatBytes(selectedFile.size)}</span>
+                      <span className="text-[#64748B] block">Tamanho</span>
+                      <span className="font-semibold text-[#1E293B]">{formatBytes(selectedFile.size)}</span>
                     </div>
                     <div>
-                      <span className="text-[9px] font-bold text-[#8E8E93] block uppercase">Dimensões</span>
-                      <span className="font-bold text-[#1C1C1E]">{selectedFile.dimensions}</span>
+                      <span className="text-[#64748B] block">Dimensões</span>
+                      <span className="font-semibold text-[#1E293B]">{selectedFile.dimensions}</span>
                     </div>
                     <div>
-                      <span className="text-[9px] font-bold text-[#8E8E93] block uppercase">Data de Envio</span>
-                      <span className="font-bold text-[#1C1C1E]">{formatDate(selectedFile.createdAt)}</span>
+                      <span className="text-[#64748B] block">Data de envio</span>
+                      <span className="font-semibold text-[#1E293B]">{formatDate(selectedFile.createdAt)}</span>
                     </div>
                     <div>
-                      <span className="text-[9px] font-bold text-[#8E8E93] block uppercase">Origem</span>
-                      <span className="font-bold text-[#1C1C1E]">{selectedFile.origin}</span>
+                      <span className="text-[#64748B] block">Origem</span>
+                      <span className="font-semibold text-[#1E293B]">{selectedFile.origin}</span>
                     </div>
                   </div>
                 </div>
 
-                {/* Detect System Usages */}
-                <div className="space-y-4">
-                  <h4 className="text-[10px] uppercase font-bold text-[#8E8E93] tracking-widest border-b border-[#E5E5EA] pb-2">
-                    Onde está sendo Utilizado?
+                <div className="space-y-2.5">
+                  <h4 className="text-[14px] font-semibold text-[#1E293B] border-b border-slate-100 pb-1.5">
+                    Onde está sendo utilizado
                   </h4>
 
                   {(() => {
@@ -1049,39 +1050,37 @@ export const MediaCenterTab: React.FC<MediaCenterTabProps> = React.memo(({ produ
 
                     if (noUsage) {
                       return (
-                        <div className="p-4 bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl flex items-center gap-3 text-xs text-[#8E8E93]">
-                          <AlertCircle size={16} />
-                          <span>Este arquivo não está sendo utilizado por nenhuma coleção ou produto atualmente.</span>
+                        <div className="p-3 bg-slate-50 border border-slate-200/80 rounded-[10px] flex items-center gap-2 text-[12px] text-[#64748B]">
+                          <AlertCircle size={15} />
+                          <span>Não está vinculado a nenhuma coleção ou produto.</span>
                         </div>
                       );
                     }
 
                     return (
-                      <div className="space-y-4">
+                      <div className="space-y-3">
                         {usage.collections.length > 0 && (
-                          <div className="space-y-2">
-                            <span className="text-[9px] font-bold text-[#8E8E93] uppercase block">Coleções</span>
-                            <div className="space-y-1.5">
-                              {usage.collections.map((col) => (
-                                <div key={col.id} className="p-2.5 bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl flex items-center gap-3">
-                                  <Folder size={14} className="text-[#cca062]" />
-                                  <span className="text-xs font-bold text-[#1C1C1E]">{col.name}</span>
-                                </div>
-                              ))}
-                            </div>
+                          <div className="space-y-1.5">
+                            <span className="text-[12px] font-medium text-[#64748B] block">Coleções</span>
+                            {usage.collections.map((col) => (
+                              <div key={col.id} className="p-2 bg-slate-50 border border-slate-200/80 rounded-[10px] flex items-center gap-2">
+                                <Folder size={14} className="text-[#D4AF37]" />
+                                <span className="text-[13px] font-medium text-[#1E293B]">{col.name}</span>
+                              </div>
+                            ))}
                           </div>
                         )}
 
                         {usage.products.length > 0 && (
-                          <div className="space-y-2">
-                            <span className="text-[9px] font-bold text-[#8E8E93] uppercase block">Produtos</span>
+                          <div className="space-y-1.5">
+                            <span className="text-[12px] font-medium text-[#64748B] block">Produtos</span>
                             <div className="space-y-1.5 max-h-40 overflow-y-auto">
                               {usage.products.map((prod) => (
-                                <div key={prod.id} className="p-2.5 bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl flex items-center gap-3">
-                                  <div className="w-6 h-6 rounded bg-white overflow-hidden border border-[#E5E5EA] shrink-0">
+                                <div key={prod.id} className="p-2 bg-slate-50 border border-slate-200/80 rounded-[10px] flex items-center gap-2.5">
+                                  <div className="w-7 h-7 rounded-[6px] bg-white overflow-hidden border border-slate-200/80 shrink-0">
                                     <img src={prod.image} alt={prod.product_name} className="w-full h-full object-cover" />
                                   </div>
-                                  <span className="text-xs font-bold text-[#1C1C1E] truncate">{prod.product_name}</span>
+                                  <span className="text-[13px] font-medium text-[#1E293B] truncate">{prod.product_name}</span>
                                 </div>
                               ))}
                             </div>
@@ -1092,22 +1091,22 @@ export const MediaCenterTab: React.FC<MediaCenterTabProps> = React.memo(({ produ
                   })()}
                 </div>
 
-                {/* Link buttons */}
-                <div className="pt-4 flex flex-col gap-2">
+                <div className="pt-2 flex flex-col gap-2">
                   <button
+                    type="button"
                     onClick={() => handleCopyUrl(selectedFile.url)}
-                    className="w-full py-3 bg-[#F5F5F7] border border-[#E5E5EA] hover:border-[#1C1C1E] text-[#1C1C1E] text-xs font-semibold rounded-xl tracking-wide flex items-center justify-center gap-2 cursor-pointer transition-colors active:scale-[0.98]"
+                    className="admin-btn-secondary w-full h-[38px] rounded-[10px] text-[13px] font-medium flex items-center justify-center gap-1.5 cursor-pointer"
                   >
-                    <Copy size={14} /> Copiar URL do Arquivo
+                    <Copy size={15} /> Copiar URL do arquivo
                   </button>
 
                   <a
                     href={selectedFile.url}
                     target="_blank"
                     rel="noreferrer"
-                    className="w-full py-3 bg-[#1C1C1E] text-white hover:bg-black text-xs font-semibold rounded-xl tracking-wide flex items-center justify-center gap-2 cursor-pointer transition-colors active:scale-[0.98]"
+                    className="admin-btn-primary w-full h-[38px] rounded-[10px] text-[13px] font-medium flex items-center justify-center gap-1.5 cursor-pointer"
                   >
-                    <ExternalLink size={14} /> Abrir em Nova Guia
+                    <ExternalLink size={15} /> Abrir em nova guia
                   </a>
                 </div>
               </div>
@@ -1119,46 +1118,46 @@ export const MediaCenterTab: React.FC<MediaCenterTabProps> = React.memo(({ produ
       {/* NEW FOLDER MODAL */}
       <AnimatePresence>
         {isNewFolderOpen && (
-          <div className="fixed inset-0 bg-black/25 backdrop-blur-xs z-[130] flex items-center justify-center p-4">
+          <div className="fixed inset-0 bg-slate-950/35 backdrop-blur-xs z-[130] flex items-center justify-center p-4">
             <motion.div
-              initial={{ scale: 0.95, opacity: 0 }}
+              initial={{ scale: 0.96, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              className="bg-white rounded-3xl p-6 w-full max-w-sm border border-[#E5E5EA] shadow-2xl space-y-4"
+              exit={{ scale: 0.96, opacity: 0 }}
+              className="admin-glass-surface rounded-[12px] p-4 w-full max-w-sm space-y-3"
             >
-              <h3 className="text-sm font-bold text-[#1C1C1E] flex items-center gap-2">
-                <FolderPlus size={18} className="text-[#cca062]" /> Nova Pasta Personalizada
+              <h3 className="text-[16px] font-semibold text-[#1E293B] flex items-center gap-2">
+                <FolderPlus size={16} className="text-[#0F2C59]" /> Nova pasta
               </h3>
 
-              <form onSubmit={handleCreateFolder} className="space-y-4">
-                <div className="space-y-1">
-                  <label className="text-[9px] uppercase font-bold text-[#8E8E93]">Nome da Pasta</label>
+              <form onSubmit={handleCreateFolder} className="space-y-3">
+                <div>
+                  <label className="admin-form-label">Nome da pasta</label>
                   <input
                     type="text"
                     required
                     placeholder="Ex: Primavera, Banners Principais"
-                    className="w-full bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl px-4 py-2.5 text-xs font-semibold outline-none focus:border-[#1C1C1E]"
+                    className="admin-form-input"
                     value={newFolderName}
                     onChange={(e) => setNewFolderName(e.target.value)}
                   />
                 </div>
 
-                <div className="flex items-center justify-end gap-2.5 pt-2">
+                <div className="flex items-center justify-end gap-2 pt-1">
                   <button
                     type="button"
                     onClick={() => {
                       setIsNewFolderOpen(false);
                       setNewFolderName("");
                     }}
-                    className="px-4 py-2 border border-[#E5E5EA] rounded-xl text-xs font-semibold text-[#8E8E93] hover:text-[#1C1C1E] hover:border-[#1C1C1E] transition-colors"
+                    className="admin-btn-secondary h-[38px] px-4 rounded-[10px] text-[13px] font-medium cursor-pointer"
                   >
                     Cancelar
                   </button>
                   <button
                     type="submit"
-                    className="px-4 py-2 bg-[#1C1C1E] text-white hover:bg-black rounded-xl text-xs font-semibold transition-colors"
+                    className="admin-btn-primary h-[38px] px-4 rounded-[10px] text-[13px] font-medium cursor-pointer"
                   >
-                    Criar Pasta
+                    Criar pasta
                   </button>
                 </div>
               </form>
@@ -1170,40 +1169,40 @@ export const MediaCenterTab: React.FC<MediaCenterTabProps> = React.memo(({ produ
       {/* RENAME MODAL */}
       <AnimatePresence>
         {renamingItem && (
-          <div className="fixed inset-0 bg-black/25 backdrop-blur-xs z-[130] flex items-center justify-center p-4">
+          <div className="fixed inset-0 bg-slate-950/35 backdrop-blur-xs z-[130] flex items-center justify-center p-4">
             <motion.div
-              initial={{ scale: 0.95, opacity: 0 }}
+              initial={{ scale: 0.96, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              className="bg-white rounded-3xl p-6 w-full max-w-sm border border-[#E5E5EA] shadow-2xl space-y-4"
+              exit={{ scale: 0.96, opacity: 0 }}
+              className="admin-glass-surface rounded-[12px] p-4 w-full max-w-sm space-y-3"
             >
-              <h3 className="text-sm font-bold text-[#1C1C1E]">
-                Renomear {renamingItem.type === "folder" ? "Pasta" : "Arquivo"}
+              <h3 className="text-[16px] font-semibold text-[#1E293B]">
+                Renomear {renamingItem.type === "folder" ? "pasta" : "arquivo"}
               </h3>
 
-              <form onSubmit={handleRename} className="space-y-4">
-                <div className="space-y-1">
-                  <label className="text-[9px] uppercase font-bold text-[#8E8E93]">Novo Nome</label>
+              <form onSubmit={handleRename} className="space-y-3">
+                <div>
+                  <label className="admin-form-label">Novo nome</label>
                   <input
                     type="text"
                     required
-                    className="w-full bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl px-4 py-2.5 text-xs font-semibold outline-none focus:border-[#1C1C1E]"
+                    className="admin-form-input"
                     value={renamingName}
                     onChange={(e) => setRenamingName(e.target.value)}
                   />
                 </div>
 
-                <div className="flex items-center justify-end gap-2.5 pt-2">
+                <div className="flex items-center justify-end gap-2 pt-1">
                   <button
                     type="button"
                     onClick={() => setRenamingItem(null)}
-                    className="px-4 py-2 border border-[#E5E5EA] rounded-xl text-xs font-semibold text-[#8E8E93] hover:text-[#1C1C1E] hover:border-[#1C1C1E] transition-colors"
+                    className="admin-btn-secondary h-[38px] px-4 rounded-[10px] text-[13px] font-medium cursor-pointer"
                   >
                     Cancelar
                   </button>
                   <button
                     type="submit"
-                    className="px-4 py-2 bg-[#1C1C1E] text-white hover:bg-black rounded-xl text-xs font-semibold transition-colors"
+                    className="admin-btn-primary h-[38px] px-4 rounded-[10px] text-[13px] font-medium cursor-pointer"
                   >
                     Renomear
                   </button>
@@ -1217,57 +1216,54 @@ export const MediaCenterTab: React.FC<MediaCenterTabProps> = React.memo(({ produ
       {/* MOVE MODAL */}
       <AnimatePresence>
         {movingItem && (
-          <div className="fixed inset-0 bg-black/25 backdrop-blur-xs z-[130] flex items-center justify-center p-4">
+          <div className="fixed inset-0 bg-slate-950/35 backdrop-blur-xs z-[130] flex items-center justify-center p-4">
             <motion.div
-              initial={{ scale: 0.95, opacity: 0 }}
+              initial={{ scale: 0.96, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              className="bg-white rounded-3xl p-6 w-full max-w-md border border-[#E5E5EA] shadow-2xl space-y-4"
+              exit={{ scale: 0.96, opacity: 0 }}
+              className="admin-glass-surface rounded-[12px] p-4 w-full max-w-md space-y-3"
             >
-              <div className="space-y-1">
-                <h3 className="text-sm font-bold text-[#1C1C1E] flex items-center gap-2">
-                  <Move size={18} className="text-[#cca062]" /> Mover Item
+              <div>
+                <h3 className="text-[16px] font-semibold text-[#1E293B] flex items-center gap-2">
+                  <Move size={16} className="text-[#0F2C59]" /> Mover item
                 </h3>
-                <p className="text-[9px] text-[#8E8E93] font-bold uppercase tracking-wider">
+                <p className="text-[12px] text-[#64748B] mt-0.5">
                   Mover "{movingItem.item.name}" para outro diretório
                 </p>
               </div>
 
-              {/* List of folders */}
-              <div className="border border-[#E5E5EA] rounded-xl max-h-60 overflow-y-auto divide-y divide-[#E5E5EA] bg-[#F5F5F7]">
-                {/* Raiz folder trigger */}
+              <div className="border border-slate-200/80 rounded-[10px] max-h-60 overflow-y-auto divide-y divide-slate-100 bg-white">
                 <div
                   onClick={() => handleMove(null)}
-                  className="p-3 flex items-center justify-between cursor-pointer hover:bg-white transition-colors"
+                  className="p-2.5 flex items-center justify-between cursor-pointer hover:bg-slate-50 transition-colors"
                 >
-                  <span className="text-xs font-bold text-[#1C1C1E] flex items-center gap-2">
-                    <Folder size={14} className="text-[#cca062]" /> [Diretório Raiz]
+                  <span className="text-[13px] font-medium text-[#1E293B] flex items-center gap-2">
+                    <Folder size={14} className="text-[#D4AF37]" /> Diretório raiz
                   </span>
-                  <ArrowRight size={14} className="text-[#8E8E93]" />
+                  <ArrowRight size={14} className="text-[#64748B]" />
                 </div>
 
                 {folders
-                  // Prevent moving inside itself or sub-structures
                   .filter((f) => f.id !== movingItem.item.id)
                   .map((folder) => (
                     <div
                       key={folder.id}
                       onClick={() => handleMove(folder.id)}
-                      className="p-3 flex items-center justify-between cursor-pointer hover:bg-white transition-colors"
+                      className="p-2.5 flex items-center justify-between cursor-pointer hover:bg-slate-50 transition-colors"
                     >
-                      <span className="text-xs font-bold text-[#1C1C1E] flex items-center gap-2">
-                        <Folder size={14} className="text-[#cca062]" /> {folder.name}
+                      <span className="text-[13px] font-medium text-[#1E293B] flex items-center gap-2">
+                        <Folder size={14} className="text-[#D4AF37]" /> {folder.name}
                       </span>
-                      <ArrowRight size={14} className="text-[#8E8E93]" />
+                      <ArrowRight size={14} className="text-[#64748B]" />
                     </div>
                   ))}
               </div>
 
-              <div className="flex items-center justify-end pt-2">
+              <div className="flex items-center justify-end pt-1">
                 <button
                   type="button"
                   onClick={() => setMovingItem(null)}
-                  className="px-4 py-2 border border-[#E5E5EA] rounded-xl text-xs font-semibold text-[#8E8E93] hover:text-[#1C1C1E] hover:border-[#1C1C1E] transition-colors"
+                  className="admin-btn-secondary h-[38px] px-4 rounded-[10px] text-[13px] font-medium cursor-pointer"
                 >
                   Cancelar
                 </button>

@@ -13,6 +13,7 @@ import type {
   InsumoCategory,
   InsumoSubcategory,
   InsumoTaxonomy,
+  InsumoTaxonomyScope,
 } from "../types";
 import {
   cleanInsumoTaxonomyName,
@@ -83,12 +84,18 @@ function generateDocId(prefix: string): string {
   return `${prefix}_${timePart}_${randomPart}`;
 }
 
+function parseScope(value: unknown): InsumoTaxonomyScope | undefined {
+  return value === "componente" || value === "insumo" ? value : undefined;
+}
+
 function mapCategoryDoc(id: string, data: Record<string, any>): InsumoCategory {
   const name = cleanInsumoTaxonomyName(data?.name);
+  const scope = parseScope(data?.scope);
   return {
     id,
     name,
     normalizedName: normalizeInsumoTaxonomyName(data?.normalizedName || name),
+    ...(scope ? { scope } : {}),
     active: data?.active !== false,
     order: typeof data?.order === "number" ? data.order : 0,
     companyId: data?.companyId || OFFICIAL_COMPANY_ID,
@@ -99,11 +106,13 @@ function mapCategoryDoc(id: string, data: Record<string, any>): InsumoCategory {
 
 function mapSubcategoryDoc(id: string, data: Record<string, any>): InsumoSubcategory {
   const name = cleanInsumoTaxonomyName(data?.name);
+  const scope = parseScope(data?.scope);
   return {
     id,
     categoryId: String(data?.categoryId || ""),
     name,
     normalizedName: normalizeInsumoTaxonomyName(data?.normalizedName || name),
+    ...(scope ? { scope } : {}),
     active: data?.active !== false,
     order: typeof data?.order === "number" ? data.order : 0,
     companyId: data?.companyId || OFFICIAL_COMPANY_ID,
@@ -197,12 +206,14 @@ export function subscribeToInsumoTaxonomy(
 
 export async function createInsumoCategory(
   rawName: string,
-  currentTaxonomy: InsumoTaxonomy = cachedTaxonomy
+  currentTaxonomy: InsumoTaxonomy = cachedTaxonomy,
+  scope: InsumoTaxonomyScope = "insumo"
 ): Promise<InsumoCategory> {
   const name = cleanInsumoTaxonomyName(rawName);
   const normalizedName = normalizeInsumoTaxonomyName(name);
+  const scopeLabel = scope === "componente" ? "componente" : "insumo";
   if (!name || !normalizedName) {
-    throw new Error("Informe o nome da categoria do insumo.");
+    throw new Error(`Informe o nome da categoria do ${scopeLabel}.`);
   }
 
   const existingCategories =
@@ -210,8 +221,8 @@ export async function createInsumoCategory(
       ? currentTaxonomy.categories
       : cachedTaxonomy.categories;
 
-  if (isDuplicateInsumoCategoryName(existingCategories, name)) {
-    throw new Error(`Já existe uma categoria de insumo chamada "${name}".`);
+  if (isDuplicateInsumoCategoryName(existingCategories, name, undefined, scope)) {
+    throw new Error(`Já existe uma categoria de ${scopeLabel} chamada "${name}".`);
   }
 
   const id = generateDocId("icat");
@@ -222,6 +233,7 @@ export async function createInsumoCategory(
     await setDoc(doc(db, INSUMO_CATEGORIES_COL, id), {
       name,
       normalizedName,
+      scope,
       active: true,
       order,
       companyId: OFFICIAL_COMPANY_ID,
@@ -233,6 +245,7 @@ export async function createInsumoCategory(
       id,
       name,
       normalizedName,
+      scope,
       active: true,
       order,
       companyId: OFFICIAL_COMPANY_ID,
@@ -255,15 +268,28 @@ export async function createInsumoCategory(
 export async function createInsumoSubcategory(
   categoryId: string,
   rawName: string,
-  currentTaxonomy: InsumoTaxonomy = cachedTaxonomy
+  currentTaxonomy: InsumoTaxonomy = cachedTaxonomy,
+  scope?: InsumoTaxonomyScope
 ): Promise<InsumoSubcategory> {
   if (!categoryId) {
     throw new Error("Selecione ou crie uma categoria antes de cadastrar uma subcategoria.");
   }
+  const existingCategories =
+    currentTaxonomy.categories.length > 0
+      ? currentTaxonomy.categories
+      : cachedTaxonomy.categories;
+  const parentCategory = existingCategories.find((c) => c.id === categoryId);
+  const resolvedScope: InsumoTaxonomyScope =
+    scope || parentCategory?.scope || "insumo";
+  if (parentCategory?.scope && parentCategory.scope !== resolvedScope) {
+    throw new Error("A subcategoria deve pertencer ao mesmo tipo da categoria selecionada.");
+  }
+
   const name = cleanInsumoTaxonomyName(rawName);
   const normalizedName = normalizeInsumoTaxonomyName(name);
+  const scopeLabel = resolvedScope === "componente" ? "componente" : "insumo";
   if (!name || !normalizedName) {
-    throw new Error("Informe o nome da subcategoria do insumo.");
+    throw new Error(`Informe o nome da subcategoria do ${scopeLabel}.`);
   }
 
   const existingSubcategories =
@@ -271,7 +297,15 @@ export async function createInsumoSubcategory(
       ? currentTaxonomy.subcategories
       : cachedTaxonomy.subcategories;
 
-  if (isDuplicateInsumoSubcategoryName(existingSubcategories, categoryId, name)) {
+  if (
+    isDuplicateInsumoSubcategoryName(
+      existingSubcategories,
+      categoryId,
+      name,
+      undefined,
+      resolvedScope
+    )
+  ) {
     throw new Error(`Já existe uma subcategoria "${name}" nesta categoria.`);
   }
 
@@ -284,6 +318,7 @@ export async function createInsumoSubcategory(
       categoryId,
       name,
       normalizedName,
+      scope: resolvedScope,
       active: true,
       order,
       companyId: OFFICIAL_COMPANY_ID,
@@ -296,6 +331,7 @@ export async function createInsumoSubcategory(
       categoryId,
       name,
       normalizedName,
+      scope: resolvedScope,
       active: true,
       order,
       companyId: OFFICIAL_COMPANY_ID,

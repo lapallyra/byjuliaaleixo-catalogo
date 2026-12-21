@@ -309,91 +309,158 @@ export const CampaignsTab: React.FC<CampaignsTabProps> = React.memo(({ products 
         }}
       >
         <form onSubmit={handleSave} className="flex-1 flex flex-col lg:flex-row">
-          <div className="flex-1 p-4 sm:p-6 space-y-6 lg:border-r border-[#E5E5EA]">
-            <div className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-1">
-                  <label className="text-[9px] uppercase font-bold text-[#8E8E93]">Nome Interno (Administrativo) *</label>
-                  <input type="text" required className="w-full bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl px-4 py-2.5 text-xs font-semibold outline-none focus:border-[#1C1C1E]" value={editingCampaign.internalName || ""} onChange={e => setEditingCampaign({...editingCampaign, internalName: e.target.value})} />
+          <div className="flex-1 p-3 sm:p-4 space-y-4 lg:border-r border-slate-200/80">
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3">
+                <div>
+                  <label className="admin-form-label">Nome Interno (Administrativo) *</label>
+                  <input
+                    type="text"
+                    required
+                    className="admin-form-input"
+                    value={editingCampaign.internalName || ""}
+                    onChange={e => setEditingCampaign({...editingCampaign, internalName: e.target.value})}
+                  />
                 </div>
-                <div className="space-y-1">
-                  <label className="text-[9px] uppercase font-bold text-[#8E8E93]">Título da Campanha (Público) *</label>
-                  <input type="text" required className="w-full bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl px-4 py-2.5 text-xs font-semibold outline-none focus:border-[#1C1C1E]" value={editingCampaign.title} onChange={e => setEditingCampaign({...editingCampaign, title: e.target.value})} />
+                <div>
+                  <label className="admin-form-label">Título da Campanha (Público) *</label>
+                  <input
+                    type="text"
+                    required
+                    className="admin-form-input"
+                    value={editingCampaign.title}
+                    onChange={e => setEditingCampaign({...editingCampaign, title: e.target.value})}
+                  />
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-1">
-                  <label className="text-[9px] uppercase font-bold text-[#8E8E93]">Subtítulo</label>
-                  <input type="text" className="w-full bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl px-4 py-2.5 text-xs font-semibold outline-none focus:border-[#1C1C1E]" value={editingCampaign.subtitle || ""} onChange={e => setEditingCampaign({...editingCampaign, subtitle: e.target.value})} />
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3">
+                <div>
+                  <label className="admin-form-label">Subtítulo</label>
+                  <input
+                    type="text"
+                    className="admin-form-input"
+                    value={editingCampaign.subtitle || ""}
+                    onChange={e => setEditingCampaign({...editingCampaign, subtitle: e.target.value})}
+                  />
                 </div>
-                <div className="space-y-1">
-                  <label className="text-[9px] uppercase font-bold text-[#8E8E93]">Link de Destino</label>
-                  <input type="text" placeholder="Ex: /madrinha?category=Maternidade" className="w-full bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl px-4 py-2.5 text-xs font-semibold outline-none focus:border-[#1C1C1E]" value={editingCampaign.linkUrl || ""} onChange={e => setEditingCampaign({...editingCampaign, linkUrl: e.target.value})} />
+                <div>
+                  <label className="admin-form-label">Link de Destino</label>
+                  <input
+                    type="text"
+                    placeholder="Ex: /madrinha?category=Maternidade"
+                    className="admin-form-input"
+                    value={editingCampaign.linkUrl || ""}
+                    onChange={e => setEditingCampaign({...editingCampaign, linkUrl: e.target.value})}
+                  />
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1">
-                  <label className="text-[9px] uppercase font-bold text-[#8E8E93]">Tipo de Campanha *</label>
-                  <select required className="w-full bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl px-4 py-2.5 text-xs font-semibold outline-none focus:border-[#1C1C1E]" value={editingCampaign.type} onChange={e => setEditingCampaign({...editingCampaign, type: e.target.value as any})}>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
+                <div>
+                  <label className="admin-form-label">Tipo de Campanha *</label>
+                  <select
+                    required
+                    className="admin-form-select"
+                    value={editingCampaign.type}
+                    onChange={e => setEditingCampaign({...editingCampaign, type: e.target.value as any})}
+                  >
                     {campaignTypes.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
                   </select>
                 </div>
-                <div className="space-y-1">
-                  <label className="text-[9px] uppercase font-bold text-[#8E8E93]">Prioridade</label>
-                  <input type="number" className="w-full bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl px-4 py-2.5 text-xs font-semibold outline-none focus:border-[#1C1C1E]" value={editingCampaign.priority} onChange={e => setEditingCampaign({...editingCampaign, priority: parseInt(e.target.value)})} />
+                <div>
+                  <label className="admin-form-label">Prioridade</label>
+                  <input
+                    type="number"
+                    className="admin-form-input"
+                    value={editingCampaign.priority}
+                    onChange={e => setEditingCampaign({...editingCampaign, priority: parseInt(e.target.value) || 0})}
+                  />
                 </div>
               </div>
 
-              <div className="space-y-1">
-                <label className="text-[9px] uppercase font-bold text-[#8E8E93]">Páginas de Destino</label>
-                <div className="flex flex-wrap gap-4">
+              <div>
+                <label className="admin-form-label">Páginas de Destino</label>
+                <div className="flex flex-wrap gap-3 p-3 rounded-[10px] bg-slate-50/80 border border-slate-200/80">
                   {['home', 'catalog', 'product'].map(page => (
-                    <label key={page} className="flex items-center gap-2 cursor-pointer">
-                      <input type="checkbox" checked={editingCampaign.targetPages?.includes(page as any)} onChange={() => handleToggleTargetPage(page as any)} className="w-4 h-4 rounded border-[#E5E5EA] text-[#1C1C1E]" />
-                      <span className="text-xs font-semibold uppercase tracking-wider text-[#1C1C1E]">{page}</span>
+                    <label key={page} className="inline-flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={editingCampaign.targetPages?.includes(page as any)}
+                        onChange={() => handleToggleTargetPage(page as any)}
+                        className="w-4 h-4 rounded border-slate-300 text-[#0F2C59]"
+                      />
+                      <span className="text-[13px] font-medium text-[#1B2537] capitalize">{page}</span>
                     </label>
                   ))}
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1">
-                  <label className="text-[9px] uppercase font-bold text-[#8E8E93]">Data Início</label>
-                  <input type="date" className="w-full bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl px-4 py-2.5 text-xs font-semibold outline-none focus:border-[#1C1C1E]" value={editingCampaign.startDate} onChange={e => setEditingCampaign({...editingCampaign, startDate: e.target.value})} />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
+                <div>
+                  <label className="admin-form-label">Data Início</label>
+                  <input
+                    type="date"
+                    className="admin-form-input"
+                    value={editingCampaign.startDate}
+                    onChange={e => setEditingCampaign({...editingCampaign, startDate: e.target.value})}
+                  />
                 </div>
-                <div className="space-y-1">
-                  <label className="text-[9px] uppercase font-bold text-[#8E8E93]">Data Fim</label>
-                  <input type="date" className="w-full bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl px-4 py-2.5 text-xs font-semibold outline-none focus:border-[#1C1C1E]" value={editingCampaign.endDate} onChange={e => setEditingCampaign({...editingCampaign, endDate: e.target.value})} />
+                <div>
+                  <label className="admin-form-label">Data Fim</label>
+                  <input
+                    type="date"
+                    className="admin-form-input"
+                    value={editingCampaign.endDate}
+                    onChange={e => setEditingCampaign({...editingCampaign, endDate: e.target.value})}
+                  />
                 </div>
               </div>
 
-              <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input type="checkbox" checked={editingCampaign.active} onChange={e => setEditingCampaign({...editingCampaign, active: e.target.checked})} className="w-4 h-4" />
-                  <span className="text-xs font-bold text-[#1C1C1E]">CAMPANHA ATIVA</span>
+              <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                <label className="inline-flex items-center gap-2 cursor-pointer px-3 py-2 rounded-[10px] bg-slate-50/80 border border-slate-200/80">
+                  <input
+                    type="checkbox"
+                    checked={editingCampaign.active}
+                    onChange={e => setEditingCampaign({...editingCampaign, active: e.target.checked})}
+                    className="w-4 h-4"
+                  />
+                  <span className="text-[13px] font-medium text-[#1B2537]">Campanha ativa</span>
                 </label>
                 <div className="flex-1 flex items-center gap-2">
-                  <Palette size={14} className="text-[#8E8E93]" />
-                  <input type="text" placeholder="Tema de cor (ex: #cca062)" className="flex-1 bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl px-3 py-1.5 text-xs outline-none" value={editingCampaign.colorTheme} onChange={e => setEditingCampaign({...editingCampaign, colorTheme: e.target.value})} />
+                  <Palette size={16} className="text-[#64748B] shrink-0" />
+                  <input
+                    type="text"
+                    placeholder="Tema de cor (ex: #D4AF37)"
+                    className="admin-form-input"
+                    value={editingCampaign.colorTheme}
+                    onChange={e => setEditingCampaign({...editingCampaign, colorTheme: e.target.value})}
+                  />
                 </div>
               </div>
 
-              <div className="space-y-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
                 <ImageUpload label="Banner Desktop" path="campaigns/desktop" currentUrl={editingCampaign.imageUrl} onUploadComplete={url => setEditingCampaign({...editingCampaign, imageUrl: url})} onRemove={() => setEditingCampaign({...editingCampaign, imageUrl: ""})} />
                 <ImageUpload label="Banner Mobile" path="campaigns/mobile" currentUrl={editingCampaign.mobileImageUrl} onUploadComplete={url => setEditingCampaign({...editingCampaign, mobileImageUrl: url})} onRemove={() => setEditingCampaign({...editingCampaign, mobileImageUrl: ""})} />
               </div>
             </div>
           </div>
 
-          <div className="w-full lg:w-[440px] bg-white p-4 sm:p-6 flex flex-col justify-between border-t lg:border-t-0 border-[#E5E5EA]">
-            <div className="space-y-4">
-              <h5 className="text-[10px] uppercase font-bold text-[#8E8E93]">Itens da Campanha ({editingCampaign.items?.length || 0})</h5>
+          <div className="w-full lg:w-[400px] xl:w-[440px] bg-white p-3 sm:p-4 flex flex-col justify-between border-t lg:border-t-0 border-slate-200/80">
+            <div className="space-y-3">
+              <h5 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59]">
+                Itens da Campanha ({editingCampaign.items?.length || 0})
+              </h5>
 
               <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8E8E93]" size={14} />
-                <input type="text" placeholder="Buscar produto..." className="w-full bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl pl-9 pr-4 py-2 text-xs" value={prodSearchQuery} onChange={e => setProdSearchQuery(e.target.value)} />
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#64748B]" size={16} />
+                <input
+                  type="text"
+                  placeholder="Buscar produto..."
+                  className="admin-form-input pl-9"
+                  value={prodSearchQuery}
+                  onChange={e => setProdSearchQuery(e.target.value)}
+                />
               </div>
 
               <div className="space-y-2 max-h-[240px] overflow-y-auto">
@@ -402,43 +469,65 @@ export const CampaignsTab: React.FC<CampaignsTabProps> = React.memo(({ products 
                   if (!p) return null;
                   const isHigh = editingCampaign.highlightProductId === itemId;
                   return (
-                    <div key={itemId} className={`p-2 border rounded-xl flex items-center justify-between gap-2 ${isHigh ? "border-[#cca062] bg-[#fffdfa]" : "border-[#E5E5EA]"}`}>
-                      <div className="flex items-center gap-2 min-w-0 flex-1">
-                        <img src={p.image} className="w-8 h-8 rounded object-cover border" />
+                    <div key={itemId} className={`p-2.5 border rounded-[10px] flex items-center justify-between gap-2 ${isHigh ? "border-[#D4AF37] bg-[#FCF9F3]" : "border-slate-200/80 bg-white"}`}>
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                        <img src={p.image} alt="" className="w-9 h-9 rounded-[8px] object-cover border border-slate-200/70 shrink-0" />
                         <div className="min-w-0">
-                          <p className="text-[11px] font-bold truncate">{p.product_name}</p>
-                          <button type="button" onClick={() => handleSetHighlight(itemId)} className={`text-[8px] font-bold uppercase tracking-widest ${isHigh ? "text-[#cca062]" : "text-[#8E8E93] hover:text-[#1C1C1E]"}`}>{isHigh ? "★ Destaque" : "☆ Marcar Destaque"}</button>
+                          <p className="text-[13px] font-medium text-[#1B2537] truncate">{p.product_name}</p>
+                          <button
+                            type="button"
+                            onClick={() => handleSetHighlight(itemId)}
+                            className={`text-[12px] font-medium cursor-pointer ${isHigh ? "text-[#A88334]" : "text-[#64748B] hover:text-[#0F2C59]"}`}
+                          >
+                            {isHigh ? "★ Destaque" : "☆ Marcar destaque"}
+                          </button>
                         </div>
                       </div>
-                      <div className="flex items-center gap-1">
-                        <button type="button" onClick={() => handleMoveItem(idx, 'up')} disabled={idx === 0} className="p-1 disabled:opacity-30"><ChevronUp size={14}/></button>
-                        <button type="button" onClick={() => handleMoveItem(idx, 'down')} disabled={idx === (editingCampaign.items?.length || 0) - 1} className="p-1 disabled:opacity-30"><ChevronDown size={14}/></button>
-                        <button type="button" onClick={() => handleToggleProduct(itemId)} className="p-1 text-rose-500"><Trash2 size={13}/></button>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button type="button" onClick={() => handleMoveItem(idx, 'up')} disabled={idx === 0} className="p-1.5 rounded-[8px] text-[#64748B] hover:text-[#0F2C59] disabled:opacity-30 cursor-pointer"><ChevronUp size={15}/></button>
+                        <button type="button" onClick={() => handleMoveItem(idx, 'down')} disabled={idx === (editingCampaign.items?.length || 0) - 1} className="p-1.5 rounded-[8px] text-[#64748B] hover:text-[#0F2C59] disabled:opacity-30 cursor-pointer"><ChevronDown size={15}/></button>
+                        <button type="button" onClick={() => handleToggleProduct(itemId)} className="p-1.5 rounded-[8px] text-rose-500 hover:bg-rose-50 cursor-pointer"><Trash2 size={15}/></button>
                       </div>
                     </div>
                   );
                 })}
               </div>
 
-              <div className="pt-4 border-t space-y-2">
-                <span className="text-[9px] font-bold text-[#8E8E93] uppercase">Disponíveis:</span>
+              <div className="pt-3 border-t border-slate-200/70 space-y-2">
+                <span className="text-[12px] font-medium text-[#64748B] block">Disponíveis para vincular:</span>
                 <div className="space-y-1.5 max-h-[220px] overflow-y-auto">
                   {products.filter(p => p.product_name.toLowerCase().includes(prodSearchQuery.toLowerCase()) && !editingCampaign.items?.includes(p.id)).slice(0, 10).map(p => (
-                    <div key={p.id} className="p-2 border rounded-xl flex items-center justify-between gap-2 hover:border-[#1C1C1E]">
+                    <div key={p.id} className="p-2 border border-slate-200/80 rounded-[10px] flex items-center justify-between gap-2 hover:border-[#0F2C59]/40 bg-white">
                       <div className="flex items-center gap-2 min-w-0 flex-1">
-                        <img src={p.image} className="w-6 h-6 rounded object-cover" />
-                        <p className="text-[11px] font-bold truncate">{p.product_name}</p>
+                        <img src={p.image} alt="" className="w-7 h-7 rounded-[6px] object-cover shrink-0" />
+                        <p className="text-[13px] font-medium text-[#1B2537] truncate">{p.product_name}</p>
                       </div>
-                      <button type="button" onClick={() => handleToggleProduct(p.id)} className="px-2 py-1 bg-[#F5F5F7] rounded text-[9px] font-bold uppercase">Add</button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleProduct(p.id)}
+                        className="admin-btn-secondary admin-btn-compact px-2.5 h-[32px] rounded-[8px] text-[12px] font-medium cursor-pointer shrink-0"
+                      >
+                        Adicionar
+                      </button>
                     </div>
                   ))}
                 </div>
               </div>
             </div>
 
-            <div className="pt-6 mt-6 border-t border-[#E5E5EA] flex justify-end gap-3">
-              <button type="button" onClick={() => { setIsFormOpen(false); setEditingCampaign(null); }} className="px-4 py-2.5 border border-[#E5E5EA] rounded-xl text-xs font-bold text-[#8E8E93] hover:text-[#1C1C1E]">Cancelar</button>
-              <button type="submit" disabled={saving} className="px-6 py-2.5 bg-[#1C1C1E] text-white rounded-xl text-xs font-bold uppercase tracking-wider shadow-sm active:scale-95 disabled:opacity-50">
+            <div className="pt-4 mt-4 border-t border-slate-200/70 flex flex-wrap justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => { setIsFormOpen(false); setEditingCampaign(null); }}
+                className="admin-btn-secondary min-h-[44px] md:min-h-[38px] md:h-[38px] px-4 rounded-[10px] text-[13px] font-medium cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="admin-btn-primary min-h-[44px] md:min-h-[38px] md:h-[38px] px-4 rounded-[10px] text-[13px] font-medium cursor-pointer disabled:opacity-50"
+              >
                 {saving ? "Salvando..." : "Salvar Campanha"}
               </button>
             </div>
@@ -449,33 +538,37 @@ export const CampaignsTab: React.FC<CampaignsTabProps> = React.memo(({ products 
   }
 
   return (
-    <div className="space-y-8 animate-in fade-in duration-500 pb-12 select-none">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div className="flex items-center gap-4">
-          <div className="p-3.5 rounded-2xl bg-white border border-[#E5E5EA] text-[#1C1C1E] shadow-sm">
-            <Megaphone size={24} className="text-[#cca062]" />
+    <div className="space-y-4 animate-in fade-in duration-300 pb-4">
+      <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="admin-icon-orb w-10 h-10 rounded-[10px] flex items-center justify-center shrink-0 text-[#0F2C59]">
+            <Megaphone size={18} className="text-[#D4AF37]" />
           </div>
-          <div>
-            <h3 className="text-xl font-extrabold text-[#1C1C1E] tracking-tight">Marketing & Campanhas</h3>
-            <p className="text-[10px] text-[#8E8E93] font-bold uppercase tracking-widest mt-1">Motor de Vitrine Dinâmica</p>
+          <div className="min-w-0">
+            <h3 className="whitespace-nowrap text-[clamp(1.125rem,2vw,1.25rem)] font-semibold text-[#0F2C59] truncate">
+              Marketing & Campanhas
+            </h3>
+            <p className="text-[12px] text-[#64748B] truncate">
+              Motor de vitrine dinâmica ({filteredCampaigns.length})
+            </p>
           </div>
         </div>
 
         <button
           onClick={handleOpenNewForm}
-          className="flex items-center gap-2 px-6 py-3 bg-white border border-[#E5E5EA] hover:border-[#1C1C1E] text-[#1C1C1E] rounded-xl font-bold text-xs uppercase tracking-wider transition-all shadow-sm active:scale-95 cursor-pointer border-b-[3px] border-b-[#E5E5EA] hover:border-b-[#1C1C1E] active:border-b-0"
+          className="admin-btn-primary inline-flex items-center justify-center gap-2 min-h-[44px] md:min-h-[38px] md:h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium cursor-pointer whitespace-nowrap shrink-0"
         >
           <Plus size={16} /> Nova Campanha
         </button>
       </div>
 
-      <div className="bg-white p-4 rounded-2xl border border-[#E5E5EA] shadow-xs max-w-full">
+      <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4">
         <div className="relative">
-          <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-[#8E8E93]" size={16} />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#64748B]" size={16} />
           <input
             type="text"
-            placeholder="PESQUISAR CAMPANHA..."
-            className="w-full bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl pl-12 pr-4 py-3 text-xs font-semibold uppercase tracking-wider outline-none focus:border-[#1C1C1E] transition-all"
+            placeholder="Pesquisar campanha pelo nome..."
+            className="admin-form-input pl-9"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
@@ -483,85 +576,97 @@ export const CampaignsTab: React.FC<CampaignsTabProps> = React.memo(({ products 
       </div>
 
       {loading ? (
-        <div className="h-64 flex items-center justify-center">
-          <div className="w-8 h-8 border-4 border-[#1C1C1E] border-t-transparent rounded-full animate-spin" />
+        <div className="h-48 flex items-center justify-center">
+          <div className="w-7 h-7 border-3 border-[#0F2C59] border-t-transparent rounded-full animate-spin" />
         </div>
       ) : filteredCampaigns.length === 0 ? (
-        <div className="flex flex-col items-center justify-center text-center p-16 bg-white border border-[#E5E5EA] rounded-3xl shadow-xs">
-          <Megaphone size={48} className="text-[#D1D1D6] mb-4" />
-          <h4 className="text-sm font-bold text-[#1C1C1E]">Nenhuma Campanha Encontrada</h4>
-          <button onClick={handleOpenNewForm} className="mt-4 text-[#cca062] font-bold text-xs uppercase tracking-wider hover:underline">Criar agora</button>
+        <div className="admin-glass-surface rounded-[12px] flex flex-col items-center justify-center text-center p-6 sm:p-8 gap-2">
+          <div className="admin-icon-orb w-10 h-10 rounded-[10px] flex items-center justify-center text-[#64748B]">
+            <Megaphone size={18} />
+          </div>
+          <h4 className="text-[16px] font-semibold text-[#0F2C59]">Nenhuma campanha encontrada</h4>
+          <button
+            onClick={handleOpenNewForm}
+            className="admin-btn-secondary mt-1 min-h-[38px] h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium cursor-pointer"
+          >
+            Criar campanha agora
+          </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="admin-grid-cards">
           {filteredCampaigns.map((camp, idx) => (
-            <div key={camp.id} className="group bg-white border border-[#E5E5EA] hover:border-[#1C1C1E] rounded-2xl overflow-hidden transition-all duration-300 flex flex-col justify-between shadow-xs hover:shadow-md hover:-translate-y-0.5">
-              <div className="relative aspect-[21/9] bg-[#F5F5F7] border-b border-[#E5E5EA] overflow-hidden">
+            <div
+              key={camp.id}
+              className="group admin-glass-surface rounded-[12px] overflow-hidden transition-all duration-200 flex flex-col justify-between"
+            >
+              <div className="relative aspect-[21/9] bg-slate-100/80 border-b border-slate-200/70 overflow-hidden">
                 {camp.imageUrl ? (
                   <ImageWithFallback src={camp.imageUrl} alt={camp.title} className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-102" />
                 ) : (
-                  <div className="w-full h-full flex flex-col items-center justify-center text-[#D1D1D6] p-4">
-                    <Megaphone size={32} />
-                    <span className="text-[10px] font-bold uppercase tracking-wider mt-2">Sem Banner</span>
+                  <div className="w-full h-full flex flex-col items-center justify-center text-[#94A3B8] p-3">
+                    <Megaphone size={24} />
+                    <span className="text-[12px] font-medium mt-1">Sem banner</span>
                   </div>
                 )}
-                <div className="absolute top-3 left-3">
-                  <span className={`px-2.5 py-1 rounded-full text-[9px] font-bold uppercase tracking-widest border flex items-center gap-1.5 bg-white/95 backdrop-blur-md shadow-xs ${camp.active ? "text-emerald-600 border-emerald-200" : "text-slate-500 border-slate-200"}`}>
+                <div className="absolute top-2.5 left-2.5">
+                  <span className={`px-2 py-0.5 rounded-[8px] text-[12px] font-medium border flex items-center gap-1.5 bg-white/95 backdrop-blur-sm ${camp.active ? "text-emerald-700 border-emerald-200" : "text-slate-600 border-slate-200"}`}>
                     <span className={`w-1.5 h-1.5 rounded-full ${camp.active ? "bg-emerald-500" : "bg-slate-400"}`} />
                     {camp.active ? "Ativa" : "Pausada"}
                   </span>
                 </div>
               </div>
 
-              <div className="p-5 flex-1 space-y-4">
+              <div className="p-3 sm:p-4 flex-1 space-y-2.5">
                 <div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-[8px] font-extrabold text-[#cca062] uppercase tracking-widest bg-[#fffdfa] border border-[#f5e6d3] px-2 py-0.5 rounded-md">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[12px] font-medium text-[#A88334] bg-[#FCF9F3] border border-[#D4AF37]/30 px-2 py-0.5 rounded-[8px]">
                       {campaignTypes.find(t => t.value === camp.type)?.label || camp.type}
                     </span>
-                    <span className="text-[10px] font-bold text-[#8E8E93]">Prio: {camp.priority}</span>
+                    <span className="text-[12px] font-medium text-[#64748B]">Prio: {camp.priority}</span>
                   </div>
-                  <h4 className="text-base font-bold text-[#1C1C1E] mt-2 truncate">{camp.title}</h4>
+                  <h4 className="text-[15px] font-semibold text-[#0F2C59] mt-2 truncate">{camp.title}</h4>
                   {camp.internalName && (
-                    <span className="text-[10px] text-[#cca062] font-mono font-semibold block mt-0.5">Ref: {camp.internalName}</span>
+                    <span className="text-[12px] text-[#A88334] font-mono block mt-0.5 truncate">Ref: {camp.internalName}</span>
                   )}
                   {camp.subtitle && (
-                    <p className="text-xs text-neutral-500 font-medium line-clamp-1 mt-1">{camp.subtitle}</p>
+                    <p className="text-[12px] text-[#64748B] line-clamp-1 mt-0.5">{camp.subtitle}</p>
                   )}
-                  {camp.description && <p className="text-xs text-[#8E8E93] line-clamp-1 mt-1">{camp.description}</p>}
+                  {camp.description && <p className="text-[12px] text-[#64748B] line-clamp-1 mt-0.5">{camp.description}</p>}
                 </div>
 
-                <div className="flex flex-wrap gap-1.5">
-                  {camp.targetPages?.map(page => (
-                    <span key={page} className="px-2 py-0.5 bg-[#F5F5F7] text-[#1C1C1E] rounded-md text-[9px] font-bold uppercase tracking-wider border border-[#E5E5EA]">
-                      {page}
-                    </span>
-                  ))}
-                </div>
-
-                <div className="grid grid-cols-2 gap-4 py-3 border-y border-[#F2F2F7]">
-                  <div className="space-y-1">
-                    <span className="text-[9px] font-bold uppercase tracking-wider text-[#8E8E93] flex items-center gap-1"><Clock size={10} /> Início</span>
-                    <span className="text-xs font-bold text-[#1C1C1E]">{camp.startDate || "-"}</span>
+                {camp.targetPages && camp.targetPages.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {camp.targetPages.map(page => (
+                      <span key={page} className="px-2 py-0.5 bg-slate-100/80 text-[#1B2537] rounded-[8px] text-[12px] font-medium border border-slate-200/80 capitalize">
+                        {page}
+                      </span>
+                    ))}
                   </div>
-                  <div className="space-y-1">
-                    <span className="text-[9px] font-bold uppercase tracking-wider text-[#8E8E93] flex items-center gap-1"><Clock size={10} /> Fim</span>
-                    <span className="text-xs font-bold text-[#1C1C1E]">{camp.endDate || "-"}</span>
+                )}
+
+                <div className="grid grid-cols-2 gap-3 pt-2.5 border-t border-slate-200/70">
+                  <div>
+                    <span className="text-[12px] text-[#64748B] flex items-center gap-1"><Clock size={12} /> Início</span>
+                    <span className="text-[13px] font-medium text-[#1B2537]">{camp.startDate || "-"}</span>
+                  </div>
+                  <div>
+                    <span className="text-[12px] text-[#64748B] flex items-center gap-1"><Clock size={12} /> Fim</span>
+                    <span className="text-[13px] font-medium text-[#1B2537]">{camp.endDate || "-"}</span>
                   </div>
                 </div>
               </div>
 
-              <div className="px-5 py-4 bg-[#F5F5F7] border-t border-[#E5E5EA] flex items-center justify-between gap-1.5">
-                <div className="flex items-center gap-1.5">
-                  <button type="button" onClick={() => { setViewingCampaign(camp); setIsPreviewOpen(true); }} className="p-2 bg-white border border-[#E5E5EA] rounded-xl text-[#8E8E93] hover:text-[#1C1C1E] transition-all" title="Visualizar"><Eye size={14} /></button>
-                  <button type="button" onClick={() => handleOpenEditForm(camp)} className="p-2 bg-white border border-[#E5E5EA] rounded-xl text-[#8E8E93] hover:text-[#1C1C1E] transition-all" title="Editar"><Edit2 size={14} /></button>
-                  <button type="button" onClick={() => handleDuplicate(camp)} className="p-2 bg-white border border-[#E5E5EA] rounded-xl text-[#8E8E93] hover:text-[#1C1C1E] transition-all" title="Duplicar"><Copy size={14} /></button>
-                  <div className="flex items-center gap-1 border-l border-neutral-200 pl-1.5 ml-0.5">
-                    <button type="button" onClick={() => handleReorderCampaign(idx, 'up')} disabled={idx === 0} className="p-1.5 bg-white border border-[#E5E5EA] rounded-xl text-[#8E8E93] hover:text-[#1C1C1E] disabled:opacity-30 transition-all" title="Mover para cima"><ChevronUp size={14} /></button>
-                    <button type="button" onClick={() => handleReorderCampaign(idx, 'down')} disabled={idx === filteredCampaigns.length - 1} className="p-1.5 bg-white border border-[#E5E5EA] rounded-xl text-[#8E8E93] hover:text-[#1C1C1E] disabled:opacity-30 transition-all" title="Mover para baixo"><ChevronDown size={14} /></button>
+              <div className="px-3 sm:px-4 py-2.5 bg-slate-50/80 border-t border-slate-200/70 flex items-center justify-between gap-1.5">
+                <div className="flex items-center gap-1">
+                  <button type="button" onClick={() => { setViewingCampaign(camp); setIsPreviewOpen(true); }} className="admin-btn-secondary admin-btn-compact w-8 h-8 rounded-[8px] flex items-center justify-center text-[#64748B] hover:text-[#0F2C59] cursor-pointer" title="Visualizar"><Eye size={14} /></button>
+                  <button type="button" onClick={() => handleOpenEditForm(camp)} className="admin-btn-secondary admin-btn-compact w-8 h-8 rounded-[8px] flex items-center justify-center text-[#64748B] hover:text-[#0F2C59] cursor-pointer" title="Editar"><Edit2 size={14} /></button>
+                  <button type="button" onClick={() => handleDuplicate(camp)} className="admin-btn-secondary admin-btn-compact w-8 h-8 rounded-[8px] flex items-center justify-center text-[#64748B] hover:text-[#0F2C59] cursor-pointer" title="Duplicar"><Copy size={14} /></button>
+                  <div className="flex items-center gap-1 border-l border-slate-200 pl-1.5 ml-0.5">
+                    <button type="button" onClick={() => handleReorderCampaign(idx, 'up')} disabled={idx === 0} className="admin-btn-secondary admin-btn-compact w-8 h-8 rounded-[8px] flex items-center justify-center text-[#64748B] hover:text-[#0F2C59] disabled:opacity-30 cursor-pointer" title="Mover para cima"><ChevronUp size={14} /></button>
+                    <button type="button" onClick={() => handleReorderCampaign(idx, 'down')} disabled={idx === filteredCampaigns.length - 1} className="admin-btn-secondary admin-btn-compact w-8 h-8 rounded-[8px] flex items-center justify-center text-[#64748B] hover:text-[#0F2C59] disabled:opacity-30 cursor-pointer" title="Mover para baixo"><ChevronDown size={14} /></button>
                   </div>
                 </div>
-                <button type="button" onClick={() => handleDelete(camp.id)} className="p-2 bg-white border border-[#E5E5EA] rounded-xl text-rose-500 hover:bg-rose-50 transition-all" title="Excluir"><Trash2 size={14} /></button>
+                <button type="button" onClick={() => handleDelete(camp.id)} className="admin-btn-secondary admin-btn-compact w-8 h-8 rounded-[8px] flex items-center justify-center text-rose-600 hover:bg-rose-50 cursor-pointer" title="Excluir"><Trash2 size={14} /></button>
               </div>
             </div>
           ))}

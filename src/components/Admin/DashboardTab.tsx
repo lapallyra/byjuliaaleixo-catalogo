@@ -394,15 +394,15 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   return (
     <div className="w-full space-y-4 pb-4 overflow-x-clip">
       {/* 1. CABEÇALHO DO DASHBOARD */}
-      <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 w-full">
-        <h1 className="whitespace-nowrap text-[clamp(1.375rem,2.4vw,1.625rem)] font-semibold text-[#1E293B] tracking-[-0.02em] leading-tight">
+      <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 w-full">
+        <h1 className="whitespace-nowrap text-[clamp(1.125rem,2vw,1.25rem)] font-semibold text-[#1E293B] tracking-[-0.02em] leading-tight">
           Olá, {firstName}!
         </h1>
         <DashboardQuickActions onSelect={(actionId) => onAction(actionId)} />
       </header>
 
       {/* 2. QUATRO MINI CARDS DE INDICADORES */}
-      <section aria-label="Indicadores principais" className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-3.5 items-stretch w-full">
+      <section aria-label="Indicadores principais" className="admin-grid-kpi items-stretch w-full">
         {kpiCards.map((card) => {
           const Icon = card.icon;
           return (
@@ -410,16 +410,16 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               key={card.id}
               type="button"
               onClick={card.onClick}
-              className={`dashboard-glass-card ${card.cardClass} h-full min-h-[82px] p-3.5 sm:p-4 rounded-[14px] flex items-center gap-3 text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-300/60`}
+              className={`dashboard-glass-card ${card.cardClass} h-full min-h-[74px] p-3 sm:p-4 rounded-[12px] flex items-center gap-3 text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-300/60`}
             >
               <div className={`w-9 h-9 rounded-[10px] flex items-center justify-center shrink-0 ${card.iconBg}`}>
-                <Icon size={17} strokeWidth={1.6} />
+                <Icon size={16} strokeWidth={1.6} />
               </div>
               <div className="min-w-0 flex-1">
                 <p className="text-[12px] font-medium text-[#64748B] truncate leading-snug">
                   {card.title}
                 </p>
-                <p className="text-[20px] sm:text-[24px] font-semibold text-[#1E293B] tabular-nums tracking-[-0.02em] leading-tight truncate mt-0.5">
+                <p className="text-[18px] sm:text-[20px] font-semibold text-[#1E293B] tabular-nums tracking-[-0.02em] leading-tight truncate mt-0.5">
                   {card.value}
                 </p>
               </div>
@@ -431,10 +431,10 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       {/* 3. ORGANIZAÇÃO PRINCIPAL: 65% PEDIDOS ATIVOS | 35% META + CHECKLIST */}
       <section className="grid grid-cols-1 lg:grid-cols-[minmax(0,65fr)_minmax(0,35fr)] gap-4 items-start w-full">
         {/* COLUNA ESQUERDA — 65% — LISTA DE PEDIDOS ATIVOS */}
-        <div className="dashboard-glass-card rounded-[14px] w-full overflow-hidden">
-          <div className="flex items-center justify-between gap-2 px-4 py-3.5 border-b border-slate-100">
+        <div className="dashboard-glass-card rounded-[12px] w-full overflow-hidden">
+          <div className="flex items-center justify-between gap-2 px-3 sm:px-4 py-3 border-b border-slate-100">
             <div className="flex items-center gap-2 min-w-0">
-              <h2 className="whitespace-nowrap text-[15px] font-semibold text-[#1E293B] tracking-[-0.01em]">
+              <h2 className="whitespace-nowrap text-[16px] font-semibold text-[#1E293B] tracking-[-0.01em]">
                 Pedidos ativos
               </h2>
               <span className="text-[12px] font-medium text-[#94A3B8] tabular-nums">
@@ -634,13 +634,13 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         {/* COLUNA DIREITA — 35% — META MENSAL + CHECKLIST TODAY */}
         <div className="space-y-4 w-full min-w-0">
           {/* CARD SUPERIOR — META MENSAL */}
-          <div className="dashboard-glass-card dashboard-goal-card rounded-[14px] p-4 space-y-3">
+          <div className="dashboard-glass-card dashboard-goal-card rounded-[12px] p-3 sm:p-4 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <div className="w-7 h-7 rounded-[9px] bg-gradient-to-br from-pink-50 to-violet-50 text-[#C026D3] flex items-center justify-center shrink-0">
-                  <Target size={15} strokeWidth={1.6} />
+                  <Target size={16} strokeWidth={1.6} />
                 </div>
-                <h2 className="whitespace-nowrap text-[15px] font-semibold text-[#1E293B] tracking-[-0.01em]">
+                <h2 className="whitespace-nowrap text-[16px] font-semibold text-[#1E293B] tracking-[-0.01em]">
                   Meta mensal
                 </h2>
               </div>
@@ -650,7 +650,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
             </div>
 
             <div className="flex items-baseline justify-between gap-2">
-              <span className="text-[22px] font-semibold text-[#1E293B] tabular-nums tracking-[-0.02em] leading-none">
+              <span className="text-[20px] font-semibold text-[#1E293B] tabular-nums tracking-[-0.02em] leading-none">
                 {formatCurrency(monthlyMetrics.reached)}
               </span>
               <span className="text-[12px] text-[#64748B] tabular-nums whitespace-nowrap">
@@ -677,13 +677,13 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           </div>
 
           {/* CARD INFERIOR — CHECKLIST TODAY */}
-          <div className="dashboard-glass-card dashboard-checklist-card rounded-[14px] p-4 space-y-3">
+          <div className="dashboard-glass-card dashboard-checklist-card rounded-[12px] p-3 sm:p-4 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <div className="w-7 h-7 rounded-[9px] bg-violet-50 text-[#7C3AED] flex items-center justify-center shrink-0">
-                  <CheckCircle2 size={15} strokeWidth={1.6} />
+                  <CheckCircle2 size={16} strokeWidth={1.6} />
                 </div>
-                <h2 className="whitespace-nowrap text-[15px] font-semibold text-[#1E293B] tracking-[-0.01em]">
+                <h2 className="whitespace-nowrap text-[16px] font-semibold text-[#1E293B] tracking-[-0.01em]">
                   Checklist Today
                 </h2>
               </div>
@@ -695,7 +695,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
             </div>
 
             {/* Campo compacto + botão + */}
-            <div className="flex items-center gap-2">
+            <div className="admin-field-with-action">
               <input
                 type="text"
                 value={newChecklistItem}
@@ -708,14 +708,14 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 }}
                 placeholder="Nova tarefa..."
                 aria-label="Adicionar tarefa ao Checklist Today"
-                className="flex-1 min-w-0 h-[36px] px-3 rounded-[10px] bg-white border border-slate-200/80 text-[13px] text-[#1E293B] placeholder:text-[#94A3B8] focus:outline-none focus:border-pink-300 focus:ring-2 focus:ring-pink-100/70 transition-all"
+                className="flex-1 min-w-0 h-[42px] px-3 rounded-[10px] bg-white border border-slate-200/80 text-[13px] text-[#1E293B] placeholder:text-[#94A3B8] focus:outline-none focus:border-pink-300 focus:ring-2 focus:ring-pink-100/70 transition-all"
               />
               <button
                 type="button"
                 onClick={handleAddChecklistItem}
                 aria-label="Adicionar tarefa"
                 title="Adicionar tarefa"
-                className="admin-btn-pink-glass w-[36px] h-[36px] rounded-[10px] flex items-center justify-center shrink-0 cursor-pointer"
+                className="admin-btn-pink-glass w-[38px] h-[38px] rounded-[10px] flex items-center justify-center shrink-0 cursor-pointer"
               >
                 <Plus size={16} strokeWidth={2} />
               </button>

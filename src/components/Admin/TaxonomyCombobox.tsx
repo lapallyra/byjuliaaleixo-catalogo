@@ -184,20 +184,20 @@ export const TaxonomyCombobox: React.FC<TaxonomyComboboxProps> = ({
           onClick={() => handleOpenCreate(searchTerm.trim())}
           title={createButtonTitle}
           aria-label={createButtonTitle}
-          className="h-[42px] w-[42px] shrink-0 rounded-[12px] border border-pink-200/80 bg-pink-50/70 hover:bg-pink-100/80 text-[#DB2777] flex items-center justify-center transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+          className="h-[42px] w-[42px] shrink-0 rounded-[10px] border border-slate-200 bg-white hover:bg-slate-50 text-[#0F2C59] flex items-center justify-center transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
         >
-          <Plus size={17} strokeWidth={2} />
+          <Plus size={16} strokeWidth={2} />
         </button>
       </div>
 
       {error && <p className="text-[12px] text-rose-600 mt-1">{error}</p>}
 
       {isOpen && !disabled && (
-        <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-50 rounded-[14px] border border-slate-200/90 bg-white/98 backdrop-blur-xl shadow-[0_14px_34px_rgba(15,23,42,0.12)] overflow-hidden">
+        <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-50 rounded-[12px] border border-slate-200 bg-white shadow-[0_14px_34px_rgba(15,23,42,0.12)] overflow-hidden">
           {isCreatingMode ? (
             <div className="p-3 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[12px] font-semibold text-[#1E293B]">
+                <span className="text-[12px] font-semibold text-[#0F2C59]">
                   {createButtonTitle}
                 </span>
                 <button
@@ -206,7 +206,7 @@ export const TaxonomyCombobox: React.FC<TaxonomyComboboxProps> = ({
                     setIsCreatingMode(false);
                     setCreateError(null);
                   }}
-                  className="text-[12px] text-[#64748B] hover:text-[#1E293B] cursor-pointer"
+                  className="text-[12px] text-[#64748B] hover:text-[#0F2C59] cursor-pointer"
                 >
                   Voltar
                 </button>
@@ -231,7 +231,7 @@ export const TaxonomyCombobox: React.FC<TaxonomyComboboxProps> = ({
                   }
                 }}
                 placeholder={createPlaceholder}
-                className="w-full h-[38px] px-3 rounded-[10px] border border-slate-200 text-[14px] text-[#1E293B] placeholder:text-[#94A3B8] outline-none focus:border-pink-400"
+                className="admin-form-input"
               />
 
               {createError && (
@@ -246,7 +246,7 @@ export const TaxonomyCombobox: React.FC<TaxonomyComboboxProps> = ({
                     setCreateError(null);
                   }}
                   disabled={isSavingNew}
-                  className="h-[34px] px-3 rounded-[10px] border border-slate-200 text-[12.5px] font-medium text-[#475569] hover:bg-slate-50 cursor-pointer"
+                  className="admin-btn-secondary"
                 >
                   Cancelar
                 </button>
@@ -254,7 +254,7 @@ export const TaxonomyCombobox: React.FC<TaxonomyComboboxProps> = ({
                   type="button"
                   onClick={handleConfirmCreate}
                   disabled={isSavingNew || !newOptionName.trim()}
-                  className="h-[34px] px-3.5 rounded-[10px] bg-pink-600 hover:bg-pink-700 text-white text-[12.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  className="admin-btn-primary disabled:opacity-50"
                 >
                   {isSavingNew ? (
                     <>
@@ -275,8 +275,8 @@ export const TaxonomyCombobox: React.FC<TaxonomyComboboxProps> = ({
               <div className="p-2 border-b border-slate-100">
                 <div className="relative">
                   <Search
-                    size={14}
-                    className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[#94A3B8]"
+                    size={15}
+                    className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[#64748B]"
                   />
                   <input
                     ref={searchInputRef}
@@ -284,7 +284,7 @@ export const TaxonomyCombobox: React.FC<TaxonomyComboboxProps> = ({
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
                     placeholder={`Pesquisar ${label.toLowerCase()}...`}
-                    className="w-full h-[34px] pl-8 pr-3 rounded-[9px] bg-slate-50/90 border border-slate-200/80 text-[13px] text-[#1E293B] placeholder:text-[#94A3B8] outline-none focus:bg-white focus:border-pink-300"
+                    className="w-full h-[38px] pl-8 pr-3 rounded-[10px] bg-slate-50 border border-slate-200 text-[13px] text-[#1B2537] placeholder:text-[#94A3B8] outline-none focus:bg-white focus:border-[#0F2C59]"
                   />
                 </div>
               </div>
@@ -302,10 +302,10 @@ export const TaxonomyCombobox: React.FC<TaxonomyComboboxProps> = ({
                           setSearchTerm("");
                           setIsOpen(false);
                         }}
-                        className={`w-full px-3 py-2 text-left text-[13.5px] flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                        className={`w-full px-3 py-2 text-left text-[13px] flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                           isSelected
-                            ? "bg-pink-50/80 text-[#BE185D] font-medium"
-                            : "text-[#1E293B] hover:bg-slate-50"
+                            ? "bg-slate-100 text-[#0F2C59] font-semibold"
+                            : "text-[#1B2537] hover:bg-slate-50"
                         }`}
                       >
                         <span className="truncate flex items-center gap-2">
@@ -316,22 +316,22 @@ export const TaxonomyCombobox: React.FC<TaxonomyComboboxProps> = ({
                             </span>
                           )}
                         </span>
-                        {isSelected && <Check size={14} className="shrink-0 text-[#DB2777]" />}
+                        {isSelected && <Check size={14} className="shrink-0 text-[#0F2C59]" />}
                       </button>
                     );
                   })
                 ) : (
-                  <p className="px-3 py-3 text-[12.5px] text-[#64748B] text-center">
+                  <p className="px-3 py-3 text-[12px] text-[#64748B] text-center">
                     Nenhuma opção encontrada.
                   </p>
                 )}
               </div>
 
-              <div className="p-2 border-t border-slate-100 bg-slate-50/60">
+              <div className="p-2 border-t border-slate-100 bg-slate-50/70">
                 <button
                   type="button"
                   onClick={() => handleOpenCreate(exactMatchExists ? "" : searchTerm.trim())}
-                  className="w-full h-[34px] px-3 rounded-[9px] bg-white hover:bg-pink-50 border border-pink-200/70 text-[#BE185D] text-[12.5px] font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  className="admin-btn-secondary w-full"
                 >
                   <Plus size={14} />
                   <span>

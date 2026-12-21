@@ -74,9 +74,7 @@ export function focusFirstFormError(
 
 interface AdminFormPageShellProps {
   title: string;
-  /** Kept in props for backwards compatibility; visually omitted per Etapa 90 */
   subtitle?: string;
-  /** Kept in props for backwards compatibility; visually omitted per Etapa 90 */
   breadcrumb?: string;
   backLabel?: string;
   icon?: React.ReactNode;
@@ -97,7 +95,6 @@ export const AdminFormPageShell: React.FC<AdminFormPageShellProps> = ({
 }) => {
   const rootRef = useRef<HTMLDivElement>(null);
 
-  // Automatically hide Admin sidebar while any create/edit form is mounted
   useRegisterAdminFormFocus(true);
 
   useEffect(() => {
@@ -123,15 +120,15 @@ export const AdminFormPageShell: React.FC<AdminFormPageShellProps> = ({
   return (
     <div
       ref={rootRef}
-      className={`admin-form-page w-full bg-white pb-10 animate-in fade-in duration-200 ${className}`}
+      className={`admin-form-page w-full bg-white pb-6 animate-in fade-in duration-200 ${className}`}
     >
-      {/* Compact Liquid Glass Header — no breadcrumb, no redundant subtitle */}
-      <div className="admin-form-header w-full px-2 sm:px-3 py-3 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+      {/* Compact Liquid Glass Header */}
+      <div className="admin-form-header w-full px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
             onClick={onBack}
-            className="admin-btn-secondary h-[38px] px-3 rounded-[12px] flex items-center gap-1.5 text-[13px] font-medium shrink-0 cursor-pointer"
+            className="admin-btn-secondary h-[38px] min-h-[38px] px-3 rounded-[10px] flex items-center gap-1.5 text-[13px] font-medium shrink-0 cursor-pointer"
             title={backLabel}
           >
             <ArrowLeft size={16} strokeWidth={1.75} />
@@ -139,7 +136,7 @@ export const AdminFormPageShell: React.FC<AdminFormPageShellProps> = ({
           </button>
 
           {icon && (
-            <div className="admin-icon-orb w-9 h-9 rounded-[11px] text-[#DB2777] flex items-center justify-center shrink-0">
+            <div className="admin-icon-orb w-8 h-8 rounded-[10px] text-[#DB2777] flex items-center justify-center shrink-0 [&>svg]:w-4 [&>svg]:h-4">
               {icon}
             </div>
           )}
@@ -154,16 +151,16 @@ export const AdminFormPageShell: React.FC<AdminFormPageShellProps> = ({
           <button
             type="button"
             onClick={onBack}
-            className="admin-btn-secondary w-[38px] h-[38px] p-0 rounded-[12px] flex items-center justify-center text-[#64748B] hover:text-[#1E293B] cursor-pointer"
+            className="admin-btn-secondary w-[38px] h-[38px] min-h-[38px] p-0 rounded-[10px] flex items-center justify-center text-[#64748B] hover:text-[#1E293B] cursor-pointer"
             aria-label="Fechar formulário"
             title="Fechar"
           >
-            <X size={17} strokeWidth={1.75} />
+            <X size={16} strokeWidth={1.75} />
           </button>
         </div>
       </div>
 
-      {/* Continuous single-page body (auto height, single vertical page scroll) */}
+      {/* Continuous single-page body */}
       <div className="w-full flex flex-col bg-white">{children}</div>
     </div>
   );
@@ -182,7 +179,7 @@ interface AdminFormSectionProps {
 }
 
 /**
- * Discreet horizontal band separating form contexts without heavy nested cards.
+ * Discreet horizontal band separating form contexts (16px vertical padding & section title).
  */
 export const AdminFormSection: React.FC<AdminFormSectionProps> = ({
   title,
@@ -196,16 +193,16 @@ export const AdminFormSection: React.FC<AdminFormSectionProps> = ({
   return (
     <section
       id={id}
-      className={`admin-form-band admin-form-band-${tint} w-full px-2 sm:px-3 py-5 ${className}`}
+      className={`admin-form-band admin-form-band-${tint} w-full px-3 sm:px-4 py-4 ${className}`}
     >
-      <div className="flex items-center justify-between gap-3 mb-4">
+      <div className="flex items-center justify-between gap-2.5 mb-3">
         <div className="flex items-center gap-2 min-w-0">
           {icon && (
-            <span className="text-[#DB2777] flex items-center justify-center shrink-0">
+            <span className="text-[#DB2777] flex items-center justify-center shrink-0 [&>svg]:w-4 [&>svg]:h-4">
               {icon}
             </span>
           )}
-          <h2 className="whitespace-nowrap text-[15px] font-semibold text-[#1E293B] tracking-[-0.01em] truncate">
+          <h2 className="whitespace-nowrap text-[16px] font-semibold text-[#1E293B] tracking-[-0.01em] truncate">
             {title}
           </h2>
         </div>
@@ -231,7 +228,7 @@ interface AdminFormActionsProps {
 }
 
 /**
- * Standardized bottom action bar (Cancelar + Salvar) at the end of continuous forms.
+ * Standardized bottom action bar (Cancelar + Salvar) at 38px height on desktop.
  */
 export const AdminFormActions: React.FC<AdminFormActionsProps> = ({
   onCancel,
@@ -248,7 +245,7 @@ export const AdminFormActions: React.FC<AdminFormActionsProps> = ({
 }) => {
   return (
     <div
-      className={`admin-form-footer w-full px-2 sm:px-3 py-5 mt-2 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3 ${className}`}
+      className={`admin-form-footer w-full px-3 sm:px-4 py-4 mt-1 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2.5 ${className}`}
     >
       <div className="flex items-center gap-2">{leftSlot}</div>
       <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5 w-full sm:w-auto">
@@ -256,7 +253,7 @@ export const AdminFormActions: React.FC<AdminFormActionsProps> = ({
           type="button"
           onClick={onCancel}
           disabled={isSaving}
-          className="admin-btn-secondary h-[42px] px-5 rounded-[12px] text-[13px] font-medium text-[#475569] flex items-center justify-center gap-2 cursor-pointer"
+          className="admin-btn-secondary min-h-[44px] md:min-h-[38px] md:h-[38px] px-4 rounded-[10px] text-[13px] font-medium text-[#475569] flex items-center justify-center gap-2 cursor-pointer"
         >
           {cancelLabel}
         </button>
@@ -264,7 +261,7 @@ export const AdminFormActions: React.FC<AdminFormActionsProps> = ({
           type={submitType}
           onClick={submitType === "button" ? onSubmitClick : undefined}
           disabled={isSaving || disabled}
-          className="admin-btn-primary h-[42px] px-6 rounded-[12px] text-[13px] font-medium flex items-center justify-center gap-2 cursor-pointer disabled:opacity-55"
+          className="admin-btn-primary min-h-[44px] md:min-h-[38px] md:h-[38px] px-5 rounded-[10px] text-[13px] font-medium flex items-center justify-center gap-2 cursor-pointer disabled:opacity-55 [&>svg]:w-4 [&>svg]:h-4"
         >
           {isSaving ? (
             <>

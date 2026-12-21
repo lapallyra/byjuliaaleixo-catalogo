@@ -57,7 +57,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     <aside
       aria-label="Navegação administrativa"
       className={`admin-sidebar-glass hidden lg:flex flex-col flex-shrink-0 relative z-[60] bg-white border-r border-slate-200/75 transition-[width] duration-250 ease-out ${
-        isCollapsed ? 'w-[68px]' : 'w-[228px]'
+        isCollapsed ? 'w-[64px]' : 'w-[216px]'
       }`}
     >
       {/* Collapse / Expand toggle */}
@@ -66,7 +66,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         onClick={toggleCollapse}
         aria-label={isCollapsed ? 'Expandir menu lateral' : 'Recolher menu lateral'}
         title={isCollapsed ? 'Expandir menu' : 'Recolher menu'}
-        className="admin-btn-compact absolute -right-3 top-4 w-6 h-6 flex items-center justify-center rounded-full z-50 bg-white border border-slate-200/90 text-[#64748B] hover:text-[#DB2777] hover:border-pink-200 shadow-[0_2px_8px_rgba(15,23,42,0.06)] transition-all cursor-pointer"
+        className="admin-btn-compact absolute -right-3 top-3.5 w-6 h-6 flex items-center justify-center rounded-full z-50 bg-white border border-slate-200/90 text-[#64748B] hover:text-[#DB2777] hover:border-pink-200 shadow-[0_2px_8px_rgba(15,23,42,0.06)] transition-all cursor-pointer"
       >
         <ChevronRight
           size={13}
@@ -76,11 +76,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </button>
 
       <div
-        className={`flex flex-col flex-1 min-h-0 overflow-hidden pt-4 pb-3 ${
-          isCollapsed ? 'px-2' : 'px-2.5'
+        className={`flex flex-col flex-1 min-h-0 overflow-hidden pt-3 pb-2.5 ${
+          isCollapsed ? 'px-1.5' : 'px-2.5'
         }`}
       >
-        <nav className="flex-1 overflow-y-auto scrollbar-hide flex flex-col gap-1">
+        <nav className="flex-1 overflow-y-auto scrollbar-hide flex flex-col gap-0.5">
           {menuGroups.map((groupName) => {
             const items = groupedMenu[groupName] || [];
             if (items.length === 0) return null;
@@ -97,14 +97,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     onClick={() => setActiveTab(item.id)}
                     title={isCollapsed ? item.label : undefined}
                     className={`w-full flex items-center ${
-                      isCollapsed ? 'justify-center px-0' : 'gap-2.5 px-3'
-                    } h-[38px] rounded-[11px] transition-all cursor-pointer mb-0.5 ${
+                      isCollapsed ? 'justify-center px-0' : 'gap-2.5 px-2.5'
+                    } h-[36px] rounded-[10px] transition-all cursor-pointer mb-0.5 ${
                       isActive ? 'admin-nav-active' : 'admin-nav-item'
                     }`}
                   >
-                    <span className="w-4.5 h-4.5 flex items-center justify-center shrink-0">
+                    <span className="w-4 h-4 flex items-center justify-center shrink-0">
                       <Icon
-                        size={17}
+                        size={16}
                         strokeWidth={1.5}
                         className={isActive ? 'text-[#DB2777]' : 'text-[#64748B]'}
                       />
@@ -124,9 +124,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     type="button"
                     onClick={() => toggleGroup(groupName)}
                     aria-expanded={isExpanded}
-                    className="admin-nav-group admin-btn-compact w-full flex items-center justify-between px-3 py-1.5 mt-1.5 mb-0.5 text-left cursor-pointer"
+                    className="admin-nav-group admin-btn-compact w-full flex items-center justify-between px-2.5 py-1 mt-1 mb-0.5 text-left cursor-pointer"
                   >
-                    <span className="text-[11px] font-medium text-[#94A3B8] truncate">
+                    <span className="text-[12px] font-medium text-[#94A3B8] truncate">
                       {groupName}
                     </span>
                     <ChevronDown
@@ -169,11 +169,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               title={isCollapsed ? `${groupName} · ${item.label}` : undefined}
                               className={`w-full flex items-center ${
                                 isCollapsed ? 'justify-center px-0' : 'gap-2.5 px-2.5'
-                              } h-[36px] rounded-[11px] transition-all cursor-pointer ${
+                              } h-[34px] rounded-[10px] transition-all cursor-pointer ${
                                 isActive ? 'admin-nav-active' : 'admin-nav-item'
                               }`}
                             >
-                              <span className="w-4.5 h-4.5 flex items-center justify-center shrink-0">
+                              <span className="w-4 h-4 flex items-center justify-center shrink-0">
                                 <Icon
                                   size={16}
                                   strokeWidth={1.5}
@@ -196,14 +196,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </nav>
 
         {/* Bottom fixed Logout action */}
-        <div className="pt-2.5 mt-2 border-t border-slate-100 shrink-0">
+        <div className="pt-2 mt-2 border-t border-slate-100 shrink-0">
           <button
             type="button"
             onClick={logout}
             title={isCollapsed ? 'Sair' : undefined}
             className={`admin-nav-logout w-full flex items-center ${
               isCollapsed ? 'justify-center px-0' : 'justify-center gap-2 px-3'
-            } h-[36px] rounded-[11px] cursor-pointer`}
+            } h-[36px] rounded-[10px] cursor-pointer`}
           >
             <LogOut size={16} strokeWidth={1.5} className="shrink-0" />
             {!isCollapsed && <span className="text-[13px]">Sair</span>}

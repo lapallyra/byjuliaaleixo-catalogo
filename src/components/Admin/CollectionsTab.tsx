@@ -308,30 +308,28 @@ export const CollectionsTab: React.FC<CollectionsTabProps> = React.memo(({ produ
         subtitle="Configure os campos permanentes e produtos vinculados"
         breadcrumb={`Coleções / ${editingCollection.id ? "Editar Coleção" : "Nova Coleção"}`}
         backLabel="Voltar para Coleções"
-        icon={<Layers size={18} />}
+        icon={<Layers size={16} />}
         onBack={() => {
           setIsFormOpen(false);
           setEditingCollection(null);
         }}
       >
-        <form onSubmit={handleSave} className="p-4 sm:p-6 space-y-6 bg-[#F5F5F7]/50">
+        <form onSubmit={handleSave} className="space-y-4">
           {/* 2-Column fields */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* Left Column: Basic Info */}
-            <div className="space-y-6 bg-white p-5 sm:p-6 rounded-2xl border border-[#E5E5EA] shadow-xs">
-              <h4 className="text-xs font-bold uppercase tracking-widest text-[#1C1C1E] border-b border-[#E5E5EA] pb-3 mb-2 flex items-center gap-2">
-                <Layout size={14} /> Dados Básicos
-              </h4>
+            <div className="admin-glass-surface p-3 sm:p-4 rounded-[12px] space-y-3">
+              <h2 className="text-[16px] font-semibold text-[#1E293B] border-b border-slate-100 pb-2 flex items-center gap-2 whitespace-nowrap">
+                <Layout size={16} /> Dados básicos
+              </h2>
 
-              <div className="space-y-1">
-                <label className="text-[10px] uppercase font-black text-[#8E8E93] ml-1">
-                  Nome da Coleção
-                </label>
+              <div>
+                <label className="admin-form-label">Nome da coleção</label>
                 <input
                   type="text"
                   required
                   placeholder="Ex: Primavera Premium, Linha Casamento"
-                  className="w-full bg-white border border-[#E5E5EA] rounded-xl px-4 py-3 text-xs font-semibold outline-none focus:border-[#1C1C1E] transition-all"
+                  className="admin-form-input"
                   value={editingCollection.name}
                   onChange={(e) => {
                     const val = e.target.value;
@@ -344,15 +342,13 @@ export const CollectionsTab: React.FC<CollectionsTabProps> = React.memo(({ produ
                 />
               </div>
 
-              <div className="space-y-1">
-                <label className="text-[10px] uppercase font-black text-[#8E8E93] ml-1">
-                  Slug (URL Amigável)
-                </label>
+              <div>
+                <label className="admin-form-label">Slug (URL amigável)</label>
                 <input
                   type="text"
                   required
                   placeholder="ex-primavera-premium"
-                  className="w-full bg-white border border-[#E5E5EA] rounded-xl px-4 py-3 text-xs font-semibold outline-none focus:border-[#1C1C1E] transition-all"
+                  className="admin-form-input"
                   value={editingCollection.slug}
                   onChange={(e) =>
                     setEditingCollection({
@@ -363,14 +359,12 @@ export const CollectionsTab: React.FC<CollectionsTabProps> = React.memo(({ produ
                 />
               </div>
 
-              <div className="space-y-1">
-                <label className="text-[10px] uppercase font-black text-[#8E8E93] ml-1">
-                  Descrição Curta
-                </label>
+              <div>
+                <label className="admin-form-label">Descrição curta</label>
                 <textarea
                   rows={3}
                   placeholder="Descreva brevemente o conceito desta coleção..."
-                  className="w-full bg-white border border-[#E5E5EA] rounded-xl px-4 py-3 text-xs font-semibold outline-none focus:border-[#1C1C1E] transition-all resize-none"
+                  className="admin-form-textarea"
                   value={editingCollection.description || ""}
                   onChange={(e) =>
                     setEditingCollection({
@@ -381,15 +375,15 @@ export const CollectionsTab: React.FC<CollectionsTabProps> = React.memo(({ produ
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1">
-                  <label className="text-[10px] uppercase font-black text-[#8E8E93] ml-1 flex items-center gap-1">
-                    <Palette size={10} /> Cor de Destaque
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="admin-form-label flex items-center gap-1">
+                    <Palette size={13} /> Cor de destaque
                   </label>
-                  <div className="flex gap-2">
+                  <div className="flex items-center gap-2">
                     <input
                       type="color"
-                      className="w-10 h-10 bg-transparent border-0 cursor-pointer p-0 shrink-0"
+                      className="w-[42px] h-[42px] rounded-[10px] border border-slate-200 bg-white cursor-pointer p-1 shrink-0"
                       value={editingCollection.color || "#cca062"}
                       onChange={(e) =>
                         setEditingCollection({
@@ -400,7 +394,7 @@ export const CollectionsTab: React.FC<CollectionsTabProps> = React.memo(({ produ
                     />
                     <input
                       type="text"
-                      className="w-full bg-white border border-[#E5E5EA] rounded-xl px-2 py-1.5 text-xs font-mono outline-none focus:border-[#1C1C1E]"
+                      className="admin-form-input font-mono"
                       value={editingCollection.color || ""}
                       onChange={(e) =>
                         setEditingCollection({
@@ -412,14 +406,12 @@ export const CollectionsTab: React.FC<CollectionsTabProps> = React.memo(({ produ
                   </div>
                 </div>
 
-                <div className="space-y-1">
-                  <label className="text-[10px] uppercase font-black text-[#8E8E93] ml-1">
-                    Ordem de Exibição
-                  </label>
+                <div>
+                  <label className="admin-form-label">Ordem de exibição</label>
                   <input
                     type="number"
                     placeholder="10, 20, 30..."
-                    className="w-full bg-white border border-[#E5E5EA] rounded-xl px-4 py-2.5 text-xs font-semibold outline-none focus:border-[#1C1C1E] transition-all"
+                    className="admin-form-input tabular-nums"
                     value={editingCollection.order || ""}
                     onChange={(e) =>
                       setEditingCollection({
@@ -431,12 +423,12 @@ export const CollectionsTab: React.FC<CollectionsTabProps> = React.memo(({ produ
                 </div>
               </div>
 
-              <div className="flex items-center justify-between p-3 bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl">
-                <div className="flex flex-col">
-                  <span className="text-[11px] font-bold text-[#1C1C1E]">
-                    Status de Exibição
+              <div className="flex items-center justify-between p-3 bg-slate-50/70 border border-slate-200/80 rounded-[10px]">
+                <div>
+                  <span className="text-[13px] font-semibold text-[#1E293B] block">
+                    Status de exibição
                   </span>
-                  <span className="text-[9px] text-[#8E8E93]">
+                  <span className="text-[12px] text-[#64748B]">
                     Define se a coleção ficará visível na vitrine
                   </span>
                 </div>
@@ -448,13 +440,13 @@ export const CollectionsTab: React.FC<CollectionsTabProps> = React.memo(({ produ
                       active: !editingCollection.active,
                     })
                   }
-                  className={`w-12 h-6 rounded-full p-1 transition-colors duration-300 outline-none ${
-                    editingCollection.active ? "bg-[#34C759]" : "bg-[#D1D1D6]"
+                  className={`w-11 h-6 rounded-full p-0.5 transition-colors duration-200 cursor-pointer shrink-0 ${
+                    editingCollection.active ? "bg-emerald-500" : "bg-slate-300"
                   }`}
                 >
                   <div
-                    className={`bg-white w-4 h-4 rounded-full shadow-md transform transition-transform duration-300 ${
-                      editingCollection.active ? "translate-x-6" : "translate-x-0"
+                    className={`bg-white w-5 h-5 rounded-full shadow-xs transform transition-transform duration-200 ${
+                      editingCollection.active ? "translate-x-5" : "translate-x-0"
                     }`}
                   />
                 </button>
@@ -462,10 +454,10 @@ export const CollectionsTab: React.FC<CollectionsTabProps> = React.memo(({ produ
             </div>
 
             {/* Right Column: Visuals (Uploads) */}
-            <div className="space-y-6 bg-white p-5 sm:p-6 rounded-2xl border border-[#E5E5EA] shadow-xs">
-              <h4 className="text-xs font-bold uppercase tracking-widest text-[#1C1C1E] border-b border-[#E5E5EA] pb-3 mb-2 flex items-center gap-2">
-                <Sparkles size={14} /> Mídias & Banners
-              </h4>
+            <div className="admin-glass-surface p-3 sm:p-4 rounded-[12px] space-y-3">
+              <h2 className="text-[16px] font-semibold text-[#1E293B] border-b border-slate-100 pb-2 flex items-center gap-2 whitespace-nowrap">
+                <Sparkles size={16} /> Mídias e banners
+              </h2>
 
               <ImageUpload
                 label="Imagem de Capa (Card)"
@@ -494,56 +486,51 @@ export const CollectionsTab: React.FC<CollectionsTabProps> = React.memo(({ produ
           </div>
 
           {/* PRODUCTS LINKING & MANAGE SECTION */}
-          <div className="bg-white p-5 sm:p-6 rounded-2xl border border-[#E5E5EA] shadow-xs space-y-6">
-            <div className="border-b border-[#E5E5EA] pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="admin-glass-surface p-3 sm:p-4 rounded-[12px] space-y-3">
+            <div className="border-b border-slate-100 pb-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
-                <h4 className="text-xs font-bold uppercase tracking-widest text-[#1C1C1E] flex items-center gap-2">
-                  <Layers size={14} /> Seleção de Produtos
-                </h4>
-                <p className="text-[10px] text-[#8E8E93] mt-0.5">
+                <h2 className="text-[16px] font-semibold text-[#1E293B] flex items-center gap-2 whitespace-nowrap">
+                  <Layers size={16} /> Seleção de produtos
+                </h2>
+                <p className="text-[12px] text-[#64748B] mt-0.5">
                   Associe e ordene manualmente os produtos que pertencem a esta coleção.
                 </p>
               </div>
-              <div className="px-3 py-1.5 bg-[#F5F5F7] border border-[#E5E5EA] rounded-full text-xs font-black text-[#1C1C1E] shrink-0 self-start sm:self-auto flex items-center gap-2">
-                <span>{editingCollection.productIds?.length || 0}</span>
-                <span className="text-[9px] text-[#8E8E93] font-bold uppercase tracking-widest">
-                  Produtos Vinculados
-                </span>
+              <div className="px-3 py-1 bg-slate-50 border border-slate-200/80 rounded-[8px] text-[12px] font-semibold text-[#1E293B] shrink-0 self-start sm:self-auto tabular-nums">
+                {editingCollection.productIds?.length || 0} produtos vinculados
               </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <div className="space-y-4">
-                <label className="text-[10px] uppercase font-black text-[#1C1C1E] tracking-wider block">
-                  Pesquisar & Adicionar Produtos
-                </label>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="space-y-2.5">
+                <label className="admin-form-label">Pesquisar e adicionar produtos</label>
                 <div className="relative">
                   <Search
-                    className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8E8E93]"
-                    size={14}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-[#64748B]"
+                    size={16}
                   />
                   <input
                     type="text"
                     placeholder="Buscar por nome ou categoria..."
-                    className="w-full bg-[#F5F5F7] border border-[#E5E5EA] rounded-xl pl-9 pr-4 py-2.5 text-xs font-semibold outline-none focus:border-[#1C1C1E]"
+                    className="admin-form-input !pl-9"
                     value={prodSearchQuery}
                     onChange={(e) => setProdSearchQuery(e.target.value)}
                   />
                 </div>
 
-                <div className="border border-[#E5E5EA] rounded-xl divide-y divide-[#E5E5EA] max-h-80 overflow-y-auto bg-[#F5F5F7]">
+                <div className="border border-slate-200/80 rounded-[10px] divide-y divide-slate-100 max-h-72 overflow-y-auto bg-white">
                   {availableProducts.length === 0 ? (
-                    <div className="p-6 text-center text-xs text-[#8E8E93]">
+                    <div className="p-4 text-center text-[13px] text-[#64748B]">
                       Nenhum produto disponível encontrado.
                     </div>
                   ) : (
                     availableProducts.map((p) => (
                       <div
                         key={p.id}
-                        className="p-3 flex items-center justify-between gap-4 hover:bg-white transition-colors"
+                        className="p-2.5 flex items-center justify-between gap-2.5 hover:bg-slate-50 transition-colors"
                       >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-10 h-10 rounded-lg bg-white border border-[#E5E5EA] overflow-hidden flex-shrink-0">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-9 h-9 rounded-[8px] bg-slate-50 border border-slate-200/80 overflow-hidden shrink-0">
                             <ImageWithFallback
                               src={p.image}
                               alt={p.product_name}
@@ -552,10 +539,10 @@ export const CollectionsTab: React.FC<CollectionsTabProps> = React.memo(({ produ
                             />
                           </div>
                           <div className="min-w-0">
-                            <p className="text-xs font-bold text-[#1C1C1E] truncate">
+                            <p className="text-[13px] font-medium text-[#1E293B] truncate">
                               {p.product_name}
                             </p>
-                            <p className="text-[9px] uppercase font-semibold text-[#8E8E93] tracking-wider">
+                            <p className="text-[12px] text-[#64748B] tabular-nums">
                               {p.category} • R$ {p.retail_price?.toFixed(2)}
                             </p>
                           </div>
@@ -563,7 +550,7 @@ export const CollectionsTab: React.FC<CollectionsTabProps> = React.memo(({ produ
                         <button
                           type="button"
                           onClick={() => addProductToCollection(p.id)}
-                          className="px-3 py-1.5 bg-white border border-[#E5E5EA] hover:border-[#1C1C1E] text-xs font-semibold rounded-lg shadow-xs cursor-pointer active:scale-95 transition-all text-[#1C1C1E]"
+                          className="admin-btn-secondary h-[34px] px-3 rounded-[8px] text-[12px] font-medium shrink-0 cursor-pointer"
                         >
                           Adicionar
                         </button>
@@ -573,27 +560,25 @@ export const CollectionsTab: React.FC<CollectionsTabProps> = React.memo(({ produ
                 </div>
               </div>
 
-              <div className="space-y-4">
-                <label className="text-[10px] uppercase font-black text-[#1C1C1E] tracking-wider block">
-                  Produtos na Coleção (Reordene Manualmente)
-                </label>
+              <div className="space-y-2.5">
+                <label className="admin-form-label">Produtos na coleção (reordene manualmente)</label>
 
-                <div className="border border-[#E5E5EA] rounded-xl divide-y divide-[#E5E5EA] max-h-80 overflow-y-auto bg-white shadow-xs">
+                <div className="border border-slate-200/80 rounded-[10px] divide-y divide-slate-100 max-h-[340px] overflow-y-auto bg-white">
                   {getSelectedProducts().length === 0 ? (
-                    <div className="p-8 text-center text-xs text-[#8E8E93]">
+                    <div className="p-6 text-center text-[13px] text-[#64748B]">
                       Adicione produtos ao lado para compor a coleção.
                     </div>
                   ) : (
                     getSelectedProducts().map((p, index) => (
                       <div
                         key={p.id}
-                        className="p-3 flex items-center justify-between gap-4 group"
+                        className="p-2.5 flex items-center justify-between gap-2.5"
                       >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="text-xs font-mono text-[#8E8E93] w-5 text-center">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="text-[12px] font-mono text-[#64748B] w-5 text-center shrink-0">
                             #{index + 1}
                           </div>
-                          <div className="w-10 h-10 rounded-lg bg-[#F5F5F7] border border-[#E5E5EA] overflow-hidden flex-shrink-0">
+                          <div className="w-9 h-9 rounded-[8px] bg-slate-50 border border-slate-200/80 overflow-hidden shrink-0">
                             <ImageWithFallback
                               src={p.image}
                               alt={p.product_name}
@@ -602,10 +587,10 @@ export const CollectionsTab: React.FC<CollectionsTabProps> = React.memo(({ produ
                             />
                           </div>
                           <div className="min-w-0">
-                            <p className="text-xs font-bold text-[#1C1C1E] truncate">
+                            <p className="text-[13px] font-medium text-[#1E293B] truncate">
                               {p.product_name}
                             </p>
-                            <p className="text-[9px] uppercase font-semibold text-[#8E8E93] tracking-wider">
+                            <p className="text-[12px] text-[#64748B] tabular-nums">
                               R$ {p.retail_price?.toFixed(2)}
                             </p>
                           </div>
@@ -616,7 +601,7 @@ export const CollectionsTab: React.FC<CollectionsTabProps> = React.memo(({ produ
                             type="button"
                             disabled={index === 0}
                             onClick={() => moveProductUp(index)}
-                            className="p-1.5 border border-[#E5E5EA] rounded-md hover:border-[#1C1C1E] disabled:opacity-30 disabled:pointer-events-none hover:text-[#1C1C1E] text-[#8E8E93]"
+                            className="w-7 h-7 border border-slate-200/80 rounded-[8px] hover:border-slate-300 disabled:opacity-30 disabled:pointer-events-none text-[#64748B] hover:text-[#1E293B] inline-flex items-center justify-center cursor-pointer"
                           >
                             <ChevronUp size={14} />
                           </button>
@@ -624,14 +609,14 @@ export const CollectionsTab: React.FC<CollectionsTabProps> = React.memo(({ produ
                             type="button"
                             disabled={index === getSelectedProducts().length - 1}
                             onClick={() => moveProductDown(index)}
-                            className="p-1.5 border border-[#E5E5EA] rounded-md hover:border-[#1C1C1E] disabled:opacity-30 disabled:pointer-events-none hover:text-[#1C1C1E] text-[#8E8E93]"
+                            className="w-7 h-7 border border-slate-200/80 rounded-[8px] hover:border-slate-300 disabled:opacity-30 disabled:pointer-events-none text-[#64748B] hover:text-[#1E293B] inline-flex items-center justify-center cursor-pointer"
                           >
                             <ChevronDown size={14} />
                           </button>
                           <button
                             type="button"
                             onClick={() => removeProductFromCollection(p.id)}
-                            className="p-1.5 border border-transparent rounded-md text-[#8E8E93] hover:text-[#FF3B30] hover:bg-rose-50"
+                            className="w-7 h-7 rounded-[8px] text-[#64748B] hover:text-rose-600 hover:bg-rose-50 inline-flex items-center justify-center cursor-pointer"
                           >
                             <Trash2 size={14} />
                           </button>
@@ -645,14 +630,14 @@ export const CollectionsTab: React.FC<CollectionsTabProps> = React.memo(({ produ
           </div>
 
           {/* LIVE PREVIEW PORTLET */}
-          <div className="bg-white p-5 sm:p-6 rounded-2xl border border-[#E5E5EA] shadow-xs space-y-4">
-            <h4 className="text-xs font-bold uppercase tracking-widest text-[#1C1C1E] flex items-center gap-2">
-              <Eye size={14} /> Prévia Rápida da Coleção na Vitrine
-            </h4>
+          <div className="admin-glass-surface p-3 sm:p-4 rounded-[12px] space-y-3">
+            <h2 className="text-[16px] font-semibold text-[#1E293B] flex items-center gap-2 whitespace-nowrap">
+              <Eye size={16} /> Prévia rápida na vitrine
+            </h2>
 
-            <div className="border border-[#E5E5EA] rounded-2xl overflow-hidden bg-[#fffdfa] p-4 sm:p-6 max-w-3xl mx-auto space-y-6">
+            <div className="border border-slate-200/80 rounded-[12px] overflow-hidden bg-[#fffdfa] p-4 max-w-3xl mx-auto space-y-4">
               {editingCollection.banner ? (
-                <div className="w-full h-32 bg-slate-200 rounded-xl overflow-hidden relative shadow-inner border border-[#E5E5EA]">
+                <div className="w-full h-28 bg-slate-100 rounded-[10px] overflow-hidden border border-slate-200/80">
                   <ImageWithFallback
                     src={editingCollection.banner}
                     alt="Banner Preview"
@@ -661,40 +646,40 @@ export const CollectionsTab: React.FC<CollectionsTabProps> = React.memo(({ produ
                   />
                 </div>
               ) : (
-                <div className="w-full h-20 bg-slate-50 border border-dashed border-[#E5E5EA] rounded-xl flex items-center justify-center text-[10px] text-[#8E8E93] uppercase tracking-wider font-bold">
-                  [Sem Banner Adicionado]
+                <div className="w-full h-16 bg-slate-50 border border-dashed border-slate-200 rounded-[10px] flex items-center justify-center text-[12px] text-[#64748B]">
+                  Sem banner adicionado
                 </div>
               )}
 
-              <div className="text-center space-y-2">
-                <h2
-                  className="text-2xl font-serif tracking-widest uppercase font-medium"
+              <div className="text-center space-y-1">
+                <h3
+                  className="text-[20px] font-serif tracking-wider uppercase font-medium"
                   style={{ color: editingCollection.color || "#6d5443" }}
                 >
                   {editingCollection.name || "NOME DA COLEÇÃO"}
-                </h2>
-                <p className="text-xs text-[#8E8E93] max-w-md mx-auto italic">
+                </h3>
+                <p className="text-[12px] text-[#64748B] max-w-md mx-auto">
                   {editingCollection.description || "Descrição curta e conceito da coleção."}
                 </p>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 {getSelectedProducts().length === 0 ? (
                   [1, 2, 3, 4].map((i) => (
                     <div
                       key={i}
-                      className="aspect-square bg-slate-50 border border-slate-100 rounded-xl flex items-center justify-center text-[8px] text-[#8E8E93] text-center p-2 font-bold uppercase"
+                      className="aspect-square bg-slate-50 border border-slate-200/70 rounded-[10px] flex items-center justify-center text-[11px] text-[#64748B] text-center p-2"
                     >
-                      Produto em Breve
+                      Produto em breve
                     </div>
                   ))
                 ) : (
                   getSelectedProducts().slice(0, 4).map((p) => (
                     <div
                       key={p.id}
-                      className="bg-white border border-[#E5E5EA] rounded-xl p-2 flex flex-col gap-1.5 shadow-xs"
+                      className="bg-white border border-slate-200/80 rounded-[10px] p-2 flex flex-col gap-1.5"
                     >
-                      <div className="aspect-square bg-slate-50 rounded-lg overflow-hidden border border-[#E5E5EA]">
+                      <div className="aspect-square bg-slate-50 rounded-[8px] overflow-hidden border border-slate-100">
                         <ImageWithFallback
                           src={p.image}
                           alt={p.product_name}
@@ -702,11 +687,11 @@ export const CollectionsTab: React.FC<CollectionsTabProps> = React.memo(({ produ
                           referrerPolicy="no-referrer"
                         />
                       </div>
-                      <div className="space-y-0.5">
-                        <p className="text-[10px] font-bold text-[#1C1C1E] truncate">
+                      <div>
+                        <p className="text-[12px] font-semibold text-[#1E293B] truncate">
                           {p.product_name}
                         </p>
-                        <p className="text-[9px] text-[#8E8E93] font-semibold">
+                        <p className="text-[11px] text-[#64748B] tabular-nums">
                           R$ {p.retail_price?.toFixed(2)}
                         </p>
                       </div>
@@ -718,23 +703,23 @@ export const CollectionsTab: React.FC<CollectionsTabProps> = React.memo(({ produ
           </div>
 
           {/* Form Actions Footer */}
-          <div className="px-4 sm:px-6 py-4 bg-white rounded-2xl border border-[#E5E5EA] flex items-center justify-end gap-3">
+          <div className="admin-glass-surface p-3 rounded-[12px] flex items-center justify-end gap-2.5">
             <button
               type="button"
               onClick={() => {
                 setIsFormOpen(false);
                 setEditingCollection(null);
               }}
-              className="px-5 py-2.5 border border-[#E5E5EA] hover:border-[#1C1C1E] text-xs font-semibold rounded-xl text-[#8E8E93] hover:text-[#1C1C1E] transition-colors cursor-pointer"
+              className="admin-btn-secondary h-[38px] px-4 rounded-[10px] text-[13px] font-medium cursor-pointer"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="px-6 py-2.5 bg-[#1C1C1E] text-white hover:bg-black text-xs font-semibold rounded-xl shadow-md transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+              className="admin-btn-primary h-[38px] px-5 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
             >
-              <Check size={14} /> {saving ? "Salvando..." : "Salvar Coleção"}
+              <Check size={15} /> {saving ? "Salvando..." : "Salvar coleção"}
             </button>
           </div>
         </form>
@@ -743,41 +728,42 @@ export const CollectionsTab: React.FC<CollectionsTabProps> = React.memo(({ produ
   }
 
   return (
-    <div className="space-y-8 animate-in fade-in duration-500 pb-12">
+    <div className="space-y-4 animate-in fade-in duration-300 w-full">
       {/* HEADER SECTION */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div className="flex items-center gap-4">
-          <div className="p-3 rounded-2xl bg-white border border-[#E5E5EA] text-[#1C1C1E] shadow-sm">
-            <Layers size={24} />
+      <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="admin-icon-orb w-[38px] h-[38px] rounded-[10px] flex items-center justify-center text-[#0F2C59] shrink-0">
+            <Layers size={16} strokeWidth={1.85} />
           </div>
-          <div>
-            <h3 className="text-xl font-bold text-[#1C1C1E] tracking-tight">
+          <div className="min-w-0">
+            <h1 className="whitespace-nowrap text-[clamp(1.125rem,2vw,1.25rem)] font-semibold text-[#1E293B] tracking-[-0.015em] leading-tight">
               Coleções de Produtos
-            </h3>
-            <p className="text-[10px] text-[#8E8E93] font-bold uppercase tracking-widest mt-1">
-              Agrupamentos Permanentes • Catálogo da Vitrine
+            </h1>
+            <p className="text-[12px] text-[#64748B] mt-0.5">
+              Agrupamentos permanentes do catálogo da vitrine
             </p>
           </div>
         </div>
 
         <button
+          type="button"
           onClick={handleOpenNewForm}
-          className="flex items-center gap-2 px-6 py-3 bg-white border border-[#E5E5EA] hover:border-[#1C1C1E] text-[#1C1C1E] rounded-xl font-semibold text-xs tracking-wide transition-all shadow-sm hover:shadow active:scale-95 cursor-pointer"
+          className="admin-btn-primary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
         >
-          <Plus size={16} /> Nova Coleção
+          <Plus size={16} /> Nova coleção
         </button>
       </div>
 
       {/* SEARCH BAR */}
       <div className="relative">
         <Search
-          className="absolute left-4 top-1/2 -translate-y-1/2 text-[#8E8E93]"
+          className="absolute left-3 top-1/2 -translate-y-1/2 text-[#64748B]"
           size={16}
         />
         <input
           type="text"
-          placeholder="PESQUISAR COLEÇÃO..."
-          className="w-full bg-white border border-[#E5E5EA] rounded-xl pl-12 pr-4 py-3.5 text-xs font-semibold uppercase tracking-wider outline-none focus:border-[#1C1C1E] transition-all shadow-sm"
+          placeholder="Pesquisar coleção por nome ou descrição..."
+          className="admin-form-input !pl-9"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
@@ -785,140 +771,126 @@ export const CollectionsTab: React.FC<CollectionsTabProps> = React.memo(({ produ
 
       {/* COLLECTIONS LIST (CARDS) */}
       {loading ? (
-        <div className="h-64 flex items-center justify-center">
-          <div className="w-8 h-8 border-4 border-[#1C1C1E] border-t-transparent rounded-full animate-spin" />
+        <div className="h-44 flex items-center justify-center">
+          <div className="w-7 h-7 border-[3px] border-[#0F2C59] border-t-transparent rounded-full animate-spin" />
         </div>
       ) : filteredCollections.length === 0 ? (
-        <div className="h-64 bg-white border border-[#E5E5EA] rounded-3xl flex flex-col items-center justify-center text-center p-8 shadow-sm">
-          <Layers size={40} className="text-[#8E8E93] mb-4" />
-          <h4 className="text-sm font-semibold text-[#1C1C1E] mb-1">
-            Nenhuma Coleção Encontrada
-          </h4>
-          <p className="text-xs text-[#8E8E93] max-w-sm">
-            Crie sua primeira coleção permanente para agrupar e destacar seus produtos de forma elegante no catálogo.
+        <div className="admin-glass-surface rounded-[12px] py-10 px-4 flex flex-col items-center justify-center text-center">
+          <Layers size={28} className="text-[#94A3B8] mb-2" />
+          <h3 className="text-[15px] font-semibold text-[#1E293B]">
+            Nenhuma coleção encontrada
+          </h3>
+          <p className="text-[12px] text-[#64748B] max-w-sm mt-1">
+            Crie sua primeira coleção permanente para agrupar e destacar seus produtos no catálogo.
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="admin-grid-cards">
           {filteredCollections.map((col) => (
             <motion.div
               layout
               key={col.id}
-              initial={{ opacity: 0, y: 12 }}
+              initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
-              className="bg-white rounded-3xl border border-[#E5E5EA] overflow-hidden hover:shadow-lg hover:border-dark-gray/30 transition-all flex flex-col group relative"
+              className="admin-glass-surface rounded-[12px] overflow-hidden hover:border-slate-300 transition-all flex flex-col group relative"
             >
               {/* Cover Image */}
-              <div className="relative aspect-[16/10] bg-[#F5F5F7] overflow-hidden border-b border-[#E5E5EA]">
+              <div className="relative aspect-[16/10] bg-slate-50 overflow-hidden border-b border-slate-200/80">
                 {col.image ? (
                   <ImageWithFallback
                     src={col.image}
                     alt={col.name}
-                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
                     referrerPolicy="no-referrer"
                   />
                 ) : (
-                  <div className="w-full h-full flex items-center justify-center text-[#8E8E93]">
-                    <Layers size={32} strokeWidth={1.5} />
+                  <div className="w-full h-full flex items-center justify-center text-[#94A3B8]">
+                    <Layers size={26} strokeWidth={1.5} />
                   </div>
                 )}
-                {/* Accent Highlight Bar */}
                 <div
                   className="absolute bottom-0 left-0 right-0 h-1"
                   style={{ backgroundColor: col.color || "#cca062" }}
                 />
-                
-                {/* Active/Inactive Status LED */}
-                <div className="absolute top-4 left-4 flex items-center gap-1.5 px-3 py-1.5 bg-white/90 backdrop-blur-md rounded-full border border-[#E5E5EA] shadow-xs">
+
+                <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5 px-2.5 py-0.5 bg-white/95 rounded-[8px] border border-slate-200/80">
                   <span
                     className={`w-1.5 h-1.5 rounded-full ${
-                      col.active
-                        ? "bg-[#34C759] shadow-[0_0_8px_#34C759]"
-                        : "bg-[#8E8E93]"
+                      col.active ? "bg-emerald-500" : "bg-slate-400"
                     }`}
                   />
-                  <span className="text-[9px] font-bold uppercase tracking-widest text-[#1C1C1E]">
+                  <span className="text-[11px] font-semibold text-[#1E293B]">
                     {col.active ? "Ativa" : "Inativa"}
                   </span>
                 </div>
 
-                {/* Products Count Indicator */}
-                <div className="absolute top-4 right-4 flex items-center gap-1 px-3 py-1.5 bg-white/90 backdrop-blur-md rounded-full border border-[#E5E5EA] shadow-xs">
-                  <span className="text-[10px] font-black text-[#1C1C1E]">
-                    {(col.productIds || []).length}
-                  </span>
-                  <span className="text-[8px] font-bold uppercase tracking-widest text-[#8E8E93]">
-                    Prods
-                  </span>
+                <div className="absolute top-2.5 right-2.5 px-2 py-0.5 bg-white/95 rounded-[8px] border border-slate-200/80 text-[11px] font-semibold text-[#1E293B] tabular-nums">
+                  {(col.productIds || []).length} prods
                 </div>
               </div>
 
               {/* Card Body */}
-              <div className="p-6 flex-1 flex flex-col justify-between">
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-base font-bold text-[#1C1C1E] tracking-tight truncate">
+              <div className="p-3 sm:p-4 flex-1 flex flex-col justify-between gap-3">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-[14px] font-semibold text-[#1E293B] truncate">
                       {col.name}
                     </h4>
-                    <span className="text-[9px] font-mono font-bold bg-[#F5F5F7] text-[#8E8E93] px-2 py-0.5 rounded border border-[#E5E5EA]">
+                    <span className="text-[11px] font-mono bg-slate-100 text-[#64748B] px-2 py-0.5 rounded-[6px] shrink-0">
                       Ordem: {col.order ?? 0}
                     </span>
                   </div>
-                  <p className="text-xs text-[#8E8E93] line-clamp-2 leading-relaxed">
+                  <p className="text-[12px] text-[#64748B] line-clamp-2 leading-relaxed">
                     {col.description || "Nenhuma descrição informada."}
                   </p>
-                  <div className="flex items-center gap-1 text-[9px] text-[#8E8E93] font-semibold tracking-wider uppercase pt-1">
+                  <div className="flex items-center gap-1 text-[11px] text-[#64748B] pt-0.5">
                     <Calendar size={12} />
                     Criada em: {formatDate(col.createdAt)}
                   </div>
                 </div>
 
                 {/* Actions Grid */}
-                <div className="grid grid-cols-5 gap-1.5 pt-6 border-t border-[#E5E5EA] mt-6">
-                  {/* Visualizar */}
+                <div className="grid grid-cols-5 gap-1.5 pt-2.5 border-t border-slate-100">
                   <button
+                    type="button"
                     onClick={() => {
                       setViewingCollection(col);
                       setIsPreviewOpen(true);
                     }}
-                    title="Visualizar Prévia"
-                    className="p-2.5 bg-white border border-[#E5E5EA] hover:border-[#1C1C1E] rounded-xl text-[#8E8E93] hover:text-[#1C1C1E] flex items-center justify-center transition-all cursor-pointer active:scale-95"
+                    title="Visualizar prévia"
+                    className="admin-btn-secondary h-[36px] rounded-[8px] text-[#64748B] hover:text-[#1E293B] flex items-center justify-center cursor-pointer"
                   >
                     <Eye size={14} />
                   </button>
-
-                  {/* Edit */}
                   <button
+                    type="button"
                     onClick={() => handleOpenEditForm(col)}
-                    title="Editar Coleção"
-                    className="p-2.5 bg-white border border-[#E5E5EA] hover:border-[#1C1C1E] rounded-xl text-[#8E8E93] hover:text-[#1C1C1E] flex items-center justify-center transition-all cursor-pointer active:scale-95"
+                    title="Editar coleção"
+                    className="admin-btn-secondary h-[36px] rounded-[8px] text-[#64748B] hover:text-[#1E293B] flex items-center justify-center cursor-pointer"
                   >
                     <Edit2 size={14} />
                   </button>
-
-                  {/* Duplicate */}
                   <button
+                    type="button"
                     onClick={() => handleDuplicate(col)}
-                    title="Duplicar Coleção"
-                    className="p-2.5 bg-white border border-[#E5E5EA] hover:border-[#1C1C1E] rounded-xl text-[#8E8E93] hover:text-[#1C1C1E] flex items-center justify-center transition-all cursor-pointer active:scale-95"
+                    title="Duplicar coleção"
+                    className="admin-btn-secondary h-[36px] rounded-[8px] text-[#64748B] hover:text-[#1E293B] flex items-center justify-center cursor-pointer"
                   >
                     <Copy size={14} />
                   </button>
-
-                  {/* Toggle Active / Archive */}
                   <button
+                    type="button"
                     onClick={() => handleToggleArchive(col)}
-                    title={col.active ? "Arquivar Coleção" : "Ativar Coleção"}
-                    className="p-2.5 bg-white border border-[#E5E5EA] hover:border-[#1C1C1E] rounded-xl text-[#8E8E93] hover:text-[#1C1C1E] flex items-center justify-center transition-all cursor-pointer active:scale-95"
+                    title={col.active ? "Arquivar coleção" : "Ativar coleção"}
+                    className="admin-btn-secondary h-[36px] rounded-[8px] text-[#64748B] hover:text-[#1E293B] flex items-center justify-center cursor-pointer"
                   >
                     <Archive size={14} />
                   </button>
-
-                  {/* Delete */}
                   <button
+                    type="button"
                     onClick={() => handleDelete(col.id)}
-                    title="Excluir Coleção"
-                    className="p-2.5 bg-white border border-[#E5E5EA] hover:border-[#FF3B30] hover:bg-rose-50 rounded-xl text-[#8E8E93] hover:text-[#FF3B30] flex items-center justify-center transition-all cursor-pointer active:scale-95"
+                    title="Excluir coleção"
+                    className="h-[36px] bg-rose-50 border border-rose-200/70 rounded-[8px] text-rose-600 hover:bg-rose-100 flex items-center justify-center transition-colors cursor-pointer"
                   >
                     <Trash2 size={14} />
                   </button>
@@ -929,37 +901,35 @@ export const CollectionsTab: React.FC<CollectionsTabProps> = React.memo(({ produ
         </div>
       )}
 
-      {/* VIEW / PREVIEW MODAL (FULL SCREEN VITRINE PREVIEW) */}
+      {/* VIEW / PREVIEW MODAL */}
       <AnimatePresence>
         {isPreviewOpen && viewingCollection && (
-          <div className="fixed inset-0 bg-black/40 backdrop-blur-md z-[120] flex items-center justify-center p-4">
+          <div className="fixed inset-0 bg-slate-950/40 backdrop-blur-xs z-[120] flex items-center justify-center p-3 sm:p-4">
             <motion.div
-              initial={{ scale: 0.95, opacity: 0 }}
+              initial={{ scale: 0.96, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              className="bg-[#fffdfa] w-full max-w-4xl h-[90vh] rounded-[2.5rem] overflow-hidden flex flex-col shadow-2xl relative border border-[#e8dcc8]"
+              exit={{ scale: 0.96, opacity: 0 }}
+              className="bg-[#fffdfa] w-full max-w-4xl max-h-[90vh] rounded-[12px] overflow-hidden flex flex-col shadow-2xl relative border border-slate-200"
             >
-              {/* Close Button overlay */}
-              <button
-                onClick={() => {
-                  setIsPreviewOpen(false);
-                  setViewingCollection(null);
-                }}
-                className="absolute top-6 right-6 p-3 bg-white/95 backdrop-blur-md text-[#cca062] border border-[#e8dcc8] hover:text-[#1C1C1E] rounded-full shadow-lg transition-all z-20 cursor-pointer active:scale-95"
-              >
-                <X size={18} />
-              </button>
-
-              {/* Vitrine Content - Scrollable */}
-              <div className="flex-1 overflow-y-auto p-8 md:p-12 space-y-12 select-none">
-                {/* Back to catalog mockup label */}
-                <div className="flex items-center gap-2 text-xs font-bold tracking-widest uppercase text-[#cca062]">
-                  <Layers size={14} /> Prévia Oficial de Exibição
+              <div className="px-4 py-3 bg-white border-b border-slate-200 flex items-center justify-between">
+                <div className="flex items-center gap-2 text-[13px] font-semibold text-[#0F2C59]">
+                  <Layers size={15} /> Prévia oficial da vitrine
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsPreviewOpen(false);
+                    setViewingCollection(null);
+                  }}
+                  className="admin-btn-secondary w-[38px] h-[38px] rounded-[10px] inline-flex items-center justify-center text-[#475569] cursor-pointer"
+                >
+                  <X size={16} />
+                </button>
+              </div>
 
-                {/* Live Banner banner section */}
+              <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6 select-none">
                 {viewingCollection.banner ? (
-                  <div className="w-full aspect-[21/9] rounded-[2rem] overflow-hidden shadow-md border border-[#e8dcc8] relative bg-slate-100">
+                  <div className="w-full aspect-[21/9] rounded-[12px] overflow-hidden border border-[#e8dcc8] relative bg-slate-100">
                     <ImageWithFallback
                       src={viewingCollection.banner}
                       alt={viewingCollection.name}
@@ -968,51 +938,46 @@ export const CollectionsTab: React.FC<CollectionsTabProps> = React.memo(({ produ
                     />
                   </div>
                 ) : (
-                  <div className="w-full aspect-[21/9] rounded-[2rem] border border-dashed border-[#e8dcc8] flex flex-col items-center justify-center bg-[#faf8f5] text-center p-6 text-[#8E8E93]">
-                    <Layers size={36} className="text-[#cca062]/40 mb-2" />
-                    <p className="text-xs font-bold uppercase tracking-widest text-[#cca062]">
-                      Coleção Sem Banner Customizado
-                    </p>
-                    <p className="text-[10px] text-gray-400 mt-1">
-                      Apenas a imagem de capa e o título serão exibidos nos cards.
+                  <div className="w-full aspect-[21/9] rounded-[12px] border border-dashed border-[#e8dcc8] flex flex-col items-center justify-center bg-[#faf8f5] text-center p-4 text-[#8E8E93]">
+                    <Layers size={28} className="text-[#cca062]/60 mb-1.5" />
+                    <p className="text-[13px] font-semibold text-[#cca062]">
+                      Coleção sem banner customizado
                     </p>
                   </div>
                 )}
 
-                {/* Heading */}
-                <div className="text-center space-y-3">
+                <div className="text-center space-y-2">
                   <h1
-                    className="font-serif text-3xl md:text-4xl uppercase tracking-[0.2em] font-normal"
+                    className="font-serif text-2xl sm:text-3xl uppercase tracking-wider font-normal"
                     style={{ color: viewingCollection.color || "#6d5443" }}
                   >
                     {viewingCollection.name}
                   </h1>
-                  <p className="text-xs sm:text-sm font-semibold uppercase tracking-widest text-[#cca062]">
+                  <p className="text-[12px] font-semibold uppercase tracking-widest text-[#cca062]">
                     Coleção Permanente
                   </p>
-                  <p className="text-xs md:text-sm text-gray-500 max-w-lg mx-auto leading-relaxed">
+                  <p className="text-[13px] text-slate-600 max-w-lg mx-auto leading-relaxed">
                     {viewingCollection.description || "Esta coleção permanente agrupa itens costurados e criados à mão para encantar seu evento."}
                   </p>
                 </div>
 
-                {/* Grid of Products in collection */}
-                <div className="space-y-6">
-                  <h3 className="text-xs font-bold uppercase tracking-widest text-[#cca062] border-b border-[#e8dcc8]/60 pb-3">
-                    Produtos Vinculados ({(viewingCollection.productIds || []).length})
+                <div className="space-y-3">
+                  <h3 className="text-[14px] font-semibold text-[#cca062] border-b border-[#e8dcc8]/60 pb-2">
+                    Produtos vinculados ({(viewingCollection.productIds || []).length})
                   </h3>
 
                   {getViewingProducts().length === 0 ? (
-                    <div className="py-12 text-center text-sm text-gray-400 italic">
+                    <div className="py-8 text-center text-[13px] text-slate-400">
                       Esta coleção não possui nenhum produto vinculado no momento.
                     </div>
                   ) : (
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                       {getViewingProducts().map((prod) => (
                         <div
                           key={prod.id}
-                          className="bg-white rounded-3xl border border-[#e8dcc8]/40 overflow-hidden flex flex-col p-4 space-y-3 shadow-xs hover:shadow transition-all"
+                          className="bg-white rounded-[12px] border border-[#e8dcc8]/60 overflow-hidden flex flex-col p-2.5 space-y-2"
                         >
-                          <div className="aspect-square bg-slate-50 border border-[#e8dcc8]/20 rounded-2xl overflow-hidden relative">
+                          <div className="aspect-square bg-slate-50 border border-[#e8dcc8]/30 rounded-[10px] overflow-hidden relative">
                             <ImageWithFallback
                               src={prod.image}
                               alt={prod.product_name}
@@ -1020,11 +985,11 @@ export const CollectionsTab: React.FC<CollectionsTabProps> = React.memo(({ produ
                               referrerPolicy="no-referrer"
                             />
                           </div>
-                          <div className="space-y-1">
-                            <h5 className="font-serif text-xs text-[#6d5443] tracking-wide truncate">
+                          <div>
+                            <h5 className="font-serif text-[13px] text-[#6d5443] truncate">
                               {prod.product_name}
                             </h5>
-                            <p className="text-[10px] uppercase font-bold text-[#cca062] tracking-wider">
+                            <p className="text-[12px] font-semibold text-[#cca062] tabular-nums">
                               R$ {prod.retail_price?.toFixed(2)}
                             </p>
                           </div>
@@ -1032,16 +997,6 @@ export const CollectionsTab: React.FC<CollectionsTabProps> = React.memo(({ produ
                       ))}
                     </div>
                   )}
-                </div>
-
-                {/* Footer brand standard */}
-                <div className="pt-12 text-center border-t border-dashed border-[#e8dcc8]/60 text-gray-400">
-                  <p className="font-cursive text-2xl text-[#6d5443]">
-                    Amor em forma de pormenores
-                  </p>
-                  <p className="text-[8px] uppercase tracking-widest font-bold mt-1 text-gray-500">
-                    Coleções permanentes • Vitrine Premium
-                  </p>
                 </div>
               </div>
             </motion.div>

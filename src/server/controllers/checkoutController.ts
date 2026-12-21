@@ -37,6 +37,11 @@ import {
   isRequestVerifiedAdmin,
   validateAndPrepareOrderPersonalizationFiles,
 } from "./personalizationFileController.js";
+import {
+  persistLegacyMatchReviewAlert,
+  resolveCustomerPendingBalancesFromDb,
+} from "../services/pendingBalanceService.js";
+import { roundCurrency2 } from "../../utils/pendingBalances.js";
 
 class CheckoutValidationError extends Error {
   statusCode: number;
@@ -45,6 +50,33 @@ class CheckoutValidationError extends Error {
     this.name = "CheckoutValidationError";
     this.statusCode = statusCode;
   }
+}
+
+// Lightweight sliding-window IP rate limiter for public checkout lookup
+const pendingLookupRateMap = new Map<string, number[]>();
+const PENDING_LOOKUP_WINDOW_MS = 60_000;
+const PENDING_LOOKUP_MAX_PER_MIN = 35;
+
+function checkPendingLookupRateLimit(ip: string): boolean {
+  const now = Date.now();
+  const key = ip || "unknown";
+  const timestamps = (pendingLookupRateMap.get(key) || []).filter(
+    (t) => now - t < PENDING_LOOKUP_WINDOW_MS
+  );
+  if (timestamps.length >= PENDING_LOOKUP_MAX_PER_MIN) {
+    pendingLookupRateMap.set(key, timestamps);
+    return false;
+  }
+  timestamps.push(now);
+  pendingLookupRateMap.set(key, timestamps);
+  if (pendingLookupRateMap.size > 2000) {
+    for (const [k, list] of pendingLookupRateMap.entries()) {
+      if (list.every((t) => now - t >= PENDING_LOOKUP_WINDOW_MS)) {
+        pendingLookupRateMap.delete(k);
+      }
+    }
+  }
+  return true;
 }
 
 /**
@@ -361,6 +393,146 @@ async function validateAndRecalculateOrder(
 
 export const checkoutController = {
   /**
+   * POST /api/checkout/check-pending-balances
+   * Checks Admin customers & valid prior open orders while the customer fills checkout data.
+   * Privacy-safe: never exposes amounts or order codes before CPF/CNPJ ownership confirmation,
+   * and never auto-charges legacy registrations without CPF/CNPJ (flags for Admin review instead).
+   */
+  checkPendingBalances: async (req: Request, res: Response): Promise<void> => {
+    try {
+      const clientIp = String(
+        req.ip || req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "unknown"
+      );
+      if (!checkPendingLookupRateLimit(clientIp)) {
+        res.status(429).json({
+          success: false,
+          error: "Muitas consultas em sequência. Aguarde alguns instantes e tente novamente.",
+        });
+        return;
+      }
+
+      const {
+        cpfCnpj = "",
+        name = "",
+        contact = "",
+        currentOrderId = "",
+        currentOrderCode = "",
+        ownershipPhoneLast4 = "",
+      } = req.body || {};
+
+      const safeCpf = typeof cpfCnpj === "string" ? cpfCnpj.slice(0, 32) : "";
+      const safeName = typeof name === "string" ? name.slice(0, 140) : "";
+      const safeContact = typeof contact === "string" ? contact.slice(0, 32) : "";
+      const safeOrderId = typeof currentOrderId === "string" ? currentOrderId.slice(0, 80) : "";
+      const safeOrderCode = typeof currentOrderCode === "string" ? currentOrderCode.slice(0, 80) : "";
+      const safeLast4 = typeof ownershipPhoneLast4 === "string" ? ownershipPhoneLast4.slice(0, 8) : "";
+
+      const lookup = await resolveCustomerPendingBalancesFromDb({
+        cpfCnpj: safeCpf,
+        name: safeName,
+        contact: safeContact,
+        currentOrderId: safeOrderId,
+        currentOrderCode: safeOrderCode,
+        ownershipPhoneLast4: safeLast4,
+      });
+
+      // Flag legacy (no-CPF) possible matches for Admin review ONLY — never charge automatically
+      if (lookup.possibleLegacyMatches.length > 0 && (safeCpf.replace(/\D/g, "").length === 11 || safeCpf.replace(/\D/g, "").length === 14)) {
+        try {
+          await persistLegacyMatchReviewAlert({
+            companyId: OFFICIAL_COMPANY_ID,
+            checkoutOrderId: safeOrderId || undefined,
+            checkoutOrderCode: safeOrderCode || undefined,
+            checkoutCustomerName: safeName,
+            checkoutCustomerCpfCnpj: safeCpf,
+            checkoutCustomerPhone: safeContact,
+            legacyMatches: lookup.possibleLegacyMatches,
+          });
+        } catch (alertErr) {
+          console.warn("[checkoutController.checkPendingBalances] Non-blocking legacy alert error:", alertErr);
+        }
+      }
+
+      // Never return internal possibleLegacyMatches or unverified amounts to guest clients
+      res.status(200).json({
+        success: true,
+        status:
+          lookup.status === "legacy_match_admin_review"
+            ? "confirmed_clear"
+            : lookup.status,
+        ownershipConfirmed: lookup.ownershipConfirmed,
+        maskedCustomerName: lookup.maskedCustomerName || "",
+        pendingOrders: lookup.ownershipConfirmed ? lookup.pendingOrders : [],
+        pendingTotalAmount: lookup.ownershipConfirmed ? lookup.pendingTotalAmount : 0,
+        ...(lookup.message ? { message: lookup.message } : {}),
+      });
+    } catch (error: any) {
+      console.error("[checkoutController.checkPendingBalances] Error:", error);
+      res.status(500).json({
+        success: false,
+        error: "Não foi possível consultar pendências cadastrais no momento.",
+      });
+    }
+  },
+
+  /**
+   * GET /api/admin/pending-debt-alerts
+   * Lists possible legacy matches (customers without CPF/CNPJ) flagged for Admin review.
+   */
+  listPendingDebtAlerts: async (_req: Request, res: Response): Promise<void> => {
+    try {
+      const snap = await dbAdmin
+        .collection("pending_debt_review_alerts")
+        .orderBy("createdAt", "desc")
+        .limit(100)
+        .get();
+      const alerts = snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+      res.status(200).json({ success: true, alerts });
+    } catch (error: any) {
+      console.error("[checkoutController.listPendingDebtAlerts] Error:", error);
+      res.status(500).json({ success: false, error: "Erro ao carregar alertas de conferência." });
+    }
+  },
+
+  /**
+   * PATCH /api/admin/pending-debt-alerts/:id
+   * Marks a legacy match review alert as resolved or dismissed.
+   */
+  updatePendingDebtAlert: async (req: Request, res: Response): Promise<void> => {
+    try {
+      const id = String(req.params.id || "").trim();
+      const status = String(req.body?.status || "").trim();
+      const reviewNotes = typeof req.body?.reviewNotes === "string" ? req.body.reviewNotes.slice(0, 500) : "";
+
+      if (!id || !["pending_review", "resolved", "dismissed"].includes(status)) {
+        res.status(400).json({ success: false, error: "Parâmetros inválidos." });
+        return;
+      }
+
+      const ref = dbAdmin.collection("pending_debt_review_alerts").doc(id);
+      const snap = await ref.get();
+      if (!snap.exists) {
+        res.status(404).json({ success: false, error: "Alerta não encontrado." });
+        return;
+      }
+
+      const now = new Date();
+      await ref.update({
+        status,
+        reviewNotes,
+        reviewedBy: (req as any).adminUser?.email || "Admin",
+        reviewedAt: now.toISOString(),
+        updatedAt: now,
+      });
+
+      res.status(200).json({ success: true, id, status });
+    } catch (error: any) {
+      console.error("[checkoutController.updatePendingDebtAlert] Error:", error);
+      res.status(500).json({ success: false, error: "Erro ao atualizar alerta de conferência." });
+    }
+  },
+
+  /**
    * POST /api/checkout/create-order
    * Creates a new order in Firestore using the Firebase Admin SDK with strict backend price, city & pickup validation.
    */
@@ -399,6 +571,7 @@ export const checkoutController = {
         observations = "",
         source = "catalog",
         idempotencyKey = "",
+        ownershipPhoneLast4 = "",
       } = req.body;
 
       const normalizedIdempotencyKey =
@@ -430,6 +603,13 @@ export const checkoutController = {
             pickupFee: Number(existingData.pickupFee || 0),
             pickupHolidayName: existingData.pickupHolidayName || "",
             total: Number(existingData.total || 0),
+            pendingBalanceAmount: Number(existingData.pendingBalanceAmount || 0),
+            pendingBalanceOrders: Array.isArray(existingData.pendingBalanceOrders)
+              ? existingData.pendingBalanceOrders
+              : [],
+            consolidatedTotal: Number(
+              existingData.consolidatedTotal ?? existingData.total ?? 0
+            ),
             order: { id: existingDoc.id, ...existingData },
             message: "Pedido existente recuperado com sucesso.",
           });
@@ -540,6 +720,43 @@ export const checkoutController = {
             ? addProductionBusinessDaysISO(todayBrazilIso, recalculated.leadTime.days)
             : "";
 
+      // Authoritative server-side customer identification & pending balances calculation
+      const pendingLookup = await resolveCustomerPendingBalancesFromDb({
+        cpfCnpj: customerCpfCnpj,
+        name: customerName,
+        contact,
+        currentOrderId: orderCode,
+        currentOrderCode: orderCode,
+        ownershipPhoneLast4: typeof ownershipPhoneLast4 === "string" ? ownershipPhoneLast4 : "",
+      });
+
+      const resolvedPendingAmount =
+        pendingLookup.status === "confirmed_with_pending" && pendingLookup.ownershipConfirmed
+          ? pendingLookup.pendingTotalAmount
+          : 0;
+      const resolvedPendingOrders =
+        pendingLookup.status === "confirmed_with_pending" && pendingLookup.ownershipConfirmed
+          ? pendingLookup.pendingOrders
+          : [];
+      const resolvedConsolidatedTotal = roundCurrency2(recalculated.total + resolvedPendingAmount);
+
+      let legacyMatchFlag = null;
+      if (pendingLookup.possibleLegacyMatches.length > 0) {
+        try {
+          legacyMatchFlag = await persistLegacyMatchReviewAlert({
+            companyId: resolvedCompanyId,
+            checkoutOrderId: orderCode,
+            checkoutOrderCode: orderCode,
+            checkoutCustomerName: customerName.trim(),
+            checkoutCustomerCpfCnpj: customerCpfCnpj.trim(),
+            checkoutCustomerPhone: contact.trim(),
+            legacyMatches: pendingLookup.possibleLegacyMatches,
+          });
+        } catch (alertErr) {
+          console.warn("[checkoutController.createOrder] Non-blocking legacy match alert error:", alertErr);
+        }
+      }
+
       // Official 100% full-payment policy: NO signal/deposit allowed on any new order.
       const orderData: Omit<Order, "id"> & Record<string, any> = {
         code: orderCode,
@@ -550,11 +767,24 @@ export const checkoutController = {
         customerCpfCnpj: customerCpfCnpj.trim(),
         contact: contact.trim(),
         customerEmail: customerEmail || "",
+        ...(pendingLookup.matchedCustomerId ? { customerId: pendingLookup.matchedCustomerId } : {}),
         items: recalculated.items,
         productsTotal: recalculated.subtotal,
         subtotal: recalculated.subtotal,
         discount: recalculated.discount,
         total: recalculated.total,
+        pendingBalanceAmount: resolvedPendingAmount,
+        pendingBalanceOrders: resolvedPendingOrders,
+        consolidatedTotal: resolvedConsolidatedTotal,
+        ...(pendingLookup.matchedCustomerId
+          ? { pendingBalanceCustomerId: pendingLookup.matchedCustomerId }
+          : {}),
+        ...(pendingLookup.matchedCustomerName
+          ? { pendingBalanceCustomerName: pendingLookup.matchedCustomerName }
+          : {}),
+        pendingBalanceOwnershipConfirmed: pendingLookup.ownershipConfirmed,
+        pendingBalanceSettlementStatus: resolvedPendingAmount > 0 ? "pending" : "none",
+        ...(legacyMatchFlag ? { possibleLegacyMatchAlert: legacyMatchFlag } : {}),
         status: "waiting_payment",
         productionStage: "aguardando_producao",
         deliveryStatus: "pendente",
@@ -618,7 +848,7 @@ export const checkoutController = {
       }
 
       console.log(
-        `[checkoutController.createOrder] Created validated 100%-payment order successfully. ID: ${orderCode}, ProductsTotal: R$ ${recalculated.subtotal}, Discount: R$ ${recalculated.discount}, Shipping: R$ ${recalculated.shippingCost}, PickupFee: R$ ${recalculated.pickupFee}, Total: R$ ${recalculated.total}`
+        `[checkoutController.createOrder] Created validated 100%-payment order successfully. ID: ${orderCode}, ProductsTotal: R$ ${recalculated.subtotal}, Discount: R$ ${recalculated.discount}, Shipping: R$ ${recalculated.shippingCost}, PickupFee: R$ ${recalculated.pickupFee}, Total: R$ ${recalculated.total}, PendingBalance: R$ ${resolvedPendingAmount}, ConsolidatedTotal: R$ ${resolvedConsolidatedTotal}`
       );
 
       res.status(201).json({
@@ -633,6 +863,9 @@ export const checkoutController = {
         pickupFee: recalculated.pickupFee,
         pickupHolidayName: isPickup ? calculatedPickupHolidayName : "",
         total: recalculated.total,
+        pendingBalanceAmount: resolvedPendingAmount,
+        pendingBalanceOrders: resolvedPendingOrders,
+        consolidatedTotal: resolvedConsolidatedTotal,
         order: { id: orderCode, ...orderData },
         message: "Pedido criado e validado com sucesso.",
       });
@@ -708,10 +941,29 @@ export const checkoutController = {
         "productionStartDate",
         "estimatedCompletionDate",
         "productionLeadTimeCustom",
+        "pendingBalanceAmount",
+        "pendingBalanceOrders",
+        "consolidatedTotal",
+        "pendingBalanceCustomerId",
+        "pendingBalanceCustomerName",
+        "pendingBalanceOwnershipConfirmed",
+        "pendingBalanceSettlementStatus",
+        "pendingBalanceSettledAt",
+        "pendingBalanceSettledPaymentId",
+        "settledPendingOrders",
+        "settledByOrderId",
+        "settledByOrderCode",
+        "settledByMpPaymentId",
+        "settledAt",
+        "possibleLegacyMatchAlert",
       ];
       for (const field of protectedFields) {
         delete sanitizedPatch[field];
       }
+      const requestedPhoneLast4 =
+        typeof req.body?.ownershipPhoneLast4 === "string"
+          ? req.body.ownershipPhoneLast4.trim()
+          : "";
 
       // Enforce surprise card eligibility & anti-replay (uses central rule: paid for new orders, partial only for legacy)
       if (sanitizedPatch.roulettePrize || sanitizedPatch.roulettePlayed) {
@@ -881,6 +1133,74 @@ export const checkoutController = {
         });
         sanitizedPatch.items = validatedPers.normalizedItems;
         persFileIdsToBind = validatedPers.bindFileIds;
+      }
+
+      // Re-evaluate customer pending balances authoritatively whenever identity or total changes on an unpaid order
+      const identityOrTotalTouched =
+        sanitizedPatch.customerCpfCnpj !== undefined ||
+        sanitizedPatch.customerName !== undefined ||
+        sanitizedPatch.contact !== undefined ||
+        sanitizedPatch.total !== undefined ||
+        requestedPhoneLast4.length === 4;
+
+      if (
+        identityOrTotalTouched &&
+        existingData.paymentStatus !== "paid" &&
+        existingData.paymentStatus !== "partial"
+      ) {
+        const nextCpf = sanitizedPatch.customerCpfCnpj ?? existingData.customerCpfCnpj ?? "";
+        const nextName = sanitizedPatch.customerName ?? existingData.customerName ?? "";
+        const nextContact = sanitizedPatch.contact ?? existingData.contact ?? "";
+        const nextOrderTotal = Number(sanitizedPatch.total ?? existingData.total ?? 0);
+
+        const pendingLookup = await resolveCustomerPendingBalancesFromDb({
+          cpfCnpj: nextCpf,
+          name: nextName,
+          contact: nextContact,
+          currentOrderId: orderId,
+          currentOrderCode: existingData.code || orderId,
+          ownershipPhoneLast4: requestedPhoneLast4,
+        });
+
+        const nextPendingAmount =
+          pendingLookup.status === "confirmed_with_pending" && pendingLookup.ownershipConfirmed
+            ? pendingLookup.pendingTotalAmount
+            : 0;
+        const nextPendingOrders =
+          pendingLookup.status === "confirmed_with_pending" && pendingLookup.ownershipConfirmed
+            ? pendingLookup.pendingOrders
+            : [];
+
+        sanitizedPatch.pendingBalanceAmount = nextPendingAmount;
+        sanitizedPatch.pendingBalanceOrders = nextPendingOrders;
+        sanitizedPatch.consolidatedTotal = roundCurrency2(nextOrderTotal + nextPendingAmount);
+        sanitizedPatch.pendingBalanceOwnershipConfirmed = pendingLookup.ownershipConfirmed;
+        sanitizedPatch.pendingBalanceSettlementStatus = nextPendingAmount > 0 ? "pending" : "none";
+        if (pendingLookup.matchedCustomerId) {
+          sanitizedPatch.pendingBalanceCustomerId = pendingLookup.matchedCustomerId;
+        }
+        if (pendingLookup.matchedCustomerName) {
+          sanitizedPatch.pendingBalanceCustomerName = pendingLookup.matchedCustomerName;
+        }
+
+        if (pendingLookup.possibleLegacyMatches.length > 0) {
+          try {
+            const legacyFlag = await persistLegacyMatchReviewAlert({
+              companyId: existingData.companyId || OFFICIAL_COMPANY_ID,
+              checkoutOrderId: orderId,
+              checkoutOrderCode: existingData.code || orderId,
+              checkoutCustomerName: String(nextName).trim(),
+              checkoutCustomerCpfCnpj: String(nextCpf).trim(),
+              checkoutCustomerPhone: String(nextContact).trim(),
+              legacyMatches: pendingLookup.possibleLegacyMatches,
+            });
+            if (legacyFlag) {
+              sanitizedPatch.possibleLegacyMatchAlert = legacyFlag;
+            }
+          } catch (alertErr) {
+            console.warn("[checkoutController.updateOrder] Non-blocking legacy alert error:", alertErr);
+          }
+        }
       }
 
       await orderRef.update({ ...sanitizedPatch, updatedAt: new Date() });

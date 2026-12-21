@@ -265,13 +265,11 @@ export function CommemorativeDatesTab({ onCreateCampaign, onViewSuggestions }: C
         onBack={closeModal}
         icon={<Calendar size={18} />}
       >
-        <div className="bg-white w-full rounded-2xl sm:rounded-3xl border border-[#E5E5EA] shadow-sm p-4 sm:p-6 md:p-8">
-          <form onSubmit={handleSave} className="space-y-8">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 sm:gap-8">
-              <div className="space-y-2">
-                <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
-                  Nome da Data
-                </label>
+        <div className="admin-glass-surface w-full rounded-[12px] p-3 sm:p-4">
+          <form onSubmit={handleSave} className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 sm:gap-3">
+              <div>
+                <label className="admin-form-label">Nome da Data</label>
                 <input
                   type="text"
                   required
@@ -279,14 +277,12 @@ export function CommemorativeDatesTab({ onCreateCampaign, onViewSuggestions }: C
                   onChange={(e) =>
                     setEditingDate({ ...editingDate, name: e.target.value })
                   }
-                  className="w-full h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl px-6 text-sm font-bold focus:bg-white focus:ring-4 focus:ring-slate-100 transition-all outline-none"
+                  className="admin-form-input"
                   placeholder="Ex: Dia do Designer"
                 />
               </div>
-              <div className="space-y-2">
-                <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
-                  Categoria
-                </label>
+              <div>
+                <label className="admin-form-label">Categoria</label>
                 <select
                   value={editingDate?.category}
                   onChange={(e) =>
@@ -295,7 +291,7 @@ export function CommemorativeDatesTab({ onCreateCampaign, onViewSuggestions }: C
                       category: e.target.value as CategoryId,
                     })
                   }
-                  className="w-full h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl px-6 text-sm font-bold focus:bg-white outline-none"
+                  className="admin-form-select"
                 >
                   {categories.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -304,10 +300,8 @@ export function CommemorativeDatesTab({ onCreateCampaign, onViewSuggestions }: C
                   ))}
                 </select>
               </div>
-              <div className="space-y-2">
-                <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
-                  Escopo da Data
-                </label>
+              <div>
+                <label className="admin-form-label">Escopo da Data</label>
                 <select
                   value={editingDate?.scope || (editingDate?.is_national ? 'nacional' : 'regional')}
                   onChange={(e) =>
@@ -317,7 +311,7 @@ export function CommemorativeDatesTab({ onCreateCampaign, onViewSuggestions }: C
                       is_national: e.target.value === 'nacional'
                     })
                   }
-                  className="w-full h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl px-6 text-sm font-bold focus:bg-white outline-none"
+                  className="admin-form-select"
                 >
                   <option value="nacional">Nacional (Brasil)</option>
                   <option value="mundial">Mundial / Internacional</option>
@@ -326,10 +320,8 @@ export function CommemorativeDatesTab({ onCreateCampaign, onViewSuggestions }: C
               </div>
             </div>
 
-            <div className="space-y-2">
-              <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
-                Descrição / Curiosidade
-              </label>
+            <div>
+              <label className="admin-form-label">Descrição / Curiosidade</label>
               <textarea
                 value={editingDate?.description || ""}
                 onChange={(e) =>
@@ -338,16 +330,14 @@ export function CommemorativeDatesTab({ onCreateCampaign, onViewSuggestions }: C
                     description: e.target.value,
                   })
                 }
-                className="w-full min-h-[100px] bg-slate-50 border border-[#E5E5EA] rounded-2xl p-6 text-sm font-medium focus:bg-white outline-none resize-none"
+                className="admin-form-textarea resize-none"
                 placeholder="Descreva brevemente o significado desta data..."
               />
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-8">
-              <div className="space-y-2">
-                <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
-                  Dia
-                </label>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3">
+              <div>
+                <label className="admin-form-label">Dia</label>
                 <input
                   type="number"
                   min="1"
@@ -360,13 +350,11 @@ export function CommemorativeDatesTab({ onCreateCampaign, onViewSuggestions }: C
                       day: parseInt(e.target.value) || 0,
                     })
                   }
-                  className="w-full h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl px-6 text-sm font-bold focus:bg-white outline-none disabled:opacity-30"
+                  className="admin-form-input disabled:opacity-40"
                 />
               </div>
-              <div className="space-y-2">
-                <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
-                  Mês
-                </label>
+              <div>
+                <label className="admin-form-label">Mês</label>
                 <select
                   disabled={!editingDate?.year_fixed}
                   value={editingDate?.month || ""}
@@ -376,7 +364,7 @@ export function CommemorativeDatesTab({ onCreateCampaign, onViewSuggestions }: C
                       month: parseInt(e.target.value) || 1,
                     })
                   }
-                  className="w-full h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl px-6 text-sm font-bold focus:bg-white outline-none disabled:opacity-30"
+                  className="admin-form-select disabled:opacity-40"
                 >
                   {Array.from({ length: 12 }).map((_, i) => (
                     <option key={i + 1} value={i + 1}>
@@ -389,10 +377,8 @@ export function CommemorativeDatesTab({ onCreateCampaign, onViewSuggestions }: C
               </div>
             </div>
 
-            <div className="space-y-2">
-              <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
-                Frase de Marketing SUGERIDA
-              </label>
+            <div>
+              <label className="admin-form-label">Frase de Marketing Sugerida</label>
               <input
                 type="text"
                 value={editingDate?.marketing_phrase || ""}
@@ -402,50 +388,48 @@ export function CommemorativeDatesTab({ onCreateCampaign, onViewSuggestions }: C
                     marketing_phrase: e.target.value,
                   })
                 }
-                className="w-full h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl px-6 text-sm font-bold focus:bg-white outline-none"
+                className="admin-form-input"
                 placeholder="Ex: Presenteie quem te ensina todos os dias..."
               />
             </div>
 
-            {/* Design Section (Banner + Theme Color Picker) */}
-            <div className="border-t border-slate-100 pt-8 space-y-6">
-              <h4 className="text-xs font-semibold uppercase tracking-widest text-slate-900">
+            {/* Design Section */}
+            <div className="border-t border-slate-200/70 pt-4 space-y-3">
+              <h4 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59]">
                 Design da Campanha
               </h4>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                <div className="space-y-2">
-                  <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
-                    Cor Temática da Campanha
-                  </label>
-                  <div className="flex items-center gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3">
+                <div>
+                  <label className="admin-form-label">Cor Temática da Campanha</label>
+                  <div className="flex items-center gap-2.5">
                     <input
                       type="color"
-                      value={editingDate?.theme_color || "#3b82f6"}
+                      value={editingDate?.theme_color || "#0F2C59"}
                       onChange={(e) =>
                         setEditingDate({
                           ...editingDate,
                           theme_color: e.target.value,
                         })
                       }
-                      className="w-14 h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl p-1.5 cursor-pointer focus:ring-4 focus:ring-slate-100 transition-all outline-none animate-none"
+                      className="w-[42px] h-[42px] bg-white border border-slate-300 rounded-[10px] p-1 cursor-pointer shrink-0"
                     />
                     <input
                       type="text"
-                      value={editingDate?.theme_color || "#3b82f6"}
+                      value={editingDate?.theme_color || "#0F2C59"}
                       onChange={(e) =>
                         setEditingDate({
                           ...editingDate,
                           theme_color: e.target.value,
                         })
                       }
-                      placeholder="#3b82f6"
-                      className="flex-1 h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl px-6 text-sm font-bold uppercase focus:bg-white focus:ring-4 focus:ring-slate-100 transition-all outline-none"
+                      placeholder="#0F2C59"
+                      className="admin-form-input uppercase font-mono"
                     />
                   </div>
                 </div>
 
-                <div className="space-y-2">
+                <div>
                   <ImageUpload
                     label="Banner da Campanha"
                     path="datas_comemorativas"
@@ -462,24 +446,20 @@ export function CommemorativeDatesTab({ onCreateCampaign, onViewSuggestions }: C
             </div>
 
             {/* Produto Exclusivo da Edição */}
-            <div className="border-t border-slate-100 pt-8 space-y-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h4 className="text-xs font-semibold uppercase tracking-widest text-slate-900 flex items-center gap-2">
-                    <Sparkles size={14} className="text-amber-500" />
-                    Produto Exclusivo da Edição
-                  </h4>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
-                    Produto destaque da edição exibido na lateral do banner da campanha com os selos "Exclusivo" e "Edição {editingDate?.edition_year || new Date().getFullYear()}".
-                  </p>
-                </div>
+            <div className="border-t border-slate-200/70 pt-4 space-y-3">
+              <div>
+                <h4 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59] flex items-center gap-2">
+                  <Sparkles size={16} className="text-[#D4AF37]" />
+                  Produto Exclusivo da Edição
+                </h4>
+                <p className="text-[12px] text-[#64748B] mt-0.5">
+                  Produto destaque exibido na lateral do banner com os selos "Exclusivo" e "Edição {editingDate?.edition_year || new Date().getFullYear()}".
+                </p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="sm:col-span-1 space-y-2">
-                  <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
-                    Ano da Edição
-                  </label>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
+                <div className="sm:col-span-1">
+                  <label className="admin-form-label">Ano da Edição</label>
                   <input
                     type="number"
                     min="2020"
@@ -491,31 +471,28 @@ export function CommemorativeDatesTab({ onCreateCampaign, onViewSuggestions }: C
                         edition_year: parseInt(e.target.value) || new Date().getFullYear(),
                       })
                     }
-                    className="w-full h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl px-6 text-sm font-bold focus:bg-white outline-none"
+                    className="admin-form-input font-semibold"
                     placeholder="2026"
                   />
                 </div>
 
-                <div className="sm:col-span-2 space-y-2">
-                  <label className="text-[10px] font-medium tracking-normal text-[#8E8E93] ml-2">
-                    Buscar e Selecionar Produto
-                  </label>
+                <div className="sm:col-span-2">
+                  <label className="admin-form-label">Buscar e Selecionar Produto</label>
                   <div className="relative">
-                    <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#64748B]" size={16} />
                     <input
                       type="text"
                       placeholder="Digite o nome ou categoria do produto..."
                       value={productSearchTerm}
                       onChange={(e) => setProductSearchTerm(e.target.value)}
-                      className="w-full pl-10 pr-4 h-14 bg-slate-50 border border-[#E5E5EA] rounded-2xl text-sm focus:bg-white outline-none"
+                      className="admin-form-input pl-9"
                     />
                   </div>
                 </div>
               </div>
 
-              {/* Search Results Dropdown */}
               {productSearchTerm.trim() && (
-                <div className="bg-white border border-slate-200 rounded-2xl max-h-56 overflow-y-auto shadow-lg divide-y divide-slate-100">
+                <div className="bg-white border border-slate-200 rounded-[10px] max-h-56 overflow-y-auto shadow-md divide-y divide-slate-100">
                   {products
                     .filter(p =>
                       p.product_name.toLowerCase().includes(productSearchTerm.toLowerCase()) ||
@@ -535,54 +512,53 @@ export function CommemorativeDatesTab({ onCreateCampaign, onViewSuggestions }: C
                           });
                           setProductSearchTerm("");
                         }}
-                        className="w-full text-left p-3 hover:bg-slate-50 flex items-center justify-between gap-3 transition-colors cursor-pointer"
+                        className="w-full text-left p-2.5 hover:bg-slate-50 flex items-center justify-between gap-2.5 transition-colors cursor-pointer"
                       >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-10 h-10 rounded-xl overflow-hidden bg-slate-100 shrink-0 border border-slate-200">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-9 h-9 rounded-[8px] overflow-hidden bg-slate-100 shrink-0 border border-slate-200">
                             <img src={p.image || p.main_image} alt="" className="w-full h-full object-cover" />
                           </div>
                           <div className="min-w-0">
-                            <p className="text-xs font-bold text-slate-900 truncate">{p.product_name}</p>
-                            <p className="text-[10px] text-slate-500 uppercase tracking-wider">{p.category || p.company} • R$ {p.current_price?.toFixed(2).replace('.', ',')}</p>
+                            <p className="text-[13px] font-medium text-[#1B2537] truncate">{p.product_name}</p>
+                            <p className="text-[12px] text-[#64748B] truncate">{p.category || p.company} • R$ {p.current_price?.toFixed(2).replace('.', ',')}</p>
                           </div>
                         </div>
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-amber-600 bg-amber-50 px-2.5 py-1 rounded-full border border-amber-200 shrink-0">
-                          Selecionar Exclusivo
+                        <span className="text-[12px] font-medium text-[#A88334] bg-[#FCF9F3] px-2.5 py-1 rounded-[8px] border border-[#D4AF37]/30 shrink-0">
+                          Selecionar
                         </span>
                       </button>
                     ))}
                 </div>
               )}
 
-              {/* Selected Exclusive Product Card Preview */}
               {editingDate?.exclusive_product_id && (
                 (() => {
                   const selectedProd = products.find(p => p.id === editingDate.exclusive_product_id);
                   if (!selectedProd) return null;
                   return (
-                    <div className="p-4 bg-amber-50/60 border border-amber-200/80 rounded-2xl flex items-center justify-between gap-4">
-                      <div className="flex items-center gap-4 min-w-0">
-                        <div className="w-14 h-14 rounded-xl overflow-hidden bg-white shrink-0 border border-amber-200 shadow-xs">
+                    <div className="p-3 bg-[#FCF9F3] border border-[#D4AF37]/40 rounded-[10px] flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-12 h-12 rounded-[8px] overflow-hidden bg-white shrink-0 border border-[#D4AF37]/30">
                           <img src={selectedProd.image || selectedProd.main_image} alt="" className="w-full h-full object-cover" />
                         </div>
                         <div className="min-w-0">
-                          <div className="flex items-center gap-2 mb-1 flex-wrap">
-                            <span className="inline-flex items-center gap-1 text-[9px] font-extrabold uppercase tracking-widest bg-amber-500 text-white px-2 py-0.5 rounded-full shadow-xs">
-                              <Sparkles size={10} />
+                          <div className="flex items-center gap-1.5 mb-0.5 flex-wrap">
+                            <span className="inline-flex items-center gap-1 text-[12px] font-medium bg-[#D4AF37] text-[#0F2C59] px-2 py-0.5 rounded-[6px]">
+                              <Sparkles size={12} />
                               Exclusivo
                             </span>
-                            <span className="text-[9px] font-extrabold uppercase tracking-widest bg-slate-900 text-white px-2 py-0.5 rounded-full shadow-xs">
+                            <span className="text-[12px] font-medium bg-[#0F2C59] text-white px-2 py-0.5 rounded-[6px]">
                               Edição {editingDate?.edition_year || new Date().getFullYear()}
                             </span>
                           </div>
-                          <p className="text-sm font-bold text-slate-900 truncate">{selectedProd.product_name}</p>
-                          <p className="text-xs text-amber-900/70 font-medium">R$ {selectedProd.current_price?.toFixed(2).replace('.', ',')}</p>
+                          <p className="text-[13px] font-semibold text-[#0F2C59] truncate">{selectedProd.product_name}</p>
+                          <p className="text-[12px] text-[#64748B]">R$ {selectedProd.current_price?.toFixed(2).replace('.', ',')}</p>
                         </div>
                       </div>
                       <button
                         type="button"
                         onClick={() => setEditingDate({ ...editingDate, exclusive_product_id: undefined })}
-                        className="p-2 text-rose-500 hover:bg-rose-100/50 rounded-xl transition-colors shrink-0 cursor-pointer"
+                        className="p-2 text-rose-600 hover:bg-rose-50 rounded-[8px] transition-colors shrink-0 cursor-pointer"
                         title="Remover produto exclusivo"
                       >
                         <Trash2 size={16} />
@@ -594,12 +570,12 @@ export function CommemorativeDatesTab({ onCreateCampaign, onViewSuggestions }: C
             </div>
 
             {/* Status and Rules Section */}
-            <div className="border-t border-slate-100 pt-8 space-y-6">
-              <h4 className="text-xs font-semibold uppercase tracking-widest text-slate-900">
+            <div className="border-t border-slate-200/70 pt-4 space-y-3">
+              <h4 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59]">
                 Controles de Status e Regras
               </h4>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
                 {[
                   {
                     key: 'active',
@@ -612,24 +588,24 @@ export function CommemorativeDatesTab({ onCreateCampaign, onViewSuggestions }: C
                     key: 'recurrent',
                     label: 'Recorrente Anual',
                     checked: editingDate?.recurrent ?? true,
-                    color: 'bg-indigo-600',
+                    color: 'bg-[#0F2C59]',
                     onChange: (e: React.ChangeEvent<HTMLInputElement>) => setEditingDate({ ...editingDate, recurrent: e.target.checked })
                   },
                   {
                     key: 'year_fixed',
                     label: 'Data Fixa',
                     checked: editingDate?.year_fixed ?? true,
-                    color: 'bg-indigo-600',
+                    color: 'bg-[#0F2C59]',
                     onChange: (e: React.ChangeEvent<HTMLInputElement>) => setEditingDate({ ...editingDate, year_fixed: e.target.checked })
                   }
                 ].map((toggle) => (
-                  <div key={toggle.key} className="bg-slate-50 p-4 rounded-2xl border border-slate-100 flex flex-col justify-center min-h-[72px]">
-                    <label className="flex items-center gap-3 cursor-pointer group">
+                  <div key={toggle.key} className="bg-slate-50/80 p-3 rounded-[10px] border border-slate-200/80 flex items-center">
+                    <label className="flex items-center gap-3 cursor-pointer">
                       <div
-                        className={`w-12 h-6 rounded-full p-1 transition-all duration-300 ${toggle.checked ? toggle.color : "bg-slate-200"}`}
+                        className={`w-11 h-6 rounded-full p-0.5 transition-all duration-200 ${toggle.checked ? toggle.color : "bg-slate-300"}`}
                       >
                         <div
-                          className={`w-4 h-4 bg-white rounded-full shadow-sm transition-all duration-300 ${toggle.checked ? "ml-6" : "ml-0"}`}
+                          className={`w-5 h-5 bg-white rounded-full shadow-sm transition-all duration-200 ${toggle.checked ? "translate-x-5" : "translate-x-0"}`}
                         />
                       </div>
                       <input
@@ -638,7 +614,7 @@ export function CommemorativeDatesTab({ onCreateCampaign, onViewSuggestions }: C
                         checked={toggle.checked}
                         onChange={toggle.onChange}
                       />
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 group-hover:text-slate-900">
+                      <span className="text-[13px] font-medium text-[#1B2537]">
                         {toggle.label}
                       </span>
                     </label>
@@ -648,23 +624,23 @@ export function CommemorativeDatesTab({ onCreateCampaign, onViewSuggestions }: C
             </div>
 
             {formError && (
-              <div className="bg-rose-50 border border-rose-200 text-rose-700 px-6 py-4 rounded-2xl text-xs font-medium flex items-center gap-3 animate-in fade-in duration-300">
-                <AlertCircle size={18} className="flex-shrink-0" />
+              <div className="bg-rose-50 border border-rose-200 text-rose-700 px-3 py-2.5 rounded-[10px] text-[13px] flex items-center gap-2">
+                <AlertCircle size={16} className="shrink-0" />
                 <span>{formError}</span>
               </div>
             )}
 
-            <div className="flex flex-wrap justify-end gap-4 pt-6 border-t border-slate-100">
+            <div className="flex flex-wrap justify-end gap-2.5 pt-3 border-t border-slate-200/70">
               <button
                 type="button"
                 onClick={closeModal}
-                className="px-8 py-4 rounded-2xl text-[10px] font-medium tracking-normal text-[#8E8E93] hover:text-slate-900 transition-all"
+                className="admin-btn-secondary min-h-[44px] md:min-h-[38px] md:h-[38px] px-4 rounded-[10px] text-[13px] font-medium cursor-pointer"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
-                className="bg-[#0F2C59] text-white px-10 py-4 rounded-2xl text-[10px] font-medium tracking-normal hover:bg-[#091d3d] transition-all shadow-xl active:scale-95"
+                className="admin-btn-primary min-h-[44px] md:min-h-[38px] md:h-[38px] px-4 rounded-[10px] text-[13px] font-medium cursor-pointer"
               >
                 Salvar Configuração
               </button>
@@ -676,151 +652,150 @@ export function CommemorativeDatesTab({ onCreateCampaign, onViewSuggestions }: C
   }
 
   return (
-    <div className="space-y-10 animate-in fade-in slide-in-from-bottom-4 duration-1000">
-      {/* Header Premium */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div>
-          <h2 className="text-4xl font-display font-medium text-slate-900 tracking-tight">
-            Datas Comemorativas
-          </h2>
-          <p className="text-slate-500 text-sm mt-1 font-medium">
-            Sua bússola de marketing e planejamento estratégico.
-          </p>
+    <div className="space-y-4 animate-in fade-in duration-300">
+      {/* Header */}
+      <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="admin-icon-orb w-10 h-10 rounded-[10px] flex items-center justify-center shrink-0 text-[#0F2C59]">
+            <Calendar size={18} className="text-[#D4AF37]" />
+          </div>
+          <div className="min-w-0">
+            <h2 className="whitespace-nowrap text-[clamp(1.125rem,2vw,1.25rem)] font-semibold text-[#0F2C59] truncate">
+              Datas Comemorativas
+            </h2>
+            <p className="text-[12px] text-[#64748B] truncate">
+              Sua bússola de marketing e planejamento estratégico
+            </p>
+          </div>
         </div>
-        <div className="flex items-center gap-3">
-          <div className="flex bg-slate-100 p-1 rounded-2xl border border-slate-200/50">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="admin-view-switch inline-flex items-center gap-1">
             <button
+              type="button"
               onClick={() => setViewMode("list")}
-              className={`px-4 py-2 rounded-xl text-xs font-medium tracking-normal transition-all ${viewMode === "list" ? "bg-white text-slate-900 shadow-sm" : "text-[#8E8E93] hover:text-slate-600"}`}
+              className={`px-3 h-[30px] rounded-[7px] text-[13px] font-medium transition-all cursor-pointer ${viewMode === "list" ? "bg-white text-[#0F2C59] shadow-xs" : "text-[#64748B] hover:text-[#0F2C59]"}`}
             >
               Lista
             </button>
             <button
+              type="button"
               onClick={() => setViewMode("calendar")}
-              className={`px-4 py-2 rounded-xl text-xs font-medium tracking-normal transition-all ${viewMode === "calendar" ? "bg-white text-slate-900 shadow-sm" : "text-[#8E8E93] hover:text-slate-600"}`}
+              className={`px-3 h-[30px] rounded-[7px] text-[13px] font-medium transition-all cursor-pointer ${viewMode === "calendar" ? "bg-white text-[#0F2C59] shadow-xs" : "text-[#64748B] hover:text-[#0F2C59]"}`}
             >
               Calendário
             </button>
           </div>
           <button
+            type="button"
             onClick={() => {
               openModal({
                 category: "comercial",
                 day: 1,
                 month: 1,
-                theme_color: "#3b82f6",
+                theme_color: "#0F2C59",
                 icon: "Calendar",
                 active: true,
                 recurrent: true,
                 year_fixed: true,
               });
             }}
-            className="bg-black text-white px-6 py-3 rounded-2xl flex items-center gap-2 hover:scale-105 transition-all shadow-xl shadow-black/10 active:scale-95 group"
+            className="admin-btn-primary inline-flex items-center gap-2 min-h-[44px] md:min-h-[38px] md:h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium cursor-pointer whitespace-nowrap"
           >
-            <Plus
-              size={18}
-              className="group-hover:rotate-90 transition-transform duration-500"
-            />
-            <span className="text-xs font-medium tracking-normal">
-              Nova Data
-            </span>
+            <Plus size={16} />
+            <span>Nova Data</span>
           </button>
         </div>
       </div>
 
       {/* Widget Hoje/Próximos */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 bg-gradient-to-br from-indigo-600 to-violet-700 rounded-2xl p-10 text-white relative overflow-hidden group shadow-2xl shadow-indigo-500/20">
-          <div className="absolute top-0 right-0 p-8 opacity-10 group-hover:scale-110 transition-transform duration-1000">
-            <Calendar size={180} strokeWidth={1} />
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 sm:gap-4">
+        <div className="lg:col-span-2 bg-gradient-to-br from-[#0F2C59] to-[#1B2537] rounded-[12px] p-4 sm:p-5 text-white relative overflow-hidden">
+          <div className="absolute top-0 right-0 p-4 opacity-10 pointer-events-none">
+            <Calendar size={120} strokeWidth={1} />
           </div>
 
-          <div className="relative z-10">
-            <div className="flex items-center gap-3 mb-8">
-              <div className="w-12 h-12 bg-white/20 rounded-2xl flex items-center justify-center backdrop-blur-md">
-                <Bell className="animate-bounce" size={24} />
+          <div className="relative z-10 space-y-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 bg-white/15 rounded-[10px] flex items-center justify-center backdrop-blur-sm">
+                <Bell size={18} className="text-[#D4AF37]" />
               </div>
-              <span className="text-xs font-medium uppercase tracking-[0.3em] opacity-80">
+              <span className="text-[12px] font-medium text-[#D4AF37]">
                 Radar de Oportunidades
               </span>
             </div>
 
             {todayDates.length > 0 ? (
-              <div className="space-y-6">
-                <h3 className="text-3xl font-display font-medium leading-tight">
-                  Hoje, {format(new Date(), "dd 'de' MMMM", { locale: ptBR })}:
-                  <br />
-                  <span className="text-yellow-300">
+              <div className="space-y-3">
+                <h3 className="text-[18px] sm:text-[20px] font-semibold leading-snug">
+                  Hoje, {format(new Date(), "dd 'de' MMMM", { locale: ptBR })}:{" "}
+                  <span className="text-[#D4AF37]">
                     {todayDates.map((d) => d.name).join(" & ")}
                   </span>
                 </h3>
-                <p className="text-white/70 max-w-lg leading-relaxed">
-                  Aproveite para criar campanhas e disparar notificações para
-                  seus clientes.
+                <p className="text-[13px] text-white/80 max-w-lg leading-relaxed">
+                  Aproveite para criar campanhas e disparar notificações para seus clientes.
                 </p>
-                <div className="flex gap-4 pt-4">
+                <div className="flex flex-wrap gap-2 pt-1">
                   <button
                     type="button"
                     onClick={() => onCreateCampaign?.()}
-                    className="bg-white text-indigo-600 px-6 py-3 rounded-xl text-[10px] font-medium tracking-normal hover:bg-slate-50 transition-all flex items-center gap-2 cursor-pointer"
+                    className="bg-white text-[#0F2C59] h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium hover:bg-slate-50 transition-all inline-flex items-center gap-1.5 cursor-pointer"
                   >
-                    Criar Campanha <ArrowRight size={14} />
+                    Criar Campanha <ArrowRight size={15} />
                   </button>
                   <button
                     type="button"
                     onClick={() => onViewSuggestions?.()}
-                    className="bg-indigo-500/50 text-white border border-white/20 backdrop-blur-md px-6 py-3 rounded-xl text-[10px] font-medium tracking-normal hover:bg-indigo-500/70 transition-all cursor-pointer"
+                    className="bg-white/15 text-white border border-white/20 h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium hover:bg-white/25 transition-all cursor-pointer"
                   >
                     Ver Sugestões
                   </button>
                 </div>
               </div>
             ) : (
-              <div className="space-y-4">
-                <h3 className="text-3xl font-display font-medium">
+              <div className="space-y-1.5">
+                <h3 className="text-[18px] sm:text-[20px] font-semibold">
                   Nenhuma data oficial para hoje.
                 </h3>
-                <p className="text-white/70">
+                <p className="text-[13px] text-white/80">
                   Que tal planejar os próximos 40 dias? A próxima grande data é{" "}
-                  {upcomingDates[0]?.name || "em breve"}.
+                  <strong className="text-[#D4AF37] font-semibold">{upcomingDates[0]?.name || "em breve"}</strong>.
                 </p>
               </div>
             )}
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl p-10 border border-[#E5E5EA] shadow-xl shadow-slate-200/50">
-          <h4 className="text-xs font-medium tracking-normal text-[#8E8E93] mb-8 flex items-center gap-2">
-            <Clock size={16} /> Próximos 40 dias
+        <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col">
+          <h4 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59] mb-3 flex items-center gap-2">
+            <Clock size={16} className="text-[#D4AF37]" /> Próximos 40 dias
           </h4>
-          <div className="space-y-6">
+          <div className="space-y-2.5 overflow-y-auto max-h-[210px]">
             {upcomingDates.length > 0 ? (
-              upcomingDates.map((d, i) => (
-                <div key={d.id} className="flex items-center gap-4 group">
-                  <div className="w-10 h-10 rounded-xl bg-slate-50 flex flex-col items-center justify-center text-[#8E8E93] group-hover:bg-indigo-50 group-hover:text-indigo-600 transition-all">
-                    <span className="text-[10px] font-medium leading-none">
+              upcomingDates.map((d) => (
+                <div key={d.id} className="flex items-center gap-2.5 group">
+                  <div className="w-10 h-10 rounded-[10px] bg-slate-50 border border-slate-200/80 flex flex-col items-center justify-center text-[#0F2C59] shrink-0">
+                    <span className="text-[13px] font-semibold leading-none">
                       {format(getFullDate(d), "dd")}
                     </span>
-                    <span className="text-[7px] font-medium uppercase">
+                    <span className="text-[11px] font-medium text-[#64748B] capitalize">
                       {format(getFullDate(d), "MMM", { locale: ptBR })}
                     </span>
                   </div>
-                  <div>
-                    <p className="text-xs font-medium text-slate-800">
+                  <div className="min-w-0">
+                    <p className="text-[13px] font-medium text-[#1B2537] truncate">
                       {d.name}
                     </p>
-                    <p className="text-[9px] text-[#8E8E93] font-bold uppercase tracking-tight">
+                    <p className="text-[12px] text-[#64748B] truncate">
                       {categories.find((c) => c.id === d.category)?.label}
                     </p>
                   </div>
                 </div>
               ))
             ) : (
-              <div className="text-center py-10 opacity-30">
-                <Calendar size={40} className="mx-auto mb-2" strokeWidth={1} />
-                <p className="text-[10px] font-medium uppercase">
-                  Tranquilo por enquanto
-                </p>
+              <div className="text-center py-6 text-[#64748B]">
+                <Calendar size={28} className="mx-auto mb-1.5 opacity-40" strokeWidth={1.5} />
+                <p className="text-[12px]">Tranquilo por enquanto</p>
               </div>
             )}
           </div>
@@ -828,34 +803,36 @@ export function CommemorativeDatesTab({ onCreateCampaign, onViewSuggestions }: C
       </div>
 
       {/* Busca e Filtros */}
-      <div className="flex flex-col md:flex-row gap-4">
-        <div className="flex-1 relative group">
+      <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-2.5">
+        <div className="relative">
           <Search
-            className="absolute left-4 top-1/2 -translate-y-1/2 text-[#8E8E93] group-focus-within:text-slate-900 transition-colors"
-            size={20}
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-[#64748B]"
+            size={16}
           />
           <input
             type="text"
             placeholder="Buscar por nome, descrição ou hashtag..."
-            className="w-full h-14 bg-white border border-slate-200 rounded-2xl pl-12 pr-6 text-sm font-medium focus:ring-4 focus:ring-slate-100 focus:border-slate-400 transition-all outline-none shadow-sm"
+            className="admin-form-input pl-9"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
           />
         </div>
-        <HorizontalScroll className="flex items-center gap-4 pb-4">
+        <HorizontalScroll className="flex items-center gap-2 pb-1">
           <button
+            type="button"
             onClick={() => setSelectedCategory("all")}
-            className={`px-8 py-4 rounded-full text-sm font-bold tracking-normal whitespace-nowrap transition-all border shrink-0 ${selectedCategory === "all" ? "bg-slate-900 border-slate-900 text-white" : "bg-white border-[#E5E5EA] text-slate-500"}`}
+            className={`admin-filter-chip whitespace-nowrap shrink-0 cursor-pointer ${selectedCategory === "all" ? "admin-filter-chip-active" : ""}`}
           >
             Todos
           </button>
           {categories.map((cat) => (
             <button
+              type="button"
               key={cat.id}
               onClick={() => setSelectedCategory(cat.id)}
-              className={`px-8 py-4 rounded-full text-sm font-bold tracking-normal whitespace-nowrap transition-all border flex items-center gap-3 ${selectedCategory === cat.id ? "bg-white border-slate-900 text-slate-900 shadow-lg" : "bg-white border-[#E5E5EA] text-slate-500"}`}
+              className={`admin-filter-chip whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer ${selectedCategory === cat.id ? "admin-filter-chip-active" : ""}`}
             >
-              <cat.icon size={16} style={{ color: cat.color }} />
+              <cat.icon size={15} style={{ color: cat.color }} />
               {cat.label}
             </button>
           ))}
@@ -867,10 +844,10 @@ export function CommemorativeDatesTab({ onCreateCampaign, onViewSuggestions }: C
         {viewMode === "list" ? (
           <motion.div
             key="list"
-            initial={{ opacity: 0, y: 20 }}
+            initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -20 }}
-            className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
+            exit={{ opacity: 0, y: -12 }}
+            className="admin-grid-cards"
           >
             {filteredDates.map((date) => {
               const catInfo = categories.find((c) => c.id === date.category);
@@ -879,93 +856,101 @@ export function CommemorativeDatesTab({ onCreateCampaign, onViewSuggestions }: C
               return (
                 <div
                   key={date.id}
-                  className="bg-white rounded-2xl border border-[#E5E5EA] p-8 shadow-sm transition-all group relative overflow-hidden"
+                  className="admin-glass-surface rounded-[12px] p-3 sm:p-4 transition-all group relative overflow-hidden flex flex-col justify-between"
                 >
                   {!date.active && (
-                    <div className="absolute inset-0 bg-white/60 backdrop-blur-[2px] z-10 flex items-center justify-center">
-                      <span className="bg-slate-900 text-white px-4 py-1.5 rounded-full text-[8px] font-medium tracking-tight">
+                    <div className="absolute inset-0 bg-white/65 backdrop-blur-[1px] z-10 flex items-center justify-center">
+                      <span className="bg-[#0F2C59] text-white px-3 py-1 rounded-[8px] text-[12px] font-medium">
                         Data Inativa
                       </span>
                     </div>
                   )}
 
-                  <div className="flex justify-between items-start mb-6">
-                    <div className="flex items-center gap-3">
-                      <div
-                        className="w-12 h-12 rounded-2xl flex items-center justify-center duration-500"
-                        style={{ backgroundColor: `${catInfo?.color}15` }}
-                      >
-                        <Icon size={20} style={{ color: catInfo?.color }} />
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <h4 className="font-bold text-slate-800 text-sm">
-                            {date.name}
-                          </h4>
-                          {date.priority >= 10 && (
-                            <Sparkles size={12} className="text-yellow-500" />
-                          )}
+                  <div>
+                    <div className="flex justify-between items-start gap-2 mb-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div
+                          className="w-10 h-10 rounded-[10px] flex items-center justify-center shrink-0"
+                          style={{ backgroundColor: `${catInfo?.color}18` }}
+                        >
+                          <Icon size={18} style={{ color: catInfo?.color }} />
                         </div>
-                        <div className="flex items-center gap-2">
-                          <p className="text-[10px] text-[#8E8E93] font-bold tracking-normal">
-                            {catInfo?.label}
-                          </p>
-                          <span className="text-[9px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 uppercase tracking-wider">
-                            {date.scope || (date.is_national ? 'Nacional' : 'Regional')}
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <h4 className="font-semibold text-[#0F2C59] text-[14px] truncate">
+                              {date.name}
+                            </h4>
+                            {date.priority >= 10 && (
+                              <Sparkles size={13} className="text-[#D4AF37] shrink-0" />
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                            <span className="text-[12px] text-[#64748B]">
+                              {catInfo?.label}
+                            </span>
+                            <span className="text-[12px] font-medium px-2 py-0.5 rounded-[6px] bg-slate-100 text-[#475569] capitalize">
+                              {date.scope || (date.is_national ? 'Nacional' : 'Regional')}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => openModal(date)}
+                          className="admin-btn-secondary admin-btn-compact w-8 h-8 rounded-[8px] flex items-center justify-center text-[#0F2C59] cursor-pointer"
+                          title="Editar"
+                        >
+                          <Edit2 size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(date.id)}
+                          className="admin-btn-secondary admin-btn-compact w-8 h-8 rounded-[8px] flex items-center justify-center text-rose-600 hover:bg-rose-50 cursor-pointer"
+                          title="Excluir"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    </div>
+
+                    {date.description && (
+                      <p className="text-[12px] text-[#64748B] leading-relaxed mb-2.5 line-clamp-2">
+                        {date.description}
+                      </p>
+                    )}
+
+                    {date.hashtags && date.hashtags.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 mb-2.5">
+                        {date.hashtags.map((tag, i) => (
+                          <span
+                            key={`tag-${tag}-${i}`}
+                            className="text-[12px] font-medium text-[#64748B] lowercase"
+                          >
+                            #{tag}
                           </span>
-                        </div>
+                        ))}
                       </div>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <button
-                        onClick={() => {
-                          openModal(date);
-                        }}
-                        className="flex items-center gap-1.5 px-3 py-1.5 hover:bg-slate-50 rounded-xl text-[#8E8E93] hover:text-slate-900 transition-all text-[9px] font-medium tracking-normal"
-                      >
-                        <Edit2 size={14} /> Editar
-                      </button>
-                      <button
-                        onClick={() => handleDelete(date.id)}
-                        className="flex items-center gap-1.5 px-3 py-1.5 hover:bg-slate-50 rounded-xl text-[#8E8E93] hover:text-rose-500 transition-all text-[9px] font-medium tracking-normal"
-                      >
-                        <Trash2 size={14} /> Excluir
-                      </button>
-                    </div>
+                    )}
                   </div>
 
-                  <p className="text-xs text-slate-500 leading-relaxed mb-6 line-clamp-2 italic font-mono">
-                    "{date.description}"
-                  </p>
-
-                  <div className="flex flex-wrap gap-2 mb-6">
-                    {date.hashtags.map((tag, i) => (
-                      <span
-                        key={`tag-${tag}-${i}`}
-                        className="text-[9px] font-bold text-[#8E8E93] lowercase"
-                      >
-                        #{tag}
-                      </span>
-                    ))}
-                  </div>
-
-                  <div className="flex items-center justify-between pt-6 border-t border-slate-50">
-                    <div className="flex items-center gap-2">
-                      <Calendar size={14} className="text-slate-300" />
-                      <span className="text-xs font-medium text-slate-800 uppercase">
+                  <div className="flex items-center justify-between pt-2.5 border-t border-slate-200/70">
+                    <div className="flex items-center gap-1.5">
+                      <Calendar size={14} className="text-[#64748B]" />
+                      <span className="text-[13px] font-medium text-[#1B2537] capitalize">
                         {format(getFullDate(date), "dd 'de' MMMM", {
                           locale: ptBR,
                         })}
                       </span>
                     </div>
                     {date.year_fixed ? (
-                      <span className="text-[8px] font-medium uppercase tracking-[0.1em] text-slate-300">
-                        Data Fixa
+                      <span className="text-[12px] text-[#64748B]">
+                        Data fixa
                       </span>
                     ) : (
                       <div className="flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 bg-blue-500 rounded-full animate-pulse" />
-                        <span className="text-[8px] font-medium uppercase tracking-[0.1em] text-blue-500">
+                        <span className="w-1.5 h-1.5 bg-[#0F2C59] rounded-full" />
+                        <span className="text-[12px] font-medium text-[#0F2C59]">
                           Móvel
                         </span>
                       </div>
@@ -978,113 +963,117 @@ export function CommemorativeDatesTab({ onCreateCampaign, onViewSuggestions }: C
         ) : (
           <motion.div
             key="calendar"
-            initial={{ opacity: 0, y: 20 }}
+            initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -20 }}
-            className="bg-white rounded-2xl border border-[#E5E5EA] shadow-xl overflow-hidden"
+            exit={{ opacity: 0, y: -12 }}
+            className="admin-glass-surface rounded-[12px] overflow-hidden"
           >
-            <div className="p-10 border-b border-slate-50 flex items-center justify-between">
-              <h3 className="text-xl font-display font-medium text-slate-900 tracking-normal">
+            <div className="p-3 sm:p-4 border-b border-slate-200/70 flex items-center justify-between gap-3">
+              <h3 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59] capitalize">
                 {format(currentMonth, "MMMM yyyy", { locale: ptBR })}
               </h3>
-              <div className="flex gap-2">
+              <div className="flex gap-1.5">
                 <button
+                  type="button"
                   onClick={() =>
                     setCurrentMonth(addDays(startOfMonth(currentMonth), -1))
                   }
-                  className="p-3 bg-slate-50 hover:bg-slate-100 rounded-2xl transition-all"
+                  className="admin-btn-secondary admin-btn-compact w-9 h-9 rounded-[10px] flex items-center justify-center cursor-pointer"
                 >
-                  <ChevronLeft size={20} />
+                  <ChevronLeft size={16} />
                 </button>
                 <button
+                  type="button"
                   onClick={() =>
                     setCurrentMonth(addDays(endOfMonth(currentMonth), 1))
                   }
-                  className="p-3 bg-slate-50 hover:bg-slate-100 rounded-2xl transition-all"
+                  className="admin-btn-secondary admin-btn-compact w-9 h-9 rounded-[10px] flex items-center justify-center cursor-pointer"
                 >
-                  <ChevronRight size={20} />
+                  <ChevronRight size={16} />
                 </button>
               </div>
             </div>
 
-            <div className="grid grid-cols-7 bg-slate-50/50">
-              {["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].map((d) => (
-                <div
-                  key={d}
-                  className="p-4 text-center text-[10px] font-medium uppercase tracking-[0.3em] text-[#8E8E93] border-r border-[#E5E5EA] last:border-0"
-                >
-                  {d}
-                </div>
-              ))}
-            </div>
-
-            <div className="grid grid-cols-7 min-h-[600px]">
-              {(() => {
-                const firstDay = startOfMonth(currentMonth);
-                const lastDay = endOfMonth(currentMonth);
-                const emptyDays = firstDay.getDay();
-                const totalDays = lastDay.getDate();
-
-                const cells = [];
-
-                // Empty cells for alignment
-                for (let i = 0; i < emptyDays; i++) {
-                  cells.push(
-                    <div
-                      key={`empty-${i}`}
-                      className="p-4 border-r border-b border-slate-50 bg-slate-50/20"
-                    />,
-                  );
-                }
-
-                // Real days
-                for (let d = 1; d <= totalDays; d++) {
-                  const cellDate = new Date(
-                    currentMonth.getFullYear(),
-                    currentMonth.getMonth(),
-                    d,
-                  );
-                  const dayEvents = dates.filter((date) => {
-                    const occ = getFullDate(date, currentMonth.getFullYear());
-                    return (
-                      occ.getDate() === d &&
-                      occ.getMonth() === currentMonth.getMonth()
-                    );
-                  });
-
-                  cells.push(
+            <div className="overflow-x-auto">
+              <div className="min-w-[640px]">
+                <div className="grid grid-cols-7 bg-slate-50/70 border-b border-slate-200/70">
+                  {["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].map((d) => (
                     <div
                       key={d}
-                      className={`p-4 border-r border-b border-slate-50 relative group hover:bg-slate-50/30 transition-colors min-h-[120px] ${isToday(cellDate) ? "bg-indigo-50/30" : ""}`}
+                      className="p-2.5 text-center text-[12px] font-semibold text-[#64748B] border-r border-slate-200/60 last:border-0"
                     >
-                      <span
-                        className={`text-xs font-medium transition-colors ${isToday(cellDate) ? "text-indigo-600" : "text-slate-300 group-hover:text-slate-900"}`}
-                      >
-                        {d}
-                      </span>
+                      {d}
+                    </div>
+                  ))}
+                </div>
 
-                      <div className="mt-2 space-y-1">
-                        {dayEvents.map((event) => (
-                          <div
-                            key={event.id}
-                            className="px-2 py-1 rounded-md text-[7px] font-medium uppercase tracking-tighter truncate text-white"
-                            style={{
-                              backgroundColor:
-                                categories.find((c) => c.id === event.category)
-                                  ?.color || "#000",
-                            }}
-                            title={event.name}
+                <div className="grid grid-cols-7">
+                  {(() => {
+                    const firstDay = startOfMonth(currentMonth);
+                    const lastDay = endOfMonth(currentMonth);
+                    const emptyDays = firstDay.getDay();
+                    const totalDays = lastDay.getDate();
+
+                    const cells = [];
+
+                    for (let i = 0; i < emptyDays; i++) {
+                      cells.push(
+                        <div
+                          key={`empty-${i}`}
+                          className="p-2.5 border-r border-b border-slate-200/60 bg-slate-50/30 min-h-[96px]"
+                        />,
+                      );
+                    }
+
+                    for (let d = 1; d <= totalDays; d++) {
+                      const cellDate = new Date(
+                        currentMonth.getFullYear(),
+                        currentMonth.getMonth(),
+                        d,
+                      );
+                      const dayEvents = dates.filter((date) => {
+                        const occ = getFullDate(date, currentMonth.getFullYear());
+                        return (
+                          occ.getDate() === d &&
+                          occ.getMonth() === currentMonth.getMonth()
+                        );
+                      });
+
+                      cells.push(
+                        <div
+                          key={d}
+                          className={`p-2.5 border-r border-b border-slate-200/60 relative group hover:bg-slate-50/50 transition-colors min-h-[96px] ${isToday(cellDate) ? "bg-[#0F2C59]/5" : ""}`}
+                        >
+                          <span
+                            className={`text-[12px] font-semibold ${isToday(cellDate) ? "text-[#0F2C59]" : "text-[#64748B] group-hover:text-[#0F2C59]"}`}
                           >
-                            {event.name}
-                          </div>
-                        ))}
-                      </div>
-                    </div>,
-                  );
-                }
+                            {d}
+                          </span>
 
-                return cells;
-              })()}
+                          <div className="mt-1.5 space-y-1">
+                            {dayEvents.map((event) => (
+                              <div
+                                key={event.id}
+                                className="px-1.5 py-0.5 rounded-[6px] text-[11px] font-medium truncate text-white"
+                                style={{
+                                  backgroundColor:
+                                    categories.find((c) => c.id === event.category)
+                                      ?.color || "#0F2C59",
+                                }}
+                                title={event.name}
+                              >
+                                {event.name}
+                              </div>
+                            ))}
+                          </div>
+                        </div>,
+                      );
+                    }
+
+                    return cells;
+                  })()}
+                </div>
+              </div>
             </div>
           </motion.div>
         )}

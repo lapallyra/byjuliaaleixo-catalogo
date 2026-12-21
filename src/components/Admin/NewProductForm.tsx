@@ -950,7 +950,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
           icon={<Tag size={16} strokeWidth={1.75} />}
           tint="neutral"
         >
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 items-start">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-start">
             <div className="md:col-span-6">
               <label htmlFor="product-name" className="admin-form-label">
                 Nome do produto <span className="text-rose-500">*</span>
@@ -1303,14 +1303,14 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                 }
                 aria-label="Adicionar adicional selecionado"
                 title="Vincular adicional ao produto"
-                className={`h-[42px] w-[42px] shrink-0 inline-flex items-center justify-center rounded-xl border transition-all ${
+                className={`h-[38px] w-[38px] shrink-0 inline-flex items-center justify-center rounded-[10px] border transition-all ${
                   !pendingAddonId ||
                   formData.availableAddonIds.includes(pendingAddonId)
                     ? "bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed"
                     : "bg-[#0F2C59] border-[#0F2C59] text-white hover:bg-[#0B2246] shadow-xs cursor-pointer"
                 }`}
               >
-                <Plus size={18} strokeWidth={2.25} />
+                <Plus size={16} strokeWidth={2.25} />
               </button>
             </div>
 
@@ -1384,7 +1384,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
           icon={<DollarSign size={16} strokeWidth={1.75} />}
           tint="neutral"
         >
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 items-start">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-start">
             <div>
               <label htmlFor="product-manufacturing-cost" className="admin-form-label flex items-center gap-1">
                 Custo de fabricação
@@ -1493,18 +1493,18 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
             </div>
           </div>
 
-          <div className="mt-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 p-3.5 rounded-[14px] border border-slate-200/80 bg-slate-50/60 items-center">
+          <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 p-3 rounded-[12px] border border-slate-200/80 bg-slate-50/60 items-center">
             <div className="lg:col-span-2 flex items-center justify-between sm:flex-col sm:items-start gap-0.5">
-              <span className="text-[11.5px] font-medium text-[#64748B]">Custo total</span>
-              <span className="text-[16px] font-semibold text-[#1E293B] tabular-nums">
+              <span className="text-[12px] font-medium text-[#64748B]">Custo total</span>
+              <span className="text-[15px] font-semibold text-[#1E293B] tabular-nums">
                 {formatCurrency(pricing.totalCost)}
               </span>
             </div>
 
             <div className="lg:col-span-2 flex items-center justify-between sm:flex-col sm:items-start gap-0.5">
-              <span className="text-[11.5px] font-medium text-[#64748B]">Lucro bruto</span>
+              <span className="text-[12px] font-medium text-[#64748B]">Lucro bruto</span>
               <span
-                className={`text-[16px] font-semibold tabular-nums ${
+                className={`text-[15px] font-semibold tabular-nums ${
                   pricing.profit >= 0 ? "text-emerald-600" : "text-rose-600"
                 }`}
               >
@@ -1513,12 +1513,12 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
             </div>
 
             <div className="lg:col-span-2 flex items-center justify-between sm:flex-col sm:items-start gap-0.5">
-              <span className="text-[11.5px] font-medium text-[#64748B] flex items-center gap-1">
+              <span className="text-[12px] font-medium text-[#64748B] flex items-center gap-1">
                 <TrendingUp size={13} className="text-[#DB2777]" />
                 Margem real
               </span>
               <span
-                className={`text-[16px] font-semibold tabular-nums ${
+                className={`text-[15px] font-semibold tabular-nums ${
                   pricing.actualMarginPercent > 30
                     ? "text-emerald-600"
                     : pricing.actualMarginPercent >= 0
@@ -1531,10 +1531,10 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
             </div>
 
             <div className="lg:col-span-3 flex items-center justify-between sm:flex-col sm:items-start gap-0.5">
-              <span className="text-[11.5px] font-medium text-[#64748B]">
+              <span className="text-[12px] font-medium text-[#64748B]">
                 Preço sugerido (margem alvo)
               </span>
-              <span className="text-[16px] font-semibold text-[#0F2C59] tabular-nums">
+              <span className="text-[15px] font-semibold text-[#0F2C59] tabular-nums">
                 {pricing.suggestedPrice !== null
                   ? formatCurrency(pricing.suggestedPrice)
                   : "—"}
@@ -1546,16 +1546,16 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                 <button
                   type="button"
                   onClick={applySuggestedPrice}
-                  className="h-[36px] px-3.5 rounded-[10px] bg-[#0F2C59] hover:bg-[#0B2246] text-white text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                  className="admin-btn-primary h-[38px] px-3.5 rounded-[10px] text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
                   <span>Aplicar sugerido</span>
-                  <ArrowRight size={13} />
+                  <ArrowRight size={14} />
                 </button>
               )}
             </div>
           </div>
 
-          <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 items-start">
+          <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-start">
             <div>
               <label htmlFor="product-original-price" className="admin-form-label">
                 Preço original / de tabela (R$)
@@ -1602,8 +1602,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
             </div>
           )}
 
-          {/* MODALIDADE DE VENDA & FAIXAS DE ATACADO */}
-          <div className="mt-5 pt-5 border-t border-slate-200/80 space-y-4">
+          <div className="mt-4 pt-4 border-t border-slate-200/80 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div>
                 <span className="admin-form-label mb-0.5">Modalidade de venda</span>
@@ -1611,7 +1610,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                   Defina se o produto é vendido apenas no varejo, apenas no atacado ou em ambas as modalidades.
                 </p>
               </div>
-              <div className="inline-flex rounded-[12px] border border-slate-200 bg-slate-50/75 p-1 gap-1 self-start sm:self-auto">
+              <div className="admin-view-switch self-start sm:self-auto">
                 {(
                   [
                     { id: "varejo", label: "Varejo" },
@@ -1631,7 +1630,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                           saleMode: mode.id,
                         }));
                       }}
-                      className={`h-[34px] px-3.5 rounded-[9px] text-[12.5px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                      className={`h-[34px] px-3 rounded-[8px] text-[12.5px] font-medium transition-all cursor-pointer whitespace-nowrap ${
                         active
                           ? "bg-[#0F2C59] text-white shadow-xs"
                           : "text-[#475569] hover:text-[#0F2C59] hover:bg-white/70"
@@ -1747,8 +1746,8 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
               const totalRows = visibleRetailRows.length + visibleWholesaleRows.length;
 
               return (
-                <div className="space-y-4 rounded-[14px] border border-slate-200/85 bg-slate-50/45 p-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5 items-end">
+                <div className="space-y-3 rounded-[12px] border border-slate-200/85 bg-slate-50/45 p-3 sm:p-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
                     {isWholesaleMode && (
                       <div className="sm:col-span-4 lg:col-span-3">
                         <label
@@ -1792,8 +1791,8 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                             ? "Abaixo da primeira faixa de atacado, será aplicado o preço de varejo."
                             : "Configure prazos de produção por faixa de quantidade usando o preço unitário de varejo."}
                         </p>
-                        <p className="text-[11px] text-[#64748B] flex items-center gap-1">
-                          <Clock size={12} className="text-[#A88334] shrink-0" />
+                        <p className="text-[12px] text-[#64748B] flex items-center gap-1">
+                          <Clock size={13} className="text-[#A88334] shrink-0" />
                           <span>
                             {minLeadDays > 0
                               ? `Prazo mínimo de ${minLeadDays} dias úteis para produtos fabricados ou personalizados. Deixe em branco para exibir "a confirmar".`
@@ -1806,17 +1805,17 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                           <button
                             type="button"
                             onClick={handleAddPreWholesaleRetailRow}
-                            className="admin-btn-secondary h-[36px] px-3 rounded-[10px] text-[12px] font-medium text-[#475569] inline-flex items-center gap-1 cursor-pointer"
+                            className="admin-btn-secondary h-[38px] px-3 rounded-[10px] text-[13px] font-medium text-[#475569] inline-flex items-center gap-1.5 cursor-pointer"
                           >
-                            <Plus size={13} /> Prazo varejo (1 a {firstWholesaleMin - 1} un.)
+                            <Plus size={15} /> Prazo varejo (1 a {firstWholesaleMin - 1} un.)
                           </button>
                         )}
                         <button
                           type="button"
                           onClick={handleAddRow}
-                          className="admin-btn-secondary h-[36px] px-3.5 rounded-[10px] text-[12.5px] font-semibold text-[#0F2C59] inline-flex items-center gap-1.5 cursor-pointer"
+                          className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] text-[13px] font-semibold text-[#0F2C59] inline-flex items-center gap-1.5 cursor-pointer"
                         >
-                          <Plus size={14} /> Adicionar faixa
+                          <Plus size={15} /> Adicionar faixa
                         </button>
                       </div>
                     </div>
@@ -1832,8 +1831,255 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                   )}
 
                   {totalRows > 0 ? (
-                    <div className="w-full overflow-x-auto rounded-[12px] border border-slate-200/80 bg-white">
-                      <table className="w-full text-left border-collapse">
+                    <>
+                      {/* Mobile cards view */}
+                      <div className="md:hidden space-y-2.5">
+                        {visibleRetailRows.map((row, idx) => {
+                          const econ = calculateWholesaleTierEconomics(
+                            pricing.salePrice || 0,
+                            pricing.totalCost
+                          );
+                          return (
+                            <div
+                              key={row.id || `rlt-mob-${idx}`}
+                              className="rounded-[12px] border border-slate-200/80 bg-white p-3 space-y-2.5"
+                            >
+                              <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                                <span className="text-[12px] font-semibold text-[#0F2C59]">
+                                  Faixa varejo #{idx + 1}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    clearError("wholesaleTiers");
+                                    setFormData((prev) => ({
+                                      ...prev,
+                                      retailLeadTimeTiers: prev.retailLeadTimeTiers.filter(
+                                        (_, i) => i !== idx
+                                      ),
+                                    }));
+                                  }}
+                                  aria-label={`Remover faixa de varejo ${idx + 1}`}
+                                  className="h-8 w-8 rounded-[8px] inline-flex items-center justify-center text-[#64748B] hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                >
+                                  <Trash2 size={15} />
+                                </button>
+                              </div>
+                              <div className="grid grid-cols-2 gap-2.5">
+                                <div>
+                                  <label className="admin-form-label text-[12px]">De (un.)</label>
+                                  <input
+                                    type="number"
+                                    min="1"
+                                    step="1"
+                                    value={row.minQty}
+                                    onChange={(e) => {
+                                      clearError("wholesaleTiers");
+                                      const val = Math.max(1, Math.floor(Number(e.target.value) || 1));
+                                      setFormData((prev) => ({
+                                        ...prev,
+                                        retailLeadTimeTiers: prev.retailLeadTimeTiers.map((t, i) =>
+                                          i === idx ? { ...t, minQty: val } : t
+                                        ),
+                                      }));
+                                    }}
+                                    className="admin-form-input text-center tabular-nums"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="admin-form-label text-[12px]">Até (un.)</label>
+                                  <input
+                                    type="number"
+                                    min="1"
+                                    step="1"
+                                    placeholder="Em diante"
+                                    value={row.maxQty ?? ""}
+                                    onChange={(e) => {
+                                      clearError("wholesaleTiers");
+                                      const raw = e.target.value.trim();
+                                      const val = raw === "" ? null : Math.max(1, Math.floor(Number(raw) || 1));
+                                      setFormData((prev) => ({
+                                        ...prev,
+                                        retailLeadTimeTiers: prev.retailLeadTimeTiers.map((t, i) =>
+                                          i === idx ? { ...t, maxQty: val } : t
+                                        ),
+                                      }));
+                                    }}
+                                    className="admin-form-input text-center tabular-nums"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="admin-form-label text-[12px]">Preço/un.</label>
+                                  <div className="admin-form-input bg-slate-50 text-[#475569] flex items-center justify-end font-semibold tabular-nums">
+                                    {formatCurrency(pricing.salePrice || 0)}
+                                  </div>
+                                </div>
+                                <div>
+                                  <label className="admin-form-label text-[12px]">Prazo (dias úteis)</label>
+                                  <input
+                                    type="number"
+                                    min={minLeadDays}
+                                    step="1"
+                                    placeholder="A confirmar"
+                                    value={row.days ?? ""}
+                                    onChange={(e) => {
+                                      clearError("wholesaleTiers");
+                                      const raw = e.target.value.trim();
+                                      const parsed = raw === "" ? null : Math.max(0, Math.floor(Number(raw)));
+                                      setFormData((prev) => ({
+                                        ...prev,
+                                        retailLeadTimeTiers: prev.retailLeadTimeTiers.map((t, i) =>
+                                          i === idx
+                                            ? { ...t, days: parsed !== null && Number.isFinite(parsed) ? parsed : null }
+                                            : t
+                                        ),
+                                      }));
+                                    }}
+                                    className="admin-form-input text-center tabular-nums"
+                                  />
+                                </div>
+                              </div>
+                              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-[12px] tabular-nums">
+                                <span className="text-[#64748B]">Custo: {formatCurrency(econ.totalCost)}</span>
+                                <span className={econ.profit >= 0 ? "text-emerald-600 font-semibold" : "text-rose-600 font-semibold"}>
+                                  Lucro: {formatCurrency(econ.profit)} ({econ.marginPercent.toFixed(1).replace(".", ",")}%)
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+
+                        {visibleWholesaleRows.map((tier, idx) => {
+                          const econ = calculateWholesaleTierEconomics(tier.unitPrice, pricing.totalCost);
+                          return (
+                            <div
+                              key={tier.id || `wt-mob-${idx}`}
+                              className="rounded-[12px] border border-slate-200/80 bg-white p-3 space-y-2.5"
+                            >
+                              <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                                <span className="text-[12px] font-semibold text-[#0F2C59]">
+                                  Faixa atacado #{idx + 1}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    clearError("wholesaleTiers");
+                                    setFormData((prev) => ({
+                                      ...prev,
+                                      wholesaleTiers: prev.wholesaleTiers.filter((_, i) => i !== idx),
+                                    }));
+                                  }}
+                                  aria-label={`Remover faixa ${idx + 1}`}
+                                  className="h-8 w-8 rounded-[8px] inline-flex items-center justify-center text-[#64748B] hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                >
+                                  <Trash2 size={15} />
+                                </button>
+                              </div>
+                              <div className="grid grid-cols-2 gap-2.5">
+                                <div>
+                                  <label className="admin-form-label text-[12px]">De (un.)</label>
+                                  <input
+                                    type="number"
+                                    min="1"
+                                    step="1"
+                                    value={tier.minQty}
+                                    onChange={(e) => {
+                                      clearError("wholesaleTiers");
+                                      const val = Math.max(1, Math.floor(Number(e.target.value) || 1));
+                                      setFormData((prev) => ({
+                                        ...prev,
+                                        wholesaleTiers: prev.wholesaleTiers.map((t, i) =>
+                                          i === idx ? { ...t, minQty: val } : t
+                                        ),
+                                      }));
+                                    }}
+                                    className="admin-form-input text-center tabular-nums"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="admin-form-label text-[12px]">Até (un.)</label>
+                                  <input
+                                    type="number"
+                                    min="1"
+                                    step="1"
+                                    placeholder="Em diante"
+                                    value={tier.maxQty ?? ""}
+                                    onChange={(e) => {
+                                      clearError("wholesaleTiers");
+                                      const raw = e.target.value.trim();
+                                      const val = raw === "" ? null : Math.max(1, Math.floor(Number(raw) || 1));
+                                      setFormData((prev) => ({
+                                        ...prev,
+                                        wholesaleTiers: prev.wholesaleTiers.map((t, i) =>
+                                          i === idx ? { ...t, maxQty: val } : t
+                                        ),
+                                      }));
+                                    }}
+                                    className="admin-form-input text-center tabular-nums"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="admin-form-label text-[12px]">Preço/un. (R$)</label>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="0.01"
+                                    value={tier.unitPrice}
+                                    onChange={(e) => {
+                                      clearError("wholesaleTiers");
+                                      const val = Math.max(0, Number(e.target.value) || 0);
+                                      setFormData((prev) => ({
+                                        ...prev,
+                                        wholesaleTiers: prev.wholesaleTiers.map((t, i) =>
+                                          i === idx ? { ...t, unitPrice: val } : t
+                                        ),
+                                      }));
+                                    }}
+                                    className="admin-form-input text-right font-semibold text-[#0F2C59] tabular-nums"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="admin-form-label text-[12px]">Prazo (dias úteis)</label>
+                                  <input
+                                    type="number"
+                                    min={minLeadDays}
+                                    step="1"
+                                    placeholder="A confirmar"
+                                    value={tier.productionDays ?? ""}
+                                    onChange={(e) => {
+                                      clearError("wholesaleTiers");
+                                      const raw = e.target.value.trim();
+                                      const parsed = raw === "" ? null : Math.max(0, Math.floor(Number(raw)));
+                                      setFormData((prev) => ({
+                                        ...prev,
+                                        wholesaleTiers: prev.wholesaleTiers.map((t, i) =>
+                                          i === idx
+                                            ? {
+                                                ...t,
+                                                productionDays: parsed !== null && Number.isFinite(parsed) ? parsed : null,
+                                              }
+                                            : t
+                                        ),
+                                      }));
+                                    }}
+                                    className="admin-form-input text-center tabular-nums"
+                                  />
+                                </div>
+                              </div>
+                              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-[12px] tabular-nums">
+                                <span className="text-[#64748B]">Custo: {formatCurrency(econ.totalCost)}</span>
+                                <span className={econ.profit >= 0 ? "text-emerald-600 font-semibold" : "text-rose-600 font-semibold"}>
+                                  Lucro: {formatCurrency(econ.profit)} ({econ.marginPercent.toFixed(1).replace(".", ",")}%)
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {/* Desktop table view */}
+                      <div className="hidden md:block w-full overflow-x-auto rounded-[12px] border border-slate-200/80 bg-white">
+                        <table className="w-full text-left border-collapse">
                         <thead>
                           <tr className="border-b border-slate-200/80 bg-slate-50/70">
                             <th className="px-3 py-2 text-[11.5px] font-medium text-[#64748B] w-24">
@@ -2152,6 +2398,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                         </tbody>
                       </table>
                     </div>
+                  </>
                   ) : (
                     <p className="text-[12.5px] text-[#64748B] py-3 px-3.5 rounded-[10px] border border-dashed border-slate-200 bg-white">
                       {isWholesaleMode ? (
@@ -2188,7 +2435,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                           wholesalePersonalizationEnabled: !prev.wholesalePersonalizationEnabled,
                         }))
                       }
-                      className="inline-flex items-center gap-2.5 h-[36px] px-3 rounded-[10px] border border-slate-200 bg-white cursor-pointer shrink-0 self-start sm:self-auto"
+                      className="inline-flex items-center gap-2.5 h-[38px] px-3 rounded-[10px] border border-slate-200 bg-white cursor-pointer shrink-0 self-start sm:self-auto"
                     >
                       <span className="text-[12px] font-medium text-[#1E293B]">
                         {formData.wholesalePersonalizationEnabled ? "Ativada" : "Desativada"}
@@ -2287,9 +2534,9 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
               type="button"
               onClick={addBlankInsumoRow}
               disabled={safeComponents.length === 0}
-              className="admin-btn-secondary h-[36px] px-3.5 rounded-[10px] text-[13px] font-medium text-[#1E293B] flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium text-[#1E293B] flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
-              <Plus size={15} />
+              <Plus size={16} />
               <span>Adicionar item</span>
             </button>
           }
@@ -2376,8 +2623,106 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
             )}
 
             {formData.insumos.length > 0 ? (
-              <div className="w-full overflow-x-auto rounded-[12px] border border-slate-200/80 bg-white">
-                <table className="w-full text-left border-collapse">
+              <>
+                {/* Mobile cards view for insumos */}
+                <div className="md:hidden space-y-2.5">
+                  {formData.insumos.map((item, index) => {
+                    const matchedComp = componentMap.get(item.insumoId);
+                    const compBaseUnit = normalizeInsumoUnit(matchedComp?.unit || "unid");
+                    const selectedUnit = normalizeInsumoUnit(item.unit || compBaseUnit);
+                    const compatibleUnits = matchedComp
+                      ? getCompatibleContentUnits(compBaseUnit)
+                      : [{ value: selectedUnit, label: getUnitShortLabel(selectedUnit), shortLabel: getUnitShortLabel(selectedUnit) }];
+                    const unitCostVal = getEffectiveInsumoUnitCost(matchedComp, safeComponents);
+                    const lineSubtotal = calculateInsumoLineCost(item, matchedComp, safeComponents);
+
+                    return (
+                      <div
+                        key={`ins-mob-${index}`}
+                        className="rounded-[12px] border border-slate-200/80 bg-white p-3 space-y-2.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <label className="admin-form-label text-[12px]">Insumo / Componente</label>
+                            <select
+                              className="admin-form-select"
+                              value={item.insumoId}
+                              onChange={(e) => {
+                                clearError("insumos");
+                                updateInsumo(index, "insumoId", e.target.value);
+                              }}
+                            >
+                              {!matchedComp && item.insumoId && (
+                                <option value={item.insumoId}>Item não encontrado ({item.insumoId})</option>
+                              )}
+                              {safeComponents.map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  {c.code ? `[${c.code}] ` : ""}{c.name}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => removeInsumo(index)}
+                            aria-label="Remover item"
+                            className="mt-6 w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-[#64748B] hover:text-rose-600 hover:bg-rose-50 shrink-0 cursor-pointer"
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <div>
+                            <label className="admin-form-label text-[12px]">Quantidade</label>
+                            <input
+                              type="number"
+                              step="any"
+                              min="0"
+                              className="admin-form-input text-center tabular-nums"
+                              value={item.quantity}
+                              onChange={(e) => {
+                                clearError("insumos");
+                                updateInsumo(index, "quantity", Number(e.target.value));
+                              }}
+                            />
+                          </div>
+                          <div>
+                            <label className="admin-form-label text-[12px]">Unidade</label>
+                            <select
+                              aria-label="Unidade de consumo"
+                              className="admin-form-select"
+                              value={selectedUnit}
+                              onChange={(e) => {
+                                clearError("insumos");
+                                updateInsumo(index, "unit", e.target.value as InsumoUnit);
+                              }}
+                            >
+                              {compatibleUnits.map((u) => (
+                                <option key={u.value} value={u.value}>{u.shortLabel}</option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-[12px] tabular-nums">
+                          <span className="text-[#64748B]">
+                            Unit.: {formatUnitCost(unitCostVal)}/{getUnitShortLabel(compBaseUnit)}
+                          </span>
+                          <span className="font-semibold text-[#1E293B]">
+                            Subtotal: {formatCurrency(lineSubtotal)}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  <div className="rounded-[12px] border border-slate-200 bg-slate-50/80 px-3 py-2.5 flex items-center justify-between text-[13px] font-semibold">
+                    <span className="text-[#334155]">Custo total da composição</span>
+                    <span className="text-[#0F2C59] tabular-nums">{formatCurrency(pricing.manufacturingCost)}</span>
+                  </div>
+                </div>
+
+                {/* Desktop table */}
+                <div className="hidden md:block w-full overflow-x-auto rounded-[12px] border border-slate-200/80 bg-white">
+                  <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="border-b border-slate-200/80 bg-slate-50/70">
                       <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B]">
@@ -2541,6 +2886,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                   </tfoot>
                 </table>
               </div>
+            </>
             ) : (
               <div className="py-7 px-4 rounded-[12px] border border-dashed border-slate-200/90 bg-slate-50/40 text-center flex flex-col items-center gap-2">
                 <AlertTriangle size={20} strokeWidth={1.6} className="text-[#94A3B8]" />
@@ -2558,7 +2904,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
           icon={<Truck size={16} strokeWidth={1.75} />}
           tint="neutral"
         >
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             <div>
               <label
                 htmlFor="product-weight"

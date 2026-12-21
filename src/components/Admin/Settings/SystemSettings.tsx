@@ -55,101 +55,98 @@ export const SystemSettings: React.FC<SystemSettingsProps> = ({ onNavigateTab })
   };
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-4">
       <div className="flex items-center gap-3">
-        <div className="p-2.5 rounded-xl bg-slate-100 text-slate-700">
-          <Settings size={22} />
+        <div className="admin-icon-orb w-9 h-9 rounded-[10px] flex items-center justify-center text-[#0F2C59] shrink-0">
+          <Settings size={16} />
         </div>
-        <h3 className="text-lg font-medium text-[#1C1C1E] tracking-normal">Configurações do Sistema</h3>
+        <h3 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59]">
+          Configurações do Sistema
+        </h3>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className="bg-white p-6 rounded-2xl border border-[#E5E5EA] shadow-[0_4px_20px_rgb(0,0,0,0.03)] space-y-6">
-          
-          <div className="flex items-center gap-3 border-b border-[#E5E5EA] pb-4">
-             <Database size={20} className="text-[#8E8E93]" />
-             <div className="flex-1">
-               <p className="text-sm font-semibold text-[#1C1C1E]">Backup Automático</p>
-               <p className="text-xs text-[#8E8E93]">Gerar backup de dados diariamente.</p>
-             </div>
-             <label className="relative inline-flex items-center cursor-pointer">
-               <input type="checkbox" className="sr-only peer" checked={autoBackup} onChange={handleToggleAutoBackup} />
-               <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#1C1C1E]"></div>
-             </label>
+      <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3">
+        <div className="flex items-center justify-between gap-3 border-b border-slate-200/70 pb-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <Database size={16} className="text-[#64748B] shrink-0" />
+            <div className="min-w-0">
+              <p className="text-[13px] font-medium text-[#1B2537]">Backup Automático</p>
+              <p className="text-[12px] text-[#64748B]">Gerar backup de dados diariamente.</p>
+            </div>
           </div>
+          <label className="relative inline-flex items-center cursor-pointer shrink-0">
+            <input type="checkbox" className="sr-only peer" checked={autoBackup} onChange={handleToggleAutoBackup} />
+            <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#0F2C59]"></div>
+          </label>
+        </div>
 
-          <div className="flex flex-col gap-3 border-b border-[#E5E5EA] pb-4">
-             <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                   <Server size={20} className="text-[#8E8E93]" />
-                   <div>
-                     <p className="text-sm font-semibold text-[#1C1C1E]">Backup Manual</p>
-                     <p className="text-xs text-[#8E8E93]">Forçar snapshot de dados agora.</p>
-                   </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab?.("backup")}
-                  className="px-4 py-2 bg-[#F5F5F7] hover:bg-[#E5E5EA] text-[#1C1C1E] text-xs font-bold rounded-xl transition-colors cursor-pointer"
-                >
-                  Executar Backup
-                </button>
-             </div>
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-200/70 pb-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <Server size={16} className="text-[#64748B] shrink-0" />
+            <div className="min-w-0">
+              <p className="text-[13px] font-medium text-[#1B2537]">Backup Manual</p>
+              <p className="text-[12px] text-[#64748B]">Forçar snapshot de dados agora.</p>
+            </div>
           </div>
+          <button
+            type="button"
+            onClick={() => onNavigateTab?.("backup")}
+            className="admin-btn-secondary admin-btn-compact px-3 rounded-[10px] text-[13px] shrink-0"
+          >
+            Executar Backup
+          </button>
+        </div>
 
-          <div className="flex flex-col gap-3 border-b border-[#E5E5EA] pb-4">
-             <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                   <Download size={20} className="text-[#8E8E93]" />
-                   <div>
-                     <p className="text-sm font-semibold text-[#1C1C1E]">Exportação de Dados</p>
-                     <p className="text-xs text-[#8E8E93]">Exportar banco de dados completo (JSON/CSV).</p>
-                   </div>
-                </div>
-                <button
-                  type="button"
-                  disabled={exporting}
-                  onClick={handleQuickExportAll}
-                  className="px-4 py-2 bg-[#F5F5F7] hover:bg-[#E5E5EA] text-[#1C1C1E] text-xs font-bold rounded-xl transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  {exporting ? "Exportando..." : "Exportar Tudo"}
-                </button>
-             </div>
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-200/70 pb-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <Download size={16} className="text-[#64748B] shrink-0" />
+            <div className="min-w-0">
+              <p className="text-[13px] font-medium text-[#1B2537]">Exportação de Dados</p>
+              <p className="text-[12px] text-[#64748B]">Exportar banco de dados completo (JSON).</p>
+            </div>
           </div>
+          <button
+            type="button"
+            disabled={exporting}
+            onClick={handleQuickExportAll}
+            className="admin-btn-secondary admin-btn-compact px-3 rounded-[10px] text-[13px] shrink-0"
+          >
+            {exporting ? "Exportando..." : "Exportar Tudo"}
+          </button>
+        </div>
 
-          <div className="flex flex-col gap-3 border-b border-[#E5E5EA] pb-4">
-             <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                   <Key size={20} className="text-[#8E8E93]" />
-                   <div>
-                     <p className="text-sm font-semibold text-[#1C1C1E]">Histórico de Logs</p>
-                     <p className="text-xs text-[#8E8E93]">Acessar registros de atividade do sistema.</p>
-                   </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab?.("activity-logs")}
-                  className="px-4 py-2 bg-[#F5F5F7] hover:bg-[#E5E5EA] text-[#1C1C1E] text-xs font-bold rounded-xl transition-colors cursor-pointer"
-                >
-                  Ver Logs
-                </button>
-             </div>
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-200/70 pb-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <Key size={16} className="text-[#64748B] shrink-0" />
+            <div className="min-w-0">
+              <p className="text-[13px] font-medium text-[#1B2537]">Histórico de Logs</p>
+              <p className="text-[12px] text-[#64748B]">Acessar registros de atividade do sistema.</p>
+            </div>
           </div>
-          
-          <div className="flex items-center gap-3">
-             <ShieldCheck size={20} className="text-indigo-500" />
-             <div className="flex-1">
-               <p className="text-sm font-semibold text-indigo-900">Permissões de Usuários</p>
-               <p className="text-xs text-indigo-600/70">Gerenciar administradores e equipe.</p>
-             </div>
-             <button
-               type="button"
-               onClick={() => onNavigateTab?.("users")}
-               className="text-[10px] uppercase font-bold tracking-wider text-indigo-600 bg-indigo-50 hover:bg-indigo-100 px-3 py-1.5 rounded-md border border-indigo-200 transition-colors cursor-pointer"
-             >
-               Gerenciar
-             </button>
+          <button
+            type="button"
+            onClick={() => onNavigateTab?.("activity-logs")}
+            className="admin-btn-secondary admin-btn-compact px-3 rounded-[10px] text-[13px] shrink-0"
+          >
+            Ver Logs
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-3 min-w-0">
+            <ShieldCheck size={16} className="text-[#0F2C59] shrink-0" />
+            <div className="min-w-0">
+              <p className="text-[13px] font-medium text-[#0F2C59]">Permissões de Usuários</p>
+              <p className="text-[12px] text-[#64748B]">Gerenciar administradores e equipe.</p>
+            </div>
           </div>
+          <button
+            type="button"
+            onClick={() => onNavigateTab?.("users")}
+            className="admin-btn-primary admin-btn-compact px-3 rounded-[10px] text-[13px] shrink-0"
+          >
+            Gerenciar
+          </button>
         </div>
       </div>
     </div>

@@ -233,7 +233,7 @@ export const ProductGalleryManager: React.FC<ProductGalleryManagerProps> = ({
   const totalCount = (value.mainImage ? 1 : 0) + value.detailImages.length;
 
   return (
-    <div className="w-full space-y-4">
+    <div className="w-full space-y-3">
       <input
         ref={mainInputRef}
         type="file"
@@ -257,7 +257,7 @@ export const ProductGalleryManager: React.FC<ProductGalleryManagerProps> = ({
         onChange={(e) => handleDetailReplaceSelect(e.target.files)}
       />
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
         {/* Foto principal (vitrine) */}
         <div className="lg:col-span-4 space-y-2">
           <div className="flex items-center justify-between gap-2">
@@ -265,7 +265,7 @@ export const ProductGalleryManager: React.FC<ProductGalleryManagerProps> = ({
               <Star size={14} className="text-[#D4AF37] fill-[#D4AF37]" />
               Foto principal (vitrine)
             </span>
-            <span className="text-[11px] font-medium text-[#64748B] tabular-nums">
+            <span className="text-[12px] font-medium text-[#64748B] tabular-nums">
               {value.mainImage ? "1/1" : "0/1"}
             </span>
           </div>
@@ -283,7 +283,7 @@ export const ProductGalleryManager: React.FC<ProductGalleryManagerProps> = ({
                 handleMainFileSelect(e.dataTransfer.files);
               }
             }}
-            className={`relative aspect-square w-full max-w-[300px] lg:max-w-none rounded-[16px] overflow-hidden border transition-all bg-slate-50/60 flex items-center justify-center ${
+            className={`relative aspect-square w-full max-w-[300px] lg:max-w-none rounded-[12px] overflow-hidden border transition-all bg-slate-50/60 flex items-center justify-center ${
               isMainDragOver
                 ? "border-[#0F2C59] ring-2 ring-[#0F2C59]/15 bg-blue-50/30"
                 : value.mainImage
@@ -325,16 +325,16 @@ export const ProductGalleryManager: React.FC<ProductGalleryManagerProps> = ({
               <button
                 type="button"
                 onClick={() => mainInputRef.current?.click()}
-                className="w-full h-full p-6 flex flex-col items-center justify-center gap-2.5 text-center cursor-pointer"
+                className="w-full h-full p-4 flex flex-col items-center justify-center gap-2 text-center cursor-pointer"
               >
-                <div className="w-12 h-12 rounded-2xl bg-white border border-slate-200/80 shadow-xs flex items-center justify-center text-[#0F2C59]">
-                  <Upload size={22} strokeWidth={1.75} />
+                <div className="w-11 h-11 rounded-[10px] bg-white border border-slate-200/80 shadow-xs flex items-center justify-center text-[#0F2C59]">
+                  <Upload size={20} strokeWidth={1.75} />
                 </div>
                 <div className="space-y-0.5">
                   <p className="text-[13px] font-semibold text-[#1E293B]">
                     Enviar foto principal
                   </p>
-                  <p className="text-[11px] text-[#64748B]">
+                  <p className="text-[12px] text-[#64748B]">
                     Clique ou arraste • PNG, JPG ou WEBP (até 5 MB)
                   </p>
                 </div>
@@ -350,7 +350,7 @@ export const ProductGalleryManager: React.FC<ProductGalleryManagerProps> = ({
                     style={{ width: `${mainUpload.progress}%` }}
                   />
                 </div>
-                <span className="text-[11px] font-semibold text-[#0F2C59] tabular-nums">
+                <span className="text-[12px] font-semibold text-[#0F2C59] tabular-nums">
                   Enviando... {mainUpload.progress}%
                 </span>
               </div>
@@ -364,17 +364,17 @@ export const ProductGalleryManager: React.FC<ProductGalleryManagerProps> = ({
             <span className="admin-form-label mb-0">
               Fotos detalhadas (galeria do produto)
             </span>
-            <div className="flex items-center gap-3">
-              <span className="text-[11px] font-medium text-[#64748B] tabular-nums">
+            <div className="flex items-center gap-2.5">
+              <span className="text-[12px] font-medium text-[#64748B] tabular-nums">
                 {value.detailImages.length}/{MAX_PRODUCT_DETAIL_IMAGES} detalhadas • {totalCount}/6 no total
               </span>
               {canAddMoreDetails && (
                 <button
                   type="button"
                   onClick={() => detailAddInputRef.current?.click()}
-                  className="admin-btn-secondary h-[32px] px-3 rounded-[9px] text-[12px] font-medium text-[#0F2C59] inline-flex items-center gap-1.5 cursor-pointer"
+                  className="admin-btn-secondary h-[38px] px-3 rounded-[10px] text-[13px] font-medium text-[#0F2C59] inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  <ImagePlus size={14} /> Adicionar fotos
+                  <ImagePlus size={15} /> Adicionar fotos
                 </button>
               )}
             </div>
@@ -415,7 +415,7 @@ export const ProductGalleryManager: React.FC<ProductGalleryManagerProps> = ({
                       setDraggedDetailIndex(null);
                     }
                   }}
-                  className={`rounded-[14px] border bg-white overflow-hidden flex flex-col transition-all ${
+                  className={`rounded-[10px] border bg-white overflow-hidden flex flex-col transition-all ${
                     isDragged
                       ? "opacity-45 scale-[0.98]"
                       : isDragOver
@@ -514,10 +514,10 @@ export const ProductGalleryManager: React.FC<ProductGalleryManagerProps> = ({
                     handleDetailFilesAdd(e.dataTransfer.files);
                   }
                 }}
-                className="aspect-square rounded-[14px] border border-dashed border-slate-300 bg-slate-50/45 hover:bg-blue-50/25 hover:border-[#0F2C59]/45 flex flex-col items-center justify-center gap-1.5 text-slate-400 hover:text-[#0F2C59] transition-colors cursor-pointer"
+                className="aspect-square rounded-[10px] border border-dashed border-slate-300 bg-slate-50/45 hover:bg-blue-50/25 hover:border-[#0F2C59]/45 flex flex-col items-center justify-center gap-1.5 text-slate-400 hover:text-[#0F2C59] transition-colors cursor-pointer"
               >
                 <ImagePlus size={18} strokeWidth={1.75} />
-                <span className="text-[11px] font-medium">
+                <span className="text-[12px] font-medium">
                   Foto {value.detailImages.length + emptyIdx + 1}
                 </span>
               </button>

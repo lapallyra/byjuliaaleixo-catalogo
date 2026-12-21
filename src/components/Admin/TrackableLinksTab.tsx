@@ -512,32 +512,32 @@ export const TrackableLinksTab: React.FC = () => {
         onBack={closeFormModal}
       >
         {createdLinkSuccess ? (
-          <div className="p-4 sm:p-6 space-y-5 max-w-2xl">
-            <div className="bg-[#FAF8F5] border border-[#D4AF37]/40 rounded-2xl p-5 space-y-3">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-[#0F2C59]">
+          <div className="p-3 sm:p-4 space-y-4 max-w-2xl">
+            <div className="bg-[#FAF8F5] border border-[#D4AF37]/40 rounded-[12px] p-3 sm:p-4 space-y-2.5">
+              <div className="text-[12px] font-semibold text-[#0F2C59]">
                 URL Curta Gerada
               </div>
-              <div className="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-xl px-3.5 py-3">
-                <span className="font-mono text-xs sm:text-sm font-semibold text-[#0F2C59] truncate">
+              <div className="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-[10px] px-3 py-2.5">
+                <span className="font-mono text-[13px] font-semibold text-[#0F2C59] truncate">
                   {buildTrackableShortUrl(createdLinkSuccess.code)}
                 </span>
                 <button
                   type="button"
                   onClick={() => void handleCopyShortUrl(createdLinkSuccess.code)}
-                  className="px-3 py-1.5 rounded-lg bg-[#0F2C59] text-white text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                  className="admin-btn-primary admin-btn-compact px-3 h-[34px] rounded-[8px] text-[12px] font-medium inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
                 >
                   {copiedCode === createdLinkSuccess.code ? (
                     <>
-                      <Check size={13} /> Copiado
+                      <Check size={14} /> Copiado
                     </>
                   ) : (
                     <>
-                      <Copy size={13} /> Copiar
+                      <Copy size={14} /> Copiar
                     </>
                   )}
                 </button>
               </div>
-              <p className="text-xs text-slate-500 truncate">
+              <p className="text-[12px] text-[#64748B] truncate">
                 Destino: {createdLinkSuccess.destinationUrl}
               </p>
             </div>
@@ -550,26 +550,24 @@ export const TrackableLinksTab: React.FC = () => {
                   closeFormModal();
                   void openQrModal(target);
                 }}
-                className="h-10 px-4 rounded-xl border border-slate-200 text-[#0F2C59] hover:bg-slate-50 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                className="admin-btn-secondary min-h-[44px] md:min-h-[38px] md:h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
               >
-                <QrCode size={14} /> Gerar QR Code
+                <QrCode size={16} /> Gerar QR Code
               </button>
               <button
                 type="button"
                 onClick={closeFormModal}
-                className="h-10 px-5 rounded-xl bg-[#0F2C59] text-white text-xs font-semibold cursor-pointer"
+                className="admin-btn-primary min-h-[44px] md:min-h-[38px] md:h-[38px] px-4 rounded-[10px] text-[13px] font-medium cursor-pointer"
               >
                 Concluir
               </button>
             </div>
           </div>
         ) : (
-          <form onSubmit={handleSaveForm} className="p-4 sm:p-6 space-y-5">
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <form onSubmit={handleSaveForm} className="p-3 sm:p-4 space-y-4">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5 sm:gap-3">
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1.5">
-                  Nome do Link *
-                </label>
+                <label className="admin-form-label">Nome do Link *</label>
                 <input
                   type="text"
                   required
@@ -577,14 +575,12 @@ export const TrackableLinksTab: React.FC = () => {
                   value={formModal.name}
                   onChange={(e) => setFormModal({ ...formModal, name: e.target.value })}
                   placeholder="Ex.: Tag NFC Caneca Dia das Mães"
-                  className="w-full h-11 px-3.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:bg-white focus:border-[#0F2C59] outline-none"
+                  className="admin-form-input"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1.5">
-                  Canal Principal
-                </label>
+                <label className="admin-form-label">Canal Principal</label>
                 <select
                   value={formModal.channelHint}
                   onChange={(e) =>
@@ -593,7 +589,7 @@ export const TrackableLinksTab: React.FC = () => {
                       channelHint: e.target.value as TrackableLinkChannelHint,
                     })
                   }
-                  className="w-full h-11 px-3.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:bg-white focus:border-[#0F2C59] outline-none"
+                  className="admin-form-select"
                 >
                   {Object.entries(CHANNEL_LABELS).map(([key, label]) => (
                     <option key={key} value={key}>
@@ -605,9 +601,7 @@ export const TrackableLinksTab: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1.5">
-                URL de Destino *
-              </label>
+              <label className="admin-form-label">URL de Destino *</label>
               <input
                 type="text"
                 required
@@ -616,7 +610,7 @@ export const TrackableLinksTab: React.FC = () => {
                   setFormModal({ ...formModal, destinationUrl: e.target.value })
                 }
                 placeholder="/loja ou https://byjuliaaleixo.online/..."
-                className="w-full h-11 px-3.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:bg-white focus:border-[#0F2C59] outline-none"
+                className="admin-form-input font-mono"
               />
               <div className="flex flex-wrap gap-1.5 mt-2">
                 {QUICK_INTERNAL_ROUTES.map((route) => (
@@ -626,26 +620,24 @@ export const TrackableLinksTab: React.FC = () => {
                     onClick={() =>
                       setFormModal({ ...formModal, destinationUrl: route.path })
                     }
-                    className={`px-2.5 py-1 rounded-lg text-[10px] font-medium border transition-colors cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-[8px] text-[12px] font-medium border transition-colors cursor-pointer ${
                       formModal.destinationUrl === route.path
                         ? "bg-[#0F2C59] text-white border-[#0F2C59]"
-                        : "bg-slate-50 text-slate-600 border-slate-200 hover:border-slate-300"
+                        : "bg-slate-50 text-[#475569] border-slate-200 hover:border-slate-300"
                     }`}
                   >
                     {route.label} ({route.path})
                   </button>
                 ))}
               </div>
-              <p className="text-[10px] text-slate-400 mt-1.5">
+              <p className="text-[12px] text-[#64748B] mt-1.5">
                 Aceita caminhos internos (/rota) ou URLs HTTPS de domínios autorizados.
               </p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3 items-end">
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1.5">
-                  Campanha (opcional)
-                </label>
+                <label className="admin-form-label">Campanha (opcional)</label>
                 <input
                   type="text"
                   maxLength={100}
@@ -654,12 +646,12 @@ export const TrackableLinksTab: React.FC = () => {
                     setFormModal({ ...formModal, campaign: e.target.value })
                   }
                   placeholder="Ex.: dia-das-maes-2026"
-                  className="w-full h-11 px-3.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:bg-white focus:border-[#0F2C59] outline-none"
+                  className="admin-form-input"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1.5">
+                <label className="admin-form-label">
                   {formModal.mode === "create"
                     ? "Código Curto Personalizado (opcional)"
                     : "Código Curto"}
@@ -676,12 +668,12 @@ export const TrackableLinksTab: React.FC = () => {
                     })
                   }
                   placeholder="Automático (ex.: 7K9M2P)"
-                  className="w-full h-11 px-3.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono uppercase focus:bg-white focus:border-[#0F2C59] outline-none disabled:opacity-60"
+                  className="admin-form-input font-mono uppercase disabled:opacity-60"
                 />
               </div>
 
-              <label className="h-11 px-3.5 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between cursor-pointer">
-                <span className="text-xs font-medium text-slate-700">Link ativo</span>
+              <label className="min-h-[44px] md:min-h-[42px] md:h-[42px] px-3 bg-slate-50/80 border border-slate-200 rounded-[10px] flex items-center justify-between cursor-pointer">
+                <span className="text-[13px] font-medium text-[#1B2537]">Link ativo</span>
                 <input
                   type="checkbox"
                   checked={formModal.active}
@@ -694,26 +686,26 @@ export const TrackableLinksTab: React.FC = () => {
             </div>
 
             {formError && (
-              <div className="bg-rose-50 border border-rose-200 text-rose-700 px-3.5 py-2.5 rounded-xl text-xs flex items-center gap-2">
-                <AlertCircle size={15} className="shrink-0" />
+              <div className="bg-rose-50 border border-rose-200 text-rose-700 px-3 py-2.5 rounded-[10px] text-[13px] flex items-center gap-2">
+                <AlertCircle size={16} className="shrink-0" />
                 <span>{formError}</span>
               </div>
             )}
 
-            <div className="flex items-center justify-end gap-2 pt-4 border-t border-slate-100">
+            <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-200/70">
               <button
                 type="button"
                 onClick={closeFormModal}
-                className="h-10 px-4 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-100 border border-slate-200 transition-colors cursor-pointer"
+                className="admin-btn-secondary min-h-[44px] md:min-h-[38px] md:h-[38px] px-4 rounded-[10px] text-[13px] font-medium cursor-pointer"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
                 disabled={savingForm}
-                className="h-10 px-5 rounded-xl bg-[#0F2C59] hover:bg-[#1B3F7A] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                className="admin-btn-primary min-h-[44px] md:min-h-[38px] md:h-[38px] px-4 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
-                {savingForm && <Loader2 size={14} className="animate-spin" />}
+                {savingForm && <Loader2 size={15} className="animate-spin" />}
                 <span>{formModal.mode === "create" ? "Criar Link" : "Salvar Alterações"}</span>
               </button>
             </div>
@@ -726,15 +718,19 @@ export const TrackableLinksTab: React.FC = () => {
   return (
     <div className="w-full space-y-4">
       {/* Cabeçalho compacto */}
-      <div className="bg-white border border-slate-200/80 rounded-2xl px-4 py-3.5 sm:px-5 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
-        <div className="min-w-0">
-          <h2 className="whitespace-nowrap text-[clamp(1.05rem,2.6vw,1.35rem)] font-bold text-[#0F2C59] flex items-center gap-2.5 tracking-tight">
-            <Link2 className="text-[#D4AF37] shrink-0" size={20} />
-            <span>Links Rastreáveis</span>
-          </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Crie URLs curtas próprias (/r/codigo) para NFC, QR Code, redes sociais e campanhas.
-          </p>
+      <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="admin-icon-orb w-10 h-10 rounded-[10px] flex items-center justify-center shrink-0 text-[#0F2C59]">
+            <Link2 className="text-[#D4AF37]" size={18} />
+          </div>
+          <div className="min-w-0">
+            <h2 className="whitespace-nowrap text-[clamp(1.125rem,2vw,1.25rem)] font-semibold text-[#0F2C59] truncate">
+              Links Rastreáveis
+            </h2>
+            <p className="text-[12px] text-[#64748B] truncate">
+              Crie URLs curtas próprias (/r/codigo) para NFC, QR Code, redes sociais e campanhas.
+            </p>
+          </div>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
@@ -742,19 +738,19 @@ export const TrackableLinksTab: React.FC = () => {
             type="button"
             onClick={() => void fetchLinksPage(currentPageIndex, cursorStack)}
             disabled={loading}
-            className="h-9 px-3 rounded-xl border border-slate-200 bg-white text-slate-600 hover:text-[#0F2C59] hover:border-slate-300 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+            className="admin-btn-secondary min-h-[44px] md:min-h-[38px] md:h-[38px] px-3 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             title="Atualizar listagem"
           >
-            <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
+            <RefreshCw size={15} className={loading ? "animate-spin" : ""} />
             <span className="hidden sm:inline">Atualizar</span>
           </button>
 
           <button
             type="button"
             onClick={openCreateModal}
-            className="h-9 px-4 rounded-xl bg-[#0F2C59] hover:bg-[#1B3F7A] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-all shadow-xs cursor-pointer whitespace-nowrap"
+            className="admin-btn-primary min-h-[44px] md:min-h-[38px] md:h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
-            <Plus size={15} />
+            <Plus size={16} />
             <span>Novo Link</span>
           </button>
         </div>
@@ -763,13 +759,13 @@ export const TrackableLinksTab: React.FC = () => {
       {/* Alerta de sessão expirada ou erro da API */}
       {(sessionExpired || errorMsg) && (
         <div
-          className={`rounded-2xl border px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs ${
+          className={`rounded-[12px] border p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-[13px] ${
             sessionExpired
               ? "bg-amber-50 border-amber-200 text-amber-900"
               : "bg-rose-50 border-rose-200 text-rose-800"
           }`}
         >
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
             <AlertCircle size={16} className="shrink-0" />
             <span className="font-medium">
               {errorMsg || "Sua sessão administrativa expirou. Autentique-se novamente."}
@@ -779,7 +775,7 @@ export const TrackableLinksTab: React.FC = () => {
             <button
               type="button"
               onClick={handleReauthenticate}
-              className="px-3.5 py-1.5 rounded-xl bg-[#0F2C59] text-white font-semibold text-xs hover:bg-[#1B3F7A] transition-colors shrink-0 cursor-pointer"
+              className="admin-btn-primary min-h-[38px] h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium shrink-0 cursor-pointer"
             >
               Fazer Login Novamente
             </button>
@@ -788,19 +784,19 @@ export const TrackableLinksTab: React.FC = () => {
       )}
 
       {/* Barra de filtros + Tabela compacta */}
-      <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs overflow-hidden">
-        <div className="p-3 sm:p-4 border-b border-slate-100 flex flex-col md:flex-row gap-2.5">
+      <div className="admin-glass-surface rounded-[12px] overflow-hidden">
+        <div className="p-3 sm:p-4 border-b border-slate-200/70 flex flex-col md:flex-row gap-2.5">
           <div className="relative flex-1">
             <Search
-              size={15}
-              className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+              size={16}
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-[#64748B]"
             />
             <input
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Buscar por nome, código ou destino..."
-              className="w-full h-9 pl-9 pr-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white focus:border-[#0F2C59] outline-none transition-colors"
+              className="admin-form-input pl-9"
             />
           </div>
 
@@ -809,7 +805,7 @@ export const TrackableLinksTab: React.FC = () => {
               value={campaignFilter}
               onChange={(e) => setCampaignFilter(e.target.value)}
               aria-label="Filtrar por campanha"
-              className="h-9 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-700 focus:bg-white focus:border-[#0F2C59] outline-none min-w-[150px]"
+              className="admin-form-select min-w-[160px]"
             >
               <option value="all">Todas campanhas</option>
               {knownCampaigns.map((camp) => (
@@ -823,7 +819,7 @@ export const TrackableLinksTab: React.FC = () => {
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as "all" | "active" | "inactive")}
               aria-label="Filtrar por status"
-              className="h-9 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-700 focus:bg-white focus:border-[#0F2C59] outline-none min-w-[120px]"
+              className="admin-form-select min-w-[130px]"
             >
               <option value="all">Todos status</option>
               <option value="active">Ativos</option>
@@ -1167,30 +1163,30 @@ export const TrackableLinksTab: React.FC = () => {
             onClick={() => setQrLink(null)}
             className="absolute inset-0 bg-slate-900/45 backdrop-blur-xs"
           />
-          <div className="relative w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+          <div className="relative w-full max-w-sm admin-glass-surface admin-glass-elevated rounded-[12px] overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-200/70 flex items-center justify-between gap-2">
               <div className="min-w-0">
-                <h3 className="text-sm font-bold text-[#0F2C59] truncate">
+                <h3 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59] truncate">
                   QR Code • {qrLink.code}
                 </h3>
-                <p className="text-[11px] text-slate-500 truncate">{qrLink.name}</p>
+                <p className="text-[12px] text-[#64748B] truncate">{qrLink.name}</p>
               </div>
               <button
                 type="button"
                 onClick={() => setQrLink(null)}
-                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                className="admin-btn-secondary admin-btn-compact w-9 h-9 rounded-[10px] flex items-center justify-center text-[#64748B] hover:text-[#0F2C59] cursor-pointer shrink-0"
               >
-                <X size={18} />
+                <X size={16} />
               </button>
             </div>
 
-            <div className="p-5 flex flex-col items-center gap-4">
+            <div className="p-4 flex flex-col items-center gap-3">
               {qrLoading ? (
-                <div className="w-52 h-52 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center">
+                <div className="w-52 h-52 rounded-[10px] bg-slate-50 border border-slate-200 flex items-center justify-center">
                   <Loader2 size={24} className="animate-spin text-[#0F2C59]" />
                 </div>
               ) : qrDataUrl ? (
-                <div className="p-3 bg-white border border-slate-200 rounded-2xl shadow-xs">
+                <div className="p-3 bg-white border border-slate-200 rounded-[12px] shadow-xs">
                   <img
                     src={qrDataUrl}
                     alt={`QR Code do link ${qrLink.code}`}
@@ -1199,14 +1195,14 @@ export const TrackableLinksTab: React.FC = () => {
                 </div>
               ) : null}
 
-              <div className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 flex items-center justify-between gap-2">
-                <span className="font-mono text-[11px] text-[#0F2C59] truncate">
+              <div className="w-full bg-slate-50 border border-slate-200 rounded-[10px] px-3 py-2 flex items-center justify-between gap-2">
+                <span className="font-mono text-[12px] text-[#0F2C59] truncate">
                   {buildTrackableShortUrl(qrLink.code)}
                 </span>
                 <button
                   type="button"
                   onClick={() => void handleCopyShortUrl(qrLink.code)}
-                  className="text-slate-500 hover:text-[#0F2C59] shrink-0 cursor-pointer"
+                  className="text-[#64748B] hover:text-[#0F2C59] shrink-0 cursor-pointer"
                   title="Copiar URL curta"
                 >
                   {copiedCode === qrLink.code ? (
@@ -1217,22 +1213,22 @@ export const TrackableLinksTab: React.FC = () => {
                 </button>
               </div>
 
-              <div className="w-full grid grid-cols-2 gap-2">
+              <div className="w-full grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   onClick={handleDownloadQrPng}
                   disabled={!qrDataUrl}
-                  className="h-9 rounded-xl bg-[#0F2C59] hover:bg-[#1B3F7A] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40"
+                  className="admin-btn-primary h-[38px] rounded-[10px] text-[13px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40"
                 >
-                  <Download size={14} /> PNG
+                  <Download size={15} /> PNG
                 </button>
                 <button
                   type="button"
                   onClick={handleDownloadQrSvg}
                   disabled={!qrSvg}
-                  className="h-9 rounded-xl border border-slate-200 hover:bg-slate-50 text-[#0F2C59] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40"
+                  className="admin-btn-secondary h-[38px] rounded-[10px] text-[13px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40"
                 >
-                  <Download size={14} /> SVG
+                  <Download size={15} /> SVG
                 </button>
               </div>
             </div>
@@ -1247,18 +1243,18 @@ export const TrackableLinksTab: React.FC = () => {
             onClick={() => setMetricsLink(null)}
             className="absolute inset-0 bg-slate-900/45 backdrop-blur-xs"
           />
-          <div className="relative w-full max-w-3xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
-            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
+          <div className="relative w-full max-w-3xl admin-glass-surface admin-glass-elevated rounded-[12px] overflow-hidden max-h-[90vh] flex flex-col">
+            <div className="px-4 py-3 border-b border-slate-200/70 flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <h3 className="text-base font-bold text-[#0F2C59] truncate">
+                  <h3 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59] truncate">
                     {metricsLink.name}
                   </h3>
-                  <span className="font-mono text-[10px] font-bold text-[#0F2C59] bg-slate-100 px-1.5 py-0.5 rounded">
+                  <span className="font-mono text-[12px] font-semibold text-[#0F2C59] bg-slate-100 px-2 py-0.5 rounded-[6px] shrink-0">
                     {metricsLink.code}
                   </span>
                 </div>
-                <div className="flex items-center gap-2 text-[11px] text-slate-500 mt-0.5 truncate">
+                <div className="flex items-center gap-2 text-[12px] text-[#64748B] mt-0.5 truncate">
                   <span className="font-mono truncate">
                     {buildTrackableShortUrl(metricsLink.code)}
                   </span>
@@ -1270,20 +1266,20 @@ export const TrackableLinksTab: React.FC = () => {
                     rel="noreferrer"
                     className="text-[#0F2C59] hover:underline inline-flex items-center gap-0.5 shrink-0"
                   >
-                    <ExternalLink size={11} />
+                    <ExternalLink size={12} />
                   </a>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setMetricsLink(null)}
-                className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0"
+                className="admin-btn-secondary admin-btn-compact w-9 h-9 rounded-[10px] flex items-center justify-center text-[#64748B] hover:text-[#0F2C59] cursor-pointer shrink-0"
               >
-                <X size={18} />
+                <X size={16} />
               </button>
             </div>
 
-            <div className="p-5 space-y-4 overflow-y-auto">
+            <div className="p-3 sm:p-4 space-y-4 overflow-y-auto">
               {/* Resumo de totais */}
               <div className="grid grid-cols-3 gap-2.5">
                 <div className="bg-slate-50 border border-slate-200/70 rounded-xl px-3.5 py-2.5">

@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import type {
   CanonicalProductionStage,
+  CheckoutAddon,
   Insumo,
   Order,
   OrderStockMaterialRecord,
@@ -54,6 +55,7 @@ interface OrderProductionSheetProps {
   order: Order;
   products: Product[];
   insumos: Insumo[];
+  addons?: CheckoutAddon[];
   currentUserLabel?: string;
   onOrderUpdated?: (patch: Partial<Order>) => void;
 }
@@ -98,6 +100,7 @@ export const OrderProductionSheet: React.FC<OrderProductionSheetProps> = ({
   order,
   products,
   insumos,
+  addons,
   currentUserLabel = "Madrinha Admin",
   onOrderUpdated,
 }) => {
@@ -124,8 +127,9 @@ export const OrderProductionSheet: React.FC<OrderProductionSheetProps> = ({
       calculateOrderMaterialRequirements(order, {
         products,
         insumos,
+        addons,
       }),
-    [order, products, insumos]
+    [order, products, insumos, addons]
   );
 
   // Materials available for selective recovery when cancelling an already-deducted order
@@ -672,6 +676,106 @@ export const OrderProductionSheet: React.FC<OrderProductionSheetProps> = ({
           </div>
         </div>
 
+        {/* Resumo de Capacidade Real, Expansão Recursiva & Reposição */}
+        {(evaluation.materials.length > 0 || evaluation.productStocks.length > 0) && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+            <div className="rounded-xl border border-slate-200/80 bg-[#FAF8F5] px-3 py-2">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
+                Capacidade Real Atual
+              </span>
+              {evaluation.productionCapacity.items.length === 1 ? (
+                <span
+                  className={`font-bold text-sm ${
+                    evaluation.productionCapacity.items[0].canFulfillItemAlone
+                      ? "text-emerald-700"
+                      : "text-rose-700"
+                  }`}
+                >
+                  {evaluation.productionCapacity.items[0].maxProducibleQty} unid.{" "}
+                  <span className="text-[11px] font-normal text-slate-500">
+                    (pedido: {evaluation.productionCapacity.items[0].requestedQty})
+                  </span>
+                </span>
+              ) : (
+                <span
+                  className={`font-bold text-sm ${
+                    evaluation.productionCapacity.canProduceOrder
+                      ? "text-emerald-700"
+                      : "text-rose-700"
+                  }`}
+                >
+                  {evaluation.productionCapacity.maxCompleteOrders} pedido(s) completo(s)
+                </span>
+              )}
+              {evaluation.productionCapacity.orderBottlenecks[0] && (
+                <span className="block text-[10px] text-slate-500 truncate mt-0.5">
+                  Limitante: {evaluation.productionCapacity.orderBottlenecks[0].name}
+                </span>
+              )}
+            </div>
+
+            <div className="rounded-xl border border-slate-200/80 bg-[#FAF8F5] px-3 py-2">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
+                Reposição Necessária
+              </span>
+              <span
+                className={`font-bold text-sm ${
+                  evaluation.replenishmentCount > 0 ? "text-amber-800" : "text-emerald-700"
+                }`}
+              >
+                {evaluation.replenishmentCount} material(is)
+              </span>
+              <span className="block text-[10px] text-slate-500 mt-0.5">
+                {evaluation.shortageCount > 0
+                  ? `${evaluation.shortageCount} com falta imediata`
+                  : evaluation.lowStockCount > 0
+                  ? `${evaluation.lowStockCount} atingem estoque mínimo`
+                  : "Estoque suficiente"}
+              </span>
+            </div>
+
+            <div className="rounded-xl border border-slate-200/80 bg-[#FAF8F5] px-3 py-2">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
+                Expansão Sob Encomenda
+              </span>
+              <span className="font-bold text-sm text-[#0F2C59]">
+                {evaluation.expandedComponentNames.length > 0
+                  ? `${evaluation.expandedComponentNames.length} receita(s) expandida(s)`
+                  : "Insumos diretos"}
+              </span>
+              <span
+                className="block text-[10px] text-slate-500 truncate mt-0.5"
+                title={evaluation.expandedComponentNames.join(", ")}
+              >
+                {evaluation.expandedComponentNames.length > 0
+                  ? evaluation.expandedComponentNames.join(", ")
+                  : "Sem componentes intermediários"}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Alertas explícitos de impacto na produção */}
+        {evaluation.productionImpactAlerts.length > 0 && (
+          <div className="rounded-xl border border-rose-200 bg-rose-50/75 p-2.5 space-y-1.5">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-rose-800">
+              <AlertTriangle size={14} className="shrink-0" />
+              <span>Impacto na Produção — Materiais Insuficientes</span>
+            </div>
+            <div className="space-y-1.5">
+              {evaluation.productionImpactAlerts.map((alert) => (
+                <div
+                  key={`sheet-impact-${alert.insumoId}`}
+                  className="bg-white/90 border border-rose-200/80 rounded-lg px-2.5 py-2 text-xs space-y-0.5"
+                >
+                  <p className="font-bold text-rose-800">{alert.shortageLine}</p>
+                  <p className="text-[#1B2537] leading-snug">{alert.impactMessage}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {evaluation.materials.length === 0 ? (
           <p className="text-xs text-slate-500 py-3 text-center">
             Nenhum insumo, componente ou adicional físico vinculado a este pedido.
@@ -685,9 +789,9 @@ export const OrderProductionSheet: React.FC<OrderProductionSheetProps> = ({
                   <th className="px-2.5 py-2 text-left">Origem</th>
                   <th className="px-2.5 py-2 text-right">Necessário</th>
                   <th className="px-2.5 py-2 text-right">Em estoque</th>
-                  <th className="px-2.5 py-2 text-right">Reservado (outros)</th>
                   <th className="px-2.5 py-2 text-right">Livre</th>
-                  <th className="px-2.5 py-2 text-center">Situação</th>
+                  <th className="px-2.5 py-2 text-right">Faltante</th>
+                  <th className="px-2.5 py-2 text-left">Impacto na produção</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -698,32 +802,48 @@ export const OrderProductionSheet: React.FC<OrderProductionSheetProps> = ({
                       <td className="px-2.5 py-2">
                         <div className="font-bold text-[#1B2537]">{m.name}</div>
                         {m.code && <div className="text-[10px] font-mono text-slate-400">{m.code}</div>}
+                        {m.expandedFrom.length > 0 && (
+                          <div className="text-[10px] font-medium text-[#A88334]">
+                            Via {m.expandedFrom.join(" | ")}
+                          </div>
+                        )}
                       </td>
                       <td className="px-2.5 py-2 text-[11px] font-semibold text-slate-600">{m.sourceLabel}</td>
-                      <td className="px-2.5 py-2 text-right font-mono font-bold text-[#0F2C59]">
+                      <td className="px-2.5 py-2 text-right font-mono font-bold text-[#0F2C59] tabular-nums">
                         {formatMeasureQuantity(m.requiredQty)} {u}
                       </td>
-                      <td className="px-2.5 py-2 text-right font-mono text-slate-700">
+                      <td className="px-2.5 py-2 text-right font-mono text-slate-700 tabular-nums">
                         {formatMeasureQuantity(m.stockQty)} {u}
+                        {m.reservedQty > 0 && (
+                          <span className="block text-[10px] text-amber-700">
+                            Res: {formatMeasureQuantity(m.reservedQty)} {u}
+                          </span>
+                        )}
                       </td>
-                      <td className="px-2.5 py-2 text-right font-mono text-amber-700">
-                        {formatMeasureQuantity(m.reservedQty)} {u}
-                      </td>
-                      <td className="px-2.5 py-2 text-right font-mono font-semibold text-[#1B2537]">
+                      <td className="px-2.5 py-2 text-right font-mono font-semibold text-[#1B2537] tabular-nums">
                         {formatMeasureQuantity(m.effectiveAvailableQty)} {u}
                       </td>
-                      <td className="px-2.5 py-2 text-center">
-                        {m.status === "falta" ? (
-                          <span className="inline-block px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 border border-rose-200 text-[10px] font-black">
-                            Falta {formatMeasureQuantity(m.shortageQty)} {u}
-                          </span>
-                        ) : m.status === "baixo" ? (
-                          <span className="inline-block px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-black">
-                            Estoque baixo
+                      <td className="px-2.5 py-2 text-right font-mono font-bold tabular-nums">
+                        {m.shortageQty > 0 ? (
+                          <span className="text-rose-700">
+                            {formatMeasureQuantity(m.shortageQty)} {u}
                           </span>
                         ) : (
-                          <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-black">
-                            Disponível
+                          <span className="text-slate-400">—</span>
+                        )}
+                      </td>
+                      <td className="px-2.5 py-2 text-left">
+                        {m.status === "falta" ? (
+                          <span className="inline-block px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 border border-rose-200 text-[10px] font-bold leading-snug">
+                            {m.impactText}
+                          </span>
+                        ) : m.status === "baixo" ? (
+                          <span className="inline-block px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold leading-snug">
+                            {m.impactText}
+                          </span>
+                        ) : (
+                          <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold leading-snug">
+                            {m.impactText}
                           </span>
                         )}
                       </td>

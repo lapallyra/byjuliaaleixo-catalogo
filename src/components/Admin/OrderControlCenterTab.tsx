@@ -1,39 +1,22 @@
 import React, { useState, useMemo, useEffect } from "react";
-import { 
-  Clock, 
-  AlertCircle, 
-  ChevronRight, 
-  ArrowRight, 
-  Package, 
-  User, 
-  DollarSign, 
-  Settings, 
+import {
+  Clock,
+  ArrowRight,
+  Package,
   Search,
   CheckCircle2,
   Zap,
   MoreVertical,
-  TrendingUp,
   AlertTriangle,
-  ArrowUpRight
+  ArrowUpRight,
 } from "lucide-react";
-import { 
-  Order, 
-  CompanyId 
-} from "../../types";
+import { Order, CompanyId } from "../../types";
 import { HorizontalScroll } from "../shared/HorizontalScroll";
 import { db, auth } from "../../lib/firebase";
 import { handleFirestoreError, OperationType } from "../../services/firebaseService";
-import { 
-  collection, 
-  query, 
-  where, 
-  onSnapshot, 
-  doc, 
-  serverTimestamp,
-  limit
-} from "firebase/firestore";
+import { collection, query, where, onSnapshot, limit } from "firebase/firestore";
 import { getAdminAuthHeaders } from "../../utils/adminAuthHeader";
-import { formatDistanceToNow, differenceInDays } from "date-fns";
+import { formatDistanceToNow } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { calculateOrderPriority, getPriorityStyles, PriorityResult } from "../../utils/priorityUtils";
 
@@ -43,331 +26,456 @@ interface OrderControlCenterTabProps {
   onViewProductionPlan?: () => void;
 }
 
-// Map order statuses to canonical production stages
 const STAGES = [
-  { id: 'pending_prod', label: 'Aguardando produção', statuses: ['waiting_payment', 'novo pedido', 'pending', 'approval', 'waiting_production'], color: 'orange' },
-  { id: 'in_production', label: 'Em produção', statuses: ['production'], color: 'blue' },
-  { id: 'finishing', label: 'Em acabamento', statuses: ['assembly', 'conferencing', 'packaging'], color: 'indigo' },
-  { id: 'ready', label: 'Pronto', statuses: ['ready'], color: 'amber' },
-  { id: 'waiting_delivery', label: 'Aguardando retirada / envio', statuses: ['waiting_delivery_release', 'delivery'], color: 'emerald' }
+  {
+    id: "pending_prod",
+    label: "Aguardando produção",
+    statuses: ["waiting_payment", "novo pedido", "pending", "approval", "waiting_production"],
+    dotClass: "bg-orange-500",
+  },
+  {
+    id: "in_production",
+    label: "Em produção",
+    statuses: ["production"],
+    dotClass: "bg-blue-500",
+  },
+  {
+    id: "finishing",
+    label: "Em acabamento",
+    statuses: ["assembly", "conferencing", "packaging"],
+    dotClass: "bg-indigo-500",
+  },
+  {
+    id: "ready",
+    label: "Pronto",
+    statuses: ["ready"],
+    dotClass: "bg-amber-500",
+  },
+  {
+    id: "waiting_delivery",
+    label: "Aguardando retirada / envio",
+    statuses: ["waiting_delivery_release", "delivery"],
+    dotClass: "bg-emerald-500",
+  },
 ];
 
 const STATUS_FLOW: Record<string, string> = {
-  'waiting_payment': 'waiting_production',
-  'novo pedido': 'waiting_production',
-  'pending': 'waiting_production',
-  'approval': 'waiting_production',
-  'waiting_production': 'production',
-  'production': 'assembly',
-  'assembly': 'ready',
-  'conferencing': 'ready',
-  'packaging': 'ready',
-  'ready': 'waiting_delivery_release',
-  'waiting_delivery_release': 'delivery',
-  'delivery': 'delivered'
+  waiting_payment: "waiting_production",
+  "novo pedido": "waiting_production",
+  pending: "waiting_production",
+  approval: "waiting_production",
+  waiting_production: "production",
+  production: "assembly",
+  assembly: "ready",
+  conferencing: "ready",
+  packaging: "ready",
+  ready: "waiting_delivery_release",
+  waiting_delivery_release: "delivery",
+  delivery: "delivered",
 };
 
-export const OrderControlCenterTab: React.FC<OrderControlCenterTabProps> = React.memo(({ onOpenOrder, onViewProductionPlan }) => {
-  const [orders, setOrders] = useState<(Order & { priorityInfo: PriorityResult })[]>([]);
-  const [searchTerm, setSearchTerm] = useState("");
-  const [loading, setLoading] = useState(true);
+export const OrderControlCenterTab: React.FC<OrderControlCenterTabProps> = React.memo(
+  ({ onOpenOrder, onViewProductionPlan }) => {
+    const [orders, setOrders] = useState<(Order & { priorityInfo: PriorityResult })[]>([]);
+    const [searchTerm, setSearchTerm] = useState("");
 
-  useEffect(() => {
-    if (!auth.currentUser) {
-      setLoading(false);
-      return;
-    }
-    const q = query(
-      collection(db, "orders"),
-      where("status", "not-in", ["delivered", "cancelled"]),
-      limit(200)
+    useEffect(() => {
+      if (!auth.currentUser) {
+        return;
+      }
+      const q = query(
+        collection(db, "orders"),
+        where("status", "not-in", ["delivered", "cancelled"]),
+        limit(200)
+      );
+
+      const unsub = onSnapshot(
+        q,
+        (snap) => {
+          const ordersData = snap.docs.map((docSnap) => {
+            const data = { id: docSnap.id, ...docSnap.data() } as Order;
+            return {
+              ...data,
+              priorityInfo: calculateOrderPriority(data),
+            };
+          });
+          setOrders(ordersData);
+        },
+        (error) => {
+          handleFirestoreError(error, OperationType.LIST, "orders", false);
+        }
+      );
+
+      return () => unsub();
+    }, []);
+
+    const handleMoveStatus = async (order: Order) => {
+      const nextStatus = STATUS_FLOW[order.status];
+      if (!nextStatus) return;
+
+      try {
+        await fetch(`/api/orders/${order.id}/update`, {
+          method: "POST",
+          headers: await getAdminAuthHeaders(true),
+          body: JSON.stringify({
+            updateData: {
+              status: nextStatus as any,
+              updatedAt: new Date(),
+              history: {
+                status: nextStatus,
+                timestamp: new Date(),
+                description: `Movimentação rápida via Centro de Controle`,
+              },
+            },
+          }),
+        });
+      } catch (error) {
+        console.error("Error moving order:", error);
+      }
+    };
+
+    const filteredOrders = orders.filter(
+      (o) =>
+        o.code?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        o.customerName?.toLowerCase().includes(searchTerm.toLowerCase())
     );
-    
-    const unsub = onSnapshot(q, (snap) => {
-      const ordersData = snap.docs.map(doc => {
-        const data = { id: doc.id, ...doc.data() } as Order;
-        return {
-          ...data,
-          priorityInfo: calculateOrderPriority(data)
-        };
-      });
-      setOrders(ordersData);
-      setLoading(false);
-    }, (error) => {
-      setLoading(false);
-      handleFirestoreError(error, OperationType.LIST, "orders", false);
-    });
 
-    return () => unsub();
-  }, []);
+    const recommendedProductionOrder = useMemo(() => {
+      return [...orders]
+        .filter((o) => ["waiting_production", "production", "assembly"].includes(o.status))
+        .sort((a, b) => b.priorityInfo.score - a.priorityInfo.score)
+        .slice(0, 5);
+    }, [orders]);
 
-  const handleMoveStatus = async (order: Order) => {
-    const nextStatus = STATUS_FLOW[order.status];
-    if (!nextStatus) return;
+    const urgentAlerts = useMemo(() => {
+      return orders.filter(
+        (o) =>
+          o.priorityInfo.priority === "URGENTE" &&
+          ["waiting_production", "pending"].includes(o.status)
+      );
+    }, [orders]);
 
-    try {
-      await fetch(`/api/orders/${order.id}/update`, {
-        method: 'POST',
-        headers: await getAdminAuthHeaders(true),
-        body: JSON.stringify({ 
-          updateData: {
-            status: nextStatus as any,
-            updatedAt: new Date(),
-            history: {
-              status: nextStatus,
-              timestamp: new Date(),
-              description: `Movimentação rápida via Centro de Controle`
-            }
-          }
-        })
-      });
-    } catch (error) {
-      console.error("Error moving order:", error);
-    }
-  };
+    return (
+      <div className="w-full flex flex-col gap-4 animate-in fade-in duration-200">
+        {/* Top Bar */}
+        <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="admin-icon-orb w-9 h-9 rounded-[10px] text-amber-500 flex items-center justify-center shrink-0">
+              <Zap size={16} className="fill-amber-400" />
+            </div>
+            <div className="min-w-0">
+              <h1 className="whitespace-nowrap text-[clamp(1.125rem,2vw,1.25rem)] font-semibold text-[#1E293B] truncate">
+                Centro de controle
+              </h1>
+              <p className="text-[12px] text-[#64748B] truncate">
+                Priorização operacional em tempo real
+              </p>
+            </div>
+          </div>
 
-  const filteredOrders = orders.filter(o => 
-    o.code?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    o.customerName?.toLowerCase().includes(searchTerm.toLowerCase())
-  );
-
-  const recommendedProductionOrder = useMemo(() => {
-    return [...orders]
-      .filter(o => ['waiting_production', 'production', 'assembly'].includes(o.status))
-      .sort((a, b) => b.priorityInfo.score - a.priorityInfo.score)
-      .slice(0, 5);
-  }, [orders]);
-
-  const urgentAlerts = useMemo(() => {
-    return orders.filter(o => o.priorityInfo.priority === 'URGENTE' && ['waiting_production', 'pending'].includes(o.status));
-  }, [orders]);
-
-  return (
-    <div className="flex flex-col h-[calc(100vh-140px)] animate-in fade-in duration-500 overflow-hidden">
-      {/* Top Bar */}
-      <div className="flex items-center justify-between mb-6 shrink-0">
-        <div>
-          <h1 className="text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2">
-             <Zap size={24} className="text-amber-500 fill-amber-500" /> Centro de Controle
-          </h1>
-          <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-1">Inteligência Operacional em Tempo Real</p>
-        </div>
-        
-        <div className="flex items-center gap-4">
-
-           <div className="relative">
-              <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input 
-                type="text" 
-                placeholder="Buscar por código ou cliente..." 
-                className="pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:border-slate-400 transition-all w-64 shadow-sm"
+          <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
+            <div className="relative flex-1 md:w-64 min-w-0">
+              <Search
+                size={16}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-[#94A3B8] pointer-events-none"
+              />
+              <input
+                type="text"
+                placeholder="Buscar por código ou cliente..."
+                className="w-full h-[42px] pl-9 pr-3 rounded-[10px] text-[14px]"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
               />
-           </div>
-           <div className="flex items-center gap-2 px-3 py-1.5 bg-rose-50 border border-rose-100 rounded-lg">
+            </div>
+            <div className="inline-flex items-center gap-1.5 h-[38px] px-3 bg-rose-50/85 border border-rose-200/80 rounded-[10px] shrink-0">
               <div className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
-              <span className="text-[10px] font-black text-rose-700 uppercase tracking-wider">
-                {orders.length} Ativos
+              <span className="text-[12px] font-medium text-rose-700 tabular-nums whitespace-nowrap">
+                {orders.length} ativos
               </span>
-           </div>
+            </div>
+          </div>
         </div>
-      </div>
 
-      <div className="flex flex-1 gap-6 overflow-hidden">
-        {/* Kanban Board Area */}
-        <HorizontalScroll className="flex-1 gap-4 pb-4">
-          {STAGES.map((stage) => {
-            const stageOrders = filteredOrders.filter(o => stage.statuses.includes(o.status));
-            
-            return (
-              <div key={stage.id} className="flex flex-col min-w-[300px] w-full max-w-[350px] h-full bg-slate-50/50 rounded-3xl border border-slate-100/50 p-2">
-                <div className="flex items-center justify-between p-4 mb-2 shrink-0">
-                  <div className="flex items-center gap-2">
-                    <div className={`w-2 h-2 rounded-full bg-${stage.color}-500`} />
-                    <h3 className="text-sm font-black text-slate-700 uppercase tracking-tight">{stage.label}</h3>
+        {/* Main Content: Responsive Board + Side Panel */}
+        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_280px] gap-4 items-start">
+          {/* Kanban Board */}
+          <HorizontalScroll className="gap-3 pb-2 items-start">
+            {STAGES.map((stage) => {
+              const stageOrders = filteredOrders.filter((o) =>
+                stage.statuses.includes(o.status)
+              );
+
+              return (
+                <div
+                  key={stage.id}
+                  className="admin-glass-surface rounded-[12px] p-3 min-w-[260px] w-[260px] sm:min-w-[275px] sm:w-[275px] shrink-0 flex flex-col gap-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className={`w-2 h-2 rounded-full shrink-0 ${stage.dotClass}`} />
+                      <h3 className="text-[13px] font-semibold text-[#1E293B] truncate">
+                        {stage.label}
+                      </h3>
+                    </div>
+                    <span className="text-[12px] font-semibold text-[#64748B] bg-slate-50 px-2 py-0.5 rounded-[8px] border border-slate-200/70 tabular-nums shrink-0">
+                      {stageOrders.length}
+                    </span>
                   </div>
-                  <span className="text-xs font-black text-slate-400 bg-white px-2 py-0.5 rounded-lg border border-slate-100">
-                    {stageOrders.length}
+
+                  <div className="space-y-2.5">
+                    {stageOrders.length === 0 ? (
+                      <div className="flex flex-col items-center justify-center py-8 text-center opacity-60">
+                        <Package size={24} className="text-slate-300 mb-1.5" />
+                        <p className="text-[12px] text-[#94A3B8]">Nenhum pedido</p>
+                      </div>
+                    ) : (
+                      stageOrders.map((order) => {
+                        const styles = getPriorityStyles(order.priorityInfo.priority);
+                        const timeInStatus = order.updatedAt?.toDate
+                          ? formatDistanceToNow(order.updatedAt.toDate(), { locale: ptBR })
+                          : "N/A";
+
+                        return (
+                          <div
+                            key={order.id}
+                            className={`bg-white p-3 rounded-[10px] border border-slate-200/80 border-l-4 transition-all hover:shadow-sm group ${
+                              order.priorityInfo.priority === "URGENTE"
+                                ? "border-l-rose-500"
+                                : order.priorityInfo.priority === "ALTA"
+                                ? "border-l-orange-500"
+                                : order.priorityInfo.priority === "NORMAL"
+                                ? "border-l-blue-500"
+                                : "border-l-slate-300"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2 mb-1.5">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="text-[11px] font-semibold font-mono text-[#64748B] tabular-nums">
+                                  #{order.code}
+                                </span>
+                                <span
+                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[6px] text-[11px] font-medium ${styles.bg} ${styles.text}`}
+                                >
+                                  <span className={`w-1.5 h-1.5 rounded-full ${styles.dot}`} />
+                                  {order.priorityInfo.priority}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => onOpenOrder(order)}
+                                aria-label={`Detalhes pedido #${order.code}`}
+                                className="admin-btn-compact admin-btn-ghost w-7 h-7 rounded-[8px] flex items-center justify-center text-[#94A3B8] hover:text-[#1E293B] cursor-pointer"
+                              >
+                                <MoreVertical size={14} />
+                              </button>
+                            </div>
+
+                            <p
+                              onClick={() => onOpenOrder(order)}
+                              className="text-[13px] font-semibold text-[#1E293B] hover:text-[#DB2777] transition-colors truncate cursor-pointer"
+                            >
+                              {order.customerName}
+                            </p>
+
+                            <div className="flex items-center gap-1.5 mt-1 mb-2.5">
+                              <Package size={12} className="text-[#94A3B8] shrink-0" />
+                              <p className="text-[12px] text-[#64748B] truncate">
+                                {order.items?.[0]?.product_name || "Personalizado"}
+                              </p>
+                            </div>
+
+                            <div className="flex items-center justify-between pt-2 border-t border-slate-100 gap-2">
+                              <div className="flex flex-col min-w-0">
+                                <span className="inline-flex items-center gap-1 text-[11px] text-[#64748B]">
+                                  <Clock size={11} />
+                                  Há {timeInStatus}
+                                </span>
+                                <span
+                                  className={`text-[12px] font-semibold mt-0.5 ${
+                                    order.priorityInfo.isDelayed ? "text-rose-600" : "text-[#1E293B]"
+                                  }`}
+                                >
+                                  {order.priorityInfo.remainingTime}
+                                </span>
+                              </div>
+
+                              {STATUS_FLOW[order.status] && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleMoveStatus(order)}
+                                  aria-label="Avançar pedido"
+                                  className="admin-btn-primary h-[32px] min-h-[32px] w-[32px] p-0 rounded-[8px] flex items-center justify-center shrink-0 cursor-pointer"
+                                >
+                                  <ArrowRight size={14} />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </HorizontalScroll>
+
+          {/* Side Intelligence Panel */}
+          <div className="flex flex-col gap-3 min-w-0">
+            {urgentAlerts.length > 0 && (
+              <div className="admin-glass-surface admin-glass-tint-rose rounded-[12px] p-3 sm:p-4 space-y-2.5">
+                <div className="flex items-center gap-2 text-rose-700">
+                  <AlertTriangle size={16} />
+                  <h2 className="whitespace-nowrap text-[16px] font-semibold">Alertas críticos</h2>
+                </div>
+                <div className="space-y-2">
+                  {urgentAlerts.map((o) => (
+                    <div
+                      key={o.id}
+                      className="p-2.5 bg-white/90 border border-rose-200/80 rounded-[10px] space-y-1.5"
+                    >
+                      <p className="text-[12px] font-semibold text-rose-700 truncate">
+                        #{o.code} · {o.customerName}
+                      </p>
+                      <p className="text-[12px] text-[#475569]">
+                        Pedido urgente sem produção iniciada.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => handleMoveStatus(o)}
+                        className="admin-btn-danger w-full h-[34px] min-h-[34px] rounded-[8px] text-[12px] font-medium cursor-pointer"
+                      >
+                        Iniciar agora
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="admin-glass-surface admin-glass-tint-lilac rounded-[12px] p-3 sm:p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="whitespace-nowrap text-[16px] font-semibold text-[#1E293B]">
+                  Ordem recomendada
+                </h2>
+                <span className="px-2 py-0.5 bg-amber-100 text-amber-800 rounded-[6px] text-[11px] font-semibold shrink-0">
+                  Top prioridade
+                </span>
+              </div>
+
+              <div className="space-y-2">
+                {recommendedProductionOrder.length === 0 ? (
+                  <div className="py-6 text-center text-[#64748B]">
+                    <CheckCircle2 size={20} className="mx-auto mb-1.5 text-emerald-500" />
+                    <p className="text-[12px]">Tudo em dia!</p>
+                  </div>
+                ) : (
+                  recommendedProductionOrder.map((o, idx) => (
+                    <div
+                      key={o.id}
+                      onClick={() => onOpenOrder(o)}
+                      className="flex items-start gap-2.5 p-2 rounded-[10px] bg-white/80 border border-slate-200/70 hover:border-pink-200 cursor-pointer transition-colors"
+                    >
+                      <div className="w-5 h-5 bg-slate-100 text-[#1E293B] rounded-full flex items-center justify-center text-[11px] font-semibold shrink-0 mt-0.5">
+                        {idx + 1}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-[13px] font-semibold text-[#1E293B] truncate">
+                            {o.customerName}
+                          </p>
+                          <span
+                            className={`text-[11px] font-medium px-1.5 py-0.5 rounded-[6px] shrink-0 ${
+                              getPriorityStyles(o.priorityInfo.priority).bg
+                            } ${getPriorityStyles(o.priorityInfo.priority).text}`}
+                          >
+                            {o.priorityInfo.priority}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between mt-0.5 text-[12px] text-[#64748B] tabular-nums">
+                          <span>{o.priorityInfo.remainingTime}</span>
+                          <span className="font-medium text-[#1E293B]">
+                            R$ {o.total.toFixed(0)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => onViewProductionPlan?.()}
+                className="admin-btn-secondary w-full h-[38px] rounded-[10px] text-[13px] font-medium flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <span>Ver plano de produção</span>
+                <ArrowUpRight size={16} />
+              </button>
+            </div>
+
+            <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-2.5">
+              <h2 className="whitespace-nowrap text-[16px] font-semibold text-[#1E293B]">
+                Gargalos agora
+              </h2>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-[13px]">
+                  <span className="text-[#64748B]">Atrasados</span>
+                  <span className="font-semibold text-rose-600 tabular-nums">
+                    {orders.filter((o) => o.priorityInfo.isDelayed).length}
                   </span>
                 </div>
-
-                <div className="flex-1 overflow-y-auto space-y-3 px-2 scrollbar-none pb-4">
-                  {stageOrders.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center py-12 opacity-30 grayscale">
-                      <Package size={32} className="text-slate-300 mb-2" />
-                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Vazio</p>
-                    </div>
-                  ) : (
-                    stageOrders.map((order) => {
-                      const styles = getPriorityStyles(order.priorityInfo.priority);
-                      const timeInStatus = order.updatedAt?.toDate ? formatDistanceToNow(order.updatedAt.toDate(), { locale: ptBR }) : 'N/A';
-
-                      return (
-                        <div 
-                          key={order.id} 
-                          className={`bg-white p-4 rounded-2xl border transition-all hover:shadow-lg hover:border-slate-300 group cursor-default relative overflow-hidden border-l-4 ${
-                            order.priorityInfo.priority === 'URGENTE' ? 'border-l-rose-500' : 
-                            order.priorityInfo.priority === 'ALTA' ? 'border-l-orange-500' : 
-                            order.priorityInfo.priority === 'NORMAL' ? 'border-l-blue-500' : 'border-l-slate-300'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between mb-3">
-                             <div className="flex items-center gap-2">
-                                <span className="text-[10px] font-black text-slate-400 uppercase">#{order.code}</span>
-                                <div className={`flex items-center gap-1 px-1.5 py-0.5 rounded text-[8px] font-black uppercase ${styles.bg} ${styles.text}`}>
-                                   <div className={`w-1 h-1 rounded-full ${styles.dot}`} />
-                                   {order.priorityInfo.priority}
-                                </div>
-                             </div>
-                             <button onClick={() => onOpenOrder(order)} className="p-1 text-slate-300 hover:text-slate-900 transition-colors">
-                                <MoreVertical size={14} />
-                             </button>
-                          </div>
-
-                          <p className="text-sm font-bold text-slate-900 group-hover:text-indigo-600 transition-colors mb-1 truncate">
-                            {order.customerName}
-                          </p>
-                          
-                          <div className="flex items-center gap-2 mb-4">
-                             <Package size={12} className="text-slate-400" />
-                             <p className="text-[10px] font-medium text-slate-500 truncate">
-                                {order.items?.[0]?.product_name || 'Personalizado'}
-                             </p>
-                          </div>
-
-                          <div className="flex items-center justify-between pt-3 border-t border-slate-50">
-                             <div className="flex flex-col">
-                                <div className="flex items-center gap-1 text-[9px] font-bold text-slate-400 uppercase">
-                                   <Clock size={10} />
-                                   HA {timeInStatus.toUpperCase()}
-                                </div>
-                                <div className={`flex items-center gap-1 text-[10px] font-black mt-1 ${order.priorityInfo.isDelayed ? 'text-rose-600' : 'text-slate-900'}`}>
-                                   {order.priorityInfo.remainingTime.toUpperCase()}
-                                </div>
-                             </div>
-                             
-                             {STATUS_FLOW[order.status] && (
-                               <button 
-                                 onClick={() => handleMoveStatus(order)}
-                                 className="p-2 bg-slate-900 text-white rounded-xl hover:bg-slate-800 transition-all translate-x-4 opacity-0 group-hover:translate-x-0 group-hover:opacity-100 shadow-lg shadow-slate-200"
-                               >
-                                 <ArrowRight size={16} />
-                               </button>
-                             )}
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
+                <div className="flex items-center justify-between text-[13px]">
+                  <span className="text-[#64748B]">Ticket médio ativo</span>
+                  <span className="font-semibold text-[#1E293B] tabular-nums">
+                    R${" "}
+                    {(
+                      orders.reduce((acc, o) => acc + o.total, 0) / (orders.length || 1)
+                    ).toFixed(0)}
+                  </span>
+                </div>
+                <div className="h-2 bg-slate-100 rounded-full overflow-hidden flex">
+                  <div
+                    className="h-full bg-rose-500"
+                    style={{
+                      width: `${
+                        (orders.filter((o) => o.priorityInfo.priority === "URGENTE").length /
+                          (orders.length || 1)) *
+                        100
+                      }%`,
+                    }}
+                  />
+                  <div
+                    className="h-full bg-orange-500"
+                    style={{
+                      width: `${
+                        (orders.filter((o) => o.priorityInfo.priority === "ALTA").length /
+                          (orders.length || 1)) *
+                        100
+                      }%`,
+                    }}
+                  />
+                  <div
+                    className="h-full bg-blue-500"
+                    style={{
+                      width: `${
+                        (orders.filter((o) => o.priorityInfo.priority === "NORMAL").length /
+                          (orders.length || 1)) *
+                        100
+                      }%`,
+                    }}
+                  />
+                </div>
+                <div className="flex justify-between text-[11px] text-[#64748B]">
+                  <span>Urgente</span>
+                  <span>Alta</span>
+                  <span>Normal</span>
                 </div>
               </div>
-            );
-          })}
-        </HorizontalScroll>
-
-        {/* Intelligence Panel Sidebar */}
-        <div className="w-80 flex flex-col gap-6 overflow-y-auto pr-2 scrollbar-none">
-           {/* Alerts */}
-           {urgentAlerts.length > 0 && (
-              <div className="bg-rose-50 border border-rose-100 rounded-3xl p-5">
-                 <div className="flex items-center gap-2 mb-4 text-rose-700">
-                    <AlertTriangle size={18} />
-                    <h3 className="text-sm font-black uppercase">Alertas Críticos</h3>
-                 </div>
-                 <div className="space-y-3">
-                    {urgentAlerts.map(o => (
-                       <div key={o.id} className="p-3 bg-white/60 border border-rose-200 rounded-2xl">
-                          <p className="text-[10px] font-black text-rose-600 mb-1">#{o.code} - {o.customerName}</p>
-                          <p className="text-[9px] font-bold text-slate-600">Pedido urgente sem produção iniciada!</p>
-                          <button 
-                            onClick={() => handleMoveStatus(o)}
-                            className="mt-2 w-full py-1.5 bg-rose-600 text-white rounded-lg text-[9px] font-black hover:bg-rose-700 transition-colors"
-                          >
-                            INICIAR AGORA
-                          </button>
-                       </div>
-                    ))}
-                 </div>
-              </div>
-           )}
-
-           {/* Recommended Production Order */}
-           <div className="bg-slate-900 text-white rounded-3xl p-6 shadow-xl relative overflow-hidden">
-              <div className="relative z-10">
-                 <div className="flex items-center justify-between mb-6">
-                    <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Ordem Recomendada</h3>
-                    <div className="px-2 py-1 bg-amber-500 rounded text-[9px] font-black text-black">TOP PRIORIDADE</div>
-                 </div>
-                 
-                 <div className="space-y-4">
-                    {recommendedProductionOrder.length === 0 ? (
-                       <div className="py-8 text-center opacity-40">
-                          <CheckCircle2 size={24} className="mx-auto mb-2" />
-                          <p className="text-[10px] font-bold">Tudo em dia!</p>
-                       </div>
-                    ) : (
-                       recommendedProductionOrder.map((o, idx) => (
-                          <div key={o.id} className="flex items-start gap-3 relative">
-                             <div className="w-5 h-5 bg-slate-800 rounded-full flex items-center justify-center text-[10px] font-black shrink-0">
-                                {idx + 1}
-                             </div>
-                             <div className="flex-1 min-w-0">
-                                <div className="flex items-center justify-between gap-2">
-                                   <p className="text-xs font-bold truncate">{o.customerName}</p>
-                                   <span className={`text-[8px] font-black px-1.5 py-0.5 rounded ${getPriorityStyles(o.priorityInfo.priority).bg} ${getPriorityStyles(o.priorityInfo.priority).text}`}>
-                                      {o.priorityInfo.priority}
-                                   </span>
-                                </div>
-                                <div className="flex items-center justify-between mt-1 opacity-60">
-                                   <p className="text-[9px] font-medium">{o.priorityInfo.remainingTime}</p>
-                                   <p className="text-[9px] font-bold">R$ {o.total.toFixed(0)}</p>
-                                </div>
-                             </div>
-                          </div>
-                       ))
-                    )}
-                 </div>
-
-                 <button
-                   type="button"
-                   onClick={() => onViewProductionPlan?.()}
-                   className="w-full mt-6 py-3 bg-slate-800 hover:bg-slate-700 text-white rounded-2xl text-[10px] font-black flex items-center justify-center gap-2 transition-all cursor-pointer"
-                 >
-                    Ver Plano de Produção <ArrowUpRight size={14} />
-                 </button>
-              </div>
-              <div className="absolute -right-8 -bottom-8 w-32 h-32 bg-indigo-500/20 rounded-full blur-3xl"></div>
-           </div>
-
-           {/* Metrics */}
-           <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm">
-              <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-4">Gargalos Agora</h3>
-              <div className="space-y-4">
-                 <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-600">Atrasados</span>
-                    <span className="text-xs font-black text-rose-600">{orders.filter(o => o.priorityInfo.isDelayed).length}</span>
-                 </div>
-                 <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-600">Ticket Médio Ativo</span>
-                    <span className="text-xs font-black text-slate-900">
-                       R$ {(orders.reduce((acc, o) => acc + o.total, 0) / (orders.length || 1)).toFixed(0)}
-                    </span>
-                 </div>
-                 <div className="h-2 bg-slate-100 rounded-full overflow-hidden flex">
-                    <div className="h-full bg-rose-500" style={{ width: `${(orders.filter(o => o.priorityInfo.priority === 'URGENTE').length / orders.length) * 100}%` }} />
-                    <div className="h-full bg-orange-500" style={{ width: `${(orders.filter(o => o.priorityInfo.priority === 'ALTA').length / orders.length) * 100}%` }} />
-                    <div className="h-full bg-blue-500" style={{ width: `${(orders.filter(o => o.priorityInfo.priority === 'NORMAL').length / orders.length) * 100}%` }} />
-                 </div>
-                 <div className="flex justify-between text-[8px] font-black text-slate-400 uppercase">
-                    <span>Urgente</span>
-                    <span>Alta</span>
-                    <span>Normal</span>
-                 </div>
-              </div>
-           </div>
+            </div>
+          </div>
         </div>
       </div>
-    </div>
-  );
-});
+    );
+  }
+);
