@@ -7,6 +7,7 @@ import { ShoppingBag, ChevronLeft, Gift, X, Sparkles, CheckCircle, ShoppingCart 
 import { motion, AnimatePresence } from 'motion/react';
 import { ProductDetailModal } from './ProductDetailModal';
 import { OFFICIAL_COMPANY_ID } from '../config/company';
+import { appToast } from './AppDialogProvider';
 
 interface KitsViewProps {
   allProducts: Product[];
@@ -19,14 +20,6 @@ export const KitsView: React.FC<KitsViewProps> = ({ allProducts, setCarts }) => 
   const productId = searchParams.get('product');
   
   const [selectedKit, setSelectedKit] = useState<Product | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (toast) {
-      const timer = setTimeout(() => setToast(null), 3000);
-      return () => clearTimeout(timer);
-    }
-  }, [toast]);
 
   const kits = useMemo(() => allProducts.filter(p => p.isKit && p.kitType === 'kit_pronto'), [allProducts]);
 
@@ -48,7 +41,7 @@ export const KitsView: React.FC<KitsViewProps> = ({ allProducts, setCarts }) => 
       }
       return [...prev, itemToAdd];
     });
-    setToast(`${product.product_name} adicionado ao seu carrinho!`);
+    appToast(`${product.product_name} adicionado ao seu carrinho!`, 'success');
     setSearchParams({});
   };
 
@@ -101,21 +94,6 @@ export const KitsView: React.FC<KitsViewProps> = ({ allProducts, setCarts }) => 
             allProducts={allProducts}
             companyId={OFFICIAL_COMPANY_ID}
           />
-        )}
-      </AnimatePresence>
-
-      <AnimatePresence>
-        {toast && (
-          <motion.div
-            initial={{ opacity: 0, y: 50, x: '-50%' }}
-            animate={{ opacity: 1, y: 0, x: '-50%' }}
-            exit={{ opacity: 0, y: 50, x: '-50%' }}
-            className="fixed bottom-10 left-1/2 -translate-x-1/2 z-[5000] px-5 py-3.5 bg-[#0F2C59] text-white text-xs font-medium uppercase tracking-widest rounded-full shadow-[0_12px_30px_rgba(15,44,89,0.2)] border border-[#D4AF37]/40 flex items-center gap-3 w-[calc(100vw-1.5rem)] max-w-sm justify-center text-center font-poppins"
-          >
-            <ShoppingCart size={14} className="text-[#D4AF37]" />
-            <span>{toast}</span>
-            <Sparkles size={12} className="text-[#D4AF37] animate-pulse" />
-          </motion.div>
         )}
       </AnimatePresence>
     </div>

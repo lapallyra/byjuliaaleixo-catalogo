@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
+import { appToast } from './AppDialogProvider';
 import { 
   ArrowLeft, 
   Search, 
@@ -370,14 +371,6 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   const [isSearchingList, setIsSearchingList] = useState(false);
   const [listSearchCode, setListSearchCode] = useState('');
   const [isSearchingLoading, setIsSearchingLoading] = useState(false);
-  const [toast, setToast] = useState<{ message: string; type: 'success' | 'gift' } | null>(null);
-
-  useEffect(() => {
-    if (toast) {
-      const timer = setTimeout(() => setToast(null), 3000);
-      return () => clearTimeout(timer);
-    }
-  }, [toast]);
 
   const handleListSearch = async () => {
     if (!listSearchCode || listSearchCode.length < 5) return;
@@ -390,7 +383,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
         setListSearchCode('');
         navigate(`/consulta/${list.code}`);
       } else {
-        setToast({ message: "Lista não encontrada. Verifique o código.", type: 'success' });
+        appToast("Lista não encontrada. Verifique o código.", "warning");
       }
     } catch (err) {
       console.error(err);
@@ -449,7 +442,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
       }
     } else {
       navigator.clipboard.writeText(url);
-      setToast({ message: 'Link copiado para a área de transferência!', type: 'success' });
+      appToast('Link copiado para a área de transferência!', 'success');
     }
   };
 
@@ -522,11 +515,11 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
       for (const p of productsToSeed) {
         await addProduct(p);
       }
-      setToast({ message: 'Produtos sincronizados com sucesso!', type: 'success' });
+      appToast('Produtos sincronizados com sucesso!', 'success');
     } catch (e: any) {
       if (e?.name === 'AbortError') return;
       console.error(e);
-      setToast({ message: 'Erro ao sincronizar produtos.', type: 'success' });
+      appToast('Erro ao sincronizar produtos.', 'error');
     } finally {
       setIsSeeding(false);
     }
@@ -1119,28 +1112,6 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
 
 
 
-        {toast && (
-          <motion.div
-            key="catalog-toast"
-            initial={{ opacity: 0, y: 50, x: '-50%' }}
-            animate={{ opacity: 1, y: 0, x: '-50%' }}
-            exit={{ opacity: 0, y: 50, x: '-50%' }}
-            className="fixed bottom-6 sm:bottom-32 left-1/2 -translate-x-1/2 z-[5000] px-5 sm:px-8 py-4 sm:py-5 bg-black text-white text-xs font-black uppercase tracking-widest rounded-full shadow-[0_20px_50px_rgba(0,0,0,0.5)] border border-white/20 flex items-center gap-3 sm:gap-4 w-[calc(100vw-1.5rem)] max-w-sm justify-center"
-          >
-            {toast.type === 'gift' ? (
-              <div className="p-2 rounded-full bg-pink-500 text-white">
-                <Gift size={18} strokeWidth={2.5} />
-              </div>
-            ) : (
-              <div className="p-2 rounded-full bg-amber-500 text-white">
-                <ShoppingCart size={18} strokeWidth={2.5} />
-              </div>
-            )}
-            <span className="flex-1 text-center">{toast.message}</span>
-            <div className="w-8 h-px bg-white/20 mx-2" />
-            <Sparkles size={14} className="text-[#D4AF37] animate-pulse" />
-          </motion.div>
-        )}
       </AnimatePresence>
 
         <FloatingMenu 

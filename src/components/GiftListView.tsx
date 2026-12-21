@@ -6,6 +6,7 @@ import { Product, AppConfig, CartItem } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
 import { useMemo } from 'react';
 import { ImageWithFallback } from './ImageWithFallback';
+import { appToast } from './AppDialogProvider';
 
 interface GiftListViewProps {
   setCarts: any;
@@ -27,24 +28,12 @@ export const GiftListView: React.FC<GiftListViewProps> = ({ setCarts, config }) 
   const [isReserveModalOpen, setIsReserveModalOpen] = useState(false);
   const [reserveName, setReserveName] = useState('');
   const [isSubmittingReserve, setIsSubmittingReserve] = useState(false);
-  const [copySuccess, setCopySuccess] = useState(false);
-
   const handleCopyLink = () => {
     const url = window.location.href;
     navigator.clipboard.writeText(url).then(() => {
-      setCopySuccess(true);
-      setTimeout(() => setCopySuccess(false), 2000);
+      appToast('Link copiado!', 'success');
     });
   };
-
-  const [toast, setToast] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (toast) {
-      const timer = setTimeout(() => setToast(null), 3000);
-      return () => clearTimeout(timer);
-    }
-  }, [toast]);
 
   const isListCompleted = useMemo(() => {
     if (!giftList || !giftList.items) return false;
@@ -70,7 +59,7 @@ export const GiftListView: React.FC<GiftListViewProps> = ({ setCarts, config }) 
     
     // Protection against duplicate purchasing
     if ((product as any).status && (product as any).status !== 'disponivel') {
-      setToast("Este item já foi reservado ou presenteado.");
+      appToast("Este item já foi reservado ou presenteado.", "warning");
       return;
     }
 
@@ -87,8 +76,7 @@ export const GiftListView: React.FC<GiftListViewProps> = ({ setCarts, config }) 
       return [...prev.filter(item => item.id !== product.id), itemToAdd];
     });
 
-    // Notify user with a nice prompt
-    setToast(`${product.product_name} foi adicionado à sua sacola de presentes! Conclua no checkout.`);
+    appToast(`${product.product_name} foi adicionado à sua sacola de presentes!`, 'success');
     setTimeout(() => {
       navigate(`/checkout/${giftList.code}`);
     }, 2000);
@@ -116,10 +104,10 @@ export const GiftListView: React.FC<GiftListViewProps> = ({ setCarts, config }) 
     setIsReserveModalOpen(false);
 
     if (success) {
-      setToast(`O item "${selectedItemForReserve.product_name}" foi reservado por ${reserveName.trim()}!`);
+      appToast(`O item "${selectedItemForReserve.product_name}" foi reservado por ${reserveName.trim()}!`, 'success');
       fetchList(); // reload values
     } else {
-      setToast("Erro ao reservar o item. Tente novamente.");
+      appToast("Erro ao reservar o item. Tente novamente.", 'error');
     }
   };
 
@@ -184,23 +172,7 @@ export const GiftListView: React.FC<GiftListViewProps> = ({ setCarts, config }) 
   const listProgressPercent = totalItemsCount > 0 ? Math.round((giftedItemsCount / totalItemsCount) * 100) : 0;
 
   return (
-    <div className="min-h-screen bg-[#FCFAF7] flex flex-col relative font-sans selection:bg-[#E8DCC8] selection:text-[#3A312D]">
-      {/* Toast Notification */}
-      <AnimatePresence>
-        {copySuccess && (
-          <motion.div 
-            initial={{ opacity: 0, y: 50, scale: 0.9 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 20, scale: 0.9 }}
-            className="fixed bottom-10 left-1/2 -translate-x-1/2 z-[3000] bg-slate-900 text-white px-8 py-4 rounded-full shadow-2xl flex items-center gap-3 border border-white/10"
-          >
-            <div className="w-5 h-5 rounded-full bg-pink-600 flex items-center justify-center text-white">
-              <CheckCircle size={12} />
-            </div>
-            <span className="text-[10px] font-bold uppercase tracking-[0.2em]">Link copiado</span>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <div className="min-h-screen bg-[#FCFAF7] flex flex-col relative font-sans selection:bg-[#E8DCC8] selection:text-[#3A312D]">
 
       <button 
         onClick={() => navigate('/')} 
@@ -602,22 +574,6 @@ export const GiftListView: React.FC<GiftListViewProps> = ({ setCarts, config }) 
               </form>
             </motion.div>
           </div>
-        )}
-      </AnimatePresence>
-
-      {/* FLOATING TOAST */}
-      <AnimatePresence>
-        {toast && (
-          <motion.div
-            initial={{ opacity: 0, y: 50, x: '-50%' }}
-            animate={{ opacity: 1, y: 0, x: '-50%' }}
-            exit={{ opacity: 0, y: 50, x: '-50%' }}
-            className="fixed bottom-10 left-1/2 -translate-x-1/2 z-[5000] px-6 py-4 bg-[#3A312D] text-white text-[10px] font-bold uppercase tracking-widest rounded-full shadow-lg border border-white/10 flex items-center gap-2 min-w-[280px] justify-center text-center"
-          >
-            <ShoppingCart size={14} className="text-pink-400" />
-            <span>{toast}</span>
-            <Sparkles size={12} className="text-pink-400 animate-pulse animate-duration-1000" />
-          </motion.div>
         )}
       </AnimatePresence>
     </div>

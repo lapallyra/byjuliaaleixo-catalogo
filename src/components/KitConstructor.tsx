@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import { ImageWithFallback } from './ImageWithFallback';
 import { motion, AnimatePresence } from 'motion/react';
 import { ProductDetailModal } from './ProductDetailModal';
+import { appToast } from './AppDialogProvider';
 
 interface KitConstructorProps {
   allProducts: Product[];
@@ -15,7 +16,6 @@ interface KitConstructorProps {
 export const KitConstructor: React.FC<KitConstructorProps> = ({ allProducts, setCarts }) => {
   const [selectedProducts, setSelectedProducts] = useState<Record<string, { product: Product; quantity: number }>>({});
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
-  const [toast, setToast] = useState<string | null>(null);
   const [activeProductForDetail, setActiveProductForDetail] = useState<Product | null>(null);
   const navigate = useNavigate();
 
@@ -94,7 +94,7 @@ export const KitConstructor: React.FC<KitConstructorProps> = ({ allProducts, set
     };
 
     setCarts((prev: any[]) => [...prev, virtualKit]);
-    setToast("Seu kit personalizado foi adicionado ao carrinho!");
+    appToast("Seu kit personalizado foi adicionado ao carrinho!", "success");
     setTimeout(() => {
       navigate('/');
     }, 2000);
@@ -279,21 +279,6 @@ export const KitConstructor: React.FC<KitConstructorProps> = ({ allProducts, set
               </div>
               
             </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      <AnimatePresence>
-        {toast && (
-          <motion.div
-            initial={{ opacity: 0, y: 50, x: '-50%' }}
-            animate={{ opacity: 1, y: 0, x: '-50%' }}
-            exit={{ opacity: 0, y: 50, x: '-50%' }}
-            className="fixed bottom-10 left-1/2 -translate-x-1/2 z-[5000] px-6 py-4 bg-[#0F2C59] text-white text-xs font-medium uppercase tracking-widest rounded-full shadow-[0_12px_30px_rgba(15,44,89,0.2)] border border-[#D4AF37]/40 flex items-center gap-3 min-w-[280px] justify-center text-center font-poppins"
-          >
-            <ShoppingCart size={14} className="text-[#D4AF37]" />
-            <span>{toast}</span>
-            <Sparkles size={12} className="text-[#D4AF37] animate-pulse" />
           </motion.div>
         )}
       </AnimatePresence>

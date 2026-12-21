@@ -183,7 +183,6 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
   // Barcode Scanner State
   const [isScanning, setIsScanning] = useState(false);
   const [barcode, setBarcode] = useState("");
-  const [toast, setToast] = useState<{ message: string } | null>(null);
 
   useEffect(() => {
     if (!isScanning) return;
@@ -197,8 +196,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
         if (found) {
           setSelectedOrderId(found.id);
         } else {
-          setToast({ message: "Produto não localizado." });
-          setTimeout(() => setToast(null), 3000);
+          appToast("Produto não localizado.", "error");
         }
         setBarcode("");
         setIsScanning(false);
@@ -703,8 +701,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
                   if (found) {
                     setSelectedOrderId(found.id);
                   } else {
-                    setToast({ message: "Produto não localizado." });
-                    setTimeout(() => setToast(null), 3000);
+                    appToast("Produto não localizado.", "error");
                   }
                   setBarcode("");
                   setIsScanning(false);
@@ -726,13 +723,6 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
           </div>
         )}
       </div>
-
-      {/* Toast */}
-      {toast && (
-        <div className="fixed bottom-4 right-4 bg-rose-600 text-white px-5 py-2.5 rounded-[12px] text-[13px] font-medium shadow-lg z-50 animate-in slide-in-from-bottom-4">
-          {toast.message}
-        </div>
-      )}
 
       {/* 4 Compact Horizontal KPI Mini Cards */}
       <div className="admin-grid-kpi">

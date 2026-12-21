@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, Minus, Plus, Share2, ShoppingCart, Gift, Upload, Trash2, Loader2, Check, Sparkles, Clock } from 'lucide-react';
 import { PriceDisplay } from './ui/PriceDisplay';
+import { appToast } from './AppDialogProvider';
 import { Product, CompanyId, ServicePersonalizationGroup } from '../types';
 import { themes, getTheme } from '../lib/theme';
 import { formatCurrency } from '../lib/currencyUtils';
@@ -76,9 +77,6 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
 
   const [quantity, setQuantity] = useState(1);
   const [imageIndex, setImageIndex] = useState(0);
-  const [showToast, setShowToast] = useState(false);
-  const [showGiftToast, setShowGiftToast] = useState(false);
-  const [showShareToast, setShowShareToast] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [selectedVariations, setSelectedVariations] = useState<Record<string, string>>({});
 
@@ -129,8 +127,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   const handleShare = () => {
     const url = `${window.location.origin}/?product=${product.id}`;
     navigator.clipboard.writeText(url).then(() => {
-      setShowShareToast(true);
-      setTimeout(() => setShowShareToast(false), 2000);
+      appToast('Link copiado!', 'success');
     });
   };
 
@@ -836,19 +833,6 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
             </button>
           </div>
         </div>
-
-        <AnimatePresence>
-          {showShareToast && (
-            <motion.div 
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
-              className="absolute bottom-28 left-1/2 -translate-x-1/2 px-6 py-3 bg-[#0F2C59] text-white text-[10px] uppercase tracking-[0.2em] font-black rounded-xl shadow-lg z-[100] border border-white/10"
-            >
-              Link copiado!
-            </motion.div>
-          )}
-        </AnimatePresence>
       </motion.div>
     </div>
   );
