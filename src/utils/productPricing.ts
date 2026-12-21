@@ -181,6 +181,10 @@ export function getTotalGalleryCount(state: ProductGalleryState): number {
 
 export interface ProductPricingInput {
   manufacturingCost: number;
+  insumosCost?: number;
+  componentesCost?: number;
+  equipmentWearCost?: number;
+  equipmentMaintenanceCost?: number;
   additionalCosts: number;
   laborCost: number;
   salePrice: number;
@@ -188,7 +192,11 @@ export interface ProductPricingInput {
 }
 
 export interface ProductPricingResult {
+  insumosCost: number;
+  componentesCost: number;
   manufacturingCost: number;
+  equipmentWearCost: number;
+  equipmentMaintenanceCost: number;
   additionalCosts: number;
   laborCost: number;
   totalCost: number;
@@ -209,9 +217,24 @@ export interface ProductPricingResult {
 export function calculateProductPricing(
   input: ProductPricingInput
 ): ProductPricingResult {
-  const manufacturingCost = Math.max(
+  const hasSplit =
+    input.insumosCost !== undefined || input.componentesCost !== undefined;
+  const insumosCost = hasSplit
+    ? Math.max(0, roundDecimalPrecision(asNumber(input.insumosCost, 0), 4))
+    : Math.max(0, roundDecimalPrecision(asNumber(input.manufacturingCost, 0), 4));
+  const componentesCost = hasSplit
+    ? Math.max(0, roundDecimalPrecision(asNumber(input.componentesCost, 0), 4))
+    : 0;
+  const manufacturingCost = hasSplit
+    ? roundDecimalPrecision(insumosCost + componentesCost, 4)
+    : Math.max(0, roundDecimalPrecision(asNumber(input.manufacturingCost, 0), 4));
+  const equipmentWearCost = Math.max(
     0,
-    roundDecimalPrecision(asNumber(input.manufacturingCost, 0), 4)
+    roundDecimalPrecision(asNumber(input.equipmentWearCost, 0), 4)
+  );
+  const equipmentMaintenanceCost = Math.max(
+    0,
+    roundDecimalPrecision(asNumber(input.equipmentMaintenanceCost, 0), 4)
   );
   const additionalCosts = Math.max(
     0,
@@ -219,10 +242,14 @@ export function calculateProductPricing(
   );
   const laborCost = Math.max(
     0,
-    roundDecimalPrecision(asNumber(input.laborCost, 0), 2)
+    roundDecimalPrecision(asNumber(input.laborCost, 0), 4)
   );
   const totalCost = roundDecimalPrecision(
-    manufacturingCost + additionalCosts + laborCost,
+    manufacturingCost +
+      equipmentWearCost +
+      equipmentMaintenanceCost +
+      additionalCosts +
+      laborCost,
     4
   );
   const salePrice = Math.max(
@@ -246,7 +273,11 @@ export function calculateProductPricing(
     totalCost > 0 ? roundDecimalPrecision(salePrice / totalCost, 2) : 0;
 
   return {
+    insumosCost,
+    componentesCost,
     manufacturingCost,
+    equipmentWearCost,
+    equipmentMaintenanceCost,
     additionalCosts,
     laborCost,
     totalCost,
@@ -260,16 +291,36 @@ export function calculateProductPricing(
 }
 
 /**
- * Returns the effective unit cost of a product (composition + complementary costs + labor).
+ * Returns the effective unit cost of a product (composition + equipment wear/maintenance + complementary costs + labor).
  */
 export function getProductTotalCost(
   product: Partial<Product> | null | undefined,
-  manufacturingCost: number
+  manufacturingCost: number,
+  options?: {
+    equipmentWearCost?: number;
+    equipmentMaintenanceCost?: number;
+    laborCostOverride?: number;
+  }
 ): number {
+  const wear =
+    options?.equipmentWearCost !== undefined
+      ? Math.max(0, asNumber(options.equipmentWearCost, 0))
+      : Math.max(0, asNumber(product?.equipmentWearCost, 0));
+  const maint =
+    options?.equipmentMaintenanceCost !== undefined
+      ? Math.max(0, asNumber(options.equipmentMaintenanceCost, 0))
+      : Math.max(0, asNumber(product?.equipmentMaintenanceCost, 0));
+  const labor =
+    options?.laborCostOverride !== undefined
+      ? Math.max(0, asNumber(options.laborCostOverride, 0))
+      : Math.max(0, asNumber(product?.laborCost, 0));
+
   return roundDecimalPrecision(
     Math.max(0, asNumber(manufacturingCost, 0)) +
+      wear +
+      maint +
       Math.max(0, asNumber(product?.additionalCosts, 0)) +
-      Math.max(0, asNumber(product?.laborCost, 0)),
+      labor,
     4
   );
 }

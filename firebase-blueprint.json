@@ -38,8 +38,17 @@
           }
         },
         "manufacturingCost": { "type": "number" },
+        "insumosCost": { "type": "number" },
+        "componentesCost": { "type": "number" },
+        "equipmentWearCost": { "type": "number" },
+        "equipmentMaintenanceCost": { "type": "number" },
         "additionalCosts": { "type": "number" },
         "laborCost": { "type": "number" },
+        "laborMinutes": { "type": "number" },
+        "laborMode": { "type": "string", "enum": ["per_unit", "per_batch"] },
+        "laborBatchSize": { "type": "number" },
+        "laborRatePerMinuteSnapshot": { "type": "number" },
+        "linkedEquipments": { "type": "array" },
         "profitMargin": { "type": "number" },
         "productionTime": { "type": "number" },
         "weight": { "type": "number" },
@@ -71,6 +80,9 @@
         "wholesalePersonalizationRequired": { "type": "boolean" },
         "wholesalePersonalizationLabel": { "type": "string" },
         "wholesalePersonalizationCharLimit": { "type": "number" },
+        "variations": { "type": "array" },
+        "variationStockMode": { "type": "string", "enum": ["per_option", "per_combination"] },
+        "variationCombinations": { "type": "array" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["company", "product_name", "retail_price"]
@@ -87,8 +99,8 @@
         "purchasePackageType": { "type": "string", "enum": ["pacote", "caixa", "rolo", "unidade", "metro", "frasco", "folha", "litro", "kg", "outro"] },
         "packagesPurchased": { "type": "number" },
         "quantityPerPackage": { "type": "number" },
-        "packageContentUnit": { "type": "string", "enum": ["unid", "folha", "mt", "m", "cm", "mm", "rolo", "pct", "cx", "kg", "g", "l", "lt", "ml", "frasco", "outro"] },
-        "unit": { "type": "string", "enum": ["unid", "folha", "mt", "m", "cm", "mm", "rolo", "pct", "cx", "kg", "g", "l", "lt", "ml", "frasco", "outro"] },
+        "packageContentUnit": { "type": "string", "enum": ["unid", "folha", "mt", "m", "cm", "mm", "rolo", "pct", "cx", "kg", "g", "l", "lt", "ml", "frasco", "impressao", "corte", "operacao", "outro"] },
+        "unit": { "type": "string", "enum": ["unid", "folha", "mt", "m", "cm", "mm", "rolo", "pct", "cx", "kg", "g", "l", "lt", "ml", "frasco", "impressao", "corte", "operacao", "outro"] },
         "totalPurchaseValue": { "type": "number" },
         "totalConsumedUnitsAcquired": { "type": "number" },
         "quantity": { "type": "number" },
@@ -107,9 +119,50 @@
         "recipeYield": { "type": "number" },
         "composition": { "type": "array" },
         "productionMode": { "type": "string", "enum": ["estoque", "sob_encomenda"] },
-        "computedRecipeTotalCost": { "type": "number" }
+        "computedRecipeTotalCost": { "type": "number" },
+        "usesYieldPricing": { "type": "boolean" },
+        "yieldQuantity": { "type": "number" },
+        "linkedEquipmentId": { "type": "string" },
+        "linkedEquipmentName": { "type": "string" }
       },
       "required": ["name", "unit", "quantity", "unitCost"]
+    },
+    "Equipment": {
+      "title": "Equipment",
+      "description": "Workshop equipment with acquisition wear rate, useful life, and preventive maintenance tracking",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "code": { "type": "string", "maxLength": 40 },
+        "companyId": { "type": "string", "enum": ["pallyra", "guennita", "mimada", "tuttymimo", "madrinha"] },
+        "name": { "type": "string", "maxLength": 160 },
+        "brand": { "type": "string", "maxLength": 120 },
+        "model": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 80 },
+        "categoryId": { "type": "string", "maxLength": 128 },
+        "subcategory": { "type": "string", "maxLength": 80 },
+        "subcategoryId": { "type": "string", "maxLength": 128 },
+        "acquisitionValue": { "type": "number" },
+        "acquisitionDate": { "type": "string" },
+        "estimatedUsefulLife": { "type": "number" },
+        "usageUnit": { "type": "string", "enum": ["minutos", "horas", "impressoes", "cortes", "operacoes"] },
+        "wearRatePerUnit": { "type": "number" },
+        "accumulatedUsage": { "type": "number" },
+        "maintenanceEstimatedCost": { "type": "number" },
+        "maintenanceInterval": { "type": "number" },
+        "lastMaintenanceAt": { "type": "string" },
+        "lastMaintenanceUsage": { "type": "number" },
+        "nextMaintenanceAt": { "type": "string" },
+        "nextMaintenanceUsage": { "type": "number" },
+        "maintenanceRatePerUnit": { "type": "number" },
+        "maintenanceHistory": { "type": "array" },
+        "status": { "type": "string", "enum": ["disponivel", "em_manutencao", "inoperante"] },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "name", "acquisitionValue", "estimatedUsefulLife", "usageUnit", "status"]
     },
     "Customer": {
       "title": "Customer",
@@ -154,6 +207,8 @@
         "customerConfirmedAt": { "type": "string", "format": "date-time" },
         "customerConfirmedBy": { "type": "string", "maxLength": 160 },
         "changeHistory": { "type": "array" },
+        "stockControl": { "type": "object" },
+        "equipmentUsageControl": { "type": "object" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["customerName", "contact", "total", "companyId", "items", "status", "createdAt"]
@@ -532,7 +587,7 @@
       "properties": {
         "name": { "type": "string", "minLength": 1, "maxLength": 80 },
         "normalizedName": { "type": "string", "minLength": 1, "maxLength": 80 },
-        "scope": { "type": "string", "enum": ["insumo", "componente"] },
+        "scope": { "type": "string", "enum": ["insumo", "componente", "equipamento"] },
         "active": { "type": "boolean" },
         "order": { "type": "number" },
         "companyId": { "type": "string", "enum": ["pallyra", "guennita", "mimada", "tuttymimo", "madrinha"] },
@@ -543,13 +598,13 @@
     },
     "InsumoSubcategory": {
       "title": "Insumo Subcategory",
-      "description": "Independent supply inventory subcategory linked to an InsumoCategory (isolated by insumo vs componente scope)",
+      "description": "Independent supply inventory subcategory linked to an InsumoCategory (isolated by insumo vs componente vs equipamento scope)",
       "type": "object",
       "properties": {
         "categoryId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "name": { "type": "string", "minLength": 1, "maxLength": 80 },
         "normalizedName": { "type": "string", "minLength": 1, "maxLength": 80 },
-        "scope": { "type": "string", "enum": ["insumo", "componente"] },
+        "scope": { "type": "string", "enum": ["insumo", "componente", "equipamento"] },
         "active": { "type": "boolean" },
         "order": { "type": "number" },
         "companyId": { "type": "string", "enum": ["pallyra", "guennita", "mimada", "tuttymimo", "madrinha"] },
@@ -560,10 +615,10 @@
     },
     "SkuCounter": {
       "title": "SKU Counter",
-      "description": "Atomic sequential counter for unique automatic SKU codes (INS-0001, CMP-0001)",
+      "description": "Atomic sequential counter for unique automatic SKU codes (INS-0001, CMP-0001, PRD-0001, EQP-0001)",
       "type": "object",
       "properties": {
-        "prefix": { "type": "string", "enum": ["INS", "CMP"] },
+        "prefix": { "type": "string", "enum": ["INS", "CMP", "PRD", "EQP"] },
         "lastSequence": { "type": "number" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -677,6 +732,10 @@
     "/insumos/{insumoId}": {
       "schema": "Insumo",
       "description": "Inventory materials"
+    },
+    "/equipamentos/{equipmentId}": {
+      "schema": "Equipment",
+      "description": "Workshop equipment catalog with wear rate, accumulated usage, and maintenance records"
     },
     "/customers/{customerId}": {
       "schema": "Customer",

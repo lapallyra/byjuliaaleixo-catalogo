@@ -6,6 +6,8 @@ import { ImageWithFallback } from '../ImageWithFallback';
 import { ProductDetailModal } from '../ProductDetailModal';
 import { formatCurrency } from '../../lib/currencyUtils';
 import { getProductCardPricingSummary } from '../../utils/wholesalePricing';
+import { ServiceHighlightCard } from '../ServiceHighlightCard';
+import { isServiceProduct } from '../../utils/serviceOrders';
 
 interface ProductCardProps {
   product: Product;
@@ -138,6 +140,10 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           <h3 className="text-[13px] sm:text-[14px] font-semibold text-[#0F2C59] leading-snug line-clamp-2 min-h-[2.45em] mb-2">
             {product.product_name}
           </h3>
+
+          {isServiceProduct(product) && (
+            <ServiceHighlightCard compact className="mb-2" />
+          )}
 
           {/* Pricing Block (Retail vs. Progressive Wholesale) */}
           <div className="mt-auto pt-1 pb-2.5 flex flex-col gap-0.5">

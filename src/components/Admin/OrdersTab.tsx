@@ -15,7 +15,7 @@ import {
   CheckCircle2,
   X,
 } from "lucide-react";
-import { Order, CompanyId, Product, Insumo, Customer, PendingDebtReviewAlert } from "../../types";
+import { Order, CompanyId, Product, Insumo, Equipment, Customer, PendingDebtReviewAlert } from "../../types";
 import { OrderCard, OrderStatusPresentation } from "./OrderCard";
 import { OrderDetailsView } from "./OrderDetailsView";
 import { OrderFormModal } from "./OrderFormModal";
@@ -29,6 +29,7 @@ interface OrdersTabProps {
   orders: Order[];
   products: Product[];
   insumos: Insumo[];
+  equipments?: Equipment[];
   customers: Customer[];
   companyId?: CompanyId;
   onUpdateStatus: (id: string, status: Order["status"]) => void;
@@ -57,6 +58,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
   orders,
   products,
   insumos,
+  equipments = [],
   customers,
   companyId,
   onUpdateStatus,
@@ -563,6 +565,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
           order={selectedOrder}
           products={products}
           insumos={insumos}
+          equipments={equipments}
           onBack={() => {
             setSelectedOrderId(null);
             onClearInitialOrder?.();

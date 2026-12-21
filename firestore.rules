@@ -235,6 +235,53 @@ service cloud.firestore {
     }
 
     // ----------------------------------------------------
+    // EQUIPMENT (EQUIPAMENTOS, DESGASTE E MANUTENÇÃO)
+    // ----------------------------------------------------
+    match /equipamentos/{equipmentId} {
+      function isValidEquipment(data) {
+        return data.keys().hasAll([
+                 'code', 'name', 'acquisitionValue', 'estimatedUsefulLife', 'usageUnit', 'status'
+               ]) &&
+               data.keys().hasOnly([
+                 'id', 'code', 'companyId', 'name', 'brand', 'model',
+                 'category', 'categoryId', 'subcategory', 'subcategoryId',
+                 'acquisitionValue', 'acquisitionDate', 'estimatedUsefulLife', 'usageUnit',
+                 'wearRatePerUnit', 'accumulatedUsage',
+                 'maintenanceEstimatedCost', 'maintenanceInterval',
+                 'lastMaintenanceAt', 'lastMaintenanceUsage',
+                 'nextMaintenanceAt', 'nextMaintenanceUsage',
+                 'maintenanceRatePerUnit', 'maintenanceHistory',
+                 'status', 'notes', 'isActive', 'createdAt', 'updatedAt'
+               ]) &&
+               data.code is string && data.code.size() > 0 && data.code.size() <= 40 &&
+               data.name is string && data.name.size() > 0 && data.name.size() <= 160 &&
+               (!('brand' in data) || (data.brand is string && data.brand.size() <= 120)) &&
+               (!('model' in data) || (data.model is string && data.model.size() <= 120)) &&
+               (!('category' in data) || (data.category is string && data.category.size() <= 80)) &&
+               (!('categoryId' in data) || (data.categoryId is string && data.categoryId.size() <= 128)) &&
+               (!('subcategory' in data) || (data.subcategory is string && data.subcategory.size() <= 80)) &&
+               (!('subcategoryId' in data) || (data.subcategoryId is string && data.subcategoryId.size() <= 128)) &&
+               (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000)) &&
+               data.acquisitionValue is number && data.acquisitionValue >= 0 &&
+               data.estimatedUsefulLife is number && data.estimatedUsefulLife > 0 &&
+               data.usageUnit in ['minutos', 'horas', 'impressoes', 'cortes', 'operacoes'] &&
+               data.status in ['disponivel', 'em_manutencao', 'inoperante'] &&
+               (!('accumulatedUsage' in data) || (data.accumulatedUsage is number && data.accumulatedUsage >= 0)) &&
+               (!('maintenanceEstimatedCost' in data) || (data.maintenanceEstimatedCost is number && data.maintenanceEstimatedCost >= 0)) &&
+               (!('maintenanceInterval' in data) || (data.maintenanceInterval is number && data.maintenanceInterval >= 0)) &&
+               (!('maintenanceHistory' in data) || (data.maintenanceHistory is list && data.maintenanceHistory.size() <= 500)) &&
+               (!('companyId' in data) || (data.companyId is string && data.companyId in ['pallyra', 'guennita', 'mimada', 'tuttymimo', 'madrinha']));
+      }
+
+      allow get: if isStaff() && isValidId(equipmentId);
+      allow list: if isStaff();
+      allow create: if isStaff() && isValidId(equipmentId) && isValidEquipment(incoming());
+      allow update: if isStaff() && isValidId(equipmentId) && isValidEquipment(incoming()) &&
+                       (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt);
+      allow delete: if isStaff() && isValidId(equipmentId);
+    }
+
+    // ----------------------------------------------------
     // FINANCE
     // ----------------------------------------------------
     match /finance/{entryId} {
@@ -522,8 +569,8 @@ service cloud.firestore {
                data.normalizedName is string && data.normalizedName.size() > 0 && data.normalizedName.size() <= 80 &&
                data.active is bool &&
                (!('order' in data) || data.order is number) &&
-               (!('scope' in data) || (data.scope is string && data.scope in ['insumo', 'componente'])) &&
-               (!('companyId' in data) || (data.companyId is string && data.companyId in ['pallyra', 'guennita', 'mimada', 'tuttymimo', 'madrinha']));
+                (!('scope' in data) || (data.scope is string && data.scope in ['insumo', 'componente', 'equipamento'])) &&
+                (!('companyId' in data) || (data.companyId is string && data.companyId in ['pallyra', 'guennita', 'mimada', 'tuttymimo', 'madrinha']));
       }
 
       allow get: if isStaff() && isValidId(categoryId);
@@ -547,7 +594,7 @@ service cloud.firestore {
                data.normalizedName is string && data.normalizedName.size() > 0 && data.normalizedName.size() <= 80 &&
                data.active is bool &&
                (!('order' in data) || data.order is number) &&
-               (!('scope' in data) || (data.scope is string && data.scope in ['insumo', 'componente'])) &&
+               (!('scope' in data) || (data.scope is string && data.scope in ['insumo', 'componente', 'equipamento'])) &&
                (!('companyId' in data) || (data.companyId is string && data.companyId in ['pallyra', 'guennita', 'mimada', 'tuttymimo', 'madrinha']));
       }
 
@@ -566,23 +613,23 @@ service cloud.firestore {
     }
 
     // ----------------------------------------------------
-    // ATOMIC SKU SEQUENTIAL COUNTERS (INS-0001, CMP-0001)
+    // ATOMIC SKU SEQUENTIAL COUNTERS (INS-0001, CMP-0001, PRD-0001, EQP-0001)
     // ----------------------------------------------------
     match /sku_counters/{prefix} {
       function isValidSkuCounter(data) {
         return data.keys().hasAll(['prefix', 'lastSequence', 'updatedAt']) &&
                data.keys().hasOnly(['prefix', 'lastSequence', 'updatedAt']) &&
-               data.prefix in ['INS', 'CMP', 'PRD'] &&
+               data.prefix in ['INS', 'CMP', 'PRD', 'EQP'] &&
                data.prefix == prefix &&
                data.lastSequence is int &&
                data.lastSequence >= 1;
       }
 
-      allow get: if isStaff() && prefix in ['INS', 'CMP', 'PRD'];
+      allow get: if isStaff() && prefix in ['INS', 'CMP', 'PRD', 'EQP'];
       allow list: if isStaff();
-      allow create: if isStaff() && prefix in ['INS', 'CMP', 'PRD'] && isValidSkuCounter(incoming()) &&
+      allow create: if isStaff() && prefix in ['INS', 'CMP', 'PRD', 'EQP'] && isValidSkuCounter(incoming()) &&
                        incoming().updatedAt == request.time;
-      allow update: if isStaff() && prefix in ['INS', 'CMP', 'PRD'] && isValidSkuCounter(incoming()) &&
+      allow update: if isStaff() && prefix in ['INS', 'CMP', 'PRD', 'EQP'] && isValidSkuCounter(incoming()) &&
                        incoming().prefix == existing().prefix &&
                        incoming().lastSequence > existing().lastSequence &&
                        incoming().updatedAt == request.time;

@@ -179,5 +179,6 @@ apiRouter.post("/products/:id/bom", requireAdminAuth, productController.updatePr
 apiRouter.post("/production/start", requireAdminAuth, productionController.startProduction);
 apiRouter.post("/production/cancel", requireAdminAuth, productionController.cancelProduction);
 apiRouter.post("/production/stage", requireAdminAuth, productionController.updateStage);
+apiRouter.post("/production/equipment-usage", requireAdminAuth, productionController.recordEquipmentUsage);
 
 export { apiRouter };

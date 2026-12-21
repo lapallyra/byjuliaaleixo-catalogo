@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { motion, AnimatePresence } from "motion/react";
-import { Product, CompanyId, Order, Componente, Insumo, Customer, AuditLog } from "../types";
+import { Product, CompanyId, Order, Componente, Insumo, Customer, AuditLog, Equipment } from "../types";
 import { checkIsAdminDomain } from "../lib/utils";
 import { LoadingScreen } from "./LoadingScreen";
 import {
@@ -30,6 +30,14 @@ import {
   hydrateAllSettingsCache,
 } from "../services/firebaseService";
 import { startProductionAPI } from "../services/productionService";
+import {
+  deleteEquipmentRecord,
+  recordManualEquipmentUsage,
+  registerEquipmentMaintenance,
+  saveEquipmentRecord,
+  subscribeToEquipments,
+} from "../services/equipmentService";
+import { resolveGlobalLaborRatePerMinute } from "../utils/equipmentPricing";
 import {
   ArrowLeft,
   LayoutDashboard,
@@ -287,12 +295,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
   const [sales, setSales] = useState<Order[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [insumos, setInsumos] = useState<Insumo[]>([]);
+  const [equipments, setEquipments] = useState<Equipment[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [suggestions, setSuggestions] = useState<any[]>([]);
   const [feedbacks, setFeedbacks] = useState<any[]>([]);
   const [checkoutEvents, setCheckoutEvents] = useState<any[]>([]);
   const [activeNotificationTab, setActiveNotificationTab] = useState<'suggestions' | 'feedbacks'>('suggestions');
   const [settings, setSettings] = useState<Record<string, any>>({});
+  const globalLaborRatePerMinute = React.useMemo(
+    () =>
+      resolveGlobalLaborRatePerMinute({
+        ...(settings?.madrinha || {}),
+        ...(settings?.global || {}),
+      }),
+    [settings]
+  );
   const [globalSearch, setGlobalSearch] = useState("");
   const [isSuggestionsModalOpen, setIsSuggestionsModalOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -476,6 +493,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
       }
       if (scope === "secondary" || scope === "all") {
         setInsumos(Array.isArray(data.insumos) ? data.insumos : []);
+        setEquipments(Array.isArray(data.equipamentos) ? data.equipamentos : []);
         setSuggestions(Array.isArray(data.suggestions) ? data.suggestions : []);
         setFeedbacks(Array.isArray(data.feedbacks) ? data.feedbacks : []);
         setCheckoutEvents(Array.isArray(data.checkoutEvents) ? data.checkoutEvents : []);
@@ -546,7 +564,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
   useEffect(() => {
     if (!isAdmin || !firebaseUser || (import.meta.env.DEV && isTempTestSession)) return;
     if (!secondaryLoadedTabs.insumos) return;
-    return subscribeToInsumos((data) => setInsumos(data as any));
+    const unsubInsumos = subscribeToInsumos((data) => setInsumos(data as any));
+    const unsubEquipments = subscribeToEquipments(setEquipments);
+    return () => {
+      unsubInsumos();
+      unsubEquipments();
+    };
   }, [isAdmin, firebaseUser, isTempTestSession, secondaryLoadedTabs.insumos]);
 
   useEffect(() => {
@@ -623,7 +646,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
       "novo-cliente": "Novo cliente",
       "novo-insumo": "Novo insumo",
       "nova-compra": "Nova compra",
-      componentes: "Insumos e componentes",
+      componentes: "Insumos, componentes e equipamentos",
       shortcuts: "Atalhos",
     };
     if (specialTitles[activeTab]) return specialTitles[activeTab];
@@ -1095,6 +1118,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                       orders={sales}
                       products={products}
                       insumos={insumos}
+                      equipments={equipments}
                       customers={customers}
                       onNavigateNewOrder={() => handleSetTab("novo-pedido")}
                       onUpdateStatus={async (id, status) => {
@@ -1253,6 +1277,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                     <ComponentsTab
                       products={products}
                       componentes={insumos}
+                      equipments={equipments}
                       onNavigateNewItem={() => handleSetTab("novo-insumo")}
                       onSaveComponente={async (data) => {
                         if (data.id) {
@@ -1264,11 +1289,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                       onDeleteComponente={async (id) => {
                         await deleteInsumo(id);
                       }}
+                      onSaveEquipment={async (data) => {
+                        await saveEquipmentRecord(data, equipments);
+                      }}
+                      onDeleteEquipment={async (id) => {
+                        await deleteEquipmentRecord(id);
+                      }}
+                      onRegisterEquipmentMaintenance={registerEquipmentMaintenance}
+                      onRecordEquipmentManualUsage={recordManualEquipmentUsage}
                     />
                   )}
                   {activeTab === "purchases" && (
                     <PurchasesTab 
-                      orders={sales} 
+                      orders={sales}
+                      equipments={equipments}
+                      onSaveEquipment={async (data) => {
+                        await saveEquipmentRecord(data, equipments);
+                      }}
+                      onDeleteEquipment={async (id) => {
+                        await deleteEquipmentRecord(id);
+                      }}
+                      onRegisterEquipmentMaintenance={registerEquipmentMaintenance}
+                      onRecordEquipmentManualUsage={recordManualEquipmentUsage}
                       onNavigateNewInsumo={() => handleSetTab("novo-insumo")}
                       onNavigateNewPurchase={() => handleSetTab("nova-compra")}
                     />
@@ -1368,6 +1410,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                       isPage={true}
                       editing={null}
                       existingInsumos={insumos}
+                      equipments={equipments}
                       onClose={() => handleSetTab("componentes")}
                       onSave={async (data) => {
                         await addInsumo(data as any);
@@ -1394,6 +1437,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                       orders={sales}
                       products={products}
                       insumos={insumos}
+                      equipments={equipments}
                       onUpdateOrder={async (id, data) => {
                         await updateOrder(id, data);
                       }}
@@ -1416,6 +1460,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                     <ProductsTab
                       products={products}
                       insumos={insumos}
+                      equipments={equipments}
+                      globalLaborRatePerMinute={globalLaborRatePerMinute}
                       orders={sales}
                       auditLogs={auditLogs}
                       onSaveProduct={async (p) => {

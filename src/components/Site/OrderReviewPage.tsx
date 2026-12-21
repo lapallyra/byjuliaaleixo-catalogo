@@ -34,8 +34,15 @@ import { fetchAddressByCep, formatCep } from "../../utils/address";
 import { validateCpfOrCnpj } from "../../utils/customerStatus";
 import {
   getProductMinPurchaseQty,
-  resolveProductUnitPriceForQty,
 } from "../../utils/wholesalePricing";
+import {
+  formatVariationPriceHint,
+  formatVariationStockBadge,
+  getOptionAvailabilityForSelection,
+  normalizeProductVariations,
+  parseVariationSelectionMap,
+  resolveVariationSelectionContext,
+} from "../../utils/productVariations";
 import {
   buildSelectedAddonSnapshot,
   getAddonChargeModeLabel,
@@ -54,7 +61,14 @@ import {
 import { buildWhatsappUrl, OFFICIAL_WHATSAPP_CONTACT } from "../../lib/whatsapp";
 import { openExternalUrl } from "../../lib/openExternal";
 import { formatCurrency } from "../../lib/currencyUtils";
-import type { CheckoutAddon, SelectedOrderAddon } from "../../types";
+import type { CheckoutAddon, SelectedOrderAddon, ServicePersonalizationGroup } from "../../types";
+import { ServiceHighlightCard } from "../ServiceHighlightCard";
+import { ServicePersonalizationGroupsEditor } from "../ServicePersonalizationGroupsEditor";
+import {
+  isServiceProduct,
+  normalizeServicePersonalizationGroups,
+  resolveServiceItemPricing,
+} from "../../utils/serviceOrders";
 
 const BRAZILIAN_UFS = [
   "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA",
@@ -238,13 +252,52 @@ export const OrderReviewPage: React.FC = () => {
       const prod = catalog[pid];
       const qty = Math.max(1, Number(item.quantity || 1));
 
+      const isService = isServiceProduct(item, prod);
       let baseUnitPrice = Number(item.baseUnitPrice ?? item.current_price ?? 0);
       let tierLabel = item.appliedWholesaleTierLabel || "";
+      let selectedVariation = item.selectedVariation || "";
+      let selectedVariations = item.selectedVariations || {};
+      let selectedVariationDetails = item.selectedVariationDetails || [];
+      let variationKey = item.variationKey || "";
+      let computedServiceSubtotal: number | null = null;
 
       if (prod && !isFinanciallyLocked) {
-        const resolved = resolveProductUnitPriceForQty(prod, qty);
-        baseUnitPrice = resolved.unitPrice;
-        tierLabel = resolved.tierLabel || "";
+        if (isService) {
+          const srv = resolveServiceItemPricing({
+            product: prod,
+            quantity: qty,
+            servicePersonalizationGroups: item.servicePersonalizationGroups,
+            selectedVariations: item.selectedVariations,
+            selectedVariationText: item.selectedVariation,
+            enforceSelection: false,
+          });
+          baseUnitPrice = srv.unitPrice;
+          computedServiceSubtotal = srv.totalServicePrice;
+          tierLabel = srv.baseContext.wholesaleTierLabel || "";
+          if (srv.baseContext.selectedVariationText) {
+            selectedVariation = srv.baseContext.selectedVariationText;
+            selectedVariations = srv.baseContext.selectedVariations;
+            selectedVariationDetails = srv.baseContext.selectedVariationDetails;
+            variationKey = srv.baseContext.variationKey;
+          }
+        } else {
+          const varCtx = resolveVariationSelectionContext({
+            product: prod,
+            quantity: qty,
+            selectedVariations: item.selectedVariations,
+            selectedVariationText: item.selectedVariation,
+            enforceSelection: false,
+            enforceStock: false,
+          });
+          baseUnitPrice = varCtx.unitPrice;
+          tierLabel = varCtx.wholesaleTierLabel || "";
+          if (varCtx.selectedVariationText) {
+            selectedVariation = varCtx.selectedVariationText;
+            selectedVariations = varCtx.selectedVariations;
+            selectedVariationDetails = varCtx.selectedVariationDetails;
+            variationKey = varCtx.variationKey;
+          }
+        }
       }
 
       const recomputedAddons: SelectedOrderAddon[] = (Array.isArray(item.selectedAddons) ? item.selectedAddons : []).map(
@@ -276,7 +329,7 @@ export const OrderReviewPage: React.FC = () => {
       );
       const totalItem = isFinanciallyLocked
         ? Number(item.totalItem || 0)
-        : roundCurrency(baseUnitPrice * qty + addonsTotal);
+        : roundCurrency((computedServiceSubtotal ?? baseUnitPrice * qty) + addonsTotal);
 
       subtotal = roundCurrency(subtotal + totalItem);
       addonsGrandTotal = roundCurrency(addonsGrandTotal + addonsTotal);
@@ -286,10 +339,14 @@ export const OrderReviewPage: React.FC = () => {
         quantity: qty,
         baseUnitPrice,
         current_price: baseUnitPrice,
+        appliedWholesaleTierLabel: tierLabel,
+        selectedVariation,
+        selectedVariations,
+        selectedVariationDetails,
+        variationKey,
+        selectedAddons: recomputedAddons,
         addonsTotal,
         totalItem,
-        selectedAddons: recomputedAddons,
-        appliedWholesaleTierLabel: tierLabel,
         _leadSource: prod
           ? {
               ...prod,
@@ -479,10 +536,71 @@ export const OrderReviewPage: React.FC = () => {
     );
   };
 
+  const handleSelectItemVariation = (
+    itemIndex: number,
+    groupName: string,
+    optionName: string
+  ) => {
+    if (isFinanciallyLocked) return;
+    setActionError(null);
+    setActionSuccess(null);
+    setItems((prev) =>
+      prev.map((it, idx) => {
+        if (idx !== itemIndex) return it;
+        const pid = String(it.productId || it.id || "");
+        const prod = data?.catalogProducts?.[pid];
+        if (!prod) return it;
+        const currentMap = parseVariationSelectionMap(
+          prod,
+          it.selectedVariation,
+          it.selectedVariations
+        );
+        const nextMap = { ...currentMap, [groupName]: optionName };
+        const ctx = resolveVariationSelectionContext({
+          product: prod,
+          quantity: Number(it.quantity || 1),
+          selectedVariations: nextMap,
+          enforceSelection: false,
+          enforceStock: false,
+        });
+        return {
+          ...it,
+          selectedVariation: ctx.selectedVariationText || "",
+          selectedVariations: ctx.selectedVariations,
+          selectedVariationDetails: ctx.selectedVariationDetails,
+          variationKey: ctx.variationKey,
+        };
+      })
+    );
+  };
+
   const handleItemPersListChange = (itemIndex: number, lineText: string) => {
     const lines = lineText.split("\n").map((s) => s.trim()).filter(Boolean);
     setItems((prev) =>
       prev.map((it, idx) => (idx === itemIndex ? { ...it, personalizationList: lines } : it))
+    );
+  };
+
+  const handleItemServiceChange = (
+    itemIndex: number,
+    patch: {
+      customerSuppliedProductName?: string;
+      customerSuppliedProductDescription?: string;
+      servicePersonalizationGroups?: ServicePersonalizationGroup[];
+    }
+  ) => {
+    setActionError(null);
+    setActionSuccess(null);
+    setItems((prev) =>
+      prev.map((it, idx) =>
+        idx === itemIndex
+          ? {
+              ...it,
+              isCustomerSuppliedService: true,
+              ...patch,
+            }
+          : it
+      )
     );
   };
 
@@ -508,19 +626,39 @@ export const OrderReviewPage: React.FC = () => {
     customizationArtText: customizationArtText.trim(),
     customizationEventDate: customizationEventDate.trim(),
     customizationNotes: customizationNotes.trim(),
-    items: items.map((it) => ({
-      id: it.id,
-      productId: it.productId,
-      quantity: it.quantity,
-      selectedVariation: it.selectedVariation || "",
-      selectedAddons: (it.selectedAddons || []).map((a) => ({
-        addonId: a.addonId || (a as any).id,
-        id: a.addonId || (a as any).id,
-      })),
-      personalizationList: it.personalizationList || [],
-      personalizationValues: it.personalizationValues || {},
-      observations: it.observations || "",
-    })),
+    items: items.map((it) => {
+      const pid = String(it.productId || it.id || "");
+      const catalogProd = data?.catalogProducts?.[pid];
+      const isSrv = isServiceProduct(it, catalogProd);
+      const normalizedGroups = isSrv
+        ? normalizeServicePersonalizationGroups(it.servicePersonalizationGroups)
+        : [];
+      return {
+        id: it.id,
+        productId: it.productId,
+        type: catalogProd?.type || it.type,
+        quantity: it.quantity,
+        selectedVariation: it.selectedVariation || "",
+        selectedVariations: it.selectedVariations || {},
+        selectedVariationDetails: it.selectedVariationDetails || [],
+        variationKey: it.variationKey || "",
+        selectedAddons: (it.selectedAddons || []).map((a) => ({
+          addonId: a.addonId || (a as any).id,
+          id: a.addonId || (a as any).id,
+        })),
+        personalizationList: it.personalizationList || [],
+        personalizationValues: it.personalizationValues || {},
+        observations: it.observations || "",
+        ...(isSrv
+          ? {
+              isCustomerSuppliedService: true,
+              customerSuppliedProductName: (it.customerSuppliedProductName || "").trim(),
+              customerSuppliedProductDescription: (it.customerSuppliedProductDescription || "").trim(),
+              servicePersonalizationGroups: normalizedGroups,
+            }
+          : {}),
+      };
+    }),
   });
 
   const validateBeforeConfirm = (): Record<string, string> => {
@@ -546,6 +684,37 @@ export const OrderReviewPage: React.FC = () => {
       }
       if (customerCity.trim().length < 2) {
         errs.customerCity = "Informe a cidade para entrega.";
+      }
+    }
+    if (!isFinanciallyLocked && data?.catalogProducts) {
+      for (const it of items) {
+        const pid = String(it.productId || it.id || "");
+        const prod = data.catalogProducts[pid];
+        if (!prod) continue;
+        const isSrv = isServiceProduct(it, prod);
+        const hasSrvGroupAllocs =
+          isSrv &&
+          Array.isArray(it.servicePersonalizationGroups) &&
+          it.servicePersonalizationGroups.some((g) =>
+            g.allocations?.some(
+              (a) =>
+                Number(a.quantity || 0) > 0 &&
+                a.selectedVariations &&
+                Object.keys(a.selectedVariations).length > 0
+            )
+          );
+        const varCtx = resolveVariationSelectionContext({
+          product: prod,
+          quantity: Number(it.quantity || 1),
+          selectedVariations: it.selectedVariations,
+          selectedVariationText: it.selectedVariation,
+          enforceSelection: !hasSrvGroupAllocs,
+          enforceStock: false,
+        });
+        if (!varCtx.isAvailable && varCtx.unavailableReason) {
+          errs.items = `${it.product_name}: ${varCtx.unavailableReason}`;
+          break;
+        }
       }
     }
     return errs;
@@ -970,9 +1139,16 @@ export const OrderReviewPage: React.FC = () => {
                                   {item.appliedWholesaleTierLabel}
                                 </span>
                               )}
-                              {item.selectedVariation && (
+                              {Array.isArray(item.selectedVariationDetails) && item.selectedVariationDetails.length > 0 ? (
+                                <span>
+                                  ·{" "}
+                                  {item.selectedVariationDetails
+                                    .map((d) => `${d.variationName}: ${d.optionName}`)
+                                    .join(" · ")}
+                                </span>
+                              ) : item.selectedVariation ? (
                                 <span>· Variação: {item.selectedVariation}</span>
-                              )}
+                              ) : null}
                             </div>
                           </div>
                         </div>
@@ -1017,6 +1193,127 @@ export const OrderReviewPage: React.FC = () => {
                           </div>
                         </div>
                       </div>
+
+                      {/* Variações do produto */}
+                      {(() => {
+                        const prodVariations = catalogProd
+                          ? normalizeProductVariations(catalogProd.variations)
+                          : [];
+                        if (prodVariations.length === 0) return null;
+                        const currentVarMap = parseVariationSelectionMap(
+                          catalogProd,
+                          item.selectedVariation,
+                          item.selectedVariations
+                        );
+                        return (
+                          <div className="pt-2 border-t border-[#D4AF37]/15 space-y-2">
+                            {prodVariations.map((variation, vIdx) => (
+                              <div key={variation.id || `${variation.name}-${vIdx}`} className="space-y-1.5">
+                                <span className="text-xs font-medium text-[#0F2C59] block">
+                                  {variation.name}
+                                  {variation.unit && variation.unit !== "nenhuma" ? ` (${variation.unit})` : ""}
+                                  {currentVarMap[variation.name] && (
+                                    <span className="ml-1.5 font-normal text-[#A88334]">
+                                      · {currentVarMap[variation.name]}
+                                    </span>
+                                  )}
+                                </span>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {variation.options.map((opt, oIdx) => {
+                                    const isSelected = currentVarMap[variation.name] === opt.name;
+                                    const avail = getOptionAvailabilityForSelection({
+                                      product: catalogProd,
+                                      groupIdOrName: variation.id,
+                                      optionNameOrId: opt.name,
+                                      currentSelections: currentVarMap,
+                                      quantity: item.quantity || 1,
+                                    });
+                                    const priceHint = formatVariationPriceHint(
+                                      opt,
+                                      Boolean(variation.isBasePriceGroup),
+                                      catalogProd,
+                                      item.quantity || 1
+                                    );
+                                    const stockBadge = formatVariationStockBadge(
+                                      opt,
+                                      avail.stockControlled ? avail.availableStock : undefined
+                                    );
+                                    const disabled = isFinanciallyLocked || (!avail.selectable && !isSelected);
+                                    return (
+                                      <button
+                                        key={opt.id || `${variation.name}-${oIdx}`}
+                                        type="button"
+                                        disabled={disabled}
+                                        onClick={() => handleSelectItemVariation(idx, variation.name, opt.name)}
+                                        className={`px-3 py-1.5 rounded-xl border text-left transition-all ${
+                                          disabled
+                                            ? "opacity-60 cursor-not-allowed bg-white/70 border-slate-200 text-slate-400"
+                                            : isSelected
+                                              ? "bg-[#0F2C59] text-white border-[#0F2C59] shadow-xs cursor-pointer"
+                                              : "bg-white text-[#1B2537] border-[#D4AF37]/30 hover:border-[#0F2C59]/60 cursor-pointer"
+                                        }`}
+                                      >
+                                        <div className="text-xs font-medium flex items-center gap-1">
+                                          <span>{opt.name}</span>
+                                          {priceHint && (
+                                            <span className={isSelected ? "text-[#D4AF37]" : "text-[#A88334]"}>
+                                              ({priceHint})
+                                            </span>
+                                          )}
+                                        </div>
+                                        {(opt.description || stockBadge) && (
+                                          <div
+                                            className={`text-[10px] flex flex-wrap gap-x-1.5 ${
+                                              isSelected
+                                                ? "text-white/80"
+                                                : stockBadge?.isOut
+                                                  ? "text-rose-600"
+                                                  : "text-[#1B2537]/65"
+                                            }`}
+                                          >
+                                            {opt.description && <span>{opt.description}</span>}
+                                            {stockBadge && <span>{stockBadge.text}</span>}
+                                          </div>
+                                        )}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        );
+                      })()}
+
+                      {/* Produto fornecido e grupos de personalização (Serviço) */}
+                      {isServiceProduct(item, catalogProd) && (
+                        <div className="pt-2 border-t border-[#D4AF37]/15 space-y-2.5">
+                          <ServiceHighlightCard compact />
+                          <ServicePersonalizationGroupsEditor
+                            productName={item.product_name}
+                            productVariations={catalogProd?.variations}
+                            contractedQuantity={item.quantity || 1}
+                            onContractedQuantityChange={
+                              !isFinanciallyLocked
+                                ? (nextQty) => handleItemQtyDirect(idx, String(nextQty))
+                                : undefined
+                            }
+                            customerSuppliedProductName={item.customerSuppliedProductName || ""}
+                            customerSuppliedProductDescription={
+                              item.customerSuppliedProductDescription || ""
+                            }
+                            onCustomerSuppliedChange={(patch) => handleItemServiceChange(idx, patch)}
+                            groups={item.servicePersonalizationGroups || []}
+                            onGroupsChange={(nextGroups) =>
+                              handleItemServiceChange(idx, {
+                                servicePersonalizationGroups: nextGroups,
+                              })
+                            }
+                            variant="review"
+                            lockQuantities={isFinanciallyLocked}
+                          />
+                        </div>
+                      )}
 
                       {/* Adicionais vinculados */}
                       {productAddons.length > 0 && (

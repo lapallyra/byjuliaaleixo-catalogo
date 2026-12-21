@@ -79,6 +79,23 @@ import {
   shouldShowWholesalePersonalization,
   validateItemPersonalizationList,
 } from "../utils/wholesalePricing";
+import {
+  formatVariationPriceHint,
+  formatVariationStockBadge,
+  getOptionAvailabilityForSelection,
+  getVariationDisplayName,
+  normalizeProductVariations,
+  parseVariationSelectionMap,
+  resolveVariationSelectionContext,
+} from "../utils/productVariations";
+import { ServiceHighlightCard } from "./ServiceHighlightCard";
+import { ServicePersonalizationGroupsEditor } from "./ServicePersonalizationGroupsEditor";
+import {
+  formatServicePersonalizationLines,
+  isServiceProduct,
+  normalizeServicePersonalizationGroups,
+  resolveServiceItemPricing,
+} from "../utils/serviceOrders";
 import { playSuccessSound } from "../utils/audio";
 import { 
   Order, 
@@ -166,27 +183,6 @@ const extractPriceFromOption = (optionStr?: string): number => {
 
 const cleanOptionLabel = (optionStr: string): string => {
   return optionStr.replace(/\s*\[?\+?R\$\s*[\d.,]+\]?/gi, "").trim();
-};
-
-const parseVariationString = (str?: string): Record<string, string> => {
-  if (!str) return {};
-  const map: Record<string, string> = {};
-  str.split(",").forEach((segment) => {
-    const idx = segment.indexOf(":");
-    if (idx > -1) {
-      const k = segment.slice(0, idx).trim();
-      const v = segment.slice(idx + 1).trim();
-      if (k && v) map[k] = v;
-    }
-  });
-  return map;
-};
-
-const formatVariationString = (map: Record<string, string>): string => {
-  return Object.entries(map)
-    .filter(([, v]) => Boolean(v))
-    .map(([k, v]) => `${k}: ${v}`)
-    .join(", ");
 };
 
 export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
@@ -903,24 +899,39 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
     prod: Product | undefined,
     nextVariationStr?: string,
     nextPersonalizationValues?: Record<string, string>,
-    overrideQty?: number
+    overrideQty?: number,
+    nextSelectedVariationsMap?: Record<string, string>,
+    overrideServiceGroups?: any[]
   ): number => {
     if (!prod) {
       return Number(item.current_price || item.retail_price || 0);
     }
 
     const qty = Number(overrideQty ?? item.quantity ?? 1);
-    const resolved = resolveProductUnitPriceForQty(prod, qty);
-    let price = resolved.unitPrice;
+    const serviceGroups = overrideServiceGroups ?? item.servicePersonalizationGroups;
+    let price = 0;
 
-    const variationMap = parseVariationString(nextVariationStr);
-    Object.entries(variationMap).forEach(([varName, optName]) => {
-      const variation = prod.variations?.find((v) => v.name === varName);
-      const option = variation?.options?.find((o) => o.name === optName);
-      if (option && typeof option.price === "number") {
-        price += option.price;
-      }
-    });
+    if (isServiceProduct(item, prod)) {
+      const srv = resolveServiceItemPricing({
+        product: prod,
+        quantity: qty,
+        servicePersonalizationGroups: serviceGroups,
+        selectedVariations: nextSelectedVariationsMap ?? item.selectedVariations,
+        selectedVariationText: nextVariationStr,
+        enforceSelection: false,
+      });
+      price = srv.unitPrice;
+    } else {
+      const resolved = resolveVariationSelectionContext({
+        product: prod,
+        quantity: qty,
+        selectedVariations: nextSelectedVariationsMap ?? item.selectedVariations,
+        selectedVariationText: nextVariationStr,
+        enforceSelection: false,
+        enforceStock: false,
+      });
+      price = resolved.unitPrice;
+    }
 
     if (nextPersonalizationValues) {
       Object.values(nextPersonalizationValues).forEach((val) => {
@@ -928,7 +939,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
       });
     }
 
-    return price > 0 ? Number(price.toFixed(2)) : Number(item.current_price || item.retail_price || 0);
+    return Math.max(0, Number(price.toFixed(2)));
   };
 
   const handleCepLookup = async (rawCep: string, showEmptyOrLengthError = false) => {
@@ -1479,6 +1490,11 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
       if (item.observations) {
         lines.push(`   • Detalhes: ${item.observations}`);
       }
+      if (isServiceProduct(item, resolveProductForItem(item))) {
+        formatServicePersonalizationLines(item).forEach((srvLine) => {
+          lines.push(`   • ${srvLine}`);
+        });
+      }
     });
 
     const paidVal = resolveOrderPaidAmount(order);
@@ -1576,12 +1592,34 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
     setItems(prev => prev.map(i => {
       if (i.id === id || i.productId === id) {
         const prod = resolveProductForItem(i);
+        const isService = isServiceProduct(i, prod);
         const minQty = getProductMinPurchaseQty(prod || i);
         const safeQty = Math.max(minQty, Math.floor(Number.isFinite(qty) ? qty : minQty));
+        const varContext = prod
+          ? resolveVariationSelectionContext({
+              product: prod,
+              quantity: safeQty,
+              selectedVariations: i.selectedVariations,
+              selectedVariationText: i.selectedVariation,
+              enforceSelection: false,
+              enforceStock: !isService,
+            })
+          : null;
         const resolved = resolveProductUnitPriceForQty(prod || i, safeQty);
         const nextUnitPrice = prod
-          ? computeUpdatedItemPrice(i, prod, i.selectedVariation, i.personalizationValues, safeQty)
+          ? computeUpdatedItemPrice(
+              i,
+              prod,
+              i.selectedVariation,
+              i.personalizationValues,
+              safeQty,
+              i.selectedVariations,
+              i.servicePersonalizationGroups
+            )
           : resolved.unitPrice;
+        if (varContext && !varContext.isAvailable && varContext.unavailableReason) {
+          setStep1Error(varContext.unavailableReason);
+        }
         const totals = computeOrderItemTotals({
           ...i,
           quantity: safeQty,
@@ -1909,10 +1947,25 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
             const resolved = resolveProductUnitPriceForQty(prod || item, item.quantity || 1);
             const totals = computeOrderItemTotals(item);
             const normalizedList = normalizePersonalizationList(item.personalizationList);
+            const isSrv = isServiceProduct(item, prod);
+            const normalizedSrvGroups = isSrv
+              ? normalizeServicePersonalizationGroups(item.servicePersonalizationGroups)
+              : [];
             return {
               ...item,
               productId: item.productId || (typeof item.id === "string" ? item.id.split("_")[0] : item.id),
               product_name: item.product_name,
+              type: prod?.type || item.type,
+              ...(isSrv
+                ? {
+                    isCustomerSuppliedService: true,
+                    customerSuppliedProductName: item.customerSuppliedProductName?.trim() || undefined,
+                    customerSuppliedProductDescription:
+                      item.customerSuppliedProductDescription?.trim() || undefined,
+                    servicePersonalizationGroups:
+                      normalizedSrvGroups.length > 0 ? normalizedSrvGroups : [],
+                  }
+                : {}),
               retail_price: totals.baseUnitPrice,
               current_price: totals.baseUnitPrice,
               baseUnitPrice: totals.baseUnitPrice,
@@ -2506,6 +2559,16 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                                 {item.selectedVariation && (
                                   <p className="text-[11px] font-semibold text-[#1B2537]/80 mt-0.5">{item.selectedVariation}</p>
                                 )}
+                                {isServiceProduct(item, prod) && (
+                                  <div className="mt-1.5 space-y-1">
+                                    <ServiceHighlightCard compact />
+                                    {formatServicePersonalizationLines(item).map((srvLine, sIdx) => (
+                                      <p key={sIdx} className="text-[11px] text-[#1B2537]/85">
+                                        {srvLine}
+                                      </p>
+                                    ))}
+                                  </div>
+                                )}
                               </div>
                             </div>
                             <div className="space-y-1">
@@ -2762,15 +2825,41 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                       <div className="space-y-6">
                         {items.map((item, idx) => {
                           const prod = resolveProductForItem(item);
-                          const itemVariations: Variation[] =
+                          const isService = isServiceProduct(item, prod);
+                          const sourceForVariations = prod || item;
+                          const itemVariations = normalizeProductVariations(
                             (prod?.variations && prod.variations.length > 0
                               ? prod.variations
-                              : (item as any).variations) || [];
+                              : (item as any).variations) || []
+                          );
                           const itemPersonalizations =
                             (prod?.personalizationSettings && prod.personalizationSettings.length > 0
                               ? prod.personalizationSettings
                               : item.personalizationSettings) || [];
-                          const selectedVarMap = parseVariationString(item.selectedVariation);
+                          const selectedVarMap = parseVariationSelectionMap(
+                            sourceForVariations,
+                            item.selectedVariation,
+                            item.selectedVariations
+                          );
+                          const hasGroupVarAllocations =
+                            isService &&
+                            Array.isArray(item.servicePersonalizationGroups) &&
+                            item.servicePersonalizationGroups.some((g) =>
+                              g.allocations?.some(
+                                (a) =>
+                                  Number(a.quantity || 0) > 0 &&
+                                  a.selectedVariations &&
+                                  Object.keys(a.selectedVariations).length > 0
+                              )
+                            );
+                          const currentVarResolution = resolveVariationSelectionContext({
+                            product: sourceForVariations,
+                            quantity: item.quantity || 1,
+                            selectedVariations: selectedVarMap,
+                            selectedVariationText: item.selectedVariation,
+                            enforceSelection: itemVariations.length > 0 && !hasGroupVarAllocations,
+                            enforceStock: !isService,
+                          });
 
                           return (
                             <div
@@ -2830,6 +2919,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                                 })()}
                               </div>
 
+                              {isService && <ServiceHighlightCard compact />}
+
                               {/* Tabela compacta de faixas de preço por quantidade */}
                               {isWholesaleEnabledForProduct(prod || item) && (
                                 <WholesaleTiersTable
@@ -2842,58 +2933,126 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                                 />
                               )}
 
-                              {/* Variações do Produto (Cor, Tema, Modelo, Tamanho, etc.) */}
+                              {/* Variações do Produto */}
                               {itemVariations.length > 0 && (
                                 <div className="space-y-4">
-                                  {itemVariations.map((variation, vIdx) => (
-                                    <div key={variation.id || `var-${vIdx}`} className="space-y-2">
-                                      <label className="text-[10px] font-bold text-[#0F2C59] uppercase tracking-wider block">
-                                        {variation.name}
-                                      </label>
-                                      <div className="flex flex-wrap gap-2">
-                                        {variation.options.map((opt, oIdx) => {
-                                          const isSelected = selectedVarMap[variation.name] === opt.name;
-                                          return (
-                                            <button
-                                              key={`${variation.name}-${oIdx}`}
-                                              type="button"
-                                              onClick={() => {
-                                                setStep1Error(null);
-                                                const nextMap = { ...selectedVarMap, [variation.name]: opt.name };
-                                                const nextVarStr = formatVariationString(nextMap);
-                                                const nextPrice = computeUpdatedItemPrice(
-                                                  item,
-                                                  prod,
-                                                  nextVarStr,
-                                                  item.personalizationValues
-                                                );
-                                                setItems((prev) =>
-                                                  prev.map((curr, i) =>
-                                                    i === idx
-                                                      ? {
-                                                          ...curr,
-                                                          selectedVariation: nextVarStr,
-                                                          current_price: nextPrice,
-                                                          retail_price: nextPrice,
-                                                        }
-                                                      : curr
-                                                  )
-                                                );
-                                              }}
-                                              className={`px-3.5 py-2 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
-                                                isSelected
-                                                  ? "bg-[#0F2C59] text-white border-[#0F2C59] shadow-sm"
-                                                  : "bg-white text-[#1B2537] border-[#D4AF37]/30 hover:border-[#0F2C59]/50"
-                                              }`}
-                                            >
-                                              {cleanOptionLabel(opt.name)}
-                                              {opt.price > 0 ? ` (+R$ ${opt.price.toFixed(2).replace(".", ",")})` : ""}
-                                            </button>
-                                          );
-                                        })}
+                                  {itemVariations.map((variation, vIdx) => {
+                                    const activeOptions = variation.options.filter((o) => o.active !== false);
+                                    if (activeOptions.length === 0) return null;
+                                    return (
+                                      <div key={variation.id || `var-${vIdx}`} className="space-y-2">
+                                        <label className="text-[10px] font-bold text-[#0F2C59] uppercase tracking-wider block">
+                                          {getVariationDisplayName(variation)}
+                                        </label>
+                                        <div className="flex flex-wrap gap-2">
+                                          {activeOptions.map((opt, oIdx) => {
+                                            const isSelected = selectedVarMap[variation.name] === opt.name;
+                                            const avail = getOptionAvailabilityForSelection({
+                                              product: sourceForVariations,
+                                              groupIdOrName: variation.id,
+                                              optionNameOrId: opt.name,
+                                              currentSelections: selectedVarMap,
+                                              quantity: item.quantity || 1,
+                                            });
+                                            const priceHint = formatVariationPriceHint(
+                                              opt,
+                                              Boolean(variation.isBasePriceGroup),
+                                              sourceForVariations,
+                                              item.quantity || 1
+                                            );
+                                            const stockBadge = formatVariationStockBadge(
+                                              opt,
+                                              avail.stockControlled ? avail.availableStock : undefined
+                                            );
+                                            return (
+                                              <button
+                                                key={opt.id || `${variation.name}-${oIdx}`}
+                                                type="button"
+                                                disabled={!avail.selectable && !isSelected}
+                                                onClick={() => {
+                                                  if (!avail.selectable) return;
+                                                  setStep1Error(null);
+                                                  const nextMap = { ...selectedVarMap, [variation.name]: opt.name };
+                                                  const nextCtx = resolveVariationSelectionContext({
+                                                    product: sourceForVariations,
+                                                    quantity: item.quantity || 1,
+                                                    selectedVariations: nextMap,
+                                                    enforceSelection: false,
+                                                    enforceStock: true,
+                                                  });
+                                                  const personalizationExtra = Object.values(
+                                                    item.personalizationValues || {}
+                                                  ).reduce((s, v) => s + extractPriceFromOption(v), 0);
+                                                  const nextPrice = Math.max(
+                                                    0,
+                                                    Number((nextCtx.unitPrice + personalizationExtra).toFixed(2))
+                                                  );
+                                                  const totals = computeOrderItemTotals({
+                                                    ...item,
+                                                    baseUnitPrice: nextPrice,
+                                                    retail_price: nextPrice,
+                                                    current_price: nextPrice,
+                                                  });
+                                                  setItems((prev) =>
+                                                    prev.map((curr, i) =>
+                                                      i === idx
+                                                        ? {
+                                                            ...curr,
+                                                            selectedVariation: nextCtx.selectedVariationText,
+                                                            selectedVariations: nextCtx.selectedVariations,
+                                                            selectedVariationDetails: nextCtx.selectedVariationDetails,
+                                                            variationKey: nextCtx.variationKey,
+                                                            baseUnitPrice: totals.baseUnitPrice,
+                                                            current_price: totals.baseUnitPrice,
+                                                            retail_price: totals.baseUnitPrice,
+                                                            totalItem: totals.totalItem,
+                                                          }
+                                                        : curr
+                                                    )
+                                                  );
+                                                }}
+                                                className={`px-3 py-2 rounded-xl border text-left transition-all ${
+                                                  !avail.selectable
+                                                    ? "bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed opacity-75"
+                                                    : isSelected
+                                                    ? "bg-[#0F2C59] text-white border-[#0F2C59] shadow-sm cursor-pointer"
+                                                    : "bg-white text-[#1B2537] border-[#D4AF37]/30 hover:border-[#0F2C59]/50 cursor-pointer"
+                                                }`}
+                                              >
+                                                <div className="text-xs font-bold flex items-center gap-1.5">
+                                                  <span>{cleanOptionLabel(opt.name)}</span>
+                                                  {priceHint && (
+                                                    <span className={isSelected ? "text-[#D4AF37]" : "text-[#0F2C59]"}>
+                                                      ({priceHint})
+                                                    </span>
+                                                  )}
+                                                </div>
+                                                {(opt.description || stockBadge) && (
+                                                  <div
+                                                    className={`text-[10px] mt-0.5 flex flex-wrap gap-x-2 ${
+                                                      isSelected
+                                                        ? "text-white/80"
+                                                        : stockBadge?.isOut
+                                                        ? "text-rose-600"
+                                                        : "text-[#1B2537]/65"
+                                                    }`}
+                                                  >
+                                                    {opt.description && <span>{opt.description}</span>}
+                                                    {stockBadge && <span>{stockBadge.text}</span>}
+                                                  </div>
+                                                )}
+                                              </button>
+                                            );
+                                          })}
+                                        </div>
                                       </div>
-                                    </div>
-                                  ))}
+                                    );
+                                  })}
+                                  {!currentVarResolution.isAvailable && currentVarResolution.unavailableReason && (
+                                    <p className="text-xs font-semibold text-rose-600">
+                                      {currentVarResolution.unavailableReason}
+                                    </p>
+                                  )}
                                 </div>
                               )}
 
@@ -2903,6 +3062,67 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                                   <span className="font-bold text-[#A88334] uppercase text-[10px] mr-1.5">Opção Selecionada:</span>
                                   <span className="font-semibold text-[#1B2537]">{item.selectedVariation}</span>
                                 </div>
+                              )}
+
+                              {/* Produto fornecido e grupos de personalização do serviço */}
+                              {isService && (
+                                <ServicePersonalizationGroupsEditor
+                                  productName={item.product_name}
+                                  productVariations={itemVariations}
+                                  contractedQuantity={item.quantity || 1}
+                                  onContractedQuantityChange={
+                                    !order?.id ? (nextQty) => handleUpdateQty(item.id, nextQty) : undefined
+                                  }
+                                  customerSuppliedProductName={item.customerSuppliedProductName || ""}
+                                  customerSuppliedProductDescription={
+                                    item.customerSuppliedProductDescription || ""
+                                  }
+                                  onCustomerSuppliedChange={(patch) => {
+                                    setStep1Error(null);
+                                    setItems((prev) =>
+                                      prev.map((curr, i) =>
+                                        i === idx ? { ...curr, ...patch } : curr
+                                      )
+                                    );
+                                  }}
+                                  groups={item.servicePersonalizationGroups || []}
+                                  onGroupsChange={(nextGroups) => {
+                                    setStep1Error(null);
+                                    setItems((prev) =>
+                                      prev.map((curr, i) => {
+                                        if (i !== idx) return curr;
+                                        const nextUnit = computeUpdatedItemPrice(
+                                          curr,
+                                          prod || sourceForVariations,
+                                          curr.selectedVariation,
+                                          curr.personalizationValues,
+                                          curr.quantity || 1,
+                                          curr.selectedVariations,
+                                          nextGroups
+                                        );
+                                        const totals = computeOrderItemTotals({
+                                          ...curr,
+                                          servicePersonalizationGroups: nextGroups,
+                                          baseUnitPrice: nextUnit,
+                                          retail_price: nextUnit,
+                                          current_price: nextUnit,
+                                        });
+                                        return {
+                                          ...curr,
+                                          isCustomerSuppliedService: true,
+                                          servicePersonalizationGroups: nextGroups,
+                                          baseUnitPrice: totals.baseUnitPrice,
+                                          retail_price: totals.baseUnitPrice,
+                                          current_price: totals.baseUnitPrice,
+                                          addonsTotal: totals.addonsTotal,
+                                          totalItem: totals.totalItem,
+                                        };
+                                      })
+                                    );
+                                  }}
+                                  variant="storefront"
+                                  readOnly={Boolean(order?.id)}
+                                />
                               )}
 
                               {/* Campos de Personalização do Produto */}
@@ -3225,6 +3445,38 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                             if (!listValidation.isValid && listValidation.error) {
                               setStep1Error(`${item.product_name}: ${listValidation.error}`);
                               return;
+                            }
+
+                            const sourceForVar = prod || item;
+                            const isSrvItem = isServiceProduct(item, prod);
+                            const hasSrvGroupAllocs =
+                              isSrvItem &&
+                              Array.isArray(item.servicePersonalizationGroups) &&
+                              item.servicePersonalizationGroups.some((g) =>
+                                g.allocations?.some(
+                                  (a) =>
+                                    Number(a.quantity || 0) > 0 &&
+                                    a.selectedVariations &&
+                                    Object.keys(a.selectedVariations).length > 0
+                                )
+                              );
+                            if (normalizeProductVariations(sourceForVar.variations).length > 0 && !hasSrvGroupAllocs) {
+                              const varCheck = resolveVariationSelectionContext({
+                                product: sourceForVar,
+                                quantity: item.quantity || 1,
+                                selectedVariations: item.selectedVariations,
+                                selectedVariationText: item.selectedVariation,
+                                enforceSelection: true,
+                                enforceStock: !order?.id && !isSrvItem,
+                              });
+                              if (!varCheck.isAvailable) {
+                                setStep1Error(
+                                  `${item.product_name}: ${
+                                    varCheck.unavailableReason || "Selecione uma variação disponível."
+                                  }`
+                                );
+                                return;
+                              }
                             }
                           }
 
@@ -4473,6 +4725,15 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                           )}
                           {item.observations && (
                             <p className="text-[11px] text-[#1B2537]/70 mt-0.5 italic">{item.observations}</p>
+                          )}
+                          {isServiceProduct(item, prod) && (
+                            <div className="mt-1 space-y-0.5">
+                              {formatServicePersonalizationLines(item).map((srvLine, sIdx) => (
+                                <p key={sIdx} className="text-[11px] text-[#0F2C59]/85">
+                                  {srvLine}
+                                </p>
+                              ))}
+                            </div>
                           )}
                         </div>
                         <span className="font-bold text-[#0F2C59] tabular-nums shrink-0">

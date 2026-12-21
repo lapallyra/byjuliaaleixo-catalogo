@@ -63,6 +63,11 @@ import {
   resolveProductUnitPriceForQty,
   validateItemPersonalizationList,
 } from '../utils/wholesalePricing';
+import {
+  isServiceProduct,
+  normalizeServicePersonalizationGroups,
+  resolveServiceItemPricing,
+} from '../utils/serviceOrders';
 
 const syncStockAddonDocClient = async (
   insumoId: string,
@@ -2607,6 +2612,13 @@ export const createPublicCheckoutOrder = async (payload: {
       let appliedWholesaleTierLabel = item.appliedWholesaleTierLabel || '';
       let normalizedList = normalizePersonalizationList(item.personalizationList);
 
+      let isService = isServiceProduct(item);
+      let resolvedServiceGroups = isService
+        ? normalizeServicePersonalizationGroups(item.servicePersonalizationGroups)
+        : [];
+      const resolvedCustomerSuppliedName = String(item.customerSuppliedProductName || '').trim();
+      const resolvedCustomerSuppliedDesc = String(item.customerSuppliedProductDescription || '').trim();
+
       if (baseProductId) {
         try {
           const prodSnap = await getDoc(doc(db, 'products', baseProductId));
@@ -2614,6 +2626,7 @@ export const createPublicCheckoutOrder = async (payload: {
             const prodData = prodSnap.data() as Product;
             productName = prodData.product_name || productName;
             officialInsumos = prodData.insumos || officialInsumos;
+            isService = isServiceProduct(prodData, item);
 
             const minQty = getProductMinPurchaseQty(prodData);
             if (qty < minQty) {
@@ -2627,31 +2640,49 @@ export const createPublicCheckoutOrder = async (payload: {
               throw new Error(`${productName}: ${listCheck.error || 'Personalização individual incompleta.'}`);
             }
 
-            const resolvedPricing = resolveProductUnitPriceForQty(prodData, qty);
-            let calculated = resolvedPricing.unitPrice;
-            appliedWholesaleTierLabel = resolvedPricing.tierLabel || '';
+            if (isService) {
+              resolvedServiceGroups = normalizeServicePersonalizationGroups(item.servicePersonalizationGroups);
+              const srvPricing = resolveServiceItemPricing({
+                product: prodData,
+                quantity: qty,
+                servicePersonalizationGroups: resolvedServiceGroups,
+                selectedVariations: item.selectedVariations,
+                selectedVariationText: item.selectedVariation,
+                enforceSelection: false,
+              });
+              appliedWholesaleTierLabel = srvPricing.baseContext.wholesaleTierLabel || '';
+              if (srvPricing.unitPrice > 0 && unitPrice < srvPricing.unitPrice) {
+                unitPrice = srvPricing.unitPrice;
+              } else if (unitPrice <= 0) {
+                unitPrice = srvPricing.unitPrice;
+              }
+            } else {
+              const resolvedPricing = resolveProductUnitPriceForQty(prodData, qty);
+              let calculated = resolvedPricing.unitPrice;
+              appliedWholesaleTierLabel = resolvedPricing.tierLabel || '';
 
-            if (item.selectedVariation && Array.isArray(prodData.variations)) {
-              const pairs = String(item.selectedVariation).split(',').map((s) => s.trim());
-              for (const pair of pairs) {
-                const colonIdx = pair.indexOf(':');
-                if (colonIdx > -1) {
-                  const vName = pair.slice(0, colonIdx).trim();
-                  const optName = pair.slice(colonIdx + 1).trim();
-                  const vObj = prodData.variations.find((v) => v.name === vName);
-                  const optObj = vObj?.options?.find((o) => o.name === optName);
-                  if (optObj && typeof optObj.price === 'number') {
-                    calculated += optObj.price;
+              if (item.selectedVariation && Array.isArray(prodData.variations)) {
+                const pairs = String(item.selectedVariation).split(',').map((s) => s.trim());
+                for (const pair of pairs) {
+                  const colonIdx = pair.indexOf(':');
+                  if (colonIdx > -1) {
+                    const vName = pair.slice(0, colonIdx).trim();
+                    const optName = pair.slice(colonIdx + 1).trim();
+                    const vObj = prodData.variations.find((v) => v.name === vName);
+                    const optObj = vObj?.options?.find((o) => o.name === optName);
+                    if (optObj && typeof optObj.price === 'number') {
+                      calculated += optObj.price;
+                    }
                   }
                 }
               }
-            }
 
-            // Keep pre-computed variation/personalization adjustments if higher than base
-            if (calculated > 0 && unitPrice < calculated) {
-              unitPrice = calculated;
-            } else if (unitPrice <= 0) {
-              unitPrice = calculated;
+              // Keep pre-computed variation/personalization adjustments if higher than base
+              if (calculated > 0 && unitPrice < calculated) {
+                unitPrice = calculated;
+              } else if (unitPrice <= 0) {
+                unitPrice = calculated;
+              }
             }
           }
         } catch (err: any) {
@@ -2676,6 +2707,15 @@ export const createPublicCheckoutOrder = async (payload: {
         id: baseProductId || item.id,
         productId: baseProductId || item.productId || item.id,
         product_name: productName,
+        ...(isService
+          ? {
+              type: 'servico' as const,
+              isCustomerSuppliedService: true,
+              customerSuppliedProductName: resolvedCustomerSuppliedName,
+              customerSuppliedProductDescription: resolvedCustomerSuppliedDesc,
+              servicePersonalizationGroups: resolvedServiceGroups,
+            }
+          : {}),
         baseUnitPrice: totals.baseUnitPrice,
         retail_price: totals.baseUnitPrice,
         current_price: totals.baseUnitPrice,

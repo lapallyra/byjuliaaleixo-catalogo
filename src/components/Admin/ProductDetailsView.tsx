@@ -22,7 +22,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
-import { Product, Insumo, AuditLog, Order, CheckoutAddon } from "../../types";
+import { Product, Insumo, AuditLog, Order, CheckoutAddon, Equipment } from "../../types";
 import { subscribeToAddons } from "../../services/firebaseService";
 import {
   getAddonChargeModeLabel,
@@ -36,7 +36,15 @@ import {
   resolveProductLeadTimeForQty,
 } from "../../utils/productionLeadTime";
 import { safeFormatISO } from "../../lib/dateUtils";
-import { calculateInsumoLineCost, calculateProductCost } from "../../lib/finance";
+import {
+  calculateInsumoLineCost,
+  calculateProductCompositionBreakdown,
+} from "../../lib/finance";
+import {
+  calculateProductEquipmentCosts,
+  getEquipmentStatusMeta,
+  getEquipmentUsageUnitMeta,
+} from "../../utils/equipmentPricing";
 import { asArray, asDateMs, asNumber, asString, asStringArray, safeToDate } from "../../utils/safeData";
 import {
   formatUnitCost,
@@ -50,6 +58,7 @@ import { getProductTotalCost, hydrateProductGallery } from "../../utils/productP
 interface ProductDetailsViewProps {
   product: Product;
   insumos: Insumo[];
+  equipments?: Equipment[];
   orders: Order[];
   auditLogs: AuditLog[];
   onClose: () => void;
@@ -61,6 +70,7 @@ interface ProductDetailsViewProps {
 export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
   product,
   insumos,
+  equipments = [],
   orders,
   auditLogs,
   onClose,
@@ -101,10 +111,24 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
     )
     .sort((a, b) => asDateMs(b?.createdAt) - asDateMs(a?.createdAt));
 
-  const manufacturingCost = calculateProductCost(product, safeInsumos);
+  const compositionBreakdown = calculateProductCompositionBreakdown(product, safeInsumos);
+  const manufacturingCost = compositionBreakdown.manufacturingCost;
+  const linkedEquipmentsList = asArray<any>(product?.linkedEquipments);
+  const eqCosts = calculateProductEquipmentCosts(linkedEquipmentsList, equipments);
+  const equipmentWearCost =
+    linkedEquipmentsList.length > 0 && equipments.length > 0
+      ? eqCosts.wearCost
+      : Math.max(0, asNumber(product?.equipmentWearCost, eqCosts.wearCost));
+  const equipmentMaintenanceCost =
+    linkedEquipmentsList.length > 0 && equipments.length > 0
+      ? eqCosts.maintenanceCost
+      : Math.max(0, asNumber(product?.equipmentMaintenanceCost, eqCosts.maintenanceCost));
   const additionalCosts = Math.max(0, asNumber(product?.additionalCosts, 0));
   const laborCost = Math.max(0, asNumber(product?.laborCost, 0));
-  const cost = getProductTotalCost(product, manufacturingCost);
+  const cost = getProductTotalCost(product, manufacturingCost, {
+    equipmentWearCost,
+    equipmentMaintenanceCost,
+  });
   const profit = retailPrice - cost;
   const margin = retailPrice > 0 ? (profit / retailPrice) * 100 : 0;
   const galleryState = hydrateProductGallery(product);
@@ -604,6 +628,60 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                           </tfoot>
                         </table>
                       </div>
+
+                      {eqCosts.lines.length > 0 && (
+                        <div className="border-t border-slate-200/80 p-3 sm:p-4 space-y-2.5 bg-slate-50/40">
+                          <div className="flex items-center justify-between gap-2">
+                            <h3 className="text-[13.5px] font-semibold text-[#0F2C59]">
+                              Equipamentos vinculados ({eqCosts.lines.length})
+                            </h3>
+                            <span className="text-[12px] font-semibold text-[#0F2C59] tabular-nums">
+                              Desgaste + Manut.: {formatCurrency(equipmentWearCost + equipmentMaintenanceCost)}
+                            </span>
+                          </div>
+                          <div className="space-y-2">
+                            {eqCosts.lines.map((line) => {
+                              const eqObj = equipments.find((e) => e.id === line.equipmentId);
+                              const statusMeta = getEquipmentStatusMeta(eqObj?.status || "disponivel");
+                              const unitMeta = getEquipmentUsageUnitMeta(line.usageUnit);
+                              return (
+                                <div
+                                  key={line.equipmentId}
+                                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-[10px] border border-slate-200/80 bg-white px-3 py-2 text-[12px]"
+                                >
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <span className="font-semibold text-[#1E293B] truncate">{line.equipmentName}</span>
+                                      {line.equipmentCode && (
+                                        <span className="font-mono text-[10.5px] px-1.5 py-0.5 rounded bg-slate-100 text-[#64748B]">
+                                          {line.equipmentCode}
+                                        </span>
+                                      )}
+                                      {eqObj && eqObj.status !== "disponivel" && (
+                                        <span className={`text-[10.5px] font-semibold px-1.5 py-0.5 rounded border ${statusMeta.badgeClass}`}>
+                                          {statusMeta.label}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <p className="text-[#64748B] tabular-nums mt-0.5">
+                                      Uso: {line.usageQuantity} {unitMeta.shortLabel}{" "}
+                                      {line.usageMode === "per_batch" ? `(lote de ${line.batchSize} un. → ${line.effectiveUsagePerUnit}/un.)` : "por unidade"}
+                                    </p>
+                                  </div>
+                                  <div className="text-right tabular-nums shrink-0">
+                                    <p className="font-semibold text-[#0F2C59]">
+                                      {formatCurrency(line.totalCostPerProductUnit)}/un.
+                                    </p>
+                                    <p className="text-[11px] text-[#64748B]">
+                                      Desg. {formatCurrency(line.wearCostPerProductUnit)} + Manut. {formatCurrency(line.maintenanceCostPerProductUnit)}
+                                    </p>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
                     </div>
 
                     <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3">
@@ -616,23 +694,34 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                           <span className="font-semibold text-[#1E293B] tabular-nums">{formatCurrency(product.retail_price || 0)}</span>
                         </div>
                         <div className="flex justify-between items-center text-[#64748B]">
-                          <span>Fabricação / Composição (-)</span>
-                          <span className="tabular-nums">{formatCurrency(manufacturingCost)}</span>
+                          <span>Custo dos insumos (-)</span>
+                          <span className="tabular-nums">{formatCurrency(compositionBreakdown.insumosCost)}</span>
                         </div>
-                        {additionalCosts > 0 && (
-                          <div className="flex justify-between items-center text-[#64748B]">
-                            <span>Custos complementares (-)</span>
-                            <span className="tabular-nums">{formatCurrency(additionalCosts)}</span>
-                          </div>
-                        )}
-                        {laborCost > 0 && (
-                          <div className="flex justify-between items-center text-[#64748B]">
-                            <span>Mão de obra (-)</span>
-                            <span className="tabular-nums">{formatCurrency(laborCost)}</span>
-                          </div>
-                        )}
+                        <div className="flex justify-between items-center text-[#64748B]">
+                          <span>Custo dos componentes (-)</span>
+                          <span className="tabular-nums">{formatCurrency(compositionBreakdown.componentesCost)}</span>
+                        </div>
+                        <div className="flex justify-between items-center text-[#64748B]">
+                          <span>Desgaste dos equipamentos (-)</span>
+                          <span className="tabular-nums">{formatCurrency(equipmentWearCost)}</span>
+                        </div>
+                        <div className="flex justify-between items-center text-[#64748B]">
+                          <span>Manutenção dos equipamentos (-)</span>
+                          <span className="tabular-nums">{formatCurrency(equipmentMaintenanceCost)}</span>
+                        </div>
+                        <div className="flex justify-between items-center text-[#64748B]">
+                          <span>
+                            Mão de obra por minuto (-)
+                            {product.laborMinutes ? ` (${product.laborMinutes} min${product.laborMode === "per_batch" ? `/${product.laborBatchSize || 1}` : ""})` : ""}
+                          </span>
+                          <span className="tabular-nums">{formatCurrency(laborCost)}</span>
+                        </div>
+                        <div className="flex justify-between items-center text-[#64748B]">
+                          <span>Custos complementares (-)</span>
+                          <span className="tabular-nums">{formatCurrency(additionalCosts)}</span>
+                        </div>
                         <div className="flex justify-between items-center text-rose-600 font-medium">
-                          <span>Custo total (-)</span>
+                          <span>Custo total de produção (-)</span>
                           <span className="tabular-nums">{formatCurrency(cost)}</span>
                         </div>
                         <div className="pt-2.5 border-t border-slate-100 flex justify-between items-center">

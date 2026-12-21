@@ -104,9 +104,24 @@ export const orderController = {
                 quantity: it.quantity || 1,
                 current_price: it.current_price || it.retail_price || 0,
                 selectedVariation: it.selectedVariation || "",
+                selectedVariations:
+                  it.selectedVariations && typeof it.selectedVariations === "object"
+                    ? it.selectedVariations
+                    : {},
+                selectedVariationDetails: Array.isArray(it.selectedVariationDetails)
+                  ? it.selectedVariationDetails
+                  : [],
+                variationKey: it.variationKey || "",
                 selectedAddons: Array.isArray(it.selectedAddons) ? it.selectedAddons : [],
                 baseUnitPrice: it.baseUnitPrice,
                 addonsTotal: it.addonsTotal,
+                type: it.type,
+                isCustomerSuppliedService: Boolean(it.isCustomerSuppliedService || it.type === "servico"),
+                customerSuppliedProductName: it.customerSuppliedProductName || "",
+                customerSuppliedProductDescription: it.customerSuppliedProductDescription || "",
+                servicePersonalizationGroups: Array.isArray(it.servicePersonalizationGroups)
+                  ? it.servicePersonalizationGroups
+                  : [],
                 image: it.image || "",
               }))
             : [],
@@ -231,8 +246,23 @@ export const orderController = {
                 baseUnitPrice: it.baseUnitPrice,
                 addonsTotal: it.addonsTotal,
                 selectedVariation: it.selectedVariation || "",
+                selectedVariations:
+                  it.selectedVariations && typeof it.selectedVariations === "object"
+                    ? it.selectedVariations
+                    : {},
+                selectedVariationDetails: Array.isArray(it.selectedVariationDetails)
+                  ? it.selectedVariationDetails
+                  : [],
+                variationKey: it.variationKey || "",
                 selectedAddons: Array.isArray(it.selectedAddons) ? it.selectedAddons : [],
                 personalizationList: Array.isArray(it.personalizationList) ? it.personalizationList : [],
+                type: it.type,
+                isCustomerSuppliedService: Boolean(it.isCustomerSuppliedService || it.type === "servico"),
+                customerSuppliedProductName: it.customerSuppliedProductName || "",
+                customerSuppliedProductDescription: it.customerSuppliedProductDescription || "",
+                servicePersonalizationGroups: Array.isArray(it.servicePersonalizationGroups)
+                  ? it.servicePersonalizationGroups
+                  : [],
                 image: it.image || "",
               }))
             : [],

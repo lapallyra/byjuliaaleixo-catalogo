@@ -14,6 +14,7 @@ import {
 import { playSuccessSound } from "../utils/audio";
 import { buildWhatsappUrl } from "../lib/whatsapp";
 import { formatPickupDateBR } from "../utils/pickupScheduling";
+import { formatServicePersonalizationLines, isServiceProduct } from "../utils/serviceOrders";
 
 export const PublicOrderPaymentPage: React.FC = () => {
   const { slug } = useParams<{ slug: string }>();
@@ -269,21 +270,46 @@ export const PublicOrderPaymentPage: React.FC = () => {
               <Package size={16} className="text-[#A88334]" /> Itens do Pedido
             </h2>
             <div className="divide-y divide-[#D4AF37]/15 border border-[#D4AF37]/20 rounded-2xl px-4 bg-[#FAF8F5]/60">
-              {(order.items || []).map((item: any, idx: number) => (
-                <div key={item.id || idx} className="py-3 flex items-center justify-between gap-3 text-xs">
-                  <div className="min-w-0">
-                    <p className="font-bold text-[#1B2537]">
-                      {item.quantity}x {item.product_name}
-                    </p>
-                    {item.selectedVariation && (
-                      <p className="text-[11px] text-[#0F2C59]/75">{item.selectedVariation}</p>
-                    )}
+              {(order.items || []).map((item: any, idx: number) => {
+                const isSvc = isServiceProduct(item);
+                const srvLines = isSvc ? formatServicePersonalizationLines(item) : [];
+                return (
+                  <div key={item.id || idx} className="py-3 flex items-start justify-between gap-3 text-xs">
+                    <div className="min-w-0 space-y-1">
+                      <p className="font-bold text-[#1B2537]">
+                        {item.quantity}x {item.product_name}
+                      </p>
+                      {isSvc && (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded bg-white border border-[#D4AF37]/60 text-[10px] font-bold text-[#0F2C59]">
+                          Serviço · Produto fornecido pelo cliente
+                        </span>
+                      )}
+                      {Array.isArray(item.selectedVariationDetails) && item.selectedVariationDetails.length > 0 ? (
+                        <div className="text-[11px] text-[#0F2C59]/80 space-y-0.5 mt-0.5">
+                          {item.selectedVariationDetails.map((d: any, dIdx: number) => (
+                            <p key={`${d.variationId || d.variationName || dIdx}-${dIdx}`}>
+                              <span className="font-semibold">{d.variationName || d.groupName}:</span> {d.optionName}
+                              {d.description ? ` (${d.description})` : ""}
+                            </p>
+                          ))}
+                        </div>
+                      ) : item.selectedVariation ? (
+                        <p className="text-[11px] text-[#0F2C59]/75">{item.selectedVariation}</p>
+                      ) : null}
+                      {srvLines.length > 0 && (
+                        <div className="text-[11px] text-[#0F2C59]/85 bg-white border border-[#D4AF37]/30 rounded-lg px-2.5 py-1.5 space-y-0.5">
+                          {srvLines.map((line, sIdx) => (
+                            <p key={`ps-${sIdx}`} className="break-words">{line}</p>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <span className="font-bold text-[#0F2C59] tabular-nums shrink-0">
+                      R$ {(Number(item.current_price || 0) * Number(item.quantity || 1)).toFixed(2).replace(".", ",")}
+                    </span>
                   </div>
-                  <span className="font-bold text-[#0F2C59] tabular-nums shrink-0">
-                    R$ {(Number(item.current_price || 0) * Number(item.quantity || 1)).toFixed(2).replace(".", ",")}
-                  </span>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 

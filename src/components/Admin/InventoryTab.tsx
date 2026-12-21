@@ -33,21 +33,32 @@ import {
   Briefcase,
   AlertOctagon,
   TrendingUp,
-  RotateCcw
+  RotateCcw,
+  Wrench
 } from "lucide-react";
-import { Order, Product, Insumo, ProductionBatch, Componente, CompanyId } from "../../types";
+import { Order, Product, Insumo, Equipment, OrderEquipmentUsageItem, ProductionBatch, Componente, CompanyId } from "../../types";
 import { OFFICIAL_COMPANY_ID } from "../../config/company";
 import { calculateOrderPriority, getPriorityStyles, PriorityResult } from "../../utils/priorityUtils";
 import { createProductionBatch, updateProductionBatch, subscribeToProductionBatches } from "../../services/firebaseService";
 import { suggestBatches, consolidateBatchInsumos } from "../../utils/batchUtils";
 import { calculateOrderMaterialRequirements } from "../../utils/orderMaterials";
-import { startProductionAPI, cancelProductionAPI } from "../../services/productionService";
+import {
+  calculateEquipmentMetrics,
+  calculateOrderEstimatedEquipmentUsage,
+  getEquipmentStatusMeta,
+  getEquipmentUsageUnitMeta,
+  normalizeEquipmentUsageUnit,
+} from "../../utils/equipmentPricing";
+import { formatMeasureQuantity, formatUnitCost, roundDecimalPrecision } from "../../utils/insumoPricing";
+import { asArray, asNumber } from "../../utils/safeData";
+import { startProductionAPI, cancelProductionAPI, recordOrderEquipmentUsageAPI } from "../../services/productionService";
 import { formatCurrency } from "../../lib/currencyUtils";
 import { db } from "../../lib/firebase";
 import { doc, updateDoc, serverTimestamp } from "firebase/firestore";
 
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
 import { useAuth } from "../AuthProvider";
+import { appToast } from "../AppDialogProvider";
 import { AdminFormPageShell } from "./AdminFormPageShell";
 
 interface InventoryTabProps {
@@ -55,6 +66,7 @@ interface InventoryTabProps {
   orders: Order[];
   products: Product[];
   insumos: Insumo[];
+  equipments?: Equipment[];
   onUpdateOrder: (id: string, data: Partial<Order>) => Promise<void>;
 }
 
@@ -104,6 +116,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
   orders,
   products,
   insumos,
+  equipments = [],
   onUpdateOrder,
 }) => {
   const orchestrator = useAdminOrchestrator();
@@ -124,6 +137,10 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
   const [selectedBatch, setSelectedBatch] = useState<ProductionBatch | null>(null);
   const [tempObservations, setTempObservations] = useState("");
   const [isSavingObservations, setIsSavingObservations] = useState(false);
+  const [eqActualDrafts, setEqActualDrafts] = useState<Record<string, string>>({});
+  const [extraEqIds, setExtraEqIds] = useState<string[]>([]);
+  const [extraEqToAdd, setExtraEqToAdd] = useState("");
+  const [isSavingEqUsage, setIsSavingEqUsage] = useState(false);
 
   // Drag and drop states
   const [draggedOverColumn, setDraggedOverColumn] = useState<string | null>(null);
@@ -144,12 +161,116 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
     return t.toISOString().split('T')[0];
   }, []);
 
-  // Sync tempObservations when selectedItem changes
+  // Sync tempObservations & equipment usage drafts when selectedItem changes
   useEffect(() => {
     if (selectedItem) {
       setTempObservations(selectedItem.observations || "");
+      setExtraEqIds([]);
+      setExtraEqToAdd("");
     }
-  }, [selectedItem]);
+  }, [selectedItem?.id]);
+
+  const selectedEstimatedEquipments = useMemo(
+    () => (selectedItem ? calculateOrderEstimatedEquipmentUsage(selectedItem, products, equipments) : []),
+    [selectedItem, products, equipments]
+  );
+
+  const selectedEquipmentRows = useMemo<OrderEquipmentUsageItem[]>(() => {
+    if (!selectedItem) return [];
+    const map = new Map<string, OrderEquipmentUsageItem>();
+    for (const est of asArray<OrderEquipmentUsageItem>(selectedItem.equipmentUsageControl?.estimatedUsages)) {
+      if (est?.equipmentId) map.set(est.equipmentId, { ...est });
+    }
+    for (const est of selectedEstimatedEquipments) {
+      if (!est?.equipmentId) continue;
+      const existing = map.get(est.equipmentId);
+      if (existing) {
+        existing.estimatedQuantity = est.estimatedQuantity;
+        if (!selectedItem.equipmentUsageControl?.appliedToEquipment && existing.actualQuantity === 0) {
+          existing.actualQuantity = est.estimatedQuantity;
+        }
+      } else {
+        map.set(est.equipmentId, { ...est });
+      }
+    }
+    for (const act of asArray<OrderEquipmentUsageItem>(selectedItem.equipmentUsageControl?.actualUsages)) {
+      if (!act?.equipmentId) continue;
+      const existing = map.get(act.equipmentId);
+      if (existing) {
+        existing.actualQuantity = asNumber(act.actualQuantity, existing.actualQuantity);
+      } else {
+        map.set(act.equipmentId, { ...act });
+      }
+    }
+    for (const eqId of extraEqIds) {
+      if (map.has(eqId)) continue;
+      const eq = equipments.find((item) => item.id === eqId);
+      if (!eq) continue;
+      map.set(eqId, {
+        equipmentId: eq.id,
+        equipmentName: eq.name,
+        equipmentCode: eq.code || "",
+        usageUnit: normalizeEquipmentUsageUnit(eq.usageUnit),
+        estimatedQuantity: 0,
+        actualQuantity: 0,
+      });
+    }
+    return Array.from(map.values());
+  }, [selectedItem, selectedEstimatedEquipments, extraEqIds, equipments]);
+
+  useEffect(() => {
+    const drafts: Record<string, string> = {};
+    for (const row of selectedEquipmentRows) {
+      drafts[row.equipmentId] = String(asNumber(row.actualQuantity, 0));
+    }
+    setEqActualDrafts(drafts);
+  }, [selectedItem?.id, selectedItem?.equipmentUsageControl?.lastUpdatedAt, selectedEquipmentRows.length]);
+
+  const handleSaveSelectedOrderEquipmentUsage = async () => {
+    if (!selectedItem || isSavingEqUsage || selectedEquipmentRows.length === 0) return;
+    setIsSavingEqUsage(true);
+    try {
+      const actualUsages = selectedEquipmentRows.map((row) => {
+        const raw = eqActualDrafts[row.equipmentId];
+        const parsed =
+          raw !== undefined
+            ? Math.max(0, roundDecimalPrecision(Number(String(raw).replace(",", ".")) || 0, 4))
+            : Math.max(0, row.actualQuantity);
+        return {
+          equipmentId: row.equipmentId,
+          equipmentName: row.equipmentName,
+          equipmentCode: row.equipmentCode,
+          usageUnit: row.usageUnit,
+          estimatedQuantity: row.estimatedQuantity,
+          actualQuantity: parsed,
+        };
+      });
+
+      const res = await recordOrderEquipmentUsageAPI({
+        orderId: selectedItem.id,
+        actualUsages,
+        estimatedUsages: selectedEstimatedEquipments,
+        userId: user?.email || user?.displayName || "Madrinha Admin",
+      });
+
+      appToast(
+        res.message || "Utilização de equipamentos registrada com sucesso.",
+        res.alreadyProcessed ? "info" : "success"
+      );
+
+      if (res.equipmentUsageControl) {
+        setSelectedItem((prev) =>
+          prev && prev.id === selectedItem.id
+            ? { ...prev, equipmentUsageControl: res.equipmentUsageControl }
+            : prev
+        );
+      }
+    } catch (err: any) {
+      appToast(err?.message || "Erro ao registrar uso de equipamentos.", "error");
+    } finally {
+      setIsSavingEqUsage(false);
+    }
+  };
 
   // Priority and score calculation on all orders
   const ordersWithCalculatedPriority = useMemo(() => {
@@ -1508,6 +1629,157 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
                           })
                         )}
                       </div>
+                    </div>
+
+                    {/* EQUIPAMENTOS NA PRODUÇÃO (ESTIMADO × EFETIVO) */}
+                    <div className="admin-glass-surface p-3 sm:p-4 rounded-[12px] space-y-2.5">
+                      <div className="flex flex-wrap justify-between items-center gap-2 border-b border-slate-100 pb-2">
+                        <span className="text-[14px] font-semibold text-[#0F2C59] flex items-center gap-1.5">
+                          <Wrench size={14} className="text-[#A88334]" />
+                          Equipamentos (Estimado × Efetivo)
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-[6px] text-[10px] font-bold border ${
+                            selectedItem.equipmentUsageControl?.appliedToEquipment
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                              : "bg-slate-100 text-slate-600 border-slate-200"
+                          }`}
+                        >
+                          {selectedItem.equipmentUsageControl?.appliedToEquipment
+                            ? "Contabilizado"
+                            : "Pendente"}
+                        </span>
+                      </div>
+
+                      {(() => {
+                        const usedIds = new Set(selectedEquipmentRows.map((r) => r.equipmentId));
+                        const availableToAdd = equipments.filter((eq) => !usedIds.has(eq.id));
+                        return availableToAdd.length > 0 ? (
+                          <div className="flex items-center gap-1.5">
+                            <select
+                              value={extraEqToAdd}
+                              onChange={(e) => setExtraEqToAdd(e.target.value)}
+                              className="flex-1 h-[36px] px-2 text-[12px] bg-white border border-slate-200 rounded-[8px] text-[#1B2537] outline-none focus:border-[#0F2C59]"
+                            >
+                              <option value="">Incluir equipamento extra...</option>
+                              {availableToAdd.map((eq) => (
+                                <option key={eq.id} value={eq.id}>
+                                  {eq.code ? `[${eq.code}] ` : ""}{eq.name} ({getEquipmentUsageUnitMeta(eq.usageUnit).shortLabel})
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              disabled={!extraEqToAdd}
+                              onClick={() => {
+                                if (!extraEqToAdd) return;
+                                setExtraEqIds((prev) =>
+                                  prev.includes(extraEqToAdd) ? prev : [...prev, extraEqToAdd]
+                                );
+                                setExtraEqToAdd("");
+                              }}
+                              className="h-[36px] px-2.5 rounded-[8px] bg-[#0F2C59] text-white text-[12px] font-semibold disabled:opacity-40 cursor-pointer shrink-0"
+                            >
+                              + Add
+                            </button>
+                          </div>
+                        ) : null;
+                      })()}
+
+                      {selectedEquipmentRows.length === 0 ? (
+                        <div className="text-[12px] text-[#64748B] text-center py-3">
+                          Nenhum equipamento vinculado aos produtos deste pedido.
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          {selectedEquipmentRows.map((row) => {
+                            const eq = equipments.find((item) => item.id === row.equipmentId);
+                            const metrics = eq ? calculateEquipmentMetrics(eq) : null;
+                            const statusMeta = getEquipmentStatusMeta(eq?.status);
+                            const unitMeta = getEquipmentUsageUnitMeta(eq?.usageUnit || row.usageUnit);
+                            const draft = eqActualDrafts[row.equipmentId];
+                            const actualQty =
+                              draft !== undefined
+                                ? Math.max(0, roundDecimalPrecision(Number(String(draft).replace(",", ".")) || 0, 4))
+                                : Math.max(0, row.actualQuantity);
+                            const effectiveCost = metrics
+                              ? roundDecimalPrecision(actualQty * metrics.totalRatePerUnit, 4)
+                              : 0;
+                            return (
+                              <div
+                                key={row.equipmentId}
+                                className="p-2.5 bg-white border border-slate-200/80 rounded-[10px] space-y-1.5"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <span className="text-[13px] font-semibold text-[#1B2537] block truncate">
+                                      {eq?.name || row.equipmentName}
+                                    </span>
+                                    <div className="flex items-center gap-1.5 mt-0.5">
+                                      {(eq?.code || row.equipmentCode) && (
+                                        <span className="text-[10px] font-mono text-[#64748B]">
+                                          {eq?.code || row.equipmentCode}
+                                        </span>
+                                      )}
+                                      {eq && (
+                                        <span className={`px-1.5 py-0.5 rounded border text-[10px] font-medium ${statusMeta.badgeClass}`}>
+                                          {statusMeta.label}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                  <div className="text-right text-[11px] text-[#64748B] shrink-0">
+                                    <span>Est.: </span>
+                                    <strong className="font-mono text-[#0F2C59]">
+                                      {formatMeasureQuantity(row.estimatedQuantity)} {unitMeta.shortLabel}
+                                    </strong>
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
+                                  <label className="text-[11px] font-medium text-[#64748B] flex items-center gap-1.5">
+                                    Efetivo ({unitMeta.shortLabel}):
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      step="any"
+                                      value={eqActualDrafts[row.equipmentId] ?? String(actualQty)}
+                                      onChange={(e) =>
+                                        setEqActualDrafts((prev) => ({
+                                          ...prev,
+                                          [row.equipmentId]: e.target.value,
+                                        }))
+                                      }
+                                      className="w-20 h-[32px] px-2 text-right font-mono text-[12px] bg-[#FAF8F5] border border-slate-200 rounded-[8px] text-[#1B2537] outline-none focus:border-[#0F2C59]"
+                                    />
+                                  </label>
+                                  <span className="text-[12px] font-mono font-semibold text-[#0F2C59] tabular-nums">
+                                    {formatUnitCost(effectiveCost, 2)}
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                          <button
+                            type="button"
+                            disabled={isSavingEqUsage}
+                            onClick={handleSaveSelectedOrderEquipmentUsage}
+                            className="admin-btn-primary w-full flex items-center justify-center gap-1.5 disabled:opacity-50"
+                          >
+                            <CheckCircle2 size={15} />
+                            <span>
+                              {isSavingEqUsage
+                                ? "Contabilizando..."
+                                : selectedItem.equipmentUsageControl?.appliedToEquipment
+                                ? "Atualizar Uso Efetivo"
+                                : "Confirmar Uso Efetivo"}
+                            </span>
+                          </button>
+                          <p className="text-[11px] text-[#64748B] text-center">
+                            Não desconta estoque físico de insumos e evita duplicidade entre etapas.
+                          </p>
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>

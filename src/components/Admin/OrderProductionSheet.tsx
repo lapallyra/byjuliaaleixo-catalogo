@@ -16,8 +16,10 @@ import {
 import type {
   CanonicalProductionStage,
   CheckoutAddon,
+  Equipment,
   Insumo,
   Order,
+  OrderEquipmentUsageItem,
   OrderStockMaterialRecord,
   Product,
 } from "../../types";
@@ -28,6 +30,13 @@ import {
   getUnitShortLabel,
   roundDecimalPrecision,
 } from "../../utils/insumoPricing";
+import {
+  calculateEquipmentMetrics,
+  calculateOrderEstimatedEquipmentUsage,
+  getEquipmentStatusMeta,
+  getEquipmentUsageUnitMeta,
+  normalizeEquipmentUsageUnit,
+} from "../../utils/equipmentPricing";
 import {
   getAddonChargeModeLabel,
   normalizeAddonSourceType,
@@ -43,8 +52,15 @@ import {
   toStockMaterialSnapshotRecords,
 } from "../../utils/orderMaterials";
 import {
+  getServiceGroupQuantity,
+  getServiceVariationAllocationQuantity,
+  isServiceProduct,
+  summarizeServiceGroupQuantities,
+} from "../../utils/serviceOrders";
+import {
   cancelAndRecoverOrderAPI,
   deductOrderStockAPI,
+  recordOrderEquipmentUsageAPI,
   reserveOrderStockAPI,
   updateProductionStageAPI,
 } from "../../services/productionService";
@@ -55,6 +71,7 @@ interface OrderProductionSheetProps {
   order: Order;
   products: Product[];
   insumos: Insumo[];
+  equipments?: Equipment[];
   addons?: CheckoutAddon[];
   currentUserLabel?: string;
   onOrderUpdated?: (patch: Partial<Order>) => void;
@@ -100,6 +117,7 @@ export const OrderProductionSheet: React.FC<OrderProductionSheetProps> = ({
   order,
   products,
   insumos,
+  equipments = [],
   addons,
   currentUserLabel = "Madrinha Admin",
   onOrderUpdated,
@@ -110,6 +128,9 @@ export const OrderProductionSheet: React.FC<OrderProductionSheetProps> = ({
   const [recoveryNotes, setRecoveryNotes] = useState("");
   const [recoveryQuantities, setRecoveryQuantities] = useState<Record<string, string>>({});
   const [markOrderCancelledOnRecover, setMarkOrderCancelledOnRecover] = useState(false);
+  const [extraEquipmentToAdd, setExtraEquipmentToAdd] = useState("");
+  const [equipmentActualDrafts, setEquipmentActualDrafts] = useState<Record<string, string>>({});
+  const [extraEquipmentIds, setExtraEquipmentIds] = useState<string[]>([]);
 
   const currentStage = normalizeProductionStage(order.productionStage, order.status);
   const productionInfo = getProductionStageDefinition(currentStage);
@@ -131,6 +152,79 @@ export const OrderProductionSheet: React.FC<OrderProductionSheetProps> = ({
       }),
     [order, products, insumos, addons]
   );
+
+  const estimatedEquipmentUsages = useMemo(
+    () => calculateOrderEstimatedEquipmentUsage(order, products, equipments),
+    [order, products, equipments]
+  );
+
+  const equipmentUsageRows = useMemo<OrderEquipmentUsageItem[]>(() => {
+    const map = new Map<string, OrderEquipmentUsageItem>();
+    const savedEst = asArray<OrderEquipmentUsageItem>(order.equipmentUsageControl?.estimatedUsages);
+    const savedActual = asArray<OrderEquipmentUsageItem>(order.equipmentUsageControl?.actualUsages);
+
+    for (const est of savedEst) {
+      if (!est?.equipmentId) continue;
+      map.set(est.equipmentId, { ...est });
+    }
+    for (const est of estimatedEquipmentUsages) {
+      if (!est?.equipmentId) continue;
+      const existing = map.get(est.equipmentId);
+      if (existing) {
+        existing.estimatedQuantity = est.estimatedQuantity;
+        if (!order.equipmentUsageControl?.appliedToEquipment && existing.actualQuantity === 0) {
+          existing.actualQuantity = est.estimatedQuantity;
+        }
+      } else {
+        map.set(est.equipmentId, { ...est });
+      }
+    }
+    for (const act of savedActual) {
+      if (!act?.equipmentId) continue;
+      const existing = map.get(act.equipmentId);
+      if (existing) {
+        existing.actualQuantity = asNumber(act.actualQuantity, existing.actualQuantity);
+        if (act.notes) existing.notes = act.notes;
+      } else {
+        map.set(act.equipmentId, { ...act });
+      }
+    }
+    for (const eqId of extraEquipmentIds) {
+      if (map.has(eqId)) continue;
+      const eq = equipments.find((item) => item.id === eqId);
+      if (!eq) continue;
+      map.set(eqId, {
+        equipmentId: eq.id,
+        equipmentName: eq.name,
+        equipmentCode: eq.code || "",
+        usageUnit: normalizeEquipmentUsageUnit(eq.usageUnit),
+        estimatedQuantity: 0,
+        actualQuantity: 0,
+      });
+    }
+    return Array.from(map.values());
+  }, [estimatedEquipmentUsages, order.equipmentUsageControl, extraEquipmentIds, equipments]);
+
+  const equipmentRowsSignature = useMemo(
+    () =>
+      equipmentUsageRows
+        .map((r) => `${r.equipmentId}:${r.actualQuantity}:${r.estimatedQuantity}`)
+        .join("|"),
+    [equipmentUsageRows]
+  );
+
+  React.useEffect(() => {
+    const nextDrafts: Record<string, string> = {};
+    for (const row of equipmentUsageRows) {
+      nextDrafts[row.equipmentId] = String(asNumber(row.actualQuantity, 0));
+    }
+    setEquipmentActualDrafts(nextDrafts);
+  }, [order.id, order.equipmentUsageControl?.lastUpdatedAt, equipmentRowsSignature]);
+
+  const availableExtraEquipments = useMemo(() => {
+    const usedIds = new Set(equipmentUsageRows.map((r) => r.equipmentId));
+    return equipments.filter((eq) => !usedIds.has(eq.id));
+  }, [equipments, equipmentUsageRows]);
 
   // Materials available for selective recovery when cancelling an already-deducted order
   const recoverableCandidates = useMemo<OrderStockMaterialRecord[]>(() => {
@@ -267,6 +361,48 @@ export const OrderProductionSheet: React.FC<OrderProductionSheetProps> = ({
       });
     } catch (err: any) {
       appToast(err?.message || "Erro ao processar recuperação de materiais.", "error");
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleSaveEquipmentUsage = async () => {
+    if (busyAction || equipmentUsageRows.length === 0) return;
+    setBusyAction("equipment-usage");
+    try {
+      const actualUsages = equipmentUsageRows.map((row) => {
+        const rawDraft = equipmentActualDrafts[row.equipmentId];
+        const parsedQty =
+          rawDraft !== undefined
+            ? Math.max(0, roundDecimalPrecision(Number(String(rawDraft).replace(",", ".")) || 0, 4))
+            : Math.max(0, row.actualQuantity);
+        return {
+          equipmentId: row.equipmentId,
+          equipmentName: row.equipmentName,
+          equipmentCode: row.equipmentCode,
+          usageUnit: row.usageUnit,
+          estimatedQuantity: row.estimatedQuantity,
+          actualQuantity: parsedQty,
+          ...(row.notes ? { notes: row.notes } : {}),
+        };
+      });
+
+      const res = await recordOrderEquipmentUsageAPI({
+        orderId: order.id,
+        actualUsages,
+        estimatedUsages: estimatedEquipmentUsages,
+        userId: currentUserLabel,
+      });
+
+      appToast(
+        res.message || "Utilização efetiva dos equipamentos registrada com sucesso.",
+        res.alreadyProcessed ? "info" : "success"
+      );
+      if (res.equipmentUsageControl) {
+        onOrderUpdated?.({ equipmentUsageControl: res.equipmentUsageControl });
+      }
+    } catch (err: any) {
+      appToast(err?.message || "Erro ao registrar utilização dos equipamentos.", "error");
     } finally {
       setBusyAction(null);
     }
@@ -573,11 +709,28 @@ export const OrderProductionSheet: React.FC<OrderProductionSheetProps> = ({
                     <span className="font-bold text-sm text-[#1B2537] truncate">
                       {item.product_name || item.name || "Produto"}
                     </span>
-                    {item.selectedVariation && (
+                    {isServiceProduct(item) && (
+                      <span className="px-2 py-0.5 rounded bg-amber-50 border border-[#D4AF37]/60 text-[10px] font-bold text-[#0F2C59]">
+                        Serviço · Produto do cliente
+                      </span>
+                    )}
+                    {Array.isArray(item.selectedVariationDetails) && item.selectedVariationDetails.length > 0 ? (
+                      <div className="flex flex-wrap items-center gap-1">
+                        {item.selectedVariationDetails.map((d: any, dIdx: number) => (
+                          <span
+                            key={`${d.variationId || d.variationName || dIdx}-${dIdx}`}
+                            className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10px] font-semibold text-slate-700"
+                          >
+                            {d.variationName || d.groupName}: {d.optionName}
+                            {d.description ? ` (${d.description})` : ""}
+                          </span>
+                        ))}
+                      </div>
+                    ) : item.selectedVariation ? (
                       <span className="text-[11px] font-semibold text-slate-500">
                         ({item.selectedVariation})
                       </span>
-                    )}
+                    ) : null}
                     {item.appliedWholesaleTierLabel && (
                       <span className="px-1.5 py-0.5 rounded bg-[#D4AF37]/15 text-[#7A5D12] border border-[#D4AF37]/40 text-[10px] font-bold">
                         Atacado: {item.appliedWholesaleTierLabel}
@@ -606,6 +759,115 @@ export const OrderProductionSheet: React.FC<OrderProductionSheetProps> = ({
                         </span>
                       );
                     })}
+                  </div>
+                )}
+
+                {isServiceProduct(item) && (
+                  <div className="bg-[#FCF9F3] border border-[#D4AF37]/45 rounded-xl p-2.5 space-y-2 mt-1">
+                    {(item.customerSuppliedProductName || item.customerSuppliedProductDescription) && (
+                      <div className="text-xs text-[#1B2537] border-b border-[#D4AF37]/25 pb-1.5">
+                        <span className="text-[10px] font-black uppercase tracking-wider text-[#A88334] block">
+                          Produto físico fornecido pelo cliente
+                        </span>
+                        {item.customerSuppliedProductName && (
+                          <p className="font-bold text-[#0F2C59]">
+                            {item.customerSuppliedProductName}
+                          </p>
+                        )}
+                        {item.customerSuppliedProductDescription && (
+                          <p className="text-[11px] text-slate-600">
+                            {item.customerSuppliedProductDescription}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {Array.isArray(item.servicePersonalizationGroups) &&
+                      item.servicePersonalizationGroups.length > 0 && (() => {
+                        const srvSummary = summarizeServiceGroupQuantities(
+                          item.servicePersonalizationGroups,
+                          qty
+                        );
+                        return (
+                          <div className="space-y-1.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-[10px] font-black uppercase tracking-wider text-[#0F2C59]">
+                                Grupos de Personalização ({item.servicePersonalizationGroups.length})
+                              </span>
+                              <span
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                                  srvSummary.hasDivergence
+                                    ? "bg-amber-50 border-amber-300 text-amber-800"
+                                    : "bg-emerald-50 border-emerald-200 text-emerald-700"
+                                }`}
+                              >
+                                {srvSummary.totalAllocated} / {qty} un.
+                              </span>
+                            </div>
+
+                            <div className="space-y-1.5">
+                              {item.servicePersonalizationGroups.map((grp: any, gIdx: number) => {
+                                const grpQty = getServiceGroupQuantity(grp);
+                                const allocs = Array.isArray(grp.allocations) ? grp.allocations : [];
+                                const grpNames = Array.isArray(grp.names) ? grp.names : [];
+                                return (
+                                  <div
+                                    key={grp.id || gIdx}
+                                    className="bg-white border border-[#D4AF37]/30 rounded-lg p-2 space-y-1 text-xs"
+                                  >
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <span className="font-bold text-[#0F2C59]">
+                                        {grp.title || `Grupo ${String(gIdx + 1).padStart(2, "0")}`}
+                                      </span>
+                                      <span className="text-[11px] font-bold text-[#1B2537] tabular-nums">
+                                        {grpQty} un. · {grp.mode === "individual" ? "Individual" : "Coletiva"}
+                                      </span>
+                                    </div>
+                                    {grp.collectiveText && (
+                                      <p className="text-[11px] text-[#1B2537]">
+                                        <span className="font-semibold text-[#A88334]">Arte / texto: </span>
+                                        {grp.collectiveText}
+                                      </p>
+                                    )}
+                                    {grp.notes && (
+                                      <p className="text-[11px] text-slate-600">Obs.: {grp.notes}</p>
+                                    )}
+                                    {allocs.length > 0 && (
+                                      <div className="space-y-1 pt-0.5">
+                                        {allocs.map((alloc: any, aIdx: number) => {
+                                          const aQty = getServiceVariationAllocationQuantity(alloc);
+                                          const aNames = Array.isArray(alloc.names) ? alloc.names : [];
+                                          return (
+                                            <div key={alloc.id || aIdx} className="pl-2 border-l-2 border-[#D4AF37]/50">
+                                              <p className="text-[11px] font-semibold text-[#0F2C59]">
+                                                {alloc.variationLabel || "Padrão"} — {aQty} un.
+                                              </p>
+                                              {aNames.length > 0 && (
+                                                <ol className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-3 list-decimal list-inside text-[11px] text-[#1B2537] mt-0.5">
+                                                  {aNames.map((nm: string, nIdx: number) => (
+                                                    <li key={nIdx} className="truncate">{nm}</li>
+                                                  ))}
+                                                </ol>
+                                              )}
+                                            </div>
+                                          );
+                                        })}
+                                      </div>
+                                    )}
+                                    {grpNames.length > 0 && (
+                                      <ol className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-3 list-decimal list-inside text-[11px] text-[#1B2537] pt-0.5">
+                                        {grpNames.map((nm: string, nIdx: number) => (
+                                          <li key={nIdx} className="truncate">{nm}</li>
+                                        ))}
+                                      </ol>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })()}
                   </div>
                 )}
 
@@ -872,6 +1134,205 @@ export const OrderProductionSheet: React.FC<OrderProductionSheetProps> = ({
               ))}
             </ul>
           </div>
+        )}
+      </div>
+
+      {/* USO DE EQUIPAMENTOS NA PRODUÇÃO (ESTIMADO × EFETIVO) */}
+      <div className="w-full bg-white border border-slate-200/80 rounded-2xl px-3 py-3 space-y-2.5 print:hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+          <div>
+            <h4 className="text-[clamp(0.8rem,1.4vw,0.9rem)] font-black text-[#0F2C59] whitespace-nowrap uppercase tracking-wider flex items-center gap-1.5">
+              <Wrench size={14} className="text-[#A88334] shrink-0" />
+              Equipamentos na Produção (Estimado × Efetivo)
+            </h4>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Contabiliza desgaste e manutenção por delta idempotente sem descontar estoque físico de insumos.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            {order.equipmentUsageControl?.appliedToEquipment ? (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                <CheckCircle2 size={12} /> Uso contabilizado
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 text-[10px] font-bold">
+                Aguardando confirmação efetiva
+              </span>
+            )}
+          </div>
+        </div>
+
+        {availableExtraEquipments.length > 0 && (
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 bg-[#FAF8F5] border border-slate-200/80 rounded-xl p-2">
+            <select
+              value={extraEquipmentToAdd}
+              onChange={(e) => setExtraEquipmentToAdd(e.target.value)}
+              className="flex-1 h-[38px] px-2.5 text-xs bg-white border border-slate-200 rounded-lg text-[#1B2537] outline-none focus:border-[#0F2C59]"
+            >
+              <option value="">Adicionar equipamento extra utilizado nesta produção...</option>
+              {availableExtraEquipments.map((eq) => (
+                <option key={eq.id} value={eq.id}>
+                  {eq.code ? `[${eq.code}] ` : ""}{eq.name} ({getEquipmentUsageUnitMeta(eq.usageUnit).label})
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              disabled={!extraEquipmentToAdd}
+              onClick={() => {
+                if (!extraEquipmentToAdd) return;
+                setExtraEquipmentIds((prev) =>
+                  prev.includes(extraEquipmentToAdd) ? prev : [...prev, extraEquipmentToAdd]
+                );
+                setExtraEquipmentToAdd("");
+              }}
+              className="h-[38px] px-3 rounded-lg bg-[#0F2C59] text-white text-xs font-bold hover:bg-[#173d78] disabled:opacity-40 cursor-pointer shrink-0"
+            >
+              + Incluir equipamento
+            </button>
+          </div>
+        )}
+
+        {equipmentUsageRows.length === 0 ? (
+          <p className="text-xs text-slate-500 py-2 text-center">
+            Nenhum equipamento vinculado aos itens deste pedido. Se utilizou alguma máquina, inclua acima para registrar o desgaste real.
+          </p>
+        ) : (
+          <>
+            <div className="overflow-x-auto border border-slate-200/80 rounded-xl">
+              <table className="w-full text-xs">
+                <thead className="bg-[#FAF8F5] text-[#0F2C59] text-[10px] font-black uppercase tracking-wider border-b border-slate-200">
+                  <tr>
+                    <th className="px-2.5 py-2 text-left">Equipamento / Status</th>
+                    <th className="px-2.5 py-2 text-right">Estimado</th>
+                    <th className="px-2.5 py-2 text-right">Efetivo Real</th>
+                    <th className="px-2.5 py-2 text-right">Desgaste + Manut.</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {equipmentUsageRows.map((row) => {
+                    const eq = equipments.find((item) => item.id === row.equipmentId);
+                    const metrics = eq ? calculateEquipmentMetrics(eq) : null;
+                    const statusMeta = getEquipmentStatusMeta(eq?.status);
+                    const unitMeta = getEquipmentUsageUnitMeta(eq?.usageUnit || row.usageUnit);
+                    const draftVal = equipmentActualDrafts[row.equipmentId];
+                    const actualQty =
+                      draftVal !== undefined
+                        ? Math.max(0, roundDecimalPrecision(Number(String(draftVal).replace(",", ".")) || 0, 4))
+                        : Math.max(0, row.actualQuantity);
+                    const effectiveCost = metrics
+                      ? roundDecimalPrecision(actualQty * metrics.totalRatePerUnit, 4)
+                      : 0;
+                    const diff = roundDecimalPrecision(actualQty - row.estimatedQuantity, 4);
+
+                    return (
+                      <tr key={row.equipmentId}>
+                        <td className="px-2.5 py-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-bold text-[#1B2537]">
+                              {eq?.name || row.equipmentName}
+                            </span>
+                            {(eq?.code || row.equipmentCode) && (
+                              <span className="text-[10px] font-mono text-slate-400">
+                                {eq?.code || row.equipmentCode}
+                              </span>
+                            )}
+                            {eq && (
+                              <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${statusMeta.badgeClass}`}>
+                                {statusMeta.label}
+                              </span>
+                            )}
+                          </div>
+                          {metrics?.maintenanceAlertMessage && (
+                            <p className={`text-[10px] font-semibold mt-0.5 ${
+                              metrics.maintenanceAlertLevel === "overdue" ? "text-rose-600" : "text-amber-700"
+                            }`}>
+                              {metrics.maintenanceAlertMessage}
+                            </p>
+                          )}
+                        </td>
+                        <td className="px-2.5 py-2 text-right font-mono text-slate-600 tabular-nums">
+                          {formatMeasureQuantity(row.estimatedQuantity)} {unitMeta.shortLabel}
+                        </td>
+                        <td className="px-2.5 py-2 text-right">
+                          <div className="inline-flex items-center gap-1 justify-end">
+                            <input
+                              type="number"
+                              min={0}
+                              step="any"
+                              value={equipmentActualDrafts[row.equipmentId] ?? String(actualQty)}
+                              onChange={(e) =>
+                                setEquipmentActualDrafts((prev) => ({
+                                  ...prev,
+                                  [row.equipmentId]: e.target.value,
+                                }))
+                              }
+                              className="w-20 px-2 py-1 text-right font-mono border border-slate-200 rounded-lg focus:border-[#0F2C59] outline-none bg-white"
+                            />
+                            <span className="text-[11px] text-slate-500 w-9 text-left">
+                              {unitMeta.shortLabel}
+                            </span>
+                            {row.estimatedQuantity > 0 && Math.abs(diff) > 0.0001 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setEquipmentActualDrafts((prev) => ({
+                                    ...prev,
+                                    [row.equipmentId]: String(row.estimatedQuantity),
+                                  }))
+                                }
+                                title="Igualar ao estimado"
+                                className="text-[10px] font-bold text-[#0F2C59] hover:underline cursor-pointer"
+                              >
+                                Est.
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-2.5 py-2 text-right font-mono font-bold text-[#0F2C59] tabular-nums">
+                          {formatUnitCost(effectiveCost, 2)}
+                          {Math.abs(diff) > 0.0001 && (
+                            <span className={`block text-[10px] font-normal ${diff > 0 ? "text-amber-700" : "text-emerald-700"}`}>
+                              {diff > 0 ? "+" : ""}{formatMeasureQuantity(diff)} {unitMeta.shortLabel} vs est.
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div className="text-[11px] text-slate-500">
+                {order.equipmentUsageControl?.lastUpdatedAt ? (
+                  <span>
+                    Último registro:{" "}
+                    <strong>{safeFormatISO(order.equipmentUsageControl.lastUpdatedAt, "dd/MM/yyyy 'às' HH:mm")}</strong>
+                    {order.equipmentUsageControl.lastUpdatedBy
+                      ? ` por ${order.equipmentUsageControl.lastUpdatedBy}`
+                      : ""}
+                  </span>
+                ) : (
+                  <span>Os valores efetivos incrementam o uso acumulado do equipamento ao salvar.</span>
+                )}
+              </div>
+              <button
+                type="button"
+                disabled={Boolean(busyAction)}
+                onClick={handleSaveEquipmentUsage}
+                className="h-[38px] px-3.5 rounded-xl bg-[#0F2C59] text-white text-xs font-bold hover:bg-[#173d78] transition-colors flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
+              >
+                <CheckCircle2 size={14} />
+                {busyAction === "equipment-usage"
+                  ? "Contabilizando..."
+                  : order.equipmentUsageControl?.appliedToEquipment
+                  ? "Atualizar Uso Efetivo"
+                  : "Confirmar Uso na Produção"}
+              </button>
+            </div>
+          </>
         )}
       </div>
 

@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, Minus, Plus, Share2, ShoppingCart, Gift, Upload, Trash2, Loader2, Check, Sparkles, Clock } from 'lucide-react';
 import { PriceDisplay } from './ui/PriceDisplay';
-import { Product, CompanyId } from '../types';
+import { Product, CompanyId, ServicePersonalizationGroup } from '../types';
 import { themes, getTheme } from '../lib/theme';
 import { formatCurrency } from '../lib/currencyUtils';
 import { getAddons } from '../services/firebaseService';
@@ -27,9 +27,24 @@ import { WholesaleTiersTable } from './WholesaleTiersTable';
 import {
   getProductMinPurchaseQty,
   isWholesaleEnabledForProduct,
-  resolveProductUnitPriceForQty,
 } from '../utils/wholesalePricing';
 import { resolveProductLeadTimeForQty } from '../utils/productionLeadTime';
+import {
+  formatVariationPriceHint,
+  formatVariationStockBadge,
+  getInitialVariationSelection,
+  getOptionAvailabilityForSelection,
+  getVariationDisplayName,
+  normalizeProductVariations,
+  resolveVariationSelectionContext,
+} from '../utils/productVariations';
+import { ServiceHighlightCard } from './ServiceHighlightCard';
+import { ServicePersonalizationGroupsEditor } from './ServicePersonalizationGroupsEditor';
+import {
+  isServiceProduct,
+  normalizeServicePersonalizationGroups,
+  resolveServiceItemPricing,
+} from '../utils/serviceOrders';
 
 interface ProductDetailModalProps {
   product: Product;
@@ -83,6 +98,12 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   const [availableAddons, setAvailableAddons] = useState<CheckoutAddon[]>([]);
   const [selectedAddons, setSelectedAddons] = useState<SelectedOrderAddon[]>([]);
 
+  // Customer-supplied service states (automatic when product.type === 'servico')
+  const isService = isServiceProduct(product);
+  const [customerSuppliedProductName, setCustomerSuppliedProductName] = useState('');
+  const [customerSuppliedProductDescription, setCustomerSuppliedProductDescription] = useState('');
+  const [servicePersonalizationGroups, setServicePersonalizationGroups] = useState<ServicePersonalizationGroup[]>([]);
+
   useEffect(() => {
     let active = true;
     const fetchAddons = async () => {
@@ -95,20 +116,14 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   }, [companyId, product]);
 
   useEffect(() => {
-    if (product.variations && product.variations.length > 0) {
-      const initial: Record<string, string> = {};
-      product.variations.forEach(v => {
-        if (v.options && v.options.length > 0) {
-          initial[v.name] = v.options[0].name;
-        }
-      });
-      setSelectedVariations(initial);
-    } else {
-      setSelectedVariations({});
-    }
+    const minQty = getProductMinPurchaseQty(product);
+    setQuantity(minQty);
+    setSelectedVariations(getInitialVariationSelection(product, minQty));
     setImageIndex(0);
     setSelectedAddons([]);
-    setQuantity(getProductMinPurchaseQty(product));
+    setCustomerSuppliedProductName('');
+    setCustomerSuppliedProductDescription('');
+    setServicePersonalizationGroups([]);
   }, [product]);
 
   const handleShare = () => {
@@ -135,30 +150,43 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   
   const hasWholesale = isWholesaleEnabledForProduct(product);
   const minPurchaseQty = getProductMinPurchaseQty(product);
-  const resolvedPricing = resolveProductUnitPriceForQty(product, quantity);
-  const isWholesaleActive = resolvedPricing.isWholesaleTierApplied;
-  
-  // Base price (progressive wholesale tier or retail)
-  let currentPrice = resolvedPricing.unitPrice;
-  
-  // Add variation price if selected
-  Object.entries(selectedVariations).forEach(([varName, optName]) => {
-    const variation = product.variations?.find(v => v.name === varName);
-    const option = variation?.options.find(o => o.name === optName);
-    if (option && option.price) {
-      currentPrice += option.price;
-    }
-  });
+  const normalizedVariations = normalizeProductVariations(product.variations);
+  const servicePricing = isService
+    ? resolveServiceItemPricing({
+        product,
+        quantity,
+        servicePersonalizationGroups,
+        selectedVariations,
+        enforceSelection:
+          normalizedVariations.length > 0 && servicePersonalizationGroups.length === 0,
+      })
+    : null;
+  const variationResolution = servicePricing
+    ? servicePricing.baseContext
+    : resolveVariationSelectionContext({
+        product,
+        quantity,
+        selectedVariations,
+        enforceSelection: normalizedVariations.length > 0,
+        enforceStock: true,
+      });
+  const isWholesaleActive = variationResolution.isWholesaleTierApplied;
 
-  // Add personalization embedded prices if any
-  Object.values(personalizationValues).forEach(val => {
-    currentPrice += extractPriceFromOption(val);
-  });
+  const personalizationExtra = Object.values(personalizationValues).reduce(
+    (sum, val) => sum + extractPriceFromOption(val),
+    0
+  );
+  const currentPrice =
+    (servicePricing ? servicePricing.unitPrice : variationResolution.unitPrice) +
+    personalizationExtra;
 
-  const baseUnitPrice = currentPrice;
+  const baseUnitPrice = Math.max(0, currentPrice);
   const normalizedSelectedAddons = normalizeSelectedAddonsForItem(selectedAddons, quantity);
   const addonsTotal = normalizedSelectedAddons.reduce((sum, a) => sum + a.totalPrice, 0);
-  const displayedTotal = baseUnitPrice * quantity + addonsTotal;
+  const productsSubtotal = servicePricing
+    ? Number((servicePricing.totalServicePrice + personalizationExtra * quantity).toFixed(2))
+    : baseUnitPrice * quantity;
+  const displayedTotal = productsSubtotal + addonsTotal;
 
   const oldPrice = product.original_price || (baseUnitPrice * 1.25);
 
@@ -282,6 +310,8 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
             <h2 className="text-xl sm:text-2xl font-serif italic text-[#1B2537]">
               {product.product_name}
             </h2>
+
+            {isService && <ServiceHighlightCard compact className="mt-1" />}
             
             <div className="flex flex-wrap items-baseline gap-2.5">
               <span className="text-xl sm:text-2xl font-black text-[#D4AF37] tabular-nums">
@@ -293,9 +323,9 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                   {formatCurrency(oldPrice)}
                 </span>
               )}
-              {isWholesaleActive && resolvedPricing.tierLabel && (
+              {isWholesaleActive && variationResolution.wholesaleTierLabel && (
                 <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                  {resolvedPricing.tierLabel}
+                  {variationResolution.wholesaleTierLabel}
                 </span>
               )}
             </div>
@@ -335,34 +365,120 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
           )}
 
           {/* Variations */}
-          {product.variations && product.variations.length > 0 && (
-            <div className="border-t border-[#E8E2D5] pt-6 space-y-6 text-left">
-              {product.variations.map((v, vIdx) => (
-                <div key={`v-group-${vIdx}`} className="space-y-3">
-                  <h4 className="text-[10px] font-black uppercase tracking-[0.2em] text-[#0F2C59]">{v.name}:</h4>
-                  <div className="flex flex-wrap gap-2">
-                    {v.options.map((opt, oIdx) => (
-                      <button
-                        key={`var-${vIdx}-${oIdx}`}
-                        onClick={() => {
-                          setSelectedVariations({ ...selectedVariations, [v.name]: opt.name });
-                          if (opt.image) {
-                            const idx = images.indexOf(opt.image);
-                            if (idx > -1) setImageIndex(idx);
-                          }
-                        }}
-                        className={`px-4 py-2.5 text-[11px] font-bold rounded-xl border-2 transition-all duration-150 uppercase tracking-widest cursor-pointer ${
-                          selectedVariations[v.name] === opt.name 
-                            ? 'scale-[1.03] shadow-md bg-[#0F2C59] text-white border-transparent' 
-                            : 'bg-white border-[#E8E2D5] text-[#1B2537] hover:border-[#0F2C59]/40'
-                        }`}
-                      >
-                        {cleanOptionName(opt.name)} {opt.price > 0 ? `(+R$ ${opt.price.toFixed(2).replace('.', ',')})` : ''}
-                      </button>
-                    ))}
+          {normalizedVariations.length > 0 && (
+            <div className="border-t border-[#E8E2D5] pt-6 space-y-5 text-left">
+              {normalizedVariations.map((v, vIdx) => {
+                const activeOptions = v.options.filter(o => o.active !== false);
+                if (activeOptions.length === 0) return null;
+                return (
+                  <div key={v.id || `v-group-${vIdx}`} className="space-y-2.5">
+                    <h4 className="text-[10px] font-black uppercase tracking-[0.2em] text-[#0F2C59]">
+                      {getVariationDisplayName(v)}:
+                    </h4>
+                    <div className="flex flex-wrap gap-2">
+                      {activeOptions.map((opt, oIdx) => {
+                        const isSelected = selectedVariations[v.name] === opt.name;
+                        const avail = getOptionAvailabilityForSelection({
+                          product,
+                          groupIdOrName: v.id,
+                          optionNameOrId: opt.name,
+                          currentSelections: selectedVariations,
+                          quantity,
+                        });
+                        const priceHint = formatVariationPriceHint(
+                          opt,
+                          Boolean(v.isBasePriceGroup),
+                          product,
+                          quantity
+                        );
+                        const stockBadge = formatVariationStockBadge(
+                          opt,
+                          avail.stockControlled ? avail.availableStock : undefined
+                        );
+                        return (
+                          <button
+                            key={opt.id || `var-${vIdx}-${oIdx}`}
+                            type="button"
+                            disabled={!avail.selectable && !isSelected}
+                            onClick={() => {
+                              if (!avail.selectable) return;
+                              setSelectedVariations({ ...selectedVariations, [v.name]: opt.name });
+                              if (opt.image) {
+                                const idx = images.indexOf(opt.image);
+                                if (idx > -1) setImageIndex(idx);
+                              }
+                            }}
+                            className={`px-3.5 py-2 text-left rounded-xl border-2 transition-all duration-150 ${
+                              !avail.selectable
+                                ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed opacity-75'
+                                : isSelected
+                                ? 'scale-[1.02] shadow-md bg-[#0F2C59] text-white border-transparent cursor-pointer'
+                                : 'bg-white border-[#E8E2D5] text-[#1B2537] hover:border-[#0F2C59]/40 cursor-pointer'
+                            }`}
+                          >
+                            <div className="text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5">
+                              <span>{cleanOptionName(opt.name)}</span>
+                              {priceHint && (
+                                <span className={isSelected ? 'text-[#D4AF37]' : 'text-[#0F2C59]'}>
+                                  ({priceHint})
+                                </span>
+                              )}
+                            </div>
+                            {(opt.description || stockBadge) && (
+                              <div
+                                className={`text-[10px] mt-0.5 flex flex-wrap gap-x-2 ${
+                                  isSelected
+                                    ? 'text-white/80'
+                                    : stockBadge?.isOut
+                                    ? 'text-rose-600'
+                                    : 'text-[#4A5568]'
+                                }`}
+                              >
+                                {opt.description && <span>{opt.description}</span>}
+                                {stockBadge && <span>{stockBadge.text}</span>}
+                              </div>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
+              {!variationResolution.isAvailable && variationResolution.unavailableReason && (
+                <p className="text-xs text-rose-600 font-semibold">
+                  {variationResolution.unavailableReason}
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* Organização de produto fornecido e grupos de personalização (Serviço) */}
+          {isService && (
+            <div className="border-t border-[#E8E2D5] pt-6 text-left">
+              <ServicePersonalizationGroupsEditor
+                productName={product.product_name}
+                productVariations={product.variations}
+                contractedQuantity={quantity}
+                onContractedQuantityChange={(nextQty) =>
+                  setQuantity(Math.max(minPurchaseQty, nextQty))
+                }
+                customerSuppliedProductName={customerSuppliedProductName}
+                customerSuppliedProductDescription={customerSuppliedProductDescription}
+                onCustomerSuppliedChange={(patch) => {
+                  if (patch.customerSuppliedProductName !== undefined) {
+                    setCustomerSuppliedProductName(patch.customerSuppliedProductName);
+                  }
+                  if (patch.customerSuppliedProductDescription !== undefined) {
+                    setCustomerSuppliedProductDescription(
+                      patch.customerSuppliedProductDescription
+                    );
+                  }
+                }}
+                groups={servicePersonalizationGroups}
+                onGroupsChange={(next) => setServicePersonalizationGroups(next)}
+                variant="storefront"
+              />
             </div>
           )}
 
@@ -548,7 +664,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
           {hasWholesale && (
             <div className="text-[10px] uppercase font-bold tracking-wider text-[#0F2C59] flex items-center gap-1.5 bg-[#FCF9F3] p-2 sm:p-2.5 rounded-xl border border-[#D4AF37]/35 justify-center">
               {isWholesaleActive
-                ? `Faixa ativa: ${resolvedPricing.tierLabel || 'Atacado'} (${formatCurrency(resolvedPricing.unitPrice)}/un.)`
+                ? `Faixa ativa: ${variationResolution.wholesaleTierLabel || 'Atacado'} (${formatCurrency(variationResolution.basePriceBeforeVariations)}/un.)`
                 : minPurchaseQty > 1
                   ? `Compra mínima: ${minPurchaseQty} un.`
                   : 'Descontos progressivos disponíveis por quantidade'}
@@ -623,6 +739,10 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                   setUploadError(`A quantidade mínima de compra para este produto é ${minPurchaseQty} unidade(s).`);
                   return;
                 }
+                if (normalizedVariations.length > 0 && !variationResolution.isAvailable) {
+                  setUploadError(variationResolution.unavailableReason || 'A variação selecionada está indisponível.');
+                  return;
+                }
                 // Validate required personalization fields
                 if (product.personalizationSettings) {
                   for (const field of product.personalizationSettings) {
@@ -633,33 +753,78 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                   }
                 }
 
-                const selectedVariationString = Object.entries(selectedVariations)
-                  .map(([varName, optName]) => `${varName}: ${optName}`)
-                  .join(', ');
+                const normalizedGroups = isService
+                  ? normalizeServicePersonalizationGroups(servicePersonalizationGroups)
+                  : [];
+                const hasGroupVariationAllocations = normalizedGroups.some((g) =>
+                  g.allocations.some(
+                    (a) =>
+                      Number(a.quantity || 0) > 0 &&
+                      a.selectedVariations &&
+                      Object.keys(a.selectedVariations).length > 0
+                  )
+                );
+
                 const itemTotals = computeOrderItemTotals({
                   quantity,
                   baseUnitPrice,
                   selectedAddons: normalizedSelectedAddons,
                 });
+                const effectiveTotalItem = servicePricing
+                  ? Number((productsSubtotal + itemTotals.addonsTotal).toFixed(2))
+                  : itemTotals.totalItem;
                 const packedProduct: Product & {
                   selectedVariation?: string;
+                  selectedVariations?: Record<string, string>;
+                  selectedVariationDetails?: typeof variationResolution.selectedVariationDetails;
+                  variationKey?: string;
                   personalizationValues?: Record<string, string>;
                   selectedAddons?: SelectedOrderAddon[];
                   baseUnitPrice?: number;
                   addonsTotal?: number;
                   totalItem?: number;
                   appliedWholesaleTierLabel?: string;
+                  isCustomerSuppliedService?: boolean;
+                  customerSuppliedProductName?: string;
+                  customerSuppliedProductDescription?: string;
+                  servicePersonalizationGroups?: ServicePersonalizationGroup[];
                 } = {
                   ...product,
                   retail_price: baseUnitPrice,
                   current_price: baseUnitPrice,
                   baseUnitPrice,
                   addonsTotal: itemTotals.addonsTotal,
-                  totalItem: itemTotals.totalItem,
-                  selectedVariation: selectedVariationString || undefined,
+                  totalItem: effectiveTotalItem,
+                  selectedVariation: hasGroupVariationAllocations
+                    ? undefined
+                    : variationResolution.selectedVariationText || undefined,
+                  selectedVariations:
+                    !hasGroupVariationAllocations &&
+                    Object.keys(variationResolution.selectedVariations).length > 0
+                      ? variationResolution.selectedVariations
+                      : undefined,
+                  selectedVariationDetails:
+                    !hasGroupVariationAllocations &&
+                    variationResolution.selectedVariationDetails.length > 0
+                      ? variationResolution.selectedVariationDetails
+                      : undefined,
+                  variationKey: hasGroupVariationAllocations
+                    ? undefined
+                    : variationResolution.variationKey || undefined,
                   personalizationValues: Object.keys(personalizationValues).length > 0 ? personalizationValues : undefined,
                   selectedAddons: itemTotals.selectedAddons.length > 0 ? itemTotals.selectedAddons : undefined,
-                  appliedWholesaleTierLabel: resolvedPricing.tierLabel || undefined,
+                  appliedWholesaleTierLabel: variationResolution.wholesaleTierLabel || undefined,
+                  ...(isService
+                    ? {
+                        isCustomerSuppliedService: true,
+                        customerSuppliedProductName:
+                          customerSuppliedProductName.trim() || undefined,
+                        customerSuppliedProductDescription:
+                          customerSuppliedProductDescription.trim() || undefined,
+                        servicePersonalizationGroups:
+                          normalizedGroups.length > 0 ? normalizedGroups : undefined,
+                      }
+                    : {}),
                 };
                 onAddToCart(packedProduct, quantity);
                 onClose();

@@ -5,6 +5,7 @@ import type { ProductionBatch } from "../../types.js";
 import {
   cancelAndRecoverOrderStockTx,
   deductOrderStockTx,
+  recordOrderEquipmentUsageTx,
   updateOrderProductionStageTx,
 } from "../services/orderStockService.js";
 
@@ -268,6 +269,52 @@ export const productionController = {
       res.status(error.statusCode || 500).json({
         success: false,
         error: error.message || "Erro ao atualizar etapa de produção.",
+      });
+    }
+  },
+
+  /**
+   * POST /api/production/equipment-usage
+   * Idempotently reconciles and records actual vs estimated equipment usage for an order,
+   * updating each equipment's accumulatedUsage by net delta only (never deducting insumo stock).
+   */
+  recordEquipmentUsage: async (req: Request, res: Response): Promise<void> => {
+    try {
+      const { orderId, actualUsages, estimatedUsages, userId, notes } = req.body || {};
+      if (!orderId || !Array.isArray(actualUsages)) {
+        res.status(400).json({
+          success: false,
+          error: "orderId e actualUsages são obrigatórios.",
+        });
+        return;
+      }
+
+      const actor = userId || "Madrinha Admin";
+      const outcome = await recordOrderEquipmentUsageTx(orderId, actualUsages, {
+        userId: actor,
+      });
+
+      await createAuditLog(
+        "Produção",
+        "Registro de Uso de Equipamentos",
+        orderId,
+        orderId,
+        {
+          details: {
+            usagesCount: actualUsages.length,
+            alreadyProcessed: outcome.alreadyProcessed,
+            appliedUsagesSnapshot: outcome.equipmentUsageControl?.appliedUsagesSnapshot,
+            notes,
+          },
+        }
+      );
+
+      res.status(200).json(outcome);
+    } catch (error: any) {
+      console.error("[productionController.recordEquipmentUsage] Error:", error);
+      res.status(error.statusCode || 500).json({
+        success: false,
+        error: error.message || "Erro ao registrar uso de equipamentos.",
       });
     }
   },

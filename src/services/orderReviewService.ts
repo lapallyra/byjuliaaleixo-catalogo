@@ -5,7 +5,14 @@ import {
   buildOrderReviewWhatsappMessage,
   buildOrderReviewWhatsappUrl,
 } from "../utils/orderChangeHistory";
-import type { CheckoutAddon, PendingOrderBalanceItem, SelectedOrderAddon } from "../types";
+import type {
+  CheckoutAddon,
+  PendingOrderBalanceItem,
+  Product,
+  SelectedOrderAddon,
+  SelectedVariationSnapshot,
+  ServicePersonalizationGroup,
+} from "../types";
 
 export interface AdminOrderReviewLinkResponse {
   success: true;
@@ -22,6 +29,7 @@ export interface PublicOrderReviewItem {
   id: string;
   productId: string;
   product_name: string;
+  type?: Product["type"];
   image?: string;
   quantity: number;
   baseUnitPrice: number;
@@ -29,11 +37,18 @@ export interface PublicOrderReviewItem {
   addonsTotal: number;
   totalItem: number;
   selectedVariation?: string;
+  selectedVariations?: Record<string, string>;
+  selectedVariationDetails?: SelectedVariationSnapshot[];
+  variationKey?: string;
   selectedAddons: SelectedOrderAddon[];
   personalizationList: string[];
   personalizationValues: Record<string, string>;
   observations?: string;
   appliedWholesaleTierLabel?: string;
+  isCustomerSuppliedService?: boolean;
+  customerSuppliedProductName?: string;
+  customerSuppliedProductDescription?: string;
+  servicePersonalizationGroups?: ServicePersonalizationGroup[];
 }
 
 export interface PublicOrderReviewData {

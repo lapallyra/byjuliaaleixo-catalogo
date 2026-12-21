@@ -3,6 +3,7 @@ import { asArray, asNumber } from "../utils/safeData";
 import {
   convertUnitQuantity,
   getEffectiveInsumoUnitCost,
+  isManufacturedComponent,
   normalizeInsumoUnit,
   roundDecimalPrecision,
 } from "../utils/insumoPricing";
@@ -39,16 +40,50 @@ export const calculateInsumoLineCost = (
   return roundDecimalPrecision(unitCost * qtyInCompUnit, 6);
 };
 
-export const calculateProductCost = (product: Product, componentes: Componente[]) => {
+export interface ProductCompositionBreakdown {
+  insumosCost: number;
+  componentesCost: number;
+  manufacturingCost: number;
+}
+
+export const calculateProductCompositionBreakdown = (
+  product: Partial<Product> | null | undefined,
+  componentes: Componente[]
+): ProductCompositionBreakdown => {
   const insumos = asArray<any>(product?.insumos);
   const comps = asArray<Componente>(componentes);
-  if (insumos.length === 0) return 0;
-  const total = insumos.reduce((acc, item) => {
-    if (!item || typeof item !== "object") return acc;
+  if (insumos.length === 0) {
+    return { insumosCost: 0, componentesCost: 0, manufacturingCost: 0 };
+  }
+
+  let insumosTotal = 0;
+  let componentesTotal = 0;
+
+  for (const item of insumos) {
+    if (!item || typeof item !== "object") continue;
     const comp = comps.find((c) => c?.id === item.insumoId);
-    return acc + calculateInsumoLineCost(item, comp, comps);
-  }, 0);
-  return roundDecimalPrecision(total, 4);
+    const lineCost = calculateInsumoLineCost(item, comp, comps);
+    if (lineCost <= 0) continue;
+
+    if (comp && (isManufacturedComponent(comp) || comp.classification === "componente")) {
+      componentesTotal += lineCost;
+    } else {
+      insumosTotal += lineCost;
+    }
+  }
+
+  const insumosCost = roundDecimalPrecision(insumosTotal, 4);
+  const componentesCost = roundDecimalPrecision(componentesTotal, 4);
+
+  return {
+    insumosCost,
+    componentesCost,
+    manufacturingCost: roundDecimalPrecision(insumosCost + componentesCost, 4),
+  };
+};
+
+export const calculateProductCost = (product: Product, componentes: Componente[]) => {
+  return calculateProductCompositionBreakdown(product, componentes).manufacturingCost;
 };
 
 export const calculateSuggestedPrice = (cost: number, multiplier = 2.0) => {

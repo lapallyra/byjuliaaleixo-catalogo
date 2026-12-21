@@ -42,6 +42,8 @@ import { ShortcutsView } from "./ShortcutsView";
 import { ImageUpload } from "./ImageUpload";
 import { DynamicPricingList } from "./DynamicPricingList";
 import { CompanyId, SiteSettings } from "../../types";
+import { resolveGlobalLaborRatePerMinute } from "../../utils/equipmentPricing";
+import { roundDecimalPrecision } from "../../utils/insumoPricing";
 import {
   getSiteSettings,
   saveSiteSettings,
@@ -851,19 +853,120 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
                 }}
               />
 
-              <DynamicPricingList
-                title="Mão de Obra"
-                subtitle="Dia / Hora = Valor Cobrado"
-                items={settings.labor_list || []}
-                onChange={(items) => {
-                  const total = items.reduce((acc, curr) => acc + (Number(curr.value) || 0), 0);
-                  setSettings((prev) => ({
-                    ...prev,
-                    labor_list: items,
-                    global_labor_cost_per_hour: total,
-                  }));
-                }}
-              />
+              {(() => {
+                const laborMinuteItems = settings.labor_minute_list || [];
+                const hasBreakdownItems = laborMinuteItems.length > 0;
+                const activeRatePerMinute = resolveGlobalLaborRatePerMinute(settings);
+                const legacyHourly = Number(settings.global_labor_cost_per_hour || 0);
+                const hasUnmigratedLegacyHourly =
+                  !hasBreakdownItems &&
+                  settings.global_labor_cost_per_minute === undefined &&
+                  legacyHourly > 0;
+
+                return (
+                  <div className="space-y-3">
+                    <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-slate-200/70 pb-3">
+                        <div className="min-w-0">
+                          <h4 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59] truncate">
+                            Mão de Obra por Minuto
+                          </h4>
+                          <p className="text-[12px] text-[#64748B] mt-0.5">
+                            Valor cobrado por minuto trabalhado em produtos e serviços, sem necessidade de jornada fixa ou horas mensais.
+                          </p>
+                        </div>
+                        <div className="sm:text-right shrink-0">
+                          <p className="text-[12px] font-medium text-[#64748B]">Taxa ativa por minuto</p>
+                          <p className="text-[18px] font-semibold text-[#0F2C59] tabular-nums">
+                            R$ {activeRatePerMinute.toFixed(4).replace(".", ",")} / min
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                        <div className="md:col-span-5">
+                          <label htmlFor="settings-labor-per-minute" className="admin-form-label">
+                            Valor padrão por minuto (R$/min)
+                          </label>
+                          <input
+                            id="settings-labor-per-minute"
+                            type="number"
+                            step="0.0001"
+                            min="0"
+                            disabled={hasBreakdownItems}
+                            value={
+                              hasBreakdownItems
+                                ? activeRatePerMinute
+                                : settings.global_labor_cost_per_minute ?? activeRatePerMinute
+                            }
+                            onChange={(e) => {
+                              const val = Math.max(0, roundDecimalPrecision(Number(e.target.value) || 0, 6));
+                              setSettings((prev) => ({
+                                ...prev,
+                                global_labor_cost_per_minute: val,
+                              }));
+                            }}
+                            placeholder="Ex: 0.50"
+                            className={`admin-form-input tabular-nums ${
+                              hasBreakdownItems ? "bg-slate-50 text-slate-600 cursor-not-allowed" : ""
+                            }`}
+                          />
+                          {hasBreakdownItems && (
+                            <p className="text-[11.5px] text-[#64748B] mt-1">
+                              Calculado automaticamente pela soma dos itens detalhados abaixo.
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="md:col-span-7 flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-slate-200/80 bg-slate-50/70 px-3 py-2.5 min-h-[42px]">
+                          <div className="text-[12px] text-[#475569] tabular-nums">
+                            Referência equivalente:{" "}
+                            <strong className="text-[#0F2C59]">
+                              R$ {(activeRatePerMinute * 60).toFixed(2).replace(".", ",")} / 60 min
+                            </strong>
+                            <span className="text-[#64748B] ml-1.5">
+                              (calculado sob demanda conforme os minutos de cada item)
+                            </span>
+                          </div>
+                          {hasUnmigratedLegacyHourly && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const converted = roundDecimalPrecision(legacyHourly / 60, 4);
+                                setSettings((prev) => ({
+                                  ...prev,
+                                  global_labor_cost_per_minute: converted,
+                                }));
+                              }}
+                              className="admin-btn-secondary h-[32px] px-2.5 rounded-[8px] text-[11.5px] font-medium whitespace-nowrap cursor-pointer"
+                            >
+                              Fixar conversão anterior ({legacyHourly.toFixed(2)}/h ÷ 60)
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <DynamicPricingList
+                      title="Composição de Mão de Obra por Minuto (opcional)"
+                      subtitle="Detalhe em R$/min por etapa ou função — deixe vazio para usar apenas o valor padrão acima"
+                      items={laborMinuteItems}
+                      onChange={(items) => {
+                        const total = roundDecimalPrecision(
+                          items.reduce((acc, curr) => acc + (Number(curr.value) || 0), 0),
+                          6
+                        );
+                        setSettings((prev) => ({
+                          ...prev,
+                          labor_minute_list: items,
+                          global_labor_cost_per_minute:
+                            items.length > 0 ? total : prev.global_labor_cost_per_minute ?? 0,
+                        }));
+                      }}
+                    />
+                  </div>
+                );
+              })()}
 
               <DynamicPricingList
                 title="Taxas e Impostos"

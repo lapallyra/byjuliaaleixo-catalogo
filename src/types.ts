@@ -95,6 +95,8 @@ export interface Product {
   stock?: number;
   insumos?: { insumoId: string; quantity: number; unit?: string }[];
   variations?: Variation[];
+  variationStockMode?: VariationStockMode;
+  variationCombinations?: VariationCombinationStock[];
   estimatedCost?: number;
   activeInCatalog?: boolean;
   salesCount?: number;
@@ -151,11 +153,81 @@ export interface Product {
     height: number;
   };
   manufacturingCost?: number;
+  insumosCost?: number;
+  componentesCost?: number;
+  equipmentWearCost?: number;
+  equipmentMaintenanceCost?: number;
   additionalCosts?: number;
   laborCost?: number;
+  laborMinutes?: number;
+  laborMode?: 'per_unit' | 'per_batch';
+  laborBatchSize?: number;
+  laborRatePerMinuteSnapshot?: number;
+  linkedEquipments?: ProductLinkedEquipment[];
   profitMargin?: number;
   shippingNotes?: string;
   internalNotes?: string;
+}
+
+export type EquipmentUsageUnit =
+  | 'minutos'
+  | 'horas'
+  | 'impressoes'
+  | 'cortes'
+  | 'operacoes';
+
+export type EquipmentStatus = 'disponivel' | 'em_manutencao' | 'inoperante';
+
+export interface EquipmentMaintenanceRecord {
+  id: string;
+  date: string;
+  usageAtMaintenance: number;
+  cost: number;
+  notes?: string;
+  performedBy?: string;
+  createdAt?: any;
+}
+
+export interface Equipment {
+  id: string;
+  code: string;
+  companyId?: CompanyId;
+  name: string;
+  brand: string;
+  model: string;
+  category: string;
+  categoryId?: string;
+  subcategory?: string;
+  subcategoryId?: string;
+  acquisitionValue: number;
+  acquisitionDate: string;
+  estimatedUsefulLife: number;
+  usageUnit: EquipmentUsageUnit;
+  wearRatePerUnit?: number;
+  accumulatedUsage: number;
+  maintenanceEstimatedCost: number;
+  maintenanceInterval: number;
+  lastMaintenanceAt?: string;
+  lastMaintenanceUsage?: number;
+  nextMaintenanceAt?: string;
+  nextMaintenanceUsage?: number;
+  maintenanceRatePerUnit?: number;
+  maintenanceHistory?: EquipmentMaintenanceRecord[];
+  status: EquipmentStatus;
+  notes?: string;
+  isActive?: boolean;
+  createdAt?: any;
+  updatedAt?: any;
+}
+
+export interface ProductLinkedEquipment {
+  equipmentId: string;
+  equipmentName?: string;
+  equipmentCode?: string;
+  usageQuantity: number;
+  usageUnit?: EquipmentUsageUnit;
+  usageMode?: 'per_unit' | 'per_batch';
+  batchSize?: number;
 }
 
 export interface ProductionLeadTimeTier {
@@ -165,19 +237,60 @@ export interface ProductionLeadTimeTier {
   days: number;
 }
 
+export type VariationPriceMode = 'none' | 'delta' | 'override';
+
+export type VariationStockMode = 'per_option' | 'per_combination';
+
+export interface VariationOption {
+  id?: string;
+  name: string;
+  description?: string;
+  price: number; // legacy/compatibility resolved adjustment or override value
+  alterPrice?: boolean;
+  priceMode?: VariationPriceMode;
+  priceDelta?: number; // positive or negative adjustment in R$
+  ownPrice?: number; // unit price when this option sets its own price
+  stockControlled?: boolean;
+  stock?: number;
+  reservedStock?: number;
+  active?: boolean;
+  sku?: string;
+  weight?: number;
+  image?: string;
+  stockId?: string;
+}
+
 export interface Variation {
   id: string;
-  name: string; // Cor, Tamanho, etc
+  name: string; // Ex: Cor, Fonte, Desenho, Tamanho
+  unit?: string; // Ex: '', 'cm', 'm', 'mm', 'unid', 'g', 'kg', 'ml', 'l'
   type: 'single' | 'multiple';
-  options: {
-    name: string;
-    price: number;
-    sku?: string;
-    stock?: number;
-    weight?: number;
-    image?: string;
-    stockId?: string;
-  }[];
+  isBasePriceGroup?: boolean;
+  options: VariationOption[];
+}
+
+export interface VariationCombinationStock {
+  id: string;
+  key: string;
+  label: string;
+  selections: Record<string, string>; // groupId -> optionName
+  stock: number;
+  reservedStock?: number;
+  active: boolean;
+  sku?: string;
+}
+
+export interface SelectedVariationSnapshot {
+  variationId: string;
+  variationName: string;
+  unit?: string;
+  optionId?: string;
+  optionName: string;
+  description?: string;
+  priceMode: VariationPriceMode;
+  priceAdjustment: number;
+  ownPrice?: number;
+  stockControlled: boolean;
 }
 
 export type PurchasePackageType =
@@ -208,9 +321,12 @@ export type InsumoUnit =
   | 'lt'
   | 'ml'
   | 'frasco'
+  | 'impressao'
+  | 'corte'
+  | 'operacao'
   | 'outro';
 
-export type InsumoTaxonomyScope = 'insumo' | 'componente';
+export type InsumoTaxonomyScope = 'insumo' | 'componente' | 'equipamento';
 
 export interface InsumoCategory {
   id: string;
@@ -289,6 +405,10 @@ export interface Componente {
   createdAt: any;
   classification?: "componente" | "variacao" | "insumo";
   investimento?: number;
+  usesYieldPricing?: boolean;
+  yieldQuantity?: number;
+  linkedEquipmentId?: string;
+  linkedEquipmentName?: string;
 }
 
 export type Insumo = Componente;
@@ -424,6 +544,32 @@ export interface OrderStockControl {
   consumedItems?: OrderStockMaterialRecord[];
   consumedProducts?: Array<{ productId: string; quantity: number; name?: string }>;
   consumedAddons?: Array<{ addonId: string; quantity: number; name?: string }>;
+  reservedVariations?: Array<{
+    productId: string;
+    productName?: string;
+    mode: VariationStockMode;
+    variationId?: string;
+    variationName?: string;
+    optionId?: string;
+    optionName?: string;
+    combinationId?: string;
+    combinationKey?: string;
+    combinationLabel?: string;
+    quantity: number;
+  }>;
+  consumedVariations?: Array<{
+    productId: string;
+    productName?: string;
+    mode: VariationStockMode;
+    variationId?: string;
+    variationName?: string;
+    optionId?: string;
+    optionName?: string;
+    combinationId?: string;
+    combinationKey?: string;
+    combinationLabel?: string;
+    quantity: number;
+  }>;
   recoveredItems?: Array<{ insumoId: string; quantity: number; recoveredAt: string; user?: string; notes?: string }>;
   lastOperationBy?: string;
   lastOperationNote?: string;
@@ -579,6 +725,27 @@ export interface Order {
   settledByMpPaymentId?: string;
   settledAt?: string;
   possibleLegacyMatchAlert?: LegacyMatchOrderFlag | null;
+  equipmentUsageControl?: OrderEquipmentUsageControl;
+}
+
+export interface OrderEquipmentUsageItem {
+  equipmentId: string;
+  equipmentName: string;
+  equipmentCode?: string;
+  usageUnit: EquipmentUsageUnit;
+  estimatedQuantity: number;
+  actualQuantity: number;
+  notes?: string;
+}
+
+export interface OrderEquipmentUsageControl {
+  estimatedUsages: OrderEquipmentUsageItem[];
+  actualUsages: OrderEquipmentUsageItem[];
+  appliedUsagesSnapshot?: Record<string, number>;
+  appliedToEquipment?: boolean;
+  lastUpdatedAt?: string;
+  lastUpdatedBy?: string;
+  idempotencyKey?: string;
 }
 
 export interface OrderChangeLogEntry {
@@ -879,14 +1046,37 @@ export interface SiteSettings {
 
   global_fixed_costs?: number;
   global_labor_cost_per_hour?: number;
+  global_labor_cost_per_minute?: number;
   global_tax_rate?: number;
-  fixed_costs_list?: { id: string; name: string; value: number }[];
-  taxes_list?: { id: string; name: string; value: number; type?: string }[];
-  labor_list?: { id: string; name: string; value: number }[];
+  fixed_costs_list?: { id: string; name: string; value: number; category?: string }[];
+  taxes_list?: { id: string; name: string; value: number; type?: string; category?: string }[];
+  labor_list?: { id: string; name: string; value: number; category?: string }[];
+  labor_minute_list?: { id: string; name: string; value: number; category?: string }[];
   test_mode?: boolean;
   sound_notifications_active?: boolean;
   urgency_price?: number;
   urgency_description?: string;
+}
+
+export interface ServiceVariationAllocation {
+  id: string;
+  selectedVariations?: Record<string, string>;
+  variationLabel?: string;
+  quantity: number;
+  names?: string[];
+}
+
+export type ServiceGroupMode = 'coletiva' | 'individual';
+
+export interface ServicePersonalizationGroup {
+  id: string;
+  title: string;
+  mode: ServiceGroupMode;
+  collectiveText?: string;
+  notes?: string;
+  quantity: number;
+  names?: string[];
+  allocations: ServiceVariationAllocation[];
 }
 
 export interface CartItem extends Product {
@@ -894,6 +1084,9 @@ export interface CartItem extends Product {
   productId?: string;
   observations?: string;
   selectedVariation?: string;
+  selectedVariations?: Record<string, string>;
+  selectedVariationDetails?: SelectedVariationSnapshot[];
+  variationKey?: string;
   selectedAddons?: SelectedOrderAddon[] | any[];
   baseUnitPrice?: number;
   addonsTotal?: number;
@@ -901,6 +1094,10 @@ export interface CartItem extends Product {
   personalizationValues?: Record<string, string>;
   personalizationList?: string[];
   appliedWholesaleTierLabel?: string;
+  isCustomerSuppliedService?: boolean;
+  customerSuppliedProductName?: string;
+  customerSuppliedProductDescription?: string;
+  servicePersonalizationGroups?: ServicePersonalizationGroup[];
   customization?: {
     name?: string;
     text?: string;
@@ -946,10 +1143,12 @@ export interface AppConfig {
 
   global_fixed_costs?: number;
   global_labor_cost_per_hour?: number;
+  global_labor_cost_per_minute?: number;
   global_tax_rate?: number;
-  fixed_costs_list?: { id: string; name: string; value: number }[];
-  taxes_list?: { id: string; name: string; value: number; type?: string }[];
-  labor_list?: { id: string; name: string; value: number }[];
+  fixed_costs_list?: { id: string; name: string; value: number; category?: string }[];
+  taxes_list?: { id: string; name: string; value: number; type?: string; category?: string }[];
+  labor_list?: { id: string; name: string; value: number; category?: string }[];
+  labor_minute_list?: { id: string; name: string; value: number; category?: string }[];
 }
 
 export interface SaleNotification {

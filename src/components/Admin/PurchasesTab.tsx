@@ -30,7 +30,8 @@ import {
   Supplier, 
   Product, 
   Order,
-  ComponenteMovement
+  ComponenteMovement,
+  Equipment,
 } from "../../types";
 import { formatCurrency } from "../../lib/currencyUtils";
 import { db, auth } from "../../lib/firebase";
@@ -67,6 +68,22 @@ import { appConfirm, appToast } from "../AppDialogProvider";
 interface PurchasesTabProps {
   orders: Order[];
   companyId?: CompanyId;
+  equipments?: Equipment[];
+  onSaveEquipment?: (equipment: Partial<Equipment>) => Promise<void>;
+  onDeleteEquipment?: (id: string) => Promise<void>;
+  onRegisterEquipmentMaintenance?: (payload: {
+    equipmentId: string;
+    date: string;
+    cost: number;
+    notes?: string;
+    performedBy?: string;
+    nextMaintenanceAt?: string;
+    setAvailable?: boolean;
+  }) => Promise<void>;
+  onRecordEquipmentManualUsage?: (payload: {
+    equipmentId: string;
+    usageDelta: number;
+  }) => Promise<void>;
   onNavigateNewInsumo?: () => void;
   onNavigateNewPurchase?: () => void;
 }
@@ -74,6 +91,11 @@ interface PurchasesTabProps {
 export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
   companyId,
   orders,
+  equipments = [],
+  onSaveEquipment,
+  onDeleteEquipment,
+  onRegisterEquipmentMaintenance,
+  onRecordEquipmentManualUsage,
   onNavigateNewInsumo,
   onNavigateNewPurchase,
 }) => {
@@ -308,6 +330,8 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
         isPage={true}
         companyId={companyId}
         editing={null}
+        existingInsumos={insumos}
+        equipments={equipments}
         onClose={() => setIsInsumoModalOpen(false)}
         onSave={async (data) => {
           try {
@@ -452,6 +476,11 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
             companyId={companyId}
             products={products}
             componentes={insumos}
+            equipments={equipments}
+            onSaveEquipment={onSaveEquipment}
+            onDeleteEquipment={onDeleteEquipment}
+            onRegisterEquipmentMaintenance={onRegisterEquipmentMaintenance}
+            onRecordEquipmentManualUsage={onRecordEquipmentManualUsage}
             onSaveComponente={async (data) => {
               try {
                 if (data.id) {

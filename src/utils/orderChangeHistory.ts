@@ -1,6 +1,7 @@
 import type { Order, OrderChangeLogEntry } from "../types.js";
 import { resolveOrderPaidAmount } from "./orderRules.js";
 import { buildWhatsappUrl } from "../lib/whatsapp.js";
+import { buildServiceItemDiffSummary, isServiceProduct } from "./serviceOrders.js";
 
 const REVIEW_TOKEN_REGEX = /^[a-f0-9]{24,128}$/i;
 const REVIEW_CODE_REGEX = /^[A-Z0-9_-]{3,40}$/i;
@@ -135,6 +136,12 @@ function summarizePersonalizations(item: any): string {
   }
   if (cleanText(item?.observations)) {
     parts.push(`Obs: ${cleanText(item.observations)}`);
+  }
+  if (isServiceProduct(item)) {
+    const srvSummary = cleanText(buildServiceItemDiffSummary(item));
+    if (srvSummary) {
+      parts.push(srvSummary);
+    }
   }
   return parts.join(" · ") || "Sem personalização";
 }

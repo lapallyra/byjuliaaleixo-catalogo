@@ -23,6 +23,7 @@ import type {
   Componente,
   ComponentProductionMode,
   CompanyId,
+  Equipment,
   InsumoTaxonomy,
   InsumoTaxonomyScope,
   InsumoUnit,
@@ -41,6 +42,7 @@ import {
   areUnitsCompatible,
   calculateComponentRecipeCost,
   calculateInsumoUnitCost,
+  calculateYieldInsumoUnitCost,
   categoryMatchesTaxonomyScope,
   CONSUMPTION_UNIT_OPTIONS,
   EMPTY_INSUMO_TAXONOMY,
@@ -60,6 +62,7 @@ import {
   resolveInsumoClassification,
   roundDecimalPrecision,
   wouldCreateCircularComposition,
+  YIELD_CONSUMPTION_UNITS,
 } from "../../utils/insumoPricing";
 import {
   createInsumoCategory,
@@ -73,6 +76,7 @@ interface InsumoFormModalProps {
   companyId?: CompanyId;
   editing: Partial<Componente> | null;
   existingInsumos?: Componente[];
+  equipments?: Equipment[];
   onClose: () => void;
   onSave: (data: Partial<Componente>) => Promise<void>;
   /** Kept for backwards compatibility; forms always open full-page per Etapa 90 */
@@ -99,6 +103,7 @@ function toInputString(value: number | undefined | null, fallback = ""): string 
 export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
   editing,
   existingInsumos = [],
+  equipments = [],
   onClose,
   onSave,
 }) => {
@@ -235,6 +240,22 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
     toInputString(asNumber(editing?.minQuantity, 0), "0")
   );
 
+  // Yield pricing & optional equipment relation state (raw consumables only, zero double-counting)
+  const [usesYieldPricing, setUsesYieldPricing] = useState<boolean>(
+    Boolean(editing?.usesYieldPricing)
+  );
+  const [yieldQuantityStr, setYieldQuantityStr] = useState<string>(
+    editing?.yieldQuantity !== undefined && asNumber(editing.yieldQuantity, 0) > 0
+      ? toInputString(asNumber(editing.yieldQuantity, 0), "")
+      : ""
+  );
+  const [linkedEquipmentId, setLinkedEquipmentId] = useState<string>(
+    asString(editing?.linkedEquipmentId)
+  );
+  const [linkedEquipmentName, setLinkedEquipmentName] = useState<string>(
+    asString(editing?.linkedEquipmentName)
+  );
+
   // Add-on state (independent of acquisition/production cost)
   const [availableAsAddon, setAvailableAsAddon] = useState<boolean>(
     Boolean(editing?.availableAsAddon)
@@ -337,8 +358,18 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
   const addonSalePriceNum = parseLocaleDecimal(addonSalePriceStr);
   const recipeYieldNum = parseLocaleDecimal(recipeYieldStr);
 
+  const yieldQuantityNum = parseLocaleDecimal(yieldQuantityStr);
+  const yieldCalc = useMemo(
+    () =>
+      calculateYieldInsumoUnitCost({
+        totalPurchaseValue: totalPurchaseValueNum,
+        yieldQuantity: yieldQuantityNum,
+      }),
+    [totalPurchaseValueNum, yieldQuantityNum]
+  );
+
   // Raw insumo unit cost calculation
-  const costCalc = useMemo(
+  const rawPackageCalc = useMemo(
     () =>
       calculateInsumoUnitCost({
         packagesPurchased: packagesPurchasedNum,
@@ -355,6 +386,20 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
       totalPurchaseValueNum,
     ]
   );
+
+  const costCalc = useMemo(() => {
+    if (usesYieldPricing) {
+      return {
+        isValid: yieldCalc.isValid,
+        error: yieldCalc.error,
+        conversionFactor: 1,
+        totalContentInPackageUnit: yieldCalc.yieldQuantity,
+        totalConsumptionUnits: yieldCalc.yieldQuantity,
+        unitCost: yieldCalc.unitCost,
+      };
+    }
+    return rawPackageCalc;
+  }, [usesYieldPricing, yieldCalc, rawPackageCalc]);
 
   // Manufactured component recipe calculation (multi-level recursive)
   const parsedCompositionItems = useMemo<ComponentCompositionItem[]>(
@@ -621,20 +666,26 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
           "Referência circular detectada. Remova o item que cria o ciclo.";
       }
     } else {
-      if (!Number.isFinite(packagesPurchasedNum) || packagesPurchasedNum <= 0) {
-        nextErrors.packagesPurchased =
-          "A quantidade de embalagens adquiridas deve ser maior que zero.";
-      }
+      if (usesYieldPricing) {
+        if (!Number.isFinite(yieldQuantityNum) || yieldQuantityNum <= 0) {
+          nextErrors.yieldQuantity = "Informe o rendimento estimado (maior que zero).";
+        }
+      } else {
+        if (!Number.isFinite(packagesPurchasedNum) || packagesPurchasedNum <= 0) {
+          nextErrors.packagesPurchased =
+            "A quantidade de embalagens adquiridas deve ser maior que zero.";
+        }
 
-      if (!Number.isFinite(quantityPerPackageNum) || quantityPerPackageNum <= 0) {
-        nextErrors.quantityPerPackage =
-          "A quantidade contida em cada embalagem deve ser maior que zero.";
-      }
+        if (!Number.isFinite(quantityPerPackageNum) || quantityPerPackageNum <= 0) {
+          nextErrors.quantityPerPackage =
+            "A quantidade contida em cada embalagem deve ser maior que zero.";
+        }
 
-      if (!areUnitsCompatible(packageContentUnit, consumptionUnit)) {
-        nextErrors.consumptionUnit = `Unidades incompatíveis (${getUnitShortLabel(
-          packageContentUnit
-        )} → ${getUnitShortLabel(consumptionUnit)}).`;
+        if (!areUnitsCompatible(packageContentUnit, consumptionUnit)) {
+          nextErrors.consumptionUnit = `Unidades incompatíveis (${getUnitShortLabel(
+            packageContentUnit
+          )} → ${getUnitShortLabel(consumptionUnit)}).`;
+        }
       }
 
       if (!Number.isFinite(totalPurchaseValueNum) || totalPurchaseValueNum < 0) {
@@ -741,15 +792,29 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
             quantityPerPackage: roundDecimalPrecision(recipeYieldNum, 4),
             packageContentUnit: consumptionUnit,
             totalConsumedUnitsAcquired: roundDecimalPrecision(recipeYieldNum, 4),
+            usesYieldPricing: false,
+            yieldQuantity: undefined,
+            linkedEquipmentId: "",
+            linkedEquipmentName: "",
           }
         : {
             ...baseCommon,
             isManufactured: false,
             classification,
             purchasePackageType,
-            packagesPurchased: roundDecimalPrecision(packagesPurchasedNum, 4),
-            quantityPerPackage: roundDecimalPrecision(quantityPerPackageNum, 4),
-            packageContentUnit,
+            usesYieldPricing,
+            yieldQuantity: usesYieldPricing
+              ? roundDecimalPrecision(yieldQuantityNum, 4)
+              : undefined,
+            linkedEquipmentId: linkedEquipmentId || "",
+            linkedEquipmentName: linkedEquipmentId ? linkedEquipmentName.trim() : "",
+            packagesPurchased: usesYieldPricing
+              ? 1
+              : roundDecimalPrecision(packagesPurchasedNum, 4),
+            quantityPerPackage: usesYieldPricing
+              ? roundDecimalPrecision(yieldQuantityNum, 4)
+              : roundDecimalPrecision(quantityPerPackageNum, 4),
+            packageContentUnit: usesYieldPricing ? consumptionUnit : packageContentUnit,
             totalPurchaseValue: roundDecimalPrecision(totalPurchaseValueNum, 2),
             totalConsumedUnitsAcquired: costCalc.totalConsumptionUnits,
             investimento: roundDecimalPrecision(totalPurchaseValueNum, 2),
@@ -1109,6 +1174,37 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                   className="admin-form-input"
                 />
               </div>
+
+              {equipments.length > 0 && (
+                <div className="md:col-span-12">
+                  <label htmlFor="input-insumo-linked-eq" className="admin-form-label">
+                    Equipamento relacionado (opcional — referência técnica sem duplicação de custo)
+                  </label>
+                  <select
+                    id="input-insumo-linked-eq"
+                    value={linkedEquipmentId}
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      setLinkedEquipmentId(id);
+                      const found = equipments.find((eq) => eq.id === id);
+                      setLinkedEquipmentName(found?.name || "");
+                    }}
+                    className="admin-form-select"
+                  >
+                    <option value="">Nenhum equipamento vinculado</option>
+                    {equipments
+                      .filter((eq) => eq.isActive !== false)
+                      .map((eq) => (
+                        <option key={eq.id} value={eq.id}>
+                          {eq.name} {eq.code ? `(${eq.code})` : ""}
+                        </option>
+                      ))}
+                  </select>
+                  <p className="text-[11px] text-[#64748B] mt-1">
+                    Este insumo continua sendo contabilizado exclusivamente como insumo na ficha do produto — nunca em duplicidade nas taxas do equipamento.
+                  </p>
+                </div>
+              )}
             </div>
           ) : (
             <div className="mt-3 pt-3 border-t border-slate-200/60">
@@ -1808,138 +1904,265 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
             title="Estoque e custo"
             icon={<Calculator size={16} strokeWidth={1.75} />}
             tint="sky"
-          >
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 sm:gap-3">
-              {/* Quantidade de embalagens adquiridas */}
-              <div className="lg:col-span-3">
-                <label htmlFor="input-insumo-packages" className="admin-form-label">
-                  Embalagens adquiridas ({pkgLabel.toLowerCase()}){" "}
-                  <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  id="input-insumo-packages"
-                  type="number"
-                  step="any"
-                  min="0.0001"
-                  required
-                  aria-invalid={Boolean(errors.packagesPurchased)}
-                  placeholder="Ex: 1 ou 3"
-                  value={packagesPurchasedStr}
-                  onChange={(e) => {
-                    clearError("packagesPurchased");
+            rightSlot={
+              <div
+                role="group"
+                aria-label="Forma de cálculo do insumo"
+                className="inline-flex items-center p-1 rounded-[10px] bg-slate-100 border border-slate-200/70"
+              >
+                <button
+                  type="button"
+                  data-admin-selected={!usesYieldPricing ? "true" : undefined}
+                  onClick={() => {
+                    setUsesYieldPricing(false);
+                    clearError("yieldQuantity");
                     clearError("costCalc");
-                    setPackagesPurchasedStr(e.target.value);
                   }}
-                  className={`admin-form-input tabular-nums ${
-                    errors.packagesPurchased ? "admin-form-input-error" : ""
-                  }`}
-                />
-                {errors.packagesPurchased && (
-                  <p className="text-[12px] text-rose-600 mt-1">{errors.packagesPurchased}</p>
-                )}
-              </div>
-
-              {/* Quantidade contida em cada embalagem + unidade da embalagem */}
-              <div className="lg:col-span-3">
-                <label htmlFor="input-insumo-qty-per-package" className="admin-form-label">
-                  Qtd. por embalagem <span className="text-rose-500">*</span>
-                </label>
-                <div className="flex items-center gap-1.5">
-                  <input
-                    id="input-insumo-qty-per-package"
-                    type="number"
-                    step="any"
-                    min="0.0001"
-                    required
-                    aria-invalid={Boolean(errors.quantityPerPackage)}
-                    placeholder="Ex: 10, 100, 1"
-                    value={quantityPerPackageStr}
-                    onChange={(e) => {
-                      clearError("quantityPerPackage");
-                      clearError("costCalc");
-                      setQuantityPerPackageStr(e.target.value);
-                    }}
-                    className={`admin-form-input tabular-nums flex-1 min-w-0 ${
-                      errors.quantityPerPackage ? "admin-form-input-error" : ""
-                    }`}
-                  />
-                  <select
-                    aria-label="Unidade contida na embalagem"
-                    value={packageContentUnit}
-                    onChange={(e) => {
-                      clearError("consumptionUnit");
-                      clearError("costCalc");
-                      setPackageContentUnit(e.target.value as InsumoUnit);
-                    }}
-                    className="admin-form-select w-[92px] shrink-0 px-2.5 text-[13.5px]"
-                  >
-                    {compatibleContentUnitOptions.map((u) => (
-                      <option key={u.value} value={u.value}>
-                        {u.shortLabel}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                {errors.quantityPerPackage && (
-                  <p className="text-[12px] text-rose-600 mt-1">{errors.quantityPerPackage}</p>
-                )}
-              </div>
-
-              {/* Unidade de consumo */}
-              <div className="lg:col-span-3">
-                <label htmlFor="input-insumo-consumption-unit" className="admin-form-label">
-                  Unidade de consumo <span className="text-rose-500">*</span>
-                </label>
-                <select
-                  id="input-insumo-consumption-unit"
-                  aria-invalid={Boolean(errors.consumptionUnit)}
-                  value={consumptionUnit}
-                  onChange={(e) =>
-                    handleConsumptionUnitChange(e.target.value as InsumoUnit)
-                  }
-                  className={`admin-form-select ${
-                    errors.consumptionUnit ? "admin-form-input-error" : ""
+                  className={`admin-segmented-btn !min-h-[32px] !h-[32px] !px-2.5 text-[12px] cursor-pointer ${
+                    !usesYieldPricing ? "admin-segmented-btn-active" : ""
                   }`}
                 >
-                  {CONSUMPTION_UNIT_OPTIONS.map((u) => (
-                    <option key={u.value} value={u.value}>
-                      {u.label}
-                    </option>
-                  ))}
-                </select>
-                {errors.consumptionUnit && (
-                  <p className="text-[12px] text-rose-600 mt-1">{errors.consumptionUnit}</p>
-                )}
-              </div>
-
-              {/* Valor total da compra */}
-              <div className="lg:col-span-3">
-                <label htmlFor="input-insumo-total-purchase" className="admin-form-label">
-                  Valor total da compra (R$) <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  id="input-insumo-total-purchase"
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  aria-invalid={Boolean(errors.totalPurchaseValue)}
-                  placeholder="Ex: 25,00"
-                  value={totalPurchaseValueStr}
-                  onChange={(e) => {
-                    clearError("totalPurchaseValue");
+                  Por embalagem
+                </button>
+                <button
+                  type="button"
+                  data-admin-selected={usesYieldPricing ? "true" : undefined}
+                  onClick={() => {
+                    setUsesYieldPricing(true);
+                    if (!["impressao", "corte", "operacao", "folha", "unid"].includes(consumptionUnit)) {
+                      setConsumptionUnit("impressao");
+                    }
+                    clearError("packagesPurchased");
+                    clearError("quantityPerPackage");
                     clearError("costCalc");
-                    setTotalPurchaseValueStr(e.target.value);
                   }}
-                  className={`admin-form-input tabular-nums ${
-                    errors.totalPurchaseValue ? "admin-form-input-error" : ""
+                  className={`admin-segmented-btn !min-h-[32px] !h-[32px] !px-2.5 text-[12px] cursor-pointer ${
+                    usesYieldPricing ? "admin-segmented-btn-active" : ""
                   }`}
-                />
-                {errors.totalPurchaseValue && (
-                  <p className="text-[12px] text-rose-600 mt-1">
-                    {errors.totalPurchaseValue}
-                  </p>
-                )}
+                >
+                  Por rendimento
+                </button>
               </div>
+            }
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 sm:gap-3">
+              {usesYieldPricing ? (
+                <>
+                  {/* Rendimento estimado (ex: 500 impressões) */}
+                  <div className="lg:col-span-4">
+                    <label htmlFor="input-insumo-yield-qty" className="admin-form-label">
+                      Rendimento estimado na compra <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      id="input-insumo-yield-qty"
+                      type="number"
+                      step="any"
+                      min="0.0001"
+                      required
+                      aria-invalid={Boolean(errors.yieldQuantity)}
+                      placeholder="Ex: 500 (impressões, cortes...)"
+                      value={yieldQuantityStr}
+                      onChange={(e) => {
+                        clearError("yieldQuantity");
+                        clearError("costCalc");
+                        setYieldQuantityStr(e.target.value);
+                      }}
+                      className={`admin-form-input tabular-nums ${
+                        errors.yieldQuantity ? "admin-form-input-error" : ""
+                      }`}
+                    />
+                    {errors.yieldQuantity && (
+                      <p className="text-[12px] text-rose-600 mt-1">{errors.yieldQuantity}</p>
+                    )}
+                  </div>
+
+                  {/* Unidade de rendimento */}
+                  <div className="lg:col-span-4">
+                    <label htmlFor="input-insumo-yield-unit" className="admin-form-label">
+                      Unidade de rendimento <span className="text-rose-500">*</span>
+                    </label>
+                    <select
+                      id="input-insumo-yield-unit"
+                      value={consumptionUnit}
+                      onChange={(e) =>
+                        handleConsumptionUnitChange(e.target.value as InsumoUnit)
+                      }
+                      className="admin-form-select"
+                    >
+                      {(YIELD_CONSUMPTION_UNITS.some((u) => u.value === consumptionUnit)
+                        ? YIELD_CONSUMPTION_UNITS
+                        : CONSUMPTION_UNIT_OPTIONS
+                      ).map((u) => (
+                        <option key={u.value} value={u.value}>
+                          {u.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Valor total da compra */}
+                  <div className="lg:col-span-4">
+                    <label htmlFor="input-insumo-total-purchase" className="admin-form-label">
+                      Valor pago (R$) <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      id="input-insumo-total-purchase"
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      aria-invalid={Boolean(errors.totalPurchaseValue)}
+                      placeholder="Ex: 100,00"
+                      value={totalPurchaseValueStr}
+                      onChange={(e) => {
+                        clearError("totalPurchaseValue");
+                        clearError("costCalc");
+                        setTotalPurchaseValueStr(e.target.value);
+                      }}
+                      className={`admin-form-input tabular-nums ${
+                        errors.totalPurchaseValue ? "admin-form-input-error" : ""
+                      }`}
+                    />
+                    {errors.totalPurchaseValue && (
+                      <p className="text-[12px] text-rose-600 mt-1">
+                        {errors.totalPurchaseValue}
+                      </p>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <>
+                  {/* Quantidade de embalagens adquiridas */}
+                  <div className="lg:col-span-3">
+                    <label htmlFor="input-insumo-packages" className="admin-form-label">
+                      Embalagens adquiridas ({pkgLabel.toLowerCase()}){" "}
+                      <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      id="input-insumo-packages"
+                      type="number"
+                      step="any"
+                      min="0.0001"
+                      required
+                      aria-invalid={Boolean(errors.packagesPurchased)}
+                      placeholder="Ex: 1 ou 3"
+                      value={packagesPurchasedStr}
+                      onChange={(e) => {
+                        clearError("packagesPurchased");
+                        clearError("costCalc");
+                        setPackagesPurchasedStr(e.target.value);
+                      }}
+                      className={`admin-form-input tabular-nums ${
+                        errors.packagesPurchased ? "admin-form-input-error" : ""
+                      }`}
+                    />
+                    {errors.packagesPurchased && (
+                      <p className="text-[12px] text-rose-600 mt-1">{errors.packagesPurchased}</p>
+                    )}
+                  </div>
+
+                  {/* Quantidade contida em cada embalagem + unidade da embalagem */}
+                  <div className="lg:col-span-3">
+                    <label htmlFor="input-insumo-qty-per-package" className="admin-form-label">
+                      Qtd. por embalagem <span className="text-rose-500">*</span>
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        id="input-insumo-qty-per-package"
+                        type="number"
+                        step="any"
+                        min="0.0001"
+                        required
+                        aria-invalid={Boolean(errors.quantityPerPackage)}
+                        placeholder="Ex: 10, 100, 1"
+                        value={quantityPerPackageStr}
+                        onChange={(e) => {
+                          clearError("quantityPerPackage");
+                          clearError("costCalc");
+                          setQuantityPerPackageStr(e.target.value);
+                        }}
+                        className={`admin-form-input tabular-nums flex-1 min-w-0 ${
+                          errors.quantityPerPackage ? "admin-form-input-error" : ""
+                        }`}
+                      />
+                      <select
+                        aria-label="Unidade contida na embalagem"
+                        value={packageContentUnit}
+                        onChange={(e) => {
+                          clearError("consumptionUnit");
+                          clearError("costCalc");
+                          setPackageContentUnit(e.target.value as InsumoUnit);
+                        }}
+                        className="admin-form-select w-[92px] shrink-0 px-2.5 text-[13.5px]"
+                      >
+                        {compatibleContentUnitOptions.map((u) => (
+                          <option key={u.value} value={u.value}>
+                            {u.shortLabel}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    {errors.quantityPerPackage && (
+                      <p className="text-[12px] text-rose-600 mt-1">{errors.quantityPerPackage}</p>
+                    )}
+                  </div>
+
+                  {/* Unidade de consumo */}
+                  <div className="lg:col-span-3">
+                    <label htmlFor="input-insumo-consumption-unit" className="admin-form-label">
+                      Unidade de consumo <span className="text-rose-500">*</span>
+                    </label>
+                    <select
+                      id="input-insumo-consumption-unit"
+                      aria-invalid={Boolean(errors.consumptionUnit)}
+                      value={consumptionUnit}
+                      onChange={(e) =>
+                        handleConsumptionUnitChange(e.target.value as InsumoUnit)
+                      }
+                      className={`admin-form-select ${
+                        errors.consumptionUnit ? "admin-form-input-error" : ""
+                      }`}
+                    >
+                      {CONSUMPTION_UNIT_OPTIONS.map((u) => (
+                        <option key={u.value} value={u.value}>
+                          {u.label}
+                        </option>
+                      ))}
+                    </select>
+                    {errors.consumptionUnit && (
+                      <p className="text-[12px] text-rose-600 mt-1">{errors.consumptionUnit}</p>
+                    )}
+                  </div>
+
+                  {/* Valor total da compra */}
+                  <div className="lg:col-span-3">
+                    <label htmlFor="input-insumo-total-purchase" className="admin-form-label">
+                      Valor total da compra (R$) <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      id="input-insumo-total-purchase"
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      aria-invalid={Boolean(errors.totalPurchaseValue)}
+                      placeholder="Ex: 25,00"
+                      value={totalPurchaseValueStr}
+                      onChange={(e) => {
+                        clearError("totalPurchaseValue");
+                        clearError("costCalc");
+                        setTotalPurchaseValueStr(e.target.value);
+                      }}
+                      className={`admin-form-input tabular-nums ${
+                        errors.totalPurchaseValue ? "admin-form-input-error" : ""
+                      }`}
+                    />
+                    {errors.totalPurchaseValue && (
+                      <p className="text-[12px] text-rose-600 mt-1">
+                        {errors.totalPurchaseValue}
+                      </p>
+                    )}
+                  </div>
+                </>
+              )}
 
               {/* Quantidade disponível em estoque */}
               <div className="lg:col-span-6">
@@ -2025,17 +2248,26 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                   <div className="flex flex-col gap-0.5">
                     <span className="text-[12px] font-medium text-[#64748B] flex items-center gap-1.5">
                       <CheckCircle2 size={13} className="text-emerald-600" />
-                      Total convertido na compra
+                      {usesYieldPricing ? "Rendimento estimado da compra" : "Total convertido na compra"}
                     </span>
                     <span className="text-[15px] font-semibold text-[#1B2537] tabular-nums">
                       {formatMeasureQuantity(costCalc.totalConsumptionUnits)} {consumptionShort}
                     </span>
                     <span className="text-[12px] text-[#64748B] tabular-nums">
-                      {formatMeasureQuantity(packagesPurchasedNum)} ×{" "}
-                      {formatMeasureQuantity(quantityPerPackageNum)} {contentShort}
-                      {costCalc.conversionFactor !== 1
-                        ? ` (×${formatMeasureQuantity(costCalc.conversionFactor)})`
-                        : ""}
+                      {usesYieldPricing ? (
+                        <>
+                          {formatCurrency(totalPurchaseValueNum)} ÷{" "}
+                          {formatMeasureQuantity(costCalc.totalConsumptionUnits)} {consumptionShort}
+                        </>
+                      ) : (
+                        <>
+                          {formatMeasureQuantity(packagesPurchasedNum)} ×{" "}
+                          {formatMeasureQuantity(quantityPerPackageNum)} {contentShort}
+                          {costCalc.conversionFactor !== 1
+                            ? ` (×${formatMeasureQuantity(costCalc.conversionFactor)})`
+                            : ""}
+                        </>
+                      )}
                     </span>
                   </div>
 

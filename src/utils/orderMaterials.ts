@@ -690,8 +690,16 @@ export function calculateOrderMaterialRequirements(
       const recipe = resolveItemRecipeInsumos(item, productsMap);
       tracker.hasRecipe = recipe.length > 0;
 
+      const isNonPhysicalProduct =
+        prodDoc?.type === "servico" ||
+        prodDoc?.type === "digital" ||
+        item.type === "servico" ||
+        item.type === "digital" ||
+        item.isCustomerSuppliedService === true;
+
       const isStockControlledFinished =
         Boolean(prodDoc) &&
+        !isNonPhysicalProduct &&
         (prodDoc?.type === "revenda" ||
           (typeof prodDoc?.stock === "number" &&
             !tracker.hasRecipe &&
@@ -795,7 +803,7 @@ export function calculateOrderMaterialRequirements(
                 );
               }
             }
-          } else {
+          } else if (pDoc?.type !== "servico" && pDoc?.type !== "digital") {
             tracker.perUnitSubProducts.set(
               ki.id,
               roundDecimalPrecision((tracker.perUnitSubProducts.get(ki.id) || 0) + perKitQty, 6)

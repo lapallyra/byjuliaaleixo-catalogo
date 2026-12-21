@@ -67,6 +67,9 @@ export const INSUMO_UNIT_DEFINITIONS: Record<InsumoUnit, UnitDefinition> = {
   pct: { value: "pct", label: "Pacote (pct)", shortLabel: "pct", dimension: "count", toBaseFactor: 1, primary: false },
   cx: { value: "cx", label: "Caixa (cx)", shortLabel: "cx", dimension: "count", toBaseFactor: 1, primary: false },
   frasco: { value: "frasco", label: "Frasco", shortLabel: "frasco", dimension: "count", toBaseFactor: 1, primary: false },
+  impressao: { value: "impressao", label: "Impressão (imp.)", shortLabel: "imp.", dimension: "count", toBaseFactor: 1, primary: true },
+  corte: { value: "corte", label: "Corte", shortLabel: "corte", dimension: "count", toBaseFactor: 1, primary: true },
+  operacao: { value: "operacao", label: "Operação (op.)", shortLabel: "op.", dimension: "count", toBaseFactor: 1, primary: true },
   outro: { value: "outro", label: "Outro", shortLabel: "un", dimension: "count", toBaseFactor: 1, primary: true },
 };
 
@@ -80,7 +83,18 @@ export const CONSUMPTION_UNIT_OPTIONS: UnitDefinition[] = [
   INSUMO_UNIT_DEFINITIONS.l,
   INSUMO_UNIT_DEFINITIONS.g,
   INSUMO_UNIT_DEFINITIONS.kg,
+  INSUMO_UNIT_DEFINITIONS.impressao,
+  INSUMO_UNIT_DEFINITIONS.corte,
+  INSUMO_UNIT_DEFINITIONS.operacao,
   INSUMO_UNIT_DEFINITIONS.outro,
+];
+
+export const YIELD_CONSUMPTION_UNITS: UnitDefinition[] = [
+  INSUMO_UNIT_DEFINITIONS.impressao,
+  INSUMO_UNIT_DEFINITIONS.corte,
+  INSUMO_UNIT_DEFINITIONS.operacao,
+  INSUMO_UNIT_DEFINITIONS.folha,
+  INSUMO_UNIT_DEFINITIONS.unid,
 ];
 
 export function normalizeInsumoUnit(unit: unknown): InsumoUnit {
@@ -91,6 +105,9 @@ export function normalizeInsumoUnit(unit: unknown): InsumoUnit {
   if (raw === "folhas") return "folha";
   if (raw === "grama" || raw === "gramas") return "g";
   if (raw === "quilo" || raw === "quilos" || raw === "quilograma") return "kg";
+  if (raw === "impressoes" || raw === "impressões" || raw === "impressão" || raw === "imp" || raw === "imp.") return "impressao";
+  if (raw === "cortes") return "corte";
+  if (raw === "operacoes" || raw === "operações" || raw === "operação" || raw === "op" || raw === "op.") return "operacao";
   if (raw in INSUMO_UNIT_DEFINITIONS) {
     return raw as InsumoUnit;
   }
@@ -289,9 +306,56 @@ export function calculateInsumoUnitCost(
   return {
     isValid: true,
     conversionFactor,
-    totalContentInPackageUnit,
+    totalContentInPackageUnit: totalContentInPackageUnit,
     totalConsumptionUnits: converted,
     unitCost,
+  };
+}
+
+export interface YieldInsumoCostInput {
+  totalPurchaseValue: number;
+  yieldQuantity: number;
+}
+
+export interface YieldInsumoCostResult {
+  isValid: boolean;
+  error?: string;
+  unitCost: number;
+  yieldQuantity: number;
+}
+
+/**
+ * Calculates unit cost for yield-based consumables (e.g. printer ink: R$ 100 / 500 prints = R$ 0.20/print).
+ * Remains an Insumo cost ONLY; never doubles into equipment utilization rates.
+ */
+export function calculateYieldInsumoUnitCost(
+  input: YieldInsumoCostInput
+): YieldInsumoCostResult {
+  const totalPurchaseValue = Number(input.totalPurchaseValue);
+  const yieldQuantity = Number(input.yieldQuantity);
+
+  if (!Number.isFinite(totalPurchaseValue) || totalPurchaseValue < 0) {
+    return {
+      isValid: false,
+      error: "O valor de compra não pode ser negativo.",
+      unitCost: 0,
+      yieldQuantity: 0,
+    };
+  }
+
+  if (!Number.isFinite(yieldQuantity) || yieldQuantity <= 0) {
+    return {
+      isValid: false,
+      error: "O rendimento estimado deve ser maior que zero.",
+      unitCost: 0,
+      yieldQuantity: 0,
+    };
+  }
+
+  return {
+    isValid: true,
+    yieldQuantity: roundDecimalPrecision(yieldQuantity, 6),
+    unitCost: roundDecimalPrecision(totalPurchaseValue / yieldQuantity, 6),
   };
 }
 
@@ -385,7 +449,11 @@ export function resolveInsumoCategoryScope(
   category: Partial<InsumoCategory> | null | undefined,
   existingItems?: Partial<Componente>[]
 ): InsumoTaxonomyScope {
-  if (category?.scope === "insumo" || category?.scope === "componente") {
+  if (
+    category?.scope === "insumo" ||
+    category?.scope === "componente" ||
+    category?.scope === "equipamento"
+  ) {
     return category.scope;
   }
 
@@ -420,7 +488,11 @@ export function categoryMatchesTaxonomyScope(
   existingItems?: Partial<Componente>[]
 ): boolean {
   if (!category) return false;
-  if (category.scope === "insumo" || category.scope === "componente") {
+  if (
+    category.scope === "insumo" ||
+    category.scope === "componente" ||
+    category.scope === "equipamento"
+  ) {
     return category.scope === targetScope;
   }
   return resolveInsumoCategoryScope(category, existingItems) === targetScope;
@@ -580,7 +652,7 @@ export function resolveInsumoClassification(
  * MANUFACTURED COMPONENTS (MULTI-LEVEL COMPOSITION, CYCLES, SKUs & STOCK)
  * ========================================================================== */
 
-export type InventorySkuPrefix = "INS" | "CMP";
+export type InventorySkuPrefix = "INS" | "CMP" | "EQP";
 export type SkuPrefix = InventorySkuPrefix | "PRD";
 
 export function isManufacturedComponent(

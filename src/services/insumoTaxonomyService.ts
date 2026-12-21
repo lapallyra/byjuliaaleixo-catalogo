@@ -85,7 +85,9 @@ function generateDocId(prefix: string): string {
 }
 
 function parseScope(value: unknown): InsumoTaxonomyScope | undefined {
-  return value === "componente" || value === "insumo" ? value : undefined;
+  return value === "componente" || value === "insumo" || value === "equipamento"
+    ? value
+    : undefined;
 }
 
 function mapCategoryDoc(id: string, data: Record<string, any>): InsumoCategory {
@@ -211,7 +213,12 @@ export async function createInsumoCategory(
 ): Promise<InsumoCategory> {
   const name = cleanInsumoTaxonomyName(rawName);
   const normalizedName = normalizeInsumoTaxonomyName(name);
-  const scopeLabel = scope === "componente" ? "componente" : "insumo";
+  const scopeLabel =
+    scope === "equipamento"
+      ? "equipamento"
+      : scope === "componente"
+      ? "componente"
+      : "insumo";
   if (!name || !normalizedName) {
     throw new Error(`Informe o nome da categoria do ${scopeLabel}.`);
   }
@@ -287,7 +294,12 @@ export async function createInsumoSubcategory(
 
   const name = cleanInsumoTaxonomyName(rawName);
   const normalizedName = normalizeInsumoTaxonomyName(name);
-  const scopeLabel = resolvedScope === "componente" ? "componente" : "insumo";
+  const scopeLabel =
+    resolvedScope === "equipamento"
+      ? "equipamento"
+      : resolvedScope === "componente"
+      ? "componente"
+      : "insumo";
   if (!name || !normalizedName) {
     throw new Error(`Informe o nome da subcategoria do ${scopeLabel}.`);
   }

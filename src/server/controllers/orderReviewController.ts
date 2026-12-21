@@ -41,9 +41,19 @@ import {
   getProductMinPurchaseQty,
   getWholesalePersonalizationConfig,
   normalizePersonalizationList,
-  resolveProductUnitPriceForQty,
   validateItemPersonalizationList,
 } from "../../utils/wholesalePricing.js";
+import {
+  computeOrderVariationRequirements,
+  formatSelectedVariationString,
+  resolveVariationSelectionContext,
+  validateAggregateVariationStock,
+} from "../../utils/productVariations.js";
+import {
+  isServiceProduct,
+  normalizeServicePersonalizationGroups,
+  resolveServiceItemPricing,
+} from "../../utils/serviceOrders.js";
 import {
   onlyDigits,
   validateCpfOrCnpj,
@@ -167,6 +177,26 @@ function normalizeAddonIdSet(addons: unknown): string {
     .join("|");
 }
 
+function normalizeVariationFingerprint(item: any): string {
+  if (item?.selectedVariations && typeof item.selectedVariations === "object") {
+    const pairs = Object.entries(item.selectedVariations)
+      .map(([k, v]) => [String(k).trim().toLowerCase(), String(v || "").trim().toLowerCase()] as const)
+      .filter(([k, v]) => Boolean(k) && Boolean(v))
+      .sort(([a], [b]) => a.localeCompare(b));
+    if (pairs.length > 0) {
+      return pairs.map(([k, v]) => `${k}:${v}`).join("|");
+    }
+  }
+  const raw = String(item?.selectedVariation || "").trim().toLowerCase();
+  if (!raw) return "";
+  return raw
+    .split(/\s*[|,]\s*/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .sort()
+    .join("|");
+}
+
 /**
  * Pure helper detecting whether a customer payload attempts any financial modification
  * (items/quantities/addons or delivery fee change) on a paid order.
@@ -191,8 +221,30 @@ export function detectFinancialChangeAttempt(
       if (normalizeAddonIdSet(prev.selectedAddons) !== normalizeAddonIdSet(next.selectedAddons)) {
         return true;
       }
-      if (String(prev.selectedVariation || "").trim() !== String(next.selectedVariation || "").trim()) {
+      if (normalizeVariationFingerprint(prev) !== normalizeVariationFingerprint(next)) {
         return true;
+      }
+      if (isServiceProduct(prev)) {
+        const prevGroups = normalizeServicePersonalizationGroups(prev.servicePersonalizationGroups);
+        const nextGroups = normalizeServicePersonalizationGroups(next.servicePersonalizationGroups);
+        if (prevGroups.length !== nextGroups.length) return true;
+        for (let gIdx = 0; gIdx < prevGroups.length; gIdx++) {
+          const pg = prevGroups[gIdx];
+          const ng = nextGroups[gIdx];
+          if (!pg || !ng) return true;
+          if (Number(pg.quantity || 0) !== Number(ng.quantity || 0)) return true;
+          const pAllocs = Array.isArray(pg.allocations) ? pg.allocations : [];
+          const nAllocs = Array.isArray(ng.allocations) ? ng.allocations : [];
+          if (pAllocs.length !== nAllocs.length) return true;
+          for (let aIdx = 0; aIdx < pAllocs.length; aIdx++) {
+            if (Number(pAllocs[aIdx]?.quantity || 0) !== Number(nAllocs[aIdx]?.quantity || 0)) {
+              return true;
+            }
+            const pKey = JSON.stringify(pAllocs[aIdx]?.selectedVariations || {});
+            const nKey = JSON.stringify(nAllocs[aIdx]?.selectedVariations || {});
+            if (pKey !== nKey) return true;
+          }
+        }
       }
     }
   }
@@ -284,6 +336,8 @@ async function loadSanitizedOrderCatalogContext(items: any[]) {
       wholesalePersonalizationEnabled: Boolean(p.wholesalePersonalizationEnabled),
       wholesalePersonalizationCharLimit: p.wholesalePersonalizationCharLimit,
       variations: Array.isArray(p.variations) ? p.variations : [],
+      variationStockMode: p.variationStockMode === "per_combination" ? "per_combination" : "per_option",
+      variationCombinations: Array.isArray(p.variationCombinations) ? p.variationCombinations : [],
       availableAddonIds: availAddons,
     };
   }
@@ -332,10 +386,13 @@ async function recalculateOrderItemsServerSide(
   incomingItems: any[],
   shippingCost: number,
   discount: number,
-  pickupFee: number
+  pickupFee: number,
+  options?: { enforceStock?: boolean; ownReservedVariations?: any[] }
 ) {
+  const enforceStock = options?.enforceStock !== false;
   let subtotal = 0;
   const validatedItems: any[] = [];
+  const loadedProductsById = new Map<string, any>();
 
   for (let idx = 0; idx < incomingItems.length; idx++) {
     const incoming = incomingItems[idx] || {};
@@ -345,11 +402,13 @@ async function recalculateOrderItemsServerSide(
         String(incoming.productId || incoming.id || "")
     );
 
+    const rawExistingId = typeof existingItem?.id === "string" ? existingItem.id : "";
+    const rawIncomingId = typeof incoming.id === "string" ? incoming.id : "";
     const productId = String(
       existingItem?.productId ||
         incoming.productId ||
-        (typeof existingItem?.id === "string" ? existingItem.id.split("_")[0] : existingItem?.id) ||
-        (typeof incoming.id === "string" ? incoming.id.split("_")[0] : incoming.id) ||
+        (rawExistingId.includes("__") ? rawExistingId.split("__")[0] : rawExistingId.split("_")[0]) ||
+        (rawIncomingId.includes("__") ? rawIncomingId.split("__")[0] : rawIncomingId.split("_")[0]) ||
         ""
     ).trim();
 
@@ -369,6 +428,41 @@ async function recalculateOrderItemsServerSide(
     let normalizedPersonalizationList = normalizePersonalizationList(
       incoming.personalizationList ?? existingItem?.personalizationList
     );
+    let resolvedVariationText = cleanStr(
+      incoming.selectedVariation ?? existingItem?.selectedVariation ?? "",
+      400
+    );
+    let resolvedVariationsMap: Record<string, string> =
+      incoming.selectedVariations && typeof incoming.selectedVariations === "object"
+        ? incoming.selectedVariations
+        : existingItem?.selectedVariations && typeof existingItem.selectedVariations === "object"
+          ? existingItem.selectedVariations
+          : {};
+    let resolvedVariationDetails: any[] = Array.isArray(incoming.selectedVariationDetails)
+      ? incoming.selectedVariationDetails
+      : Array.isArray(existingItem?.selectedVariationDetails)
+        ? existingItem.selectedVariationDetails
+        : [];
+    let resolvedVariationKey = cleanStr(
+      incoming.variationKey ?? existingItem?.variationKey ?? "",
+      240
+    );
+    let resolvedIsService = isServiceProduct(existingItem, incoming);
+    const resolvedCustomerSuppliedName = cleanStr(
+      incoming.customerSuppliedProductName ?? existingItem?.customerSuppliedProductName ?? "",
+      160
+    );
+    const resolvedCustomerSuppliedDesc = cleanStr(
+      incoming.customerSuppliedProductDescription ??
+        existingItem?.customerSuppliedProductDescription ??
+        "",
+      600
+    );
+    let resolvedServiceGroups = resolvedIsService
+      ? normalizeServicePersonalizationGroups(
+          incoming.servicePersonalizationGroups ?? existingItem?.servicePersonalizationGroups
+        )
+      : [];
     let leadTimeSourceData: Record<string, any> = {
       id: productId,
       productId,
@@ -380,10 +474,16 @@ async function recalculateOrderItemsServerSide(
     };
 
     if (productId) {
-      const prodSnap = await dbAdmin.collection(COLLECTION_PRODUCTS).doc(productId).get();
-      if (prodSnap.exists) {
+      let prodData = loadedProductsById.get(productId);
+      if (!prodData) {
+        const prodSnap = await dbAdmin.collection(COLLECTION_PRODUCTS).doc(productId).get();
+        if (prodSnap.exists) {
+          prodData = { id: prodSnap.id, ...(prodSnap.data() as Record<string, any>) };
+          loadedProductsById.set(productId, prodData);
+        }
+      }
+      if (prodData) {
         hasProdDoc = true;
-        const prodData = prodSnap.data() as Record<string, any>;
         productName = String(prodData.product_name || productName).trim();
         officialInsumos = prodData.insumos || officialInsumos;
         image = prodData.image || prodData.main_image || image;
@@ -418,27 +518,72 @@ async function recalculateOrderItemsServerSide(
           );
         }
 
-        const priceResolution = resolveProductUnitPriceForQty(prodData as any, qty);
-        officialBasePrice = priceResolution.unitPrice;
-        appliedWholesaleTierLabel = priceResolution.tierLabel || "";
-        itemIsWholesaleApplied = priceResolution.isWholesaleTierApplied;
-
-        // Check variation pricing if selected
-        const requestedVariation = cleanStr(
-          incoming.selectedVariation ?? existingItem?.selectedVariation ?? "",
-          160
-        );
-        if (requestedVariation && Array.isArray(prodData.variations)) {
-          for (const v of prodData.variations) {
-            if (Array.isArray(v?.options)) {
-              const matchedOpt = v.options.find((opt: any) => opt?.name === requestedVariation);
-              if (matchedOpt && typeof matchedOpt.price === "number" && matchedOpt.price > 0) {
-                if (!priceResolution.isWholesaleTierApplied) {
-                  officialBasePrice = matchedOpt.price;
-                }
-              }
-            }
+        resolvedIsService = isServiceProduct(prodData as any, existingItem || incoming);
+        if (resolvedIsService) {
+          resolvedServiceGroups = normalizeServicePersonalizationGroups(
+            incoming.servicePersonalizationGroups ?? existingItem?.servicePersonalizationGroups
+          );
+          const srvPricing = resolveServiceItemPricing({
+            product: prodData as any,
+            quantity: qty,
+            servicePersonalizationGroups: resolvedServiceGroups,
+            selectedVariations:
+              incoming.selectedVariations && typeof incoming.selectedVariations === "object"
+                ? incoming.selectedVariations
+                : existingItem?.selectedVariations,
+            selectedVariationText:
+              incoming.selectedVariation ?? existingItem?.selectedVariation ?? "",
+            enforceSelection: true,
+          });
+          if (!srvPricing.baseContext.isAvailable) {
+            throw Object.assign(
+              new Error(`${productName}: ${srvPricing.baseContext.unavailableReason || "Variação indisponível."}`),
+              { statusCode: 400 }
+            );
           }
+
+          officialBasePrice = srvPricing.unitPrice;
+          appliedWholesaleTierLabel = srvPricing.baseContext.wholesaleTierLabel || "";
+          itemIsWholesaleApplied = srvPricing.baseContext.isWholesaleTierApplied;
+          resolvedVariationText = cleanStr(
+            srvPricing.baseContext.selectedVariationText ||
+              formatSelectedVariationString(prodData, srvPricing.baseContext.selectedVariations),
+            400
+          );
+          resolvedVariationsMap = srvPricing.baseContext.selectedVariations;
+          resolvedVariationDetails = srvPricing.baseContext.selectedVariationDetails;
+          resolvedVariationKey = srvPricing.baseContext.variationKey;
+        } else {
+          const varCtx = resolveVariationSelectionContext({
+            product: prodData as any,
+            quantity: qty,
+            selectedVariations:
+              incoming.selectedVariations && typeof incoming.selectedVariations === "object"
+                ? incoming.selectedVariations
+                : existingItem?.selectedVariations,
+            selectedVariationText:
+              incoming.selectedVariation ?? existingItem?.selectedVariation ?? "",
+            enforceSelection: true,
+            enforceStock: false, // aggregate check below includes ownReservedVariations cleanly
+          });
+          if (!varCtx.isAvailable) {
+            throw Object.assign(
+              new Error(`${productName}: ${varCtx.unavailableReason || "Variação indisponível."}`),
+              { statusCode: 400 }
+            );
+          }
+
+          officialBasePrice = varCtx.unitPrice;
+          appliedWholesaleTierLabel = varCtx.wholesaleTierLabel || "";
+          itemIsWholesaleApplied = varCtx.isWholesaleTierApplied;
+          resolvedVariationText = cleanStr(
+            varCtx.selectedVariationText ||
+              formatSelectedVariationString(prodData, varCtx.selectedVariations),
+            400
+          );
+          resolvedVariationsMap = varCtx.selectedVariations;
+          resolvedVariationDetails = varCtx.selectedVariationDetails;
+          resolvedVariationKey = varCtx.variationKey;
         }
 
         leadTimeSourceData = {
@@ -544,15 +689,47 @@ async function recalculateOrderItemsServerSide(
       addonsTotal,
       totalItem,
       selectedAddons: validatedSelectedAddons,
-      selectedVariation: cleanStr(incoming.selectedVariation ?? existingItem?.selectedVariation ?? "", 160),
+      selectedVariation: resolvedVariationText,
+      selectedVariations: resolvedVariationsMap,
+      selectedVariationDetails: resolvedVariationDetails,
+      variationKey: resolvedVariationKey,
       personalizationList: normalizedPersonalizationList,
       personalizationValues: nextPersonalizationValues,
       observations: cleanStr(incoming.observations ?? existingItem?.observations ?? "", 500),
       appliedWholesaleTierLabel,
       insumos: officialInsumos,
+      ...(resolvedIsService
+        ? {
+            type: "servico" as const,
+            isCustomerSuppliedService: true,
+            customerSuppliedProductName: resolvedCustomerSuppliedName,
+            customerSuppliedProductDescription: resolvedCustomerSuppliedDesc,
+            servicePersonalizationGroups: resolvedServiceGroups,
+          }
+        : {}),
       _leadTimeSource: leadTimeSourceData,
       _isWholesaleApplied: itemIsWholesaleApplied,
     });
+  }
+
+  if (enforceStock && loadedProductsById.size > 0) {
+    const varReqs = computeOrderVariationRequirements(
+      validatedItems,
+      Array.from(loadedProductsById.values())
+    );
+    const stockCheck = validateAggregateVariationStock({
+      requirements: varReqs,
+      productsById: loadedProductsById,
+      ownReserved: Array.isArray(options?.ownReservedVariations)
+        ? options!.ownReservedVariations
+        : [],
+    });
+    if (!stockCheck.valid) {
+      throw Object.assign(
+        new Error(stockCheck.error || "Estoque insuficiente para a variação selecionada."),
+        { statusCode: 400 }
+      );
+    }
   }
 
   const leadTime = calculateOrderProductionLeadTime(
@@ -644,30 +821,53 @@ export function buildSanitizedReviewPayload(
       customizationEventDate: orderData.customizationEventDate || "",
       customizationNotes: orderData.customizationNotes || "",
       items: Array.isArray(orderData.items)
-        ? orderData.items.map((it: any) => ({
-            id: it.id || it.productId,
-            productId: it.productId || it.id,
-            product_name: it.product_name || "Produto",
-            image: it.image || "",
-            quantity: Number(it.quantity || 1),
-            baseUnitPrice: Number(it.baseUnitPrice ?? it.current_price ?? it.retail_price ?? 0),
-            current_price: Number(it.current_price ?? it.retail_price ?? 0),
-            addonsTotal: Number(it.addonsTotal || 0),
-            totalItem: Number(
-              it.totalItem ??
-                Number(it.current_price ?? it.retail_price ?? 0) * Number(it.quantity || 1) +
-                  Number(it.addonsTotal || 0)
-            ),
-            selectedVariation: it.selectedVariation || "",
-            selectedAddons: Array.isArray(it.selectedAddons) ? it.selectedAddons : [],
-            personalizationList: Array.isArray(it.personalizationList) ? it.personalizationList : [],
-            personalizationValues:
-              it.personalizationValues && typeof it.personalizationValues === "object"
-                ? it.personalizationValues
-                : {},
-            observations: it.observations || "",
-            appliedWholesaleTierLabel: it.appliedWholesaleTierLabel || "",
-          }))
+        ? orderData.items.map((it: any) => {
+            const catProd = catalogContext.catalogProducts?.[it.productId || it.id];
+            const isSvc = isServiceProduct(it, catProd);
+            return {
+              id: it.id || it.productId,
+              productId: it.productId || it.id,
+              product_name: it.product_name || "Produto",
+              type: isSvc ? "servico" : it.type || catProd?.type,
+              isCustomerSuppliedService: isSvc,
+              ...(isSvc
+                ? {
+                    customerSuppliedProductName: it.customerSuppliedProductName || "",
+                    customerSuppliedProductDescription: it.customerSuppliedProductDescription || "",
+                    servicePersonalizationGroups: normalizeServicePersonalizationGroups(
+                      it.servicePersonalizationGroups
+                    ),
+                  }
+                : {}),
+              image: it.image || "",
+              quantity: Number(it.quantity || 1),
+              baseUnitPrice: Number(it.baseUnitPrice ?? it.current_price ?? it.retail_price ?? 0),
+              current_price: Number(it.current_price ?? it.retail_price ?? 0),
+              addonsTotal: Number(it.addonsTotal || 0),
+              totalItem: Number(
+                it.totalItem ??
+                  Number(it.current_price ?? it.retail_price ?? 0) * Number(it.quantity || 1) +
+                    Number(it.addonsTotal || 0)
+              ),
+              selectedVariation: it.selectedVariation || "",
+              selectedVariations:
+                it.selectedVariations && typeof it.selectedVariations === "object"
+                  ? it.selectedVariations
+                  : {},
+              selectedVariationDetails: Array.isArray(it.selectedVariationDetails)
+                ? it.selectedVariationDetails
+                : [],
+              variationKey: it.variationKey || "",
+              selectedAddons: Array.isArray(it.selectedAddons) ? it.selectedAddons : [],
+              personalizationList: Array.isArray(it.personalizationList) ? it.personalizationList : [],
+              personalizationValues:
+                it.personalizationValues && typeof it.personalizationValues === "object"
+                  ? it.personalizationValues
+                  : {},
+              observations: it.observations || "",
+              appliedWholesaleTierLabel: it.appliedWholesaleTierLabel || "",
+            };
+          })
         : [],
       subtotal: Number(orderData.subtotal ?? orderData.productsTotal ?? 0),
       shippingCost: Number(orderData.shippingCost || 0),
@@ -1169,6 +1369,32 @@ async function handleCustomerMutation(
             if (sk) nextPersVals[sk] = cleanStr(String(v ?? ""), 500);
           }
         }
+        const isSvc = isServiceProduct(orig);
+        let safeServiceGroups = orig.servicePersonalizationGroups;
+        if (isSvc && Array.isArray(orig.servicePersonalizationGroups) && Array.isArray(inc.servicePersonalizationGroups)) {
+          const origGroups = normalizeServicePersonalizationGroups(orig.servicePersonalizationGroups);
+          const incGroups = normalizeServicePersonalizationGroups(inc.servicePersonalizationGroups);
+          safeServiceGroups = origGroups.map((og, gIdx) => {
+            const ig = incGroups[gIdx];
+            if (!ig) return og;
+            return {
+              ...og,
+              title: ig.title || og.title,
+              mode: ig.mode,
+              ...(ig.collectiveText !== undefined ? { collectiveText: ig.collectiveText } : {}),
+              ...(ig.notes !== undefined ? { notes: ig.notes } : {}),
+              ...(Array.isArray(ig.names) ? { names: ig.names } : {}),
+              allocations: (og.allocations || []).map((oa, aIdx) => {
+                const ia = (ig.allocations || [])[aIdx];
+                if (!ia) return oa;
+                return {
+                  ...oa,
+                  ...(Array.isArray(ia.names) ? { names: ia.names } : {}),
+                };
+              }),
+            };
+          });
+        }
         return {
           ...orig,
           personalizationList: Array.isArray(inc.personalizationList)
@@ -1180,6 +1406,19 @@ async function handleCustomerMutation(
             inc.observations !== undefined
               ? cleanStr(inc.observations, 500)
               : orig.observations || "",
+          ...(isSvc
+            ? {
+                customerSuppliedProductName:
+                  inc.customerSuppliedProductName !== undefined
+                    ? cleanStr(inc.customerSuppliedProductName, 160)
+                    : orig.customerSuppliedProductName || "",
+                customerSuppliedProductDescription:
+                  inc.customerSuppliedProductDescription !== undefined
+                    ? cleanStr(inc.customerSuppliedProductDescription, 600)
+                    : orig.customerSuppliedProductDescription || "",
+                servicePersonalizationGroups: safeServiceGroups,
+              }
+            : {}),
         };
       });
       const leadTime = calculateOrderProductionLeadTime(safeItems);
@@ -1199,7 +1438,14 @@ async function handleCustomerMutation(
         proposedItems,
         nextShippingCost,
         preservedDiscount,
-        nextPickupFee
+        nextPickupFee,
+        {
+          enforceStock: existingOrder?.insumosDeducted !== true,
+          ownReservedVariations:
+            existingOrder?.stockControl?.state === "reserved"
+              ? existingOrder.stockControl.reservedVariations || []
+              : [],
+        }
       );
 
       // Re-validate pickup date against updated production lead time when changed

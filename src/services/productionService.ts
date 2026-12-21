@@ -153,3 +153,37 @@ export const cancelAndRecoverOrderAPI = async (payload: {
   }
   return result;
 };
+
+export const recordOrderEquipmentUsageAPI = async (payload: {
+  orderId: string;
+  actualUsages: Array<{
+    equipmentId: string;
+    equipmentName?: string;
+    equipmentCode?: string;
+    usageUnit?: string;
+    estimatedQuantity?: number;
+    actualQuantity: number;
+    notes?: string;
+  }>;
+  estimatedUsages?: Array<{
+    equipmentId: string;
+    equipmentName?: string;
+    equipmentCode?: string;
+    usageUnit?: string;
+    estimatedQuantity: number;
+    actualQuantity?: number;
+  }>;
+  userId?: string;
+  notes?: string;
+}) => {
+  const res = await fetch('/api/production/equipment-usage', {
+    method: 'POST',
+    headers: await getAdminAuthHeaders(true),
+    body: JSON.stringify(payload),
+  });
+  const result = await res.json();
+  if (!res.ok || !result.success) {
+    throw new Error(result.error || "Erro ao registrar uso de equipamentos na produção.");
+  }
+  return result;
+};

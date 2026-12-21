@@ -8,6 +8,7 @@ import { resolveOrderPaidAmount, resolveOrderRemainingAmount } from "./orderRule
 import { buildTrackingPath } from "./orderTracking";
 import { formatPersonalizationSummaryValue } from "./personalizationFiles";
 import { resolveOrderProductionLeadTimeLabel } from "./productionLeadTime";
+import { formatServicePersonalizationLines, isServiceProduct } from "./serviceOrders";
 
 export interface OrderPaymentStatusInfo {
   label: string;
@@ -185,8 +186,16 @@ export function collectItemCustomizationLines(item: any): {
   const totals = computeOrderItemTotals(item);
   const variationLines: string[] = [];
 
-  if (item?.selectedVariation) {
-    variationLines.push(`Opção: ${String(item.selectedVariation).trim()}`);
+  if (Array.isArray(item?.selectedVariationDetails) && item.selectedVariationDetails.length > 0) {
+    for (const detail of item.selectedVariationDetails) {
+      const gName = detail?.variationName || detail?.groupName;
+      if (!gName || !detail?.optionName) continue;
+      const unitTxt = detail.unit && detail.unit !== "nenhuma" ? ` [${detail.unit}]` : "";
+      const descTxt = detail.description ? ` (${detail.description})` : "";
+      variationLines.push(`${gName}: ${detail.optionName}${descTxt}${unitTxt}`);
+    }
+  } else if (item?.selectedVariation) {
+    variationLines.push(`Variação: ${String(item.selectedVariation).trim()}`);
   }
   if (item?.appliedWholesaleTierLabel) {
     variationLines.push(`Faixa atacado: ${String(item.appliedWholesaleTierLabel).trim()}`);
@@ -213,6 +222,12 @@ export function collectItemCustomizationLines(item: any): {
   }
   if (item?.customNotes) {
     variationLines.push(`Obs.: ${String(item.customNotes).trim()}`);
+  }
+  if (isServiceProduct(item)) {
+    variationLines.push("Serviço · Produto fornecido pelo cliente");
+    for (const sLine of formatServicePersonalizationLines(item)) {
+      variationLines.push(sLine);
+    }
   }
   if (item?.observations && String(item.observations).trim()) {
     variationLines.push(`Obs.: ${String(item.observations).trim()}`);

@@ -33,9 +33,14 @@ import { motion, AnimatePresence } from "motion/react";
 import { NewProductForm } from "./NewProductForm";
 import { ProductDetailsView } from "./ProductDetailsView";
 import { ProductClassificationManager } from "./ProductClassificationManager";
-import { Product, CompanyId, Insumo, Order, AuditLog, ProductTaxonomy } from "../../types";
+import { Product, CompanyId, Insumo, Order, AuditLog, ProductTaxonomy, Equipment } from "../../types";
 import { formatCurrency } from "../../lib/currencyUtils";
 import { calculateProductCost } from "../../lib/finance";
+import {
+  calculateLaborPerMinuteCost,
+  calculateProductEquipmentCosts,
+} from "../../utils/equipmentPricing";
+import { getProductTotalCost } from "../../utils/productPricing";
 import { ImageWithFallback } from "../ImageWithFallback";
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
 import { OFFICIAL_COMPANY_ID } from "../../config/company";
@@ -54,6 +59,8 @@ import { subscribeToProductTaxonomy } from "../../services/productTaxonomyServic
 interface ProductsTabProps {
   products: Product[];
   insumos: Insumo[];
+  equipments?: Equipment[];
+  globalLaborRatePerMinute?: number;
   orders: Order[];
   auditLogs: AuditLog[];
   companyId?: CompanyId;
@@ -64,6 +71,8 @@ interface ProductsTabProps {
 export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
   products,
   insumos,
+  equipments = [],
+  globalLaborRatePerMinute,
   orders,
   auditLogs,
   companyId,
@@ -132,9 +141,40 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
         }
         case "price": return (b.retail_price || 0) - (a.retail_price || 0);
         case "margin": {
-          const costA = calculateProductCost(a, insumos);
+          const eqCostA = calculateProductEquipmentCosts(a.linkedEquipments, equipments);
+          const laborA =
+            a.laborMinutes && globalLaborRatePerMinute !== undefined
+              ? calculateLaborPerMinuteCost({
+                  laborMinutes: a.laborMinutes,
+                  laborMode: a.laborMode,
+                  laborBatchSize: a.laborBatchSize,
+                  ratePerMinute: globalLaborRatePerMinute,
+                  legacyLaborCost: a.laborCost,
+                }).laborCost
+              : a.laborCost;
+          const costA = getProductTotalCost(a, calculateProductCost(a, insumos), {
+            equipmentWearCost: a.linkedEquipments?.length ? eqCostA.wearCost : a.equipmentWearCost,
+            equipmentMaintenanceCost: a.linkedEquipments?.length ? eqCostA.maintenanceCost : a.equipmentMaintenanceCost,
+            laborCostOverride: laborA,
+          });
           const marginA = a.retail_price ? ((a.retail_price - costA) / a.retail_price) : 0;
-          const costB = calculateProductCost(b, insumos);
+
+          const eqCostB = calculateProductEquipmentCosts(b.linkedEquipments, equipments);
+          const laborB =
+            b.laborMinutes && globalLaborRatePerMinute !== undefined
+              ? calculateLaborPerMinuteCost({
+                  laborMinutes: b.laborMinutes,
+                  laborMode: b.laborMode,
+                  laborBatchSize: b.laborBatchSize,
+                  ratePerMinute: globalLaborRatePerMinute,
+                  legacyLaborCost: b.laborCost,
+                }).laborCost
+              : b.laborCost;
+          const costB = getProductTotalCost(b, calculateProductCost(b, insumos), {
+            equipmentWearCost: b.linkedEquipments?.length ? eqCostB.wearCost : b.equipmentWearCost,
+            equipmentMaintenanceCost: b.linkedEquipments?.length ? eqCostB.maintenanceCost : b.equipmentMaintenanceCost,
+            laborCostOverride: laborB,
+          });
           const marginB = b.retail_price ? ((b.retail_price - costB) / b.retail_price) : 0;
           return marginB - marginA;
         }
@@ -187,12 +227,37 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
     });
   };
 
+  const getDisplayProductCost = (product: Product): number => {
+    const compCost = calculateProductCost(product, insumos);
+    const hasLinkedEq = Array.isArray(product.linkedEquipments) && product.linkedEquipments.length > 0;
+    const eqCost = hasLinkedEq
+      ? calculateProductEquipmentCosts(product.linkedEquipments, equipments)
+      : null;
+    const laborVal =
+      product.laborMinutes && globalLaborRatePerMinute !== undefined
+        ? calculateLaborPerMinuteCost({
+            laborMinutes: product.laborMinutes,
+            laborMode: product.laborMode,
+            laborBatchSize: product.laborBatchSize,
+            ratePerMinute: globalLaborRatePerMinute,
+            legacyLaborCost: product.laborCost,
+          }).laborCost
+        : product.laborCost;
+    return getProductTotalCost(product, compCost, {
+      equipmentWearCost: eqCost ? eqCost.wearCost : product.equipmentWearCost,
+      equipmentMaintenanceCost: eqCost ? eqCost.maintenanceCost : product.equipmentMaintenanceCost,
+      laborCostOverride: laborVal,
+    });
+  };
+
   if (isFormOpen) {
     return (
       <NewProductForm
         isPage={true}
         companyId={companyId}
         components={insumos}
+        equipments={equipments}
+        globalLaborRatePerMinute={globalLaborRatePerMinute}
         taxonomy={taxonomy}
         onSave={onSaveProduct}
         onClose={() => {
@@ -480,7 +545,7 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
             <div className="admin-grid-cards">
               <AnimatePresence mode="popLayout">
                 {paginatedProducts.map((product) => {
-                  const cost = calculateProductCost(product, insumos);
+                  const cost = getDisplayProductCost(product);
                   const marginVal = product.retail_price ? ((product.retail_price - cost) / product.retail_price) * 100 : 0;
 
                   return (
@@ -604,7 +669,7 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
             {/* Mobile (< md) Card List */}
             <div className="md:hidden divide-y divide-slate-100">
               {paginatedProducts.map((product) => {
-                const cost = calculateProductCost(product, insumos);
+                const cost = getDisplayProductCost(product);
                 const marginVal = product.retail_price ? ((product.retail_price - cost) / product.retail_price) * 100 : 0;
                 return (
                   <div
@@ -683,7 +748,7 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {paginatedProducts.map((product) => {
-                    const cost = calculateProductCost(product, insumos);
+                    const cost = getDisplayProductCost(product);
                     const marginVal = product.retail_price ? ((product.retail_price - cost) / product.retail_price) * 100 : 0;
 
                     return (
@@ -815,6 +880,7 @@ export const ProductsTab: React.FC<ProductsTabProps> = React.memo(({
         <ProductDetailsView
           product={activeProduct}
           insumos={insumos}
+          equipments={equipments}
           onClose={() => setSelectedProduct(null)}
           onEdit={(p) => {
             setEditingProduct(p);

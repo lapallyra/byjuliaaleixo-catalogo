@@ -153,6 +153,7 @@ export async function getDevTestBootstrapHandler(req: Request, res: Response): P
       ordersSnap,
       customersSnap,
       insumosSnap,
+      equipamentosSnap,
       settingsSnap,
       suggestionsSnap,
       feedbacksSnap,
@@ -163,6 +164,7 @@ export async function getDevTestBootstrapHandler(req: Request, res: Response): P
       includeCore ? dbAdmin.collection("orders").limit(200).get() : Promise.resolve(emptySnap),
       includeCore ? dbAdmin.collection("customers").limit(200).get() : Promise.resolve(emptySnap),
       includeSecondary ? dbAdmin.collection("insumos").limit(200).get() : Promise.resolve(emptySnap),
+      includeSecondary ? dbAdmin.collection("equipamentos").limit(200).get() : Promise.resolve(emptySnap),
       includeCore ? dbAdmin.collection("settings").limit(100).get() : Promise.resolve(emptySnap),
       includeSecondary ? dbAdmin.collection("suggestions").limit(100).get() : Promise.resolve(emptySnap),
       includeSecondary ? dbAdmin.collection("feedbacks").limit(100).get() : Promise.resolve(emptySnap),
@@ -180,6 +182,7 @@ export async function getDevTestBootstrapHandler(req: Request, res: Response): P
       });
     const customers = customersSnap.docs.map((d) => serializeFirestoreValue({ id: d.id, ...d.data() }));
     const insumos = insumosSnap.docs.map((d) => serializeFirestoreValue({ id: d.id, ...d.data() }));
+    const equipamentos = equipamentosSnap.docs.map((d) => serializeFirestoreValue({ id: d.id, ...d.data() }));
 
     const settings: Record<string, any> = {};
     settingsSnap.docs.forEach((d) => {
@@ -198,6 +201,7 @@ export async function getDevTestBootstrapHandler(req: Request, res: Response): P
       orders,
       customers,
       insumos,
+      equipamentos,
       settings,
       suggestions,
       feedbacks,
@@ -217,6 +221,7 @@ export async function getDevTestBootstrapHandler(req: Request, res: Response): P
         orders: [],
         customers: [],
         insumos: [],
+        equipamentos: [],
         settings: {},
         suggestions: [],
         feedbacks: [],

@@ -28,9 +28,18 @@ import {
   getProductMinPurchaseQty,
   getWholesalePersonalizationConfig,
   normalizePersonalizationList,
-  resolveProductUnitPriceForQty,
   validateItemPersonalizationList,
 } from "../../utils/wholesalePricing.js";
+import {
+  computeOrderVariationRequirements,
+  resolveVariationSelectionContext,
+  validateAggregateVariationStock,
+} from "../../utils/productVariations.js";
+import {
+  isServiceProduct,
+  normalizeServicePersonalizationGroups,
+  resolveServiceItemPricing,
+} from "../../utils/serviceOrders.js";
 import {
   PersonalizationFileError,
   bindPersonalizationFilesToOrder,
@@ -197,13 +206,18 @@ async function validateAndRecalculateOrder(
   isWholesale: boolean,
   shippingCost: number,
   discount: number = 0,
-  pickupFee: number = 0
+  pickupFee: number = 0,
+  options?: { enforceStock?: boolean }
 ) {
+  const enforceStock = options?.enforceStock !== false;
   let subtotal = 0;
   const validatedItems = [];
+  const loadedProductsById = new Map<string, any>();
 
   for (const item of items) {
-    const productId = item.productId || (typeof item.id === "string" ? item.id.split("_")[0] : item.id);
+    const rawId = typeof item.id === "string" ? item.id : String(item.id || "");
+    const fallbackPid = rawId.includes("__") ? rawId.split("__")[0] : rawId.split("_")[0];
+    const productId = item.productId || fallbackPid;
     const qty = Math.max(1, Number(item.quantity) || 1);
     let officialBasePrice = Number(
       item.baseUnitPrice ?? item.current_price ?? item.retail_price ?? item.unit_price ?? 0
@@ -215,6 +229,27 @@ async function validateAndRecalculateOrder(
     let appliedWholesaleTierLabel = "";
     let itemIsWholesaleApplied = false;
     let normalizedPersonalizationList = normalizePersonalizationList(item.personalizationList);
+    let resolvedVariationText = typeof item.selectedVariation === "string" ? item.selectedVariation.slice(0, 400) : "";
+    let resolvedVariationsMap: Record<string, string> =
+      item.selectedVariations && typeof item.selectedVariations === "object"
+        ? item.selectedVariations
+        : {};
+    let resolvedVariationDetails: any[] = Array.isArray(item.selectedVariationDetails)
+      ? item.selectedVariationDetails
+      : [];
+    let resolvedVariationKey = typeof item.variationKey === "string" ? item.variationKey : "";
+    let resolvedIsService = isServiceProduct(item);
+    let resolvedCustomerSuppliedName =
+      typeof item.customerSuppliedProductName === "string"
+        ? item.customerSuppliedProductName.trim().slice(0, 160)
+        : "";
+    let resolvedCustomerSuppliedDesc =
+      typeof item.customerSuppliedProductDescription === "string"
+        ? item.customerSuppliedProductDescription.trim().slice(0, 600)
+        : "";
+    let resolvedServiceGroups = resolvedIsService
+      ? normalizeServicePersonalizationGroups(item.servicePersonalizationGroups)
+      : [];
     let leadTimeSourceData: Record<string, any> = {
       id: productId,
       productId,
@@ -223,10 +258,16 @@ async function validateAndRecalculateOrder(
     };
 
     if (productId) {
-      const prodSnap = await dbAdmin.collection("products").doc(productId).get();
-      if (prodSnap.exists) {
+      let prodData = loadedProductsById.get(productId);
+      if (!prodData) {
+        const prodSnap = await dbAdmin.collection("products").doc(productId).get();
+        if (prodSnap.exists) {
+          prodData = { id: prodSnap.id, ...(prodSnap.data() as any) };
+          loadedProductsById.set(productId, prodData);
+        }
+      }
+      if (prodData) {
         hasProdDoc = true;
-        const prodData = prodSnap.data() as any;
         productName = prodData.product_name || productName;
         officialInsumos = prodData.insumos || officialInsumos;
         if (Array.isArray(prodData.availableAddonIds)) {
@@ -275,34 +316,67 @@ async function validateAndRecalculateOrder(
           );
         }
 
-        // Authoritative progressive wholesale tier (or retail) base price
-        const resolvedPricing = resolveProductUnitPriceForQty(prodData, qty);
-        let calculated = resolvedPricing.unitPrice;
-        appliedWholesaleTierLabel = resolvedPricing.tierLabel || "";
-        itemIsWholesaleApplied = resolvedPricing.isWholesaleTierApplied;
-
-        if (item.selectedVariation && Array.isArray(prodData.variations)) {
-          const pairs = String(item.selectedVariation)
-            .split(",")
-            .map((s: string) => s.trim());
-          for (const pair of pairs) {
-            const colonIdx = pair.indexOf(":");
-            if (colonIdx > -1) {
-              const vName = pair.slice(0, colonIdx).trim();
-              const optName = pair.slice(colonIdx + 1).trim();
-              const vObj = prodData.variations.find((v: any) => v.name === vName);
-              const optObj = vObj?.options?.find((o: any) => o.name === optName);
-              if (optObj && typeof optObj.price === "number") {
-                calculated += optObj.price;
-              }
-            }
+        resolvedIsService = isServiceProduct(prodData, item);
+        if (resolvedIsService) {
+          resolvedServiceGroups = normalizeServicePersonalizationGroups(
+            item.servicePersonalizationGroups
+          );
+          const srvPricing = resolveServiceItemPricing({
+            product: prodData,
+            quantity: qty,
+            servicePersonalizationGroups: resolvedServiceGroups,
+            selectedVariations: item.selectedVariations,
+            selectedVariationText: item.selectedVariation,
+            enforceSelection: true,
+          });
+          if (!srvPricing.baseContext.isAvailable) {
+            throw new CheckoutValidationError(
+              `${productName}: ${srvPricing.baseContext.unavailableReason || "Variação indisponível ou obrigatória."}`
+            );
           }
-        }
 
-        if (calculated > 0 && officialBasePrice < calculated) {
-          officialBasePrice = calculated;
-        } else if (officialBasePrice <= 0) {
-          officialBasePrice = calculated;
+          const calculated = srvPricing.unitPrice;
+          appliedWholesaleTierLabel = srvPricing.baseContext.wholesaleTierLabel || "";
+          itemIsWholesaleApplied = srvPricing.baseContext.isWholesaleTierApplied;
+          resolvedVariationText = srvPricing.baseContext.selectedVariationText.slice(0, 400);
+          resolvedVariationsMap = srvPricing.baseContext.selectedVariations;
+          resolvedVariationDetails = srvPricing.baseContext.selectedVariationDetails;
+          resolvedVariationKey = srvPricing.baseContext.variationKey;
+
+          if (calculated > 0 && officialBasePrice < calculated) {
+            officialBasePrice = calculated;
+          } else if (officialBasePrice <= 0) {
+            officialBasePrice = calculated;
+          }
+        } else {
+          // Authoritative variation selection, pricing (with progressive wholesale tier compatibility), & stock
+          const varCtx = resolveVariationSelectionContext({
+            product: prodData,
+            quantity: qty,
+            selectedVariations: item.selectedVariations,
+            selectedVariationText: item.selectedVariation,
+            enforceSelection: true,
+            enforceStock,
+          });
+          if (!varCtx.isAvailable) {
+            throw new CheckoutValidationError(
+              `${productName}: ${varCtx.unavailableReason || "Variação indisponível ou obrigatória."}`
+            );
+          }
+
+          const calculated = varCtx.unitPrice;
+          appliedWholesaleTierLabel = varCtx.wholesaleTierLabel || "";
+          itemIsWholesaleApplied = varCtx.isWholesaleTierApplied;
+          resolvedVariationText = varCtx.selectedVariationText.slice(0, 400);
+          resolvedVariationsMap = varCtx.selectedVariations;
+          resolvedVariationDetails = varCtx.selectedVariationDetails;
+          resolvedVariationKey = varCtx.variationKey;
+
+          if (calculated > 0 && officialBasePrice < calculated) {
+            officialBasePrice = calculated;
+          } else if (officialBasePrice <= 0) {
+            officialBasePrice = calculated;
+          }
         }
       }
     }
@@ -320,7 +394,6 @@ async function validateAndRecalculateOrder(
 
       for (const [addonId, addonQty] of seenAddonIds.entries()) {
         if (hasProdDoc && !linkedAddonIds.has(addonId)) {
-          // Reject unlinked addons silently/explicitly by ignoring tampered selection
           console.warn(
             `[checkoutController] Addon "${addonId}" is not linked to product "${productId}". Ignoring.`
           );
@@ -361,6 +434,10 @@ async function validateAndRecalculateOrder(
       baseUnitPrice,
       addonsTotal,
       selectedAddons: validatedAddons,
+      selectedVariation: resolvedVariationText,
+      selectedVariations: resolvedVariationsMap,
+      selectedVariationDetails: resolvedVariationDetails,
+      variationKey: resolvedVariationKey,
       personalizationList: normalizedPersonalizationList,
       appliedWholesaleTierLabel,
       insumos: officialInsumos,
@@ -372,7 +449,33 @@ async function validateAndRecalculateOrder(
         ? { productionTime: leadTimeSourceData.productionTime }
         : {}),
       ...(leadTimeSourceData.type !== undefined ? { type: leadTimeSourceData.type } : {}),
+      ...(resolvedIsService
+        ? {
+            type: "servico" as const,
+            isCustomerSuppliedService: true,
+            customerSuppliedProductName: resolvedCustomerSuppliedName,
+            customerSuppliedProductDescription: resolvedCustomerSuppliedDesc,
+            servicePersonalizationGroups: resolvedServiceGroups,
+          }
+        : {}),
     });
+  }
+
+  // Enforce aggregate variation stock across repeated lines in the same order
+  if (enforceStock && loadedProductsById.size > 0) {
+    const varReqs = computeOrderVariationRequirements(
+      validatedItems,
+      Array.from(loadedProductsById.values())
+    );
+    const aggCheck = validateAggregateVariationStock({
+      requirements: varReqs,
+      productsById: loadedProductsById,
+    });
+    if (!aggCheck.valid) {
+      throw new CheckoutValidationError(
+        aggCheck.error || "Estoque insuficiente para a variação selecionada."
+      );
+    }
   }
 
   const shipping = Math.max(0, Number(shippingCost) || 0);
@@ -1346,7 +1449,12 @@ export const checkoutController = {
           Boolean(existingData.isWholesale),
           shipToCalc,
           discToCalc,
-          pickupFeeToCalc
+          pickupFeeToCalc,
+          {
+            enforceStock:
+              existingData?.stockControl?.state !== "reserved" &&
+              existingData?.insumosDeducted !== true,
+          }
         );
         sanitizedPatch.items = recalculated.items;
         sanitizedPatch.productsTotal = recalculated.subtotal;

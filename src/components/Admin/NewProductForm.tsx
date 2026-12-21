@@ -24,10 +24,13 @@ import {
   Info,
   ChevronDown,
   Check,
+  Cpu,
 } from "lucide-react";
 import {
   Product,
   Componente,
+  Equipment,
+  ProductLinkedEquipment,
   CompanyId,
   ProductTaxonomy,
   CheckoutAddon,
@@ -35,7 +38,21 @@ import {
   ProductSaleMode,
   WholesalePriceTier,
   ProductionLeadTimeTier,
+  Variation,
+  VariationCombinationStock,
+  VariationOption,
+  VariationStockMode,
 } from "../../types";
+import {
+  STANDARD_VARIATION_UNITS,
+  createVariationId,
+  getVariationDisplayName,
+  normalizeProductVariations,
+  normalizeVariationCombinations,
+  normalizeVariationUnit,
+  syncVariationCombinations,
+  validateProductVariations,
+} from "../../utils/productVariations";
 import {
   MIN_FABRICATED_LEAD_TIME_DAYS,
   getMinLeadTimeDaysForProduct,
@@ -44,7 +61,19 @@ import {
   validateProductionLeadTimeTiers,
 } from "../../utils/productionLeadTime";
 import { formatCurrency } from "../../lib/currencyUtils";
-import { calculateInsumoLineCost, calculateProductCost } from "../../lib/finance";
+import {
+  calculateInsumoLineCost,
+  calculateProductCompositionBreakdown,
+} from "../../lib/finance";
+import {
+  calculateEquipmentMetrics,
+  calculateLaborPerMinuteCost,
+  calculateProductEquipmentCosts,
+  getEquipmentStatusMeta,
+  getEquipmentUsageUnitMeta,
+  normalizeEquipmentUsageUnit,
+  resolveGlobalLaborRatePerMinute,
+} from "../../utils/equipmentPricing";
 import {
   areUnitsCompatible,
   convertUnitQuantity,
@@ -80,7 +109,7 @@ import {
   subscribeToProductTaxonomy,
 } from "../../services/productTaxonomyService";
 import { TaxonomyCombobox } from "./TaxonomyCombobox";
-import { subscribeToAddons } from "../../services/firebaseService";
+import { getGlobalSettings, subscribeToAddons } from "../../services/firebaseService";
 import {
   getAddonChargeModeLabel,
   normalizeAddonChargeMode,
@@ -107,6 +136,8 @@ import {
 interface NewProductFormProps {
   companyId?: CompanyId;
   components: Componente[];
+  equipments?: Equipment[];
+  globalLaborRatePerMinute?: number;
   onSave: (productData: any) => Promise<void>;
   onClose: () => void;
   existingProducts: Product[];
@@ -118,6 +149,8 @@ interface NewProductFormProps {
 
 export const NewProductForm: React.FC<NewProductFormProps> = ({
   components,
+  equipments = [],
+  globalLaborRatePerMinute,
   onSave,
   onClose,
   editingProduct,
@@ -126,6 +159,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
   const orchestrator = useAdminOrchestrator();
   const formRef = useRef<HTMLFormElement>(null);
   const safeComponents = asArray<Componente>(components);
+  const safeEquipments = asArray<Equipment>(equipments);
   const isEditing = Boolean(editingProduct?.id);
 
   const [internalTaxonomy, setInternalTaxonomy] = useState<ProductTaxonomy>(
@@ -159,17 +193,29 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
   const [isUploadingImages, setIsUploadingImages] = useState(false);
 
   // Initial margin estimation without mutating published prices
-  const initialManufacturingCost = useMemo(() => {
-    if (!editingProduct) return 0;
-    return calculateProductCost(editingProduct as Product, safeComponents);
+  const initialComposition = useMemo(() => {
+    if (!editingProduct) return { insumosCost: 0, componentesCost: 0, manufacturingCost: 0 };
+    return calculateProductCompositionBreakdown(editingProduct as Product, safeComponents);
   }, [editingProduct, safeComponents]);
+
+  const initialEquipmentCosts = useMemo(() => {
+    if (!editingProduct?.linkedEquipments?.length) {
+      return {
+        wearCost: Math.max(0, asNumber(editingProduct?.equipmentWearCost, 0)),
+        maintenanceCost: Math.max(0, asNumber(editingProduct?.equipmentMaintenanceCost, 0)),
+      };
+    }
+    return calculateProductEquipmentCosts(editingProduct.linkedEquipments, safeEquipments);
+  }, [editingProduct, safeEquipments]);
 
   const initialTargetMargin = useMemo(() => {
     if (typeof editingProduct?.profitMargin === "number" && Number.isFinite(editingProduct.profitMargin)) {
       return editingProduct.profitMargin;
     }
     const initialTotalCost =
-      initialManufacturingCost +
+      initialComposition.manufacturingCost +
+      initialEquipmentCosts.wearCost +
+      initialEquipmentCosts.maintenanceCost +
       Math.max(0, asNumber(editingProduct?.additionalCosts, 0)) +
       Math.max(0, asNumber(editingProduct?.laborCost, 0));
     const initialPrice = Math.max(0, asNumber(editingProduct?.retail_price, 0));
@@ -177,7 +223,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
       return Math.round(((initialPrice - initialTotalCost) / initialPrice) * 10000) / 100;
     }
     return 0;
-  }, [editingProduct, initialManufacturingCost]);
+  }, [editingProduct, initialComposition.manufacturingCost, initialEquipmentCosts]);
 
   const [formData, setFormData] = useState({
     name: asString(editingProduct?.product_name),
@@ -292,6 +338,11 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
     ),
     additionalCosts: Math.max(0, asNumber(editingProduct?.additionalCosts, 0)),
     laborCost: Math.max(0, asNumber(editingProduct?.laborCost, 0)),
+    laborMinutes: Math.max(0, asNumber(editingProduct?.laborMinutes, 0)),
+    laborMode: (editingProduct?.laborMode === "per_batch" ? "per_batch" : "per_unit") as
+      | "per_unit"
+      | "per_batch",
+    laborBatchSize: Math.max(1, Math.floor(asNumber(editingProduct?.laborBatchSize, 1))),
     targetMargin: initialTargetMargin,
     price: Math.max(0, asNumber(editingProduct?.retail_price, 0)),
     original_price: Math.max(0, asNumber(editingProduct?.original_price, 0)),
@@ -378,14 +429,47 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
           unit: normalizeInsumoUnit(i.unit || comp?.unit || "unid"),
         };
       }),
+    linkedEquipments: asArray<ProductLinkedEquipment>(editingProduct?.linkedEquipments)
+      .filter((item) => item && typeof item === "object" && item.equipmentId)
+      .map((item) => {
+        const eq = safeEquipments.find((e) => e?.id === item.equipmentId);
+        const mode: "per_unit" | "per_batch" =
+          item.usageMode === "per_batch" ? "per_batch" : "per_unit";
+        return {
+          equipmentId: asString(item.equipmentId),
+          equipmentName: asString(eq?.name || item.equipmentName),
+          equipmentCode: asString(eq?.code || item.equipmentCode),
+          usageUnit: normalizeEquipmentUsageUnit(eq?.usageUnit || item.usageUnit),
+          usageQuantity: Math.max(0, asNumber(item.usageQuantity, 1)),
+          usageMode: mode,
+          batchSize: mode === "per_batch" ? Math.max(1, Math.floor(asNumber(item.batchSize, 1))) : 1,
+        } as ProductLinkedEquipment;
+      }),
+    variations: normalizeProductVariations(editingProduct?.variations),
+    variationStockMode: (editingProduct?.variationStockMode === "per_combination"
+      ? "per_combination"
+      : "per_option") as VariationStockMode,
+    variationCombinations: normalizeVariationCombinations(
+      editingProduct?.variationCombinations,
+      normalizeProductVariations(editingProduct?.variations)
+    ),
   });
 
+  const [newVariationName, setNewVariationName] = useState("");
+  const [newVariationUnit, setNewVariationUnit] = useState("");
+  const [customVariationUnit, setCustomVariationUnit] = useState("");
   const [allAddons, setAllAddons] = useState<CheckoutAddon[]>([]);
   const [addonSearch, setAddonSearch] = useState("");
   const [pendingAddonId, setPendingAddonId] = useState("");
   const [isAddonDropdownOpen, setIsAddonDropdownOpen] = useState(false);
   const addonPickerRef = useRef<HTMLDivElement>(null);
   const addonSearchInputRef = useRef<HTMLInputElement>(null);
+  const [equipmentSearch, setEquipmentSearch] = useState("");
+  const [pendingEquipmentId, setPendingEquipmentId] = useState("");
+  const [isEquipmentDropdownOpen, setIsEquipmentDropdownOpen] = useState(false);
+  const equipmentPickerRef = useRef<HTMLDivElement>(null);
+  const equipmentSearchInputRef = useRef<HTMLInputElement>(null);
+  const [fetchedLaborRatePerMinute, setFetchedLaborRatePerMinute] = useState(0);
   const [componentSearch, setComponentSearch] = useState("");
   const [tierPriceDrafts, setTierPriceDrafts] = useState<Record<string, string>>({});
   const [tierMinQtyDrafts, setTierMinQtyDrafts] = useState<Record<string, string>>({});
@@ -400,12 +484,37 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
   }, []);
 
   useEffect(() => {
+    if (globalLaborRatePerMinute !== undefined) return;
+    let active = true;
+    getGlobalSettings()
+      .then((globalData) => {
+        if (!active || !globalData) return;
+        setFetchedLaborRatePerMinute(resolveGlobalLaborRatePerMinute(globalData));
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [globalLaborRatePerMinute]);
+
+  const activeLaborRatePerMinute =
+    globalLaborRatePerMinute !== undefined
+      ? Math.max(0, asNumber(globalLaborRatePerMinute, 0))
+      : fetchedLaborRatePerMinute;
+
+  useEffect(() => {
     const handleOutsideClick = (event: MouseEvent) => {
       if (
         addonPickerRef.current &&
         !addonPickerRef.current.contains(event.target as Node)
       ) {
         setIsAddonDropdownOpen(false);
+      }
+      if (
+        equipmentPickerRef.current &&
+        !equipmentPickerRef.current.contains(event.target as Node)
+      ) {
+        setIsEquipmentDropdownOpen(false);
       }
     };
     document.addEventListener("mousedown", handleOutsideClick);
@@ -417,6 +526,12 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
       requestAnimationFrame(() => addonSearchInputRef.current?.focus());
     }
   }, [isAddonDropdownOpen]);
+
+  useEffect(() => {
+    if (isEquipmentDropdownOpen) {
+      requestAnimationFrame(() => equipmentSearchInputRef.current?.focus());
+    }
+  }, [isEquipmentDropdownOpen]);
 
   // Hydrate taxonomy IDs once taxonomy finishes loading for legacy products
   const hasHydratedIdsRef = useRef(false);
@@ -557,25 +672,86 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
       .sort((a, b) => asString(a.name).localeCompare(asString(b.name), "pt-BR"));
   }, [safeComponents, componentSearch]);
 
-  // Real-time composition & pricing calculations (NEVER auto-mutates published price)
-  const manufacturingCost = useMemo(() => {
+  // Equipment catalog search & linking
+  const equipmentMap = useMemo(() => {
+    const map = new Map<string, Equipment>();
+    for (const eq of safeEquipments) {
+      if (eq?.id) map.set(eq.id, eq);
+    }
+    return map;
+  }, [safeEquipments]);
+
+  const unlinkedMatchingEquipments = useMemo(() => {
+    const selectedSet = new Set(formData.linkedEquipments.map((l) => l.equipmentId));
+    const q = equipmentSearch.trim().toLowerCase();
+    return safeEquipments
+      .filter((eq) => {
+        if (!eq?.id || selectedSet.has(eq.id)) return false;
+        if (!q) return true;
+        return (
+          asString(eq.name).toLowerCase().includes(q) ||
+          asString(eq.code).toLowerCase().includes(q) ||
+          asString(eq.brand).toLowerCase().includes(q) ||
+          asString(eq.model).toLowerCase().includes(q) ||
+          asString(eq.category).toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => asString(a.name).localeCompare(asString(b.name), "pt-BR"));
+  }, [safeEquipments, equipmentSearch, formData.linkedEquipments]);
+
+  const pendingSelectedEquipment = useMemo(
+    () => safeEquipments.find((eq) => eq?.id === pendingEquipmentId) || null,
+    [safeEquipments, pendingEquipmentId]
+  );
+
+  // Real-time composition, equipment wear/maintenance & per-minute labor calculations
+  // NEVER auto-mutates published `price` or `wholesaleTiers`.
+  const compositionBreakdown = useMemo(() => {
     const tempProduct = { ...editingProduct, insumos: formData.insumos } as Product;
-    return calculateProductCost(tempProduct, safeComponents);
+    return calculateProductCompositionBreakdown(tempProduct, safeComponents);
   }, [formData.insumos, safeComponents, editingProduct]);
+
+  const equipmentCosts = useMemo(
+    () => calculateProductEquipmentCosts(formData.linkedEquipments, safeEquipments),
+    [formData.linkedEquipments, safeEquipments]
+  );
+
+  const laborBreakdown = useMemo(
+    () =>
+      calculateLaborPerMinuteCost({
+        laborMinutes: formData.laborMinutes,
+        laborMode: formData.laborMode,
+        laborBatchSize: formData.laborBatchSize,
+        ratePerMinute: activeLaborRatePerMinute,
+        legacyLaborCost: formData.laborCost,
+      }),
+    [
+      formData.laborMinutes,
+      formData.laborMode,
+      formData.laborBatchSize,
+      activeLaborRatePerMinute,
+      formData.laborCost,
+    ]
+  );
 
   const pricing = useMemo(
     () =>
       calculateProductPricing({
-        manufacturingCost,
+        manufacturingCost: compositionBreakdown.manufacturingCost,
+        insumosCost: compositionBreakdown.insumosCost,
+        componentesCost: compositionBreakdown.componentesCost,
+        equipmentWearCost: equipmentCosts.wearCost,
+        equipmentMaintenanceCost: equipmentCosts.maintenanceCost,
         additionalCosts: formData.additionalCosts,
-        laborCost: formData.laborCost,
+        laborCost: laborBreakdown.laborCost,
         salePrice: formData.price,
         targetMarginPercent: formData.targetMargin,
       }),
     [
-      manufacturingCost,
+      compositionBreakdown,
+      equipmentCosts,
       formData.additionalCosts,
-      formData.laborCost,
+      laborBreakdown.laborCost,
       formData.price,
       formData.targetMargin,
     ]
@@ -691,6 +867,251 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
     });
   };
 
+  const handleAddEquipmentLink = (equipmentIdToAdd?: string) => {
+    const targetId = equipmentIdToAdd || pendingEquipmentId;
+    if (!targetId) return;
+    const eq = equipmentMap.get(targetId);
+    if (!eq) return;
+    clearError("equipments");
+    setFormData((prev) => {
+      if (prev.linkedEquipments.some((l) => l.equipmentId === eq.id)) return prev;
+      return {
+        ...prev,
+        linkedEquipments: [
+          ...prev.linkedEquipments,
+          {
+            equipmentId: eq.id,
+            equipmentName: eq.name,
+            equipmentCode: eq.code || "",
+            usageUnit: normalizeEquipmentUsageUnit(eq.usageUnit),
+            usageQuantity: 1,
+            usageMode: "per_unit",
+            batchSize: 1,
+          },
+        ],
+      };
+    });
+    setPendingEquipmentId("");
+    setEquipmentSearch("");
+    setIsEquipmentDropdownOpen(false);
+  };
+
+  const removeEquipmentLink = (index: number) => {
+    clearError("equipments");
+    setFormData((prev) => ({
+      ...prev,
+      linkedEquipments: prev.linkedEquipments.filter((_, i) => i !== index),
+    }));
+  };
+
+  const updateEquipmentLink = (
+    index: number,
+    patch: Partial<ProductLinkedEquipment>
+  ) => {
+    clearError("equipments");
+    setFormData((prev) => ({
+      ...prev,
+      linkedEquipments: prev.linkedEquipments.map((item, i) =>
+        i === index ? { ...item, ...patch } : item
+      ),
+    }));
+  };
+
+  // --- Dynamic Product Variations Handlers ---
+  const basePriceGroup = useMemo(
+    () =>
+      formData.variations.find(
+        (g) => g.isBasePriceGroup || g.options.some((o) => o.priceMode === "override")
+      ) || null,
+    [formData.variations]
+  );
+
+  const handleAddVariationGroup = () => {
+    const cleanName = newVariationName.trim();
+    if (!cleanName) {
+      setErrors((prev) => ({
+        ...prev,
+        variations: "Informe o nome do grupo de variação antes de adicionar.",
+      }));
+      return;
+    }
+    const resolvedUnit =
+      newVariationUnit === "__custom__"
+        ? normalizeVariationUnit(customVariationUnit)
+        : normalizeVariationUnit(newVariationUnit);
+
+    clearError("variations");
+    const newGroup: Variation = {
+      id: createVariationId("var"),
+      name: cleanName,
+      unit: resolvedUnit || undefined,
+      type: "single",
+      isBasePriceGroup: false,
+      options: [
+        {
+          id: createVariationId("opt"),
+          name: "",
+          description: "",
+          price: 0,
+          alterPrice: false,
+          priceMode: "none",
+          priceDelta: 0,
+          stockControlled: false,
+          active: true,
+        },
+      ],
+    };
+
+    setFormData((prev) => ({
+      ...prev,
+      variations: [...prev.variations, newGroup],
+    }));
+    setNewVariationName("");
+    setNewVariationUnit("");
+    setCustomVariationUnit("");
+  };
+
+  const handleRemoveVariationGroup = (groupId: string) => {
+    clearError("variations");
+    setFormData((prev) => {
+      const nextVariations = prev.variations.filter((g) => g.id !== groupId);
+      const nextMode: VariationStockMode =
+        nextVariations.length < 2 && prev.variationStockMode === "per_combination"
+          ? "per_option"
+          : prev.variationStockMode;
+      const nextCombos =
+        nextMode === "per_combination"
+          ? syncVariationCombinations(nextVariations, prev.variationCombinations)
+          : [];
+      return {
+        ...prev,
+        variations: nextVariations,
+        variationStockMode: nextMode,
+        variationCombinations: nextCombos,
+      };
+    });
+  };
+
+  const handleUpdateVariationGroup = (groupId: string, patch: Partial<Variation>) => {
+    clearError("variations");
+    setFormData((prev) => {
+      const nextVariations = prev.variations.map((g) => {
+        if (g.id !== groupId) return g;
+        const updated = { ...g, ...patch };
+        // If turning off base price group, convert any override options cleanly to delta=0/none
+        if (patch.isBasePriceGroup === false) {
+          updated.options = updated.options.map((o) =>
+            o.priceMode === "override"
+              ? {
+                  ...o,
+                  priceMode: "none",
+                  alterPrice: false,
+                  ownPrice: undefined,
+                  priceDelta: 0,
+                  price: 0,
+                }
+              : o
+          );
+        }
+        return updated;
+      });
+      return {
+        ...prev,
+        variations: nextVariations,
+      };
+    });
+  };
+
+  const handleAddVariationOption = (groupId: string) => {
+    clearError("variations");
+    setFormData((prev) => ({
+      ...prev,
+      variations: prev.variations.map((g) => {
+        if (g.id !== groupId) return g;
+        const newOpt: VariationOption = {
+          id: createVariationId("opt"),
+          name: "",
+          description: "",
+          price: 0,
+          alterPrice: false,
+          priceMode: "none",
+          priceDelta: 0,
+          stockControlled: false,
+          active: true,
+        };
+        return { ...g, options: [...g.options, newOpt] };
+      }),
+    }));
+  };
+
+  const handleRemoveVariationOption = (groupId: string, optionId: string) => {
+    clearError("variations");
+    setFormData((prev) => {
+      const nextVariations = prev.variations.map((g) =>
+        g.id === groupId
+          ? { ...g, options: g.options.filter((o) => o.id !== optionId) }
+          : g
+      );
+      return {
+        ...prev,
+        variations: nextVariations,
+        variationCombinations:
+          prev.variationStockMode === "per_combination"
+            ? syncVariationCombinations(nextVariations, prev.variationCombinations)
+            : prev.variationCombinations,
+      };
+    });
+  };
+
+  const handleUpdateVariationOption = (
+    groupId: string,
+    optionId: string,
+    updater: (opt: VariationOption, group: Variation) => VariationOption,
+    alsoSetGroupBasePrice?: boolean
+  ) => {
+    clearError("variations");
+    setFormData((prev) => {
+      const nextVariations = prev.variations.map((g) => {
+        if (g.id !== groupId) return g;
+        const nextOpts = g.options.map((o) => (o.id === optionId ? updater(o, g) : o));
+        return {
+          ...g,
+          ...(alsoSetGroupBasePrice !== undefined
+            ? { isBasePriceGroup: alsoSetGroupBasePrice }
+            : {}),
+          options: nextOpts,
+        };
+      });
+      return {
+        ...prev,
+        variations: nextVariations,
+      };
+    });
+  };
+
+  const handleSwitchVariationStockMode = (mode: VariationStockMode) => {
+    clearError("variations");
+    setFormData((prev) => ({
+      ...prev,
+      variationStockMode: mode,
+      variationCombinations:
+        mode === "per_combination"
+          ? syncVariationCombinations(prev.variations, prev.variationCombinations)
+          : prev.variationCombinations,
+    }));
+  };
+
+  const handleRefreshCombinations = () => {
+    clearError("variations");
+    setFormData((prev) => ({
+      ...prev,
+      variationCombinations: syncVariationCombinations(
+        prev.variations,
+        prev.variationCombinations
+      ),
+    }));
+  };
+
   const applySuggestedPrice = () => {
     if (pricing.suggestedPrice === null) return;
     clearError("original_price");
@@ -783,6 +1204,26 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
       }
     }
 
+    // Validate linked equipments
+    for (const eqLink of formData.linkedEquipments) {
+      if (asNumber(eqLink.usageQuantity, 0) <= 0) {
+        nextErrors.equipments = `Informe a quantidade de utilização (> 0) para o equipamento "${eqLink.equipmentName || eqLink.equipmentCode || "selecionado"}".`;
+        break;
+      }
+      if (eqLink.usageMode === "per_batch" && asNumber(eqLink.batchSize, 0) < 1) {
+        nextErrors.equipments = `Informe o tamanho do lote (>= 1) para o equipamento "${eqLink.equipmentName || eqLink.equipmentCode || "selecionado"}".`;
+        break;
+      }
+    }
+
+    // Validate dynamic variations
+    if (formData.variations.length > 0) {
+      const variationErrors = validateProductVariations(formData.variations);
+      if (variationErrors.length > 0) {
+        nextErrors.variations = variationErrors[0];
+      }
+    }
+
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors);
       const firstMessage = Object.values(nextErrors)[0];
@@ -849,6 +1290,9 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
         productTypeId: formData.productTypeId || "",
         code: preservedCode,
         type: formData.type,
+        ...(formData.type === "servico" || formData.type === "digital"
+          ? { stock: undefined }
+          : {}),
         isKit: formData.type === "kit" ? true : editingProduct?.isKit ?? false,
         ...galleryPayload,
         availableAddonIds: Array.from(new Set(formData.availableAddonIds.filter(Boolean))),
@@ -869,8 +1313,17 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
           0,
           Math.floor(asNumber(formData.wholesalePersonalizationCharLimit, 0))
         ),
+        insumosCost: pricing.insumosCost,
+        componentesCost: pricing.componentesCost,
         manufacturingCost: pricing.manufacturingCost,
+        equipmentWearCost: pricing.equipmentWearCost,
+        equipmentMaintenanceCost: pricing.equipmentMaintenanceCost,
         additionalCosts: pricing.additionalCosts,
+        laborMinutes: formData.laborMinutes > 0 ? formData.laborMinutes : 0,
+        laborMode: formData.laborMode,
+        laborBatchSize:
+          formData.laborMode === "per_batch" ? Math.max(1, formData.laborBatchSize) : 1,
+        laborRatePerMinuteSnapshot: activeLaborRatePerMinute,
         laborCost: pricing.laborCost,
         profitMargin: Number.isFinite(formData.targetMargin) ? formData.targetMargin : 0,
         estimatedCost: pricing.totalCost,
@@ -928,6 +1381,31 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
           quantity: i.quantity,
           unit: normalizeInsumoUnit(i.unit),
         })),
+        linkedEquipments: formData.linkedEquipments.map((item) => {
+          const eq = equipmentMap.get(item.equipmentId);
+          const mode: "per_unit" | "per_batch" =
+            item.usageMode === "per_batch" ? "per_batch" : "per_unit";
+          return {
+            equipmentId: item.equipmentId,
+            equipmentName: eq?.name || item.equipmentName || "Equipamento",
+            equipmentCode: eq?.code || item.equipmentCode || "",
+            usageUnit: normalizeEquipmentUsageUnit(eq?.usageUnit || item.usageUnit),
+            usageQuantity: Math.max(0, asNumber(item.usageQuantity, 0)),
+            usageMode: mode,
+            batchSize: mode === "per_batch" ? Math.max(1, Math.floor(asNumber(item.batchSize, 1))) : 1,
+          };
+        }),
+        variations: normalizeProductVariations(formData.variations),
+        variationStockMode:
+          formData.variations.length >= 2 ? formData.variationStockMode : "per_option",
+        variationCombinations:
+          formData.variations.length >= 2 &&
+          formData.variationStockMode === "per_combination"
+            ? syncVariationCombinations(
+                normalizeProductVariations(formData.variations),
+                formData.variationCombinations
+              )
+            : [],
       });
       onClose();
     } catch (error) {
@@ -1032,6 +1510,13 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                 <option value="servico">Serviço</option>
               </select>
             </div>
+
+            {formData.type === "servico" && (
+              <div className="md:col-span-12 rounded-[12px] border border-[#D4AF37]/45 bg-[#FAF8F5] px-3.5 py-2.5 text-[12.5px] text-[#0F2C59]">
+                <strong>Serviço em produto fornecido pelo cliente:</strong> por ser classificado como{" "}
+                <strong>Serviço</strong>, o produto físico é considerado automaticamente como fornecido pelo cliente — sem entrada ou baixa do produto final no estoque (apenas insumos do ateliê usados no serviço, se houver).
+              </div>
+            )}
 
             <div className="md:col-span-12">
               <label htmlFor="product-description" className="admin-form-label">
@@ -1170,9 +1655,666 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
           )}
         </AdminFormSection>
 
-        {/* 3. ADICIONAIS */}
+        {/* 3. VARIAÇÕES */}
         <AdminFormSection
-          title="3. Adicionais"
+          title="3. Variações"
+          icon={<Layers size={16} strokeWidth={1.75} />}
+          tint="sky"
+        >
+          <div className="space-y-3.5">
+            {/* Linha de criação de novo grupo de variação */}
+            <div className="rounded-[12px] border border-slate-200/80 bg-white/85 backdrop-blur-sm p-3">
+              <div className="flex flex-col md:flex-row md:items-end gap-2.5">
+                <div className="flex-1 min-w-0">
+                  <label htmlFor="new-variation-name" className="admin-form-label">
+                    Nome da variação
+                  </label>
+                  <input
+                    id="new-variation-name"
+                    type="text"
+                    value={newVariationName}
+                    onChange={(e) => {
+                      clearError("variations");
+                      setNewVariationName(e.target.value);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleAddVariationGroup();
+                      }
+                    }}
+                    placeholder="Ex: Cor, Fonte, Desenho, Tamanho, Acabamento..."
+                    className="admin-form-input"
+                  />
+                </div>
+
+                <div className="w-full md:w-52 shrink-0">
+                  <label htmlFor="new-variation-unit" className="admin-form-label">
+                    Unidade de medida (opcional)
+                  </label>
+                  <select
+                    id="new-variation-unit"
+                    value={newVariationUnit}
+                    onChange={(e) => setNewVariationUnit(e.target.value)}
+                    className="admin-form-select"
+                  >
+                    {STANDARD_VARIATION_UNITS.map((u) => (
+                      <option key={u.value || "none"} value={u.value}>
+                        {u.label}
+                      </option>
+                    ))}
+                    <option value="__custom__">Outra unidade...</option>
+                  </select>
+                </div>
+
+                {newVariationUnit === "__custom__" && (
+                  <div className="w-full md:w-36 shrink-0">
+                    <label htmlFor="new-variation-custom-unit" className="admin-form-label">
+                      Qual unidade?
+                    </label>
+                    <input
+                      id="new-variation-custom-unit"
+                      type="text"
+                      value={customVariationUnit}
+                      onChange={(e) => setCustomVariationUnit(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          handleAddVariationGroup();
+                        }
+                      }}
+                      placeholder="Ex: folha, cx"
+                      className="admin-form-input"
+                    />
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleAddVariationGroup}
+                  aria-label="Criar grupo de variação"
+                  title="Adicionar grupo de variação"
+                  className="h-[38px] px-4 rounded-[10px] border border-[#0F2C59] bg-[#0F2C59] text-white text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-[#0B2246] shadow-xs transition-colors shrink-0 cursor-pointer"
+                >
+                  <Plus size={16} strokeWidth={2.2} />
+                  <span>Grupo</span>
+                </button>
+              </div>
+              <p className="text-[12px] text-[#64748B] mt-2">
+                Crie quantos grupos forem necessários (sem classificação fixa). Cada opção pode controlar estoque e alterar o preço individualmente ou manter o valor base.
+              </p>
+            </div>
+
+            {errors.variations && (
+              <div
+                data-field-error="true"
+                className="rounded-[12px] border border-rose-200 bg-rose-50/85 px-3.5 py-2.5 text-[12.5px] text-rose-700 font-medium"
+              >
+                {errors.variations}
+              </div>
+            )}
+
+            {/* Lista de grupos criados */}
+            {formData.variations.length === 0 ? (
+              <div className="rounded-[12px] border border-dashed border-slate-200/90 bg-slate-50/50 py-5 px-4 text-center">
+                <p className="text-[12.5px] text-[#64748B]">
+                  Nenhuma variação adicionada. Use o campo acima e clique em <strong>+</strong> para criar um grupo.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {formData.variations.map((group, groupIdx) => {
+                  const hasAnotherBaseGroup =
+                    basePriceGroup !== null && basePriceGroup.id !== group.id;
+                  const canBeBasePriceGroup = !hasAnotherBaseGroup;
+
+                  return (
+                    <div
+                      key={group.id}
+                      className="rounded-[12px] border border-slate-200/90 bg-white/90 backdrop-blur-sm p-3.5 space-y-3 shadow-[0_2px_10px_-4px_rgba(15,44,89,0.06)]"
+                    >
+                      {/* Cabeçalho do grupo */}
+                      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 pb-2.5 border-b border-slate-100">
+                        <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
+                          <span className="inline-flex items-center justify-center px-2 h-6 rounded-md bg-[#0F2C59]/8 text-[#0F2C59] text-[11px] font-bold">
+                            #{groupIdx + 1}
+                          </span>
+                          <input
+                            type="text"
+                            value={group.name}
+                            aria-label={`Nome do grupo ${groupIdx + 1}`}
+                            onChange={(e) =>
+                              handleUpdateVariationGroup(group.id, { name: e.target.value })
+                            }
+                            placeholder="Nome da variação"
+                            className="h-[38px] px-3 rounded-[10px] border border-slate-200 bg-white text-[13.5px] font-semibold text-[#1B2537] focus:outline-none focus:border-[#0F2C59]/50 min-w-[160px] flex-1 sm:flex-none sm:w-56"
+                          />
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[11.5px] text-[#64748B]">Unidade:</span>
+                            <input
+                              type="text"
+                              value={group.unit || ""}
+                              aria-label={`Unidade da variação ${group.name}`}
+                              onChange={(e) =>
+                                handleUpdateVariationGroup(group.id, {
+                                  unit: normalizeVariationUnit(e.target.value) || undefined,
+                                })
+                              }
+                              placeholder="nenhuma"
+                              className="h-[38px] w-24 px-2.5 rounded-[10px] border border-slate-200 bg-slate-50/70 text-[12.5px] text-[#1B2537] focus:outline-none focus:border-[#0F2C59]/50 focus:bg-white"
+                            />
+                          </div>
+                          <span className="text-[12px] text-[#64748B]">
+                            ({group.options.length}{" "}
+                            {group.options.length === 1 ? "opção" : "opções"})
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            disabled={hasAnotherBaseGroup}
+                            onClick={() =>
+                              handleUpdateVariationGroup(group.id, {
+                                isBasePriceGroup: !group.isBasePriceGroup,
+                              })
+                            }
+                            title={
+                              hasAnotherBaseGroup
+                                ? `Já existe um grupo base de preço (${basePriceGroup?.name}). Apenas um grupo pode definir preço próprio.`
+                                : "Permite que as opções deste grupo definam o preço unitário próprio do produto."
+                            }
+                            className={`h-[38px] px-3 rounded-[10px] border text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                              group.isBasePriceGroup
+                                ? "border-[#D4AF37] bg-[#FAF8F5] text-[#0F2C59] font-semibold"
+                                : "border-slate-200 bg-white text-[#475569] hover:border-slate-300"
+                            }`}
+                          >
+                            <DollarSign size={14} />
+                            <span>
+                              {group.isBasePriceGroup
+                                ? "Grupo base (preço próprio)"
+                                : "Usar preço próprio"}
+                            </span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleAddVariationOption(group.id)}
+                            className="h-[38px] px-3 rounded-[10px] border border-[#0F2C59]/20 bg-white text-[#0F2C59] text-[13px] font-medium inline-flex items-center gap-1.5 hover:bg-slate-50 transition-colors cursor-pointer"
+                            title={`Adicionar opção em ${group.name || "variação"}`}
+                          >
+                            <Plus size={15} />
+                            <span>Opção</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveVariationGroup(group.id)}
+                            aria-label={`Remover variação ${group.name}`}
+                            title="Remover grupo de variação"
+                            className="h-[38px] w-[38px] rounded-[10px] border border-slate-200 bg-white text-slate-500 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 inline-flex items-center justify-center transition-colors cursor-pointer"
+                          >
+                            <X size={15} />
+                          </button>
+                        </div>
+                      </div>
+
+                      {group.isBasePriceGroup && (
+                        <div className="rounded-[10px] border border-[#D4AF37]/40 bg-[#FAF8F5] px-3 py-2 text-[12px] text-[#0F2C59]">
+                          Este é o <strong>grupo de referência para preço próprio</strong>. Demais grupos podem aplicar acréscimos (+), descontos (-) ou manter o valor inalterado.
+                        </div>
+                      )}
+
+                      {/* Opções do grupo */}
+                      {group.options.length === 0 ? (
+                        <p className="text-[12px] text-[#64748B] py-2">
+                          Nenhuma opção cadastrada neste grupo. Clique em <strong>+ Opção</strong> para adicionar.
+                        </p>
+                      ) : (
+                        <div className="space-y-2.5">
+                          {group.options.map((option, optIdx) => {
+                            const optionId = option.id || `opt-${optIdx}`;
+                            const isStockOn = Boolean(option.stockControlled);
+                            const isPriceOn = Boolean(option.alterPrice);
+                            const isActive = option.active !== false;
+                            const uiPriceMode =
+                              option.priceMode === "override" && canBeBasePriceGroup
+                                ? "override"
+                                : option.priceMode === "delta" && Number(option.priceDelta ?? 0) < 0
+                                ? "discount"
+                                : "surcharge";
+                            const uiPriceValue =
+                              option.priceMode === "override"
+                                ? Number(option.ownPrice ?? 0)
+                                : Math.abs(Number(option.priceDelta ?? 0));
+
+                            return (
+                              <div
+                                key={optionId}
+                                className={`rounded-[10px] border p-2.5 transition-colors ${
+                                  isActive
+                                    ? "border-slate-200/90 bg-slate-50/45"
+                                    : "border-slate-200/70 bg-slate-100/70 opacity-80"
+                                }`}
+                              >
+                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-end">
+                                  <div className="lg:col-span-3">
+                                    <label className="admin-form-label text-[12px]">
+                                      Nome da opção <span className="text-rose-500">*</span>
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={option.name}
+                                      onChange={(e) =>
+                                        handleUpdateVariationOption(group.id, optionId, (o) => ({
+                                          ...o,
+                                          name: e.target.value,
+                                        }))
+                                      }
+                                      placeholder="Ex: Verde, Amorena, P..."
+                                      className="admin-form-input"
+                                    />
+                                  </div>
+
+                                  <div className="lg:col-span-3">
+                                    <label className="admin-form-label text-[12px]">
+                                      Descrição / medida / intervalo
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={option.description || ""}
+                                      onChange={(e) =>
+                                        handleUpdateVariationOption(group.id, optionId, (o) => ({
+                                          ...o,
+                                          description: e.target.value,
+                                        }))
+                                      }
+                                      placeholder={
+                                        group.unit
+                                          ? `Ex: 05 a 10 ${group.unit}`
+                                          : "Opcional (medida, detalhe...)"
+                                      }
+                                      className="admin-form-input"
+                                    />
+                                  </div>
+
+                                  <div className="lg:col-span-2">
+                                    <label className="admin-form-label text-[12px]">
+                                      Controlar estoque?
+                                    </label>
+                                    <select
+                                      value={isStockOn ? "sim" : "nao"}
+                                      onChange={(e) => {
+                                        const enabled = e.target.value === "sim";
+                                        handleUpdateVariationOption(group.id, optionId, (o) => ({
+                                          ...o,
+                                          stockControlled: enabled,
+                                          stock: enabled ? Math.max(0, Number(o.stock ?? 0) || 0) : undefined,
+                                        }));
+                                      }}
+                                      className="admin-form-select"
+                                    >
+                                      <option value="nao">Não</option>
+                                      <option value="sim">Sim</option>
+                                    </select>
+                                  </div>
+
+                                  <div className="lg:col-span-2">
+                                    <label className="admin-form-label text-[12px]">
+                                      Alterar preço?
+                                    </label>
+                                    <select
+                                      value={isPriceOn ? "sim" : "nao"}
+                                      onChange={(e) => {
+                                        const enabled = e.target.value === "sim";
+                                        handleUpdateVariationOption(group.id, optionId, (o) => {
+                                          if (!enabled) {
+                                            return {
+                                              ...o,
+                                              alterPrice: false,
+                                              priceMode: "none",
+                                              priceDelta: 0,
+                                              ownPrice: undefined,
+                                              price: 0,
+                                            };
+                                          }
+                                          const defaultMode = group.isBasePriceGroup ? "override" : "delta";
+                                          return {
+                                            ...o,
+                                            alterPrice: true,
+                                            priceMode: defaultMode,
+                                            priceDelta: defaultMode === "delta" ? Number(o.priceDelta ?? 0) : 0,
+                                            ownPrice:
+                                              defaultMode === "override"
+                                                ? Number(o.ownPrice ?? formData.price ?? 0)
+                                                : undefined,
+                                          };
+                                        });
+                                      }}
+                                      className="admin-form-select"
+                                    >
+                                      <option value="nao">Não</option>
+                                      <option value="sim">Sim</option>
+                                    </select>
+                                  </div>
+
+                                  <div className="lg:col-span-2 flex items-center justify-end gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleUpdateVariationOption(group.id, optionId, (o) => ({
+                                          ...o,
+                                          active: o.active === false,
+                                        }))
+                                      }
+                                      className={`h-[38px] flex-1 px-2.5 rounded-[10px] border text-[12px] font-medium transition-colors cursor-pointer ${
+                                        isActive
+                                          ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                                          : "border-slate-300 bg-slate-100 text-slate-600"
+                                      }`}
+                                    >
+                                      {isActive ? "Ativo" : "Inativo"}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveVariationOption(group.id, optionId)}
+                                      aria-label={`Remover opção ${option.name || optIdx + 1}`}
+                                      title="Remover opção"
+                                      className="h-[38px] w-[38px] rounded-[10px] border border-slate-200 bg-white text-slate-500 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                                    >
+                                      <X size={15} />
+                                    </button>
+                                  </div>
+                                </div>
+
+                                {/* Campos condicionais: exibidos somente quando Controlar estoque? ou Alterar preço? estiverem ativados */}
+                                {(isStockOn || isPriceOn) && (
+                                  <div className="mt-2.5 pt-2.5 border-t border-slate-200/70 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-end">
+                                    {isStockOn && (
+                                      <div className="lg:col-span-3">
+                                        <label className="admin-form-label text-[12px]">
+                                          Quantidade disponível
+                                        </label>
+                                        <input
+                                          type="number"
+                                          min="0"
+                                          step="1"
+                                          value={option.stock ?? 0}
+                                          onChange={(e) => {
+                                            const qtyVal = Math.max(
+                                              0,
+                                              Math.floor(Number(e.target.value) || 0)
+                                            );
+                                            handleUpdateVariationOption(group.id, optionId, (o) => ({
+                                              ...o,
+                                              stockControlled: true,
+                                              stock: qtyVal,
+                                            }));
+                                          }}
+                                          className="admin-form-input tabular-nums"
+                                        />
+                                        {Number(option.reservedStock || 0) > 0 && (
+                                          <p className="text-[11px] text-amber-700 mt-1">
+                                            Reservado em pedidos: {option.reservedStock}
+                                          </p>
+                                        )}
+                                      </div>
+                                    )}
+
+                                    {isPriceOn && (
+                                      <>
+                                        <div className="lg:col-span-4">
+                                          <label className="admin-form-label text-[12px]">
+                                            Tipo de alteração no preço
+                                          </label>
+                                          <select
+                                            value={uiPriceMode}
+                                            onChange={(e) => {
+                                              const chosen = e.target.value;
+                                              if (chosen === "override" && !canBeBasePriceGroup) {
+                                                return;
+                                              }
+                                              handleUpdateVariationOption(
+                                                group.id,
+                                                optionId,
+                                                (o) => {
+                                                  if (chosen === "override") {
+                                                    const baseVal = Math.max(
+                                                      0,
+                                                      Number(o.ownPrice ?? formData.price ?? 0) || 0
+                                                    );
+                                                    return {
+                                                      ...o,
+                                                      alterPrice: true,
+                                                      priceMode: "override",
+                                                      ownPrice: baseVal,
+                                                      priceDelta: 0,
+                                                      price: baseVal,
+                                                    };
+                                                  }
+                                                  const absVal = Math.abs(
+                                                    Number(o.priceDelta ?? 0) || 0
+                                                  );
+                                                  const signed =
+                                                    chosen === "discount" ? -absVal : absVal;
+                                                  return {
+                                                    ...o,
+                                                    alterPrice: true,
+                                                    priceMode: "delta",
+                                                    priceDelta: signed,
+                                                    ownPrice: undefined,
+                                                    price: signed,
+                                                  };
+                                                },
+                                                chosen === "override" ? true : undefined
+                                              );
+                                            }}
+                                            className="admin-form-select"
+                                          >
+                                            <option value="surcharge">Acréscimo (+ R$)</option>
+                                            <option value="discount">Desconto (- R$)</option>
+                                            {canBeBasePriceGroup && (
+                                              <option value="override">
+                                                Preço próprio da opção (= R$)
+                                              </option>
+                                            )}
+                                          </select>
+                                        </div>
+
+                                        <div className="lg:col-span-3">
+                                          <label className="admin-form-label text-[12px]">
+                                            {uiPriceMode === "override"
+                                              ? "Preço unitário (R$)"
+                                              : uiPriceMode === "discount"
+                                              ? "Valor do desconto (R$)"
+                                              : "Valor do acréscimo (R$)"}
+                                          </label>
+                                          <input
+                                            type="number"
+                                            step="0.01"
+                                            min="0"
+                                            value={uiPriceValue}
+                                            onChange={(e) => {
+                                              const val = Math.max(
+                                                0,
+                                                Number(e.target.value) || 0
+                                              );
+                                              handleUpdateVariationOption(
+                                                group.id,
+                                                optionId,
+                                                (o) => {
+                                                  if (uiPriceMode === "override") {
+                                                    return {
+                                                      ...o,
+                                                      alterPrice: true,
+                                                      priceMode: "override",
+                                                      ownPrice: val,
+                                                      priceDelta: 0,
+                                                      price: val,
+                                                    };
+                                                  }
+                                                  const signed =
+                                                    uiPriceMode === "discount" ? -val : val;
+                                                  return {
+                                                    ...o,
+                                                    alterPrice: true,
+                                                    priceMode: "delta",
+                                                    priceDelta: signed,
+                                                    ownPrice: undefined,
+                                                    price: signed,
+                                                  };
+                                                }
+                                              );
+                                            }}
+                                            className="admin-form-input tabular-nums"
+                                          />
+                                        </div>
+                                      </>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+
+                {/* Controle opcional de estoque por combinação (ex: Cor Verde + Tamanho M) */}
+                {formData.variations.length >= 2 && (
+                  <div className="rounded-[12px] border border-slate-200/90 bg-white/85 p-3.5 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                      <div>
+                        <span className="text-[13px] font-semibold text-[#1B2537]">
+                          Modo de controle de estoque entre grupos
+                        </span>
+                        <p className="text-[12px] text-[#64748B]">
+                          Use controle individual por opção ou combine grupos (ex:{" "}
+                          {getVariationDisplayName(formData.variations[0])} +{" "}
+                          {getVariationDisplayName(formData.variations[1])}).
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleSwitchVariationStockMode("per_option")}
+                          className={`h-[38px] px-3 rounded-[10px] border text-[12.5px] font-medium cursor-pointer transition-colors ${
+                            formData.variationStockMode === "per_option"
+                              ? "border-[#0F2C59] bg-[#0F2C59] text-white"
+                              : "border-slate-200 bg-white text-[#475569] hover:bg-slate-50"
+                          }`}
+                        >
+                          Por opção individual
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSwitchVariationStockMode("per_combination")}
+                          className={`h-[38px] px-3 rounded-[10px] border text-[12.5px] font-medium cursor-pointer transition-colors ${
+                            formData.variationStockMode === "per_combination"
+                              ? "border-[#0F2C59] bg-[#0F2C59] text-white"
+                              : "border-slate-200 bg-white text-[#475569] hover:bg-slate-50"
+                          }`}
+                        >
+                          Por combinação
+                        </button>
+                      </div>
+                    </div>
+
+                    {formData.variationStockMode === "per_combination" && (
+                      <div className="space-y-2.5 pt-2 border-t border-slate-100">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[12px] font-medium text-[#475569]">
+                            {formData.variationCombinations.length} combinação(ões) mapeada(s)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={handleRefreshCombinations}
+                            className="h-[38px] px-3 rounded-[10px] border border-slate-200 bg-white text-[12.5px] font-medium text-[#0F2C59] hover:bg-slate-50 cursor-pointer"
+                          >
+                            Atualizar combinações
+                          </button>
+                        </div>
+
+                        {formData.variationCombinations.length === 0 ? (
+                          <p className="text-[12px] text-[#64748B]">
+                            Preencha os nomes das opções acima e clique em <strong>Atualizar combinações</strong>.
+                          </p>
+                        ) : (
+                          <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 rounded-[10px] border border-slate-200 bg-white">
+                            {formData.variationCombinations.map((combo) => (
+                              <div
+                                key={combo.id}
+                                className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 py-2"
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <span className="text-[12.5px] font-medium text-[#1B2537]">
+                                    {combo.label}
+                                  </span>
+                                  {Number(combo.reservedStock || 0) > 0 && (
+                                    <span className="ml-2 text-[11px] text-amber-700">
+                                      (Reservado: {combo.reservedStock})
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setFormData((prev) => ({
+                                        ...prev,
+                                        variationCombinations: prev.variationCombinations.map((c) =>
+                                          c.id === combo.id ? { ...c, active: !c.active } : c
+                                        ),
+                                      }))
+                                    }
+                                    className={`h-[38px] px-2.5 rounded-[10px] border text-[12px] font-medium cursor-pointer ${
+                                      combo.active
+                                        ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                                        : "border-slate-300 bg-slate-100 text-slate-600"
+                                    }`}
+                                  >
+                                    {combo.active ? "Ativo" : "Inativo"}
+                                  </button>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="1"
+                                    aria-label={`Estoque da combinação ${combo.label}`}
+                                    value={combo.stock}
+                                    onChange={(e) => {
+                                      const qtyVal = Math.max(
+                                        0,
+                                        Math.floor(Number(e.target.value) || 0)
+                                      );
+                                      setFormData((prev) => ({
+                                        ...prev,
+                                        variationCombinations: prev.variationCombinations.map((c) =>
+                                          c.id === combo.id ? { ...c, stock: qtyVal } : c
+                                        ),
+                                      }));
+                                    }}
+                                    className="admin-form-input w-24 text-center tabular-nums"
+                                  />
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </AdminFormSection>
+
+        {/* 4. ADICIONAIS */}
+        <AdminFormSection
+          title="4. Adicionais"
           icon={<Sparkles size={16} strokeWidth={1.75} />}
           tint="lilac"
         >
@@ -1402,29 +2544,106 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
           </div>
         </AdminFormSection>
 
-        {/* 4. PRECIFICAÇÃO */}
+        {/* 5. PRECIFICAÇÃO */}
         <AdminFormSection
-          title="4. Precificação"
+          title="5. Precificação"
           icon={<DollarSign size={16} strokeWidth={1.75} />}
           tint="neutral"
         >
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-start">
-            <div>
-              <label htmlFor="product-manufacturing-cost" className="admin-form-label flex items-center gap-1">
-                Custo de fabricação
-              </label>
-              <input
-                id="product-manufacturing-cost"
-                type="text"
-                readOnly
-                disabled
-                value={formatCurrency(pricing.manufacturingCost)}
-                className="admin-form-input font-medium tabular-nums bg-slate-50/90 text-[#334155] cursor-not-allowed"
-                title="Calculado automaticamente pela seção Composição abaixo"
-              />
+          {/* Linha 1: Inputs operacionais (Mão de obra por minuto, Custos complementares, Margem alvo, Preço de venda, Preço original) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-start">
+            <div className="lg:col-span-4 rounded-[12px] border border-slate-200/85 bg-slate-50/60 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="product-labor-minutes" className="admin-form-label mb-0">
+                  Mão de obra (minutos)
+                </label>
+                <span className="text-[11px] font-semibold text-[#0F2C59] bg-white px-2 py-0.5 rounded-[8px] border border-slate-200/80 tabular-nums">
+                  {formatCurrency(activeLaborRatePerMinute)}/min
+                </span>
+              </div>
+
+              <div className="grid grid-cols-12 gap-2">
+                <div className={formData.laborMode === "per_batch" ? "col-span-4" : "col-span-5"}>
+                  <input
+                    id="product-labor-minutes"
+                    type="number"
+                    step="0.5"
+                    min="0"
+                    value={formData.laborMinutes}
+                    onChange={(e) => {
+                      const mins = Math.max(0, Number(e.target.value) || 0);
+                      setFormData((prev) => ({
+                        ...prev,
+                        laborMinutes: mins,
+                      }));
+                    }}
+                    placeholder="Minutos"
+                    className="admin-form-input tabular-nums text-center"
+                  />
+                </div>
+                <div className={formData.laborMode === "per_batch" ? "col-span-5" : "col-span-7"}>
+                  <select
+                    aria-label="Modo de cálculo da mão de obra"
+                    value={formData.laborMode}
+                    onChange={(e) =>
+                      setFormData((prev) => ({
+                        ...prev,
+                        laborMode: e.target.value === "per_batch" ? "per_batch" : "per_unit",
+                      }))
+                    }
+                    className="admin-form-select"
+                  >
+                    <option value="per_unit">Por unidade</option>
+                    <option value="per_batch">Por lote</option>
+                  </select>
+                </div>
+                {formData.laborMode === "per_batch" && (
+                  <div className="col-span-3">
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      aria-label="Quantidade do lote para mão de obra"
+                      title="Unidades produzidas no lote"
+                      value={formData.laborBatchSize}
+                      onChange={(e) =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          laborBatchSize: Math.max(1, Math.floor(Number(e.target.value) || 1)),
+                        }))
+                      }
+                      placeholder="Lote"
+                      className="admin-form-input tabular-nums text-center"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-1 text-[11.5px] text-[#64748B]">
+                {laborBreakdown.isFromMinutes ? (
+                  <span className="tabular-nums">
+                    {laborBreakdown.effectiveMinutesPerUnit.toFixed(2).replace(".", ",")} min/un. ×{" "}
+                    R$ {activeLaborRatePerMinute.toFixed(4).replace(".", ",")} ={" "}
+                    <strong className="text-[#0F2C59]">{formatCurrency(laborBreakdown.laborCost)}</strong>
+                  </span>
+                ) : formData.laborCost > 0 ? (
+                  <>
+                    <span>Valor manual legado: {formatCurrency(formData.laborCost)}</span>
+                    <button
+                      type="button"
+                      onClick={() => setFormData((prev) => ({ ...prev, laborCost: 0 }))}
+                      className="text-rose-600 hover:underline font-medium cursor-pointer"
+                    >
+                      Zerar
+                    </button>
+                  </>
+                ) : (
+                  <span>Informe os minutos gastos para calcular</span>
+                )}
+              </div>
             </div>
 
-            <div>
+            <div className="lg:col-span-2">
               <label htmlFor="product-additional-costs" className="admin-form-label">
                 Custos complementares (R$)
               </label>
@@ -1445,30 +2664,9 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
               />
             </div>
 
-            <div>
-              <label htmlFor="product-labor-cost" className="admin-form-label">
-                Mão de obra (R$)
-              </label>
-              <input
-                id="product-labor-cost"
-                type="number"
-                step="0.01"
-                min="0"
-                value={formData.laborCost}
-                onChange={(e) =>
-                  setFormData((prev) => ({
-                    ...prev,
-                    laborCost: Math.max(0, Number(e.target.value) || 0),
-                  }))
-                }
-                placeholder="0,00"
-                className="admin-form-input tabular-nums"
-              />
-            </div>
-
-            <div>
+            <div className="lg:col-span-2">
               <label htmlFor="product-target-margin" className="admin-form-label">
-                Margem de lucro (%)
+                Margem de lucro alvo (%)
               </label>
               <input
                 id="product-target-margin"
@@ -1495,7 +2693,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
               )}
             </div>
 
-            <div>
+            <div className="lg:col-span-2">
               <label htmlFor="product-price" className="admin-form-label">
                 Preço de venda (R$)
               </label>
@@ -1515,74 +2713,10 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                 className="admin-form-input font-semibold text-[#0F2C59] tabular-nums"
               />
             </div>
-          </div>
 
-          <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 p-3 rounded-[12px] border border-slate-200/80 bg-slate-50/60 items-center">
-            <div className="lg:col-span-2 flex items-center justify-between sm:flex-col sm:items-start gap-0.5">
-              <span className="text-[12px] font-medium text-[#64748B]">Custo total</span>
-              <span className="text-[15px] font-semibold text-[#1E293B] tabular-nums">
-                {formatCurrency(pricing.totalCost)}
-              </span>
-            </div>
-
-            <div className="lg:col-span-2 flex items-center justify-between sm:flex-col sm:items-start gap-0.5">
-              <span className="text-[12px] font-medium text-[#64748B]">Lucro bruto</span>
-              <span
-                className={`text-[15px] font-semibold tabular-nums ${
-                  pricing.profit >= 0 ? "text-emerald-600" : "text-rose-600"
-                }`}
-              >
-                {formatCurrency(pricing.profit)}
-              </span>
-            </div>
-
-            <div className="lg:col-span-2 flex items-center justify-between sm:flex-col sm:items-start gap-0.5">
-              <span className="text-[12px] font-medium text-[#64748B] flex items-center gap-1">
-                <TrendingUp size={13} className="text-[#DB2777]" />
-                Margem real
-              </span>
-              <span
-                className={`text-[15px] font-semibold tabular-nums ${
-                  pricing.actualMarginPercent > 30
-                    ? "text-emerald-600"
-                    : pricing.actualMarginPercent >= 0
-                    ? "text-amber-600"
-                    : "text-rose-600"
-                }`}
-              >
-                {pricing.actualMarginPercent.toFixed(1).replace(".", ",")}%
-              </span>
-            </div>
-
-            <div className="lg:col-span-3 flex items-center justify-between sm:flex-col sm:items-start gap-0.5">
-              <span className="text-[12px] font-medium text-[#64748B]">
-                Preço sugerido (margem alvo)
-              </span>
-              <span className="text-[15px] font-semibold text-[#0F2C59] tabular-nums">
-                {pricing.suggestedPrice !== null
-                  ? formatCurrency(pricing.suggestedPrice)
-                  : "—"}
-              </span>
-            </div>
-
-            <div className="lg:col-span-3 flex items-center justify-start lg:justify-end">
-              {suggestedDiffersFromCurrent && (
-                <button
-                  type="button"
-                  onClick={applySuggestedPrice}
-                  className="admin-btn-primary h-[38px] px-3.5 rounded-[10px] text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                >
-                  <span>Aplicar sugerido</span>
-                  <ArrowRight size={14} />
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-start">
-            <div>
+            <div className="lg:col-span-2">
               <label htmlFor="product-original-price" className="admin-form-label">
-                Preço original / de tabela (R$)
+                Preço original / tabela (R$)
               </label>
               <input
                 id="product-original-price"
@@ -1606,15 +2740,126 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                 <p className="text-[12px] text-rose-600 mt-1">{errors.original_price}</p>
               )}
             </div>
+          </div>
 
-            <div className="sm:col-span-1 lg:col-span-2 flex items-center h-full pt-0 sm:pt-6">
-              <p className="text-[12px] text-[#64748B] flex items-start gap-1.5">
-                <Info size={14} className="shrink-0 mt-0.5 text-[#0F2C59]" />
-                <span>
-                  Alterar a composição, custos complementares ou mão de obra recalcula custos e preço sugerido em tempo real, mas <strong>não altera automaticamente o preço de venda publicado</strong>.
-                </span>
-              </p>
+          {/* Linha 2: Demonstrativo completo das 9 rubricas de custo e precificação */}
+          <div className="mt-3 rounded-[12px] border border-slate-200/85 bg-white/95 p-3 sm:p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+              <span className="text-[13px] font-semibold text-[#0F2C59]">
+                Composição detalhada do preço unitário
+              </span>
+              <span className="text-[12px] text-[#64748B] tabular-nums">
+                Lucro bruto: <strong className={pricing.profit >= 0 ? "text-emerald-600" : "text-rose-600"}>{formatCurrency(pricing.profit)}</strong>
+              </span>
             </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {/* 1. Custo dos insumos */}
+              <div className="rounded-[10px] border border-slate-200/75 bg-slate-50/60 px-3 py-2 flex items-center justify-between gap-2">
+                <span className="text-[12px] text-[#64748B]">1. Custo dos insumos</span>
+                <span className="text-[13.5px] font-semibold text-[#1E293B] tabular-nums">
+                  {formatCurrency(pricing.insumosCost)}
+                </span>
+              </div>
+
+              {/* 2. Custo dos componentes */}
+              <div className="rounded-[10px] border border-slate-200/75 bg-slate-50/60 px-3 py-2 flex items-center justify-between gap-2">
+                <span className="text-[12px] text-[#64748B]">2. Custo dos componentes</span>
+                <span className="text-[13.5px] font-semibold text-[#1E293B] tabular-nums">
+                  {formatCurrency(pricing.componentesCost)}
+                </span>
+              </div>
+
+              {/* 3. Desgaste dos equipamentos */}
+              <div className="rounded-[10px] border border-slate-200/75 bg-slate-50/60 px-3 py-2 flex items-center justify-between gap-2">
+                <span className="text-[12px] text-[#64748B]">3. Desgaste dos equipamentos</span>
+                <span className="text-[13.5px] font-semibold text-[#1E293B] tabular-nums">
+                  {formatCurrency(pricing.equipmentWearCost)}
+                </span>
+              </div>
+
+              {/* 4. Manutenção dos equipamentos */}
+              <div className="rounded-[10px] border border-slate-200/75 bg-slate-50/60 px-3 py-2 flex items-center justify-between gap-2">
+                <span className="text-[12px] text-[#64748B]">4. Manutenção dos equipamentos</span>
+                <span className="text-[13.5px] font-semibold text-[#1E293B] tabular-nums">
+                  {formatCurrency(pricing.equipmentMaintenanceCost)}
+                </span>
+              </div>
+
+              {/* 5. Mão de obra por minuto */}
+              <div className="rounded-[10px] border border-slate-200/75 bg-slate-50/60 px-3 py-2 flex items-center justify-between gap-2">
+                <span className="text-[12px] text-[#64748B]">5. Mão de obra por minuto</span>
+                <span className="text-[13.5px] font-semibold text-[#1E293B] tabular-nums">
+                  {formatCurrency(pricing.laborCost)}
+                </span>
+              </div>
+
+              {/* 6. Custos complementares */}
+              <div className="rounded-[10px] border border-slate-200/75 bg-slate-50/60 px-3 py-2 flex items-center justify-between gap-2">
+                <span className="text-[12px] text-[#64748B]">6. Custos complementares</span>
+                <span className="text-[13.5px] font-semibold text-[#1E293B] tabular-nums">
+                  {formatCurrency(pricing.additionalCosts)}
+                </span>
+              </div>
+
+              {/* 7. Custo total de produção */}
+              <div className="rounded-[10px] border border-[#0F2C59]/20 bg-[#0F2C59]/[0.04] px-3 py-2 flex items-center justify-between gap-2">
+                <span className="text-[12px] font-semibold text-[#0F2C59]">7. Custo total de produção</span>
+                <span className="text-[14.5px] font-bold text-[#0F2C59] tabular-nums">
+                  {formatCurrency(pricing.totalCost)}
+                </span>
+              </div>
+
+              {/* 8. Margem de lucro (%) */}
+              <div className="rounded-[10px] border border-slate-200/75 bg-slate-50/60 px-3 py-2 flex items-center justify-between gap-2">
+                <span className="text-[12px] text-[#64748B] flex items-center gap-1">
+                  <TrendingUp size={13} className="text-[#DB2777]" />
+                  8. Margem de lucro real (%)
+                </span>
+                <span
+                  className={`text-[14px] font-semibold tabular-nums ${
+                    pricing.actualMarginPercent > 30
+                      ? "text-emerald-600"
+                      : pricing.actualMarginPercent >= 0
+                      ? "text-amber-600"
+                      : "text-rose-600"
+                  }`}
+                >
+                  {pricing.actualMarginPercent.toFixed(1).replace(".", ",")}%
+                </span>
+              </div>
+
+              {/* 9. Preço sugerido */}
+              <div className="rounded-[10px] border border-[#D4AF37]/45 bg-[#FAF8F5] px-3 py-2 flex items-center justify-between gap-2">
+                <div>
+                  <span className="text-[12px] font-medium text-[#64748B] block">
+                    9. Preço sugerido
+                  </span>
+                  <span className="text-[14.5px] font-bold text-[#0F2C59] tabular-nums">
+                    {pricing.suggestedPrice !== null
+                      ? formatCurrency(pricing.suggestedPrice)
+                      : "—"}
+                  </span>
+                </div>
+                {suggestedDiffersFromCurrent && (
+                  <button
+                    type="button"
+                    onClick={applySuggestedPrice}
+                    className="admin-btn-primary h-[34px] px-3 rounded-[8px] text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <span>Aplicar</span>
+                    <ArrowRight size={13} />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <p className="text-[12px] text-[#64748B] flex items-start gap-1.5 pt-1">
+              <Info size={14} className="shrink-0 mt-0.5 text-[#0F2C59]" />
+              <span>
+                Alterar insumos, componentes, equipamentos, mão de obra ou custos recalcula custos e preço sugerido em tempo real, mas <strong>não altera automaticamente o preço de venda publicado nem faixas de atacado</strong>.
+              </span>
+            </p>
           </div>
 
           {pricing.isBelowCost && (
@@ -2668,9 +3913,9 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
           </div>
         </AdminFormSection>
 
-        {/* 5. COMPOSIÇÃO */}
+        {/* 6. COMPOSIÇÃO */}
         <AdminFormSection
-          title="5. Composição"
+          title="6. Composição"
           icon={<Layers size={16} strokeWidth={1.75} />}
           tint="sky"
           rightSlot={
@@ -3039,12 +4284,277 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                 </p>
               </div>
             )}
+
+            {/* Equipamentos vinculados exclusivamente a este produto ou serviço */}
+            <div className="pt-4 mt-4 border-t border-slate-200/80 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-[14px] font-semibold text-[#0F2C59] flex items-center gap-1.5">
+                    <Cpu size={15} className="text-[#0F2C59]" />
+                    <span>Equipamentos utilizados na produção (opcional)</span>
+                  </h4>
+                  <p className="text-[12px] text-[#64748B] mt-0.5">
+                    Somente os equipamentos vinculados aqui aplicam desgaste e manutenção a este item — produtos sem vínculo têm custo R$ 0,00.
+                  </p>
+                </div>
+                {formData.linkedEquipments.length > 0 && (
+                  <span className="text-[12px] font-semibold text-[#0F2C59] tabular-nums shrink-0">
+                    Desgaste + Manut.: {formatCurrency(equipmentCosts.totalEquipmentCost)}/un.
+                  </span>
+                )}
+              </div>
+
+              <div ref={equipmentPickerRef} className="relative flex items-center gap-2">
+                <div className="relative flex-1 min-w-0">
+                  <button
+                    type="button"
+                    disabled={safeEquipments.length === 0}
+                    onClick={() => {
+                      if (safeEquipments.length === 0) return;
+                      setIsEquipmentDropdownOpen((prev) => !prev);
+                    }}
+                    className={`w-full h-[42px] px-3.5 rounded-[12px] border text-left text-[13.5px] flex items-center justify-between gap-2 transition-colors ${
+                      safeEquipments.length === 0
+                        ? "bg-slate-50 border-slate-200 text-slate-400 cursor-not-allowed"
+                        : "bg-white border-slate-200/90 text-[#1B2537] hover:border-slate-300 cursor-pointer"
+                    }`}
+                  >
+                    <span className="truncate">
+                      {pendingSelectedEquipment
+                        ? `${pendingSelectedEquipment.code ? `[${pendingSelectedEquipment.code}] ` : ""}${pendingSelectedEquipment.name}`
+                        : safeEquipments.length === 0
+                        ? "Nenhum equipamento cadastrado no estoque"
+                        : unlinkedMatchingEquipments.length === 0 && !equipmentSearch
+                        ? "Todos os equipamentos disponíveis já estão vinculados"
+                        : "Selecionar equipamento para vincular..."}
+                    </span>
+                    <ChevronDown
+                      size={16}
+                      className={`shrink-0 text-[#64748B] transition-transform ${
+                        isEquipmentDropdownOpen ? "rotate-180" : ""
+                      }`}
+                    />
+                  </button>
+
+                  {isEquipmentDropdownOpen && (
+                    <div className="absolute left-0 right-0 top-[46px] z-30 rounded-[12px] border border-slate-200 bg-white shadow-xl overflow-hidden">
+                      <div className="p-2 border-b border-slate-100 bg-slate-50/70">
+                        <div className="relative">
+                          <Search
+                            size={14}
+                            className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                          />
+                          <input
+                            ref={equipmentSearchInputRef}
+                            type="text"
+                            value={equipmentSearch}
+                            onChange={(e) => setEquipmentSearch(e.target.value)}
+                            placeholder="Buscar equipamento por nome, marca, modelo ou código..."
+                            className="admin-form-input h-[36px] pl-8 text-[13px]"
+                          />
+                        </div>
+                      </div>
+                      <div className="max-h-56 overflow-y-auto divide-y divide-slate-100">
+                        {unlinkedMatchingEquipments.length === 0 ? (
+                          <p className="px-3.5 py-3 text-[12px] text-slate-500">
+                            {equipmentSearch.trim()
+                              ? `Nenhum equipamento encontrado para "${equipmentSearch}".`
+                              : "Todos os equipamentos disponíveis já foram vinculados."}
+                          </p>
+                        ) : (
+                          unlinkedMatchingEquipments.map((eq) => {
+                            const metrics = calculateEquipmentMetrics(eq);
+                            const unitMeta = getEquipmentUsageUnitMeta(eq.usageUnit);
+                            const statusMeta = getEquipmentStatusMeta(eq.status);
+                            const isPending = pendingEquipmentId === eq.id;
+                            return (
+                              <button
+                                key={eq.id}
+                                type="button"
+                                onClick={() => {
+                                  setPendingEquipmentId(eq.id);
+                                  setIsEquipmentDropdownOpen(false);
+                                }}
+                                className={`w-full flex items-center justify-between gap-2 px-3.5 py-2 text-left text-[12.5px] hover:bg-slate-50 transition-colors cursor-pointer ${
+                                  isPending ? "bg-[#FAF8F5]" : ""
+                                }`}
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="font-semibold text-[#1E293B] truncate">
+                                      {eq.name}
+                                    </span>
+                                    {eq.code && (
+                                      <span className="font-mono text-[10.5px] px-1.5 py-0.5 rounded bg-slate-100 text-[#64748B]">
+                                        {eq.code}
+                                      </span>
+                                    )}
+                                    {eq.status !== "disponivel" && (
+                                      <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${statusMeta.badgeClass}`}>
+                                        {statusMeta.label}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="text-[11px] text-[#64748B] truncate">
+                                    {[eq.brand, eq.model].filter(Boolean).join(" • ") || eq.category}
+                                  </p>
+                                </div>
+                                <div className="text-right tabular-nums shrink-0">
+                                  <span className="font-semibold text-[#0F2C59]">
+                                    R$ {metrics.totalRatePerUnit.toFixed(4).replace(".", ",")}/{unitMeta.shortLabel}
+                                  </span>
+                                  {isPending && <Check size={14} className="inline ml-1.5 text-[#0F2C59]" />}
+                                </div>
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  disabled={!pendingEquipmentId}
+                  onClick={() => handleAddEquipmentLink()}
+                  title="Adicionar equipamento selecionado"
+                  aria-label="Adicionar equipamento selecionado"
+                  className="h-[42px] px-3.5 rounded-[12px] bg-[#0F2C59] text-white text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-[#0B2246] disabled:opacity-45 disabled:cursor-not-allowed transition-colors shrink-0 cursor-pointer"
+                >
+                  <Plus size={16} />
+                  <span className="hidden sm:inline">Adicionar</span>
+                </button>
+              </div>
+
+              {errors.equipments && (
+                <div
+                  data-field-error="true"
+                  className="rounded-[12px] border border-rose-200 bg-rose-50/80 px-3.5 py-2.5 text-[12.5px] text-rose-700 font-medium"
+                >
+                  {errors.equipments}
+                </div>
+              )}
+
+              {formData.linkedEquipments.length > 0 && (
+                <div className="space-y-2">
+                  {formData.linkedEquipments.map((eqLink, index) => {
+                    const eq = equipmentMap.get(eqLink.equipmentId);
+                    const unitMeta = getEquipmentUsageUnitMeta(eq?.usageUnit || eqLink.usageUnit);
+                    const statusMeta = getEquipmentStatusMeta(eq?.status || "disponivel");
+                    const lineBreakdown = equipmentCosts.lines[index];
+                    return (
+                      <div
+                        key={eqLink.equipmentId}
+                        className="rounded-[12px] border border-slate-200/90 bg-white p-3 grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end"
+                      >
+                        <div className="md:col-span-4 min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-[13.5px] font-semibold text-[#1E293B] truncate">
+                              {eq?.name || eqLink.equipmentName}
+                            </span>
+                            {(eq?.code || eqLink.equipmentCode) && (
+                              <span className="font-mono text-[10.5px] px-1.5 py-0.5 rounded bg-slate-100 text-[#64748B]">
+                                {eq?.code || eqLink.equipmentCode}
+                              </span>
+                            )}
+                            {eq && eq.status !== "disponivel" && (
+                              <span className={`text-[10.5px] font-semibold px-1.5 py-0.5 rounded border ${statusMeta.badgeClass}`}>
+                                {statusMeta.label}
+                              </span>
+                            )}
+                          </div>
+                          {!eq ? (
+                            <p className="text-[11.5px] text-amber-700 mt-0.5">
+                              Equipamento não localizado no cadastro atual
+                            </p>
+                          ) : (
+                            <p className="text-[11.5px] text-[#64748B] tabular-nums mt-0.5">
+                              Desgaste: R$ {lineBreakdown?.wearRatePerUnit.toFixed(4).replace(".", ",")} • Manut.: R$ {lineBreakdown?.maintenanceRatePerUnit.toFixed(4).replace(".", ",")} / {unitMeta.shortLabel}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="md:col-span-2">
+                          <label className="admin-form-label text-[12px]">
+                            Uso ({unitMeta.shortLabel})
+                          </label>
+                          <input
+                            type="number"
+                            step="any"
+                            min="0"
+                            value={eqLink.usageQuantity}
+                            onChange={(e) =>
+                              updateEquipmentLink(index, {
+                                usageQuantity: Math.max(0, Number(e.target.value) || 0),
+                              })
+                            }
+                            className="admin-form-input text-center tabular-nums"
+                          />
+                        </div>
+
+                        <div className={eqLink.usageMode === "per_batch" ? "md:col-span-2" : "md:col-span-3"}>
+                          <label className="admin-form-label text-[12px]">Aplicação</label>
+                          <select
+                            value={eqLink.usageMode}
+                            onChange={(e) =>
+                              updateEquipmentLink(index, {
+                                usageMode: e.target.value === "per_batch" ? "per_batch" : "per_unit",
+                              })
+                            }
+                            className="admin-form-select"
+                          >
+                            <option value="per_unit">Por unidade</option>
+                            <option value="per_batch">Por lote</option>
+                          </select>
+                        </div>
+
+                        {eqLink.usageMode === "per_batch" && (
+                          <div className="md:col-span-1">
+                            <label className="admin-form-label text-[12px]">Lote</label>
+                            <input
+                              type="number"
+                              min="1"
+                              step="1"
+                              value={eqLink.batchSize ?? 1}
+                              onChange={(e) =>
+                                updateEquipmentLink(index, {
+                                  batchSize: Math.max(1, Math.floor(Number(e.target.value) || 1)),
+                                })
+                              }
+                              className="admin-form-input text-center tabular-nums"
+                            />
+                          </div>
+                        )}
+
+                        <div className={`${eqLink.usageMode === "per_batch" ? "md:col-span-2" : "md:col-span-2"} flex items-center justify-between md:justify-end gap-2`}>
+                          <div className="text-left md:text-right tabular-nums">
+                            <p className="text-[11px] text-[#64748B]">Custo/un.</p>
+                            <p className="text-[13px] font-semibold text-[#0F2C59]">
+                              {formatCurrency(lineBreakdown?.totalCostPerProductUnit || 0)}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => removeEquipmentLink(index)}
+                            aria-label={`Remover equipamento ${eq?.name || eqLink.equipmentName}`}
+                            className="w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-[#64748B] hover:text-rose-600 hover:bg-rose-50 transition-colors shrink-0 cursor-pointer"
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         </AdminFormSection>
 
-        {/* 6. INFORMAÇÕES ADICIONAIS PARA FRETE E ENVIO */}
+        {/* 7. INFORMAÇÕES ADICIONAIS PARA FRETE E ENVIO */}
         <AdminFormSection
-          title="6. Informações adicionais para frete e envio"
+          title="7. Informações adicionais para frete e envio"
           icon={<Truck size={16} strokeWidth={1.75} />}
           tint="neutral"
         >

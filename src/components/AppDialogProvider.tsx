@@ -132,9 +132,10 @@ export const AppDialogProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     enqueueToast = (message: string, variant: ToastVariant = 'success') => {
       const id = ++toastCounter.current;
       setToasts((prev) => [...prev, { id, message, variant }]);
+      const timeoutMs = variant === 'success' || variant === 'info' ? 2000 : 4500;
       window.setTimeout(() => {
         setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, 3600);
+      }, timeoutMs);
     };
     return () => {
       enqueueDialog = null;
@@ -195,40 +196,58 @@ export const AppDialogProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
       {/* Non-blocking Toasts */}
       {toasts.length > 0 && (
-        <div className="fixed bottom-5 right-5 z-[10000] flex flex-col gap-2 max-w-sm w-full pointer-events-none px-3 sm:px-0">
-          {toasts.map((t) => (
-            <div
-              key={t.id}
-              className={`pointer-events-auto flex items-center justify-between gap-3 px-4 py-3 rounded-2xl shadow-xl border text-xs font-bold animate-in slide-in-from-bottom-4 duration-200 ${
-                t.variant === 'error'
-                  ? 'bg-rose-600 text-white border-rose-500'
-                  : t.variant === 'warning'
-                    ? 'bg-amber-500 text-white border-amber-400'
-                    : t.variant === 'info'
-                      ? 'bg-[#0F2C59] text-white border-[#D4AF37]/40'
-                      : 'bg-emerald-600 text-white border-emerald-500'
-              }`}
-            >
-              <div className="flex items-center gap-2 min-w-0">
-                {t.variant === 'error' || t.variant === 'warning' ? (
-                  <AlertTriangle size={15} className="shrink-0" />
-                ) : t.variant === 'info' ? (
-                  <Info size={15} className="shrink-0 text-[#D4AF37]" />
-                ) : (
-                  <CheckCircle2 size={15} className="shrink-0" />
-                )}
-                <span className="leading-snug break-words">{t.message}</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setToasts((prev) => prev.filter((item) => item.id !== t.id))}
-                className="p-1 rounded-lg hover:bg-white/15 cursor-pointer shrink-0"
-                aria-label="Fechar aviso"
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[10000] flex flex-col gap-2.5 w-full max-w-[460px] pointer-events-none px-3">
+          {toasts.map((t) => {
+            const isError = t.variant === 'error';
+            const isWarning = t.variant === 'warning';
+            const isInfo = t.variant === 'info';
+            const borderLeftColor = isError
+              ? '#E11D48'
+              : isWarning
+                ? '#D97706'
+                : isInfo
+                  ? '#0F2C59'
+                  : '#16A34A';
+
+            return (
+              <div
+                key={t.id}
+                className="pointer-events-auto flex items-center justify-between gap-3 px-3.5 py-3 rounded-[12px] bg-white/95 backdrop-blur-md shadow-xl border border-slate-200/80 text-[13px] font-poppins text-[#1B2537] animate-in fade-in slide-in-from-bottom-3 duration-200 relative overflow-hidden"
+                style={{ borderLeft: `4px solid ${borderLeftColor}` }}
               >
-                <X size={13} />
-              </button>
-            </div>
-          ))}
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div
+                    className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${
+                      isError
+                        ? 'bg-rose-100 text-rose-600'
+                        : isWarning
+                          ? 'bg-amber-100 text-amber-700'
+                          : isInfo
+                            ? 'bg-[#0F2C59]/10 text-[#0F2C59]'
+                            : 'bg-emerald-100 text-emerald-700'
+                    }`}
+                  >
+                    {isError || isWarning ? (
+                      <AlertTriangle size={13} strokeWidth={2.2} />
+                    ) : isInfo ? (
+                      <Info size={13} strokeWidth={2.2} />
+                    ) : (
+                      <CheckCircle2 size={13} strokeWidth={2.2} />
+                    )}
+                  </div>
+                  <span className="leading-snug break-words font-medium">{t.message}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setToasts((prev) => prev.filter((item) => item.id !== t.id))}
+                  className="w-6 h-6 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                  aria-label="Fechar aviso"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            );
+          })}
         </div>
       )}
 

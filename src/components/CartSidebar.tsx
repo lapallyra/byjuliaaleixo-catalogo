@@ -16,6 +16,11 @@ import {
 } from '../utils/addons';
 import { resolveProductUnitPriceForQty } from '../utils/wholesalePricing';
 import { calculateOrderProductionLeadTime } from '../utils/productionLeadTime';
+import {
+  getServiceGroupQuantity,
+  isServiceProduct,
+  summarizeServiceGroupQuantities,
+} from '../utils/serviceOrders';
 
 interface CartSidebarProps {
   cart: CartItem[];
@@ -307,8 +312,43 @@ export const CartSidebar: React.FC<CartSidebarProps> = ({
                        </div>
                        
                        {/* Render Selections */}
-                       {(item.selectedVariation || item.appliedWholesaleTierLabel || (item.personalizationList && item.personalizationList.length > 0) || (item.selectedAddons && item.selectedAddons.length > 0) || item.personalizationValues) && (
+                       {(isServiceProduct(item) || item.selectedVariation || (item.selectedVariationDetails && item.selectedVariationDetails.length > 0) || item.appliedWholesaleTierLabel || (item.personalizationList && item.personalizationList.length > 0) || (item.selectedAddons && item.selectedAddons.length > 0) || item.personalizationValues) && (
                          <div className={`text-[10px] ${theme.textSecondary} space-y-1 opacity-90 leading-normal border-t ${theme.borderLine} pt-1.5 mt-1.5`}>
+                           {isServiceProduct(item) && (
+                             <div className="space-y-1 rounded-lg bg-[#FCF9F3] border border-[#D4AF37]/40 p-2 text-[#0F2C59]">
+                               <p className="font-bold text-[9.5px] uppercase tracking-wider text-[#0F2C59]">
+                                 Serviço · Produto fornecido pelo cliente
+                               </p>
+                               {(item.customerSuppliedProductName || item.customerSuppliedProductDescription) && (
+                                 <p className="text-[10px] text-[#1B2537]">
+                                   <span className="font-semibold">Item do cliente:</span>{' '}
+                                   {item.customerSuppliedProductName || 'Não informado'}
+                                   {item.customerSuppliedProductDescription ? ` — ${item.customerSuppliedProductDescription}` : ''}
+                                 </p>
+                               )}
+                               {item.servicePersonalizationGroups && item.servicePersonalizationGroups.length > 0 && (() => {
+                                 const div = summarizeServiceGroupQuantities(item.servicePersonalizationGroups, item.quantity);
+                                 return (
+                                   <div className="space-y-0.5 pt-0.5">
+                                     {item.servicePersonalizationGroups.map((g, gIdx) => (
+                                       <p key={g.id || gIdx} className="text-[10px] text-[#1B2537]">
+                                         <span className="font-semibold text-[#0F2C59]">
+                                           {g.title || `Grupo ${gIdx + 1}`}
+                                         </span>{' '}
+                                         ({getServiceGroupQuantity(g)} un.)
+                                         {g.collectiveText ? ` · "${g.collectiveText}"` : ''}
+                                       </p>
+                                     ))}
+                                     {div.hasDivergence && (
+                                       <p className="text-[9.5px] font-semibold text-amber-700">
+                                         {div.message}
+                                       </p>
+                                     )}
+                                   </div>
+                                 );
+                               })()}
+                             </div>
+                           )}
                            {item.appliedWholesaleTierLabel && (
                              <p className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold text-[9px] uppercase tracking-wider">
                                Faixa: {item.appliedWholesaleTierLabel}
@@ -319,9 +359,21 @@ export const CartSidebar: React.FC<CartSidebarProps> = ({
                                Personalizações: <span className="font-normal">{item.personalizationList.length} / {item.quantity} preenchidas</span>
                              </p>
                            )}
-                           {item.selectedVariation && (
+                           {item.selectedVariationDetails && item.selectedVariationDetails.length > 0 ? (
+                             <div className="space-y-0.5">
+                               {item.selectedVariationDetails.map((d, dIdx) => (
+                                 <p key={d.variationId || dIdx} className="font-semibold text-slate-800">
+                                   {d.variationName}{d.unit ? ` (${d.unit})` : ''}:{' '}
+                                   <span className="font-normal">
+                                     {d.optionName}
+                                     {d.description ? ` · ${d.description}` : ''}
+                                   </span>
+                                 </p>
+                               ))}
+                             </div>
+                           ) : item.selectedVariation ? (
                              <p className="font-semibold text-slate-800">Variação: <span className="font-normal">{item.selectedVariation}</span></p>
-                           )}
+                           ) : null}
                            
                            {item.selectedAddons && item.selectedAddons.length > 0 && (() => {
                              const itemTotals = computeOrderItemTotals(item);

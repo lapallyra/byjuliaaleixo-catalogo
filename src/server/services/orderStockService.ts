@@ -2,9 +2,13 @@ import { dbAdmin } from "../config/firebaseAdmin.js";
 import { FieldValue } from "firebase-admin/firestore";
 import type {
   CanonicalProductionStage,
+  Equipment,
   Order,
+  OrderEquipmentUsageControl,
+  OrderEquipmentUsageItem,
   OrderStockControl,
   OrderStockMaterialRecord,
+  Product,
 } from "../../types.js";
 import {
   buildRecoveryPlan,
@@ -16,7 +20,20 @@ import {
   normalizeProductionStage,
   toStockMaterialSnapshotRecords,
 } from "../../utils/orderMaterials.js";
+import {
+  calculateEquipmentMetrics,
+  calculateOrderEstimatedEquipmentUsage,
+  normalizeEquipmentUsageUnit,
+} from "../../utils/equipmentPricing.js";
 import { roundDecimalPrecision } from "../../utils/insumoPricing.js";
+import {
+  computeOrderVariationRequirements,
+  getVariationRequirementKey,
+  normalizeProductVariations,
+  normalizeVariationCombinations,
+  validateAggregateVariationStock,
+  type OrderVariationStockRequirement,
+} from "../../utils/productVariations.js";
 
 export interface StockOperationResult {
   success: boolean;
@@ -69,6 +86,93 @@ async function readComponentSnaps(
     map.set(id, snaps[idx]);
   });
   return map;
+}
+
+interface VariationMutationEntry {
+  req: OrderVariationStockRequirement;
+  reservedDelta: number;
+  stockDelta: number;
+}
+
+function applyProductDocStockUpdates(
+  transaction: FirebaseFirestore.Transaction,
+  productDocMap: Map<string, FirebaseFirestore.QueryDocumentSnapshot>,
+  productBaseDeltas: Map<string, number>,
+  variationMutations: VariationMutationEntry[]
+) {
+  const touchedProductIds = new Set<string>([
+    ...Array.from(productBaseDeltas.keys()),
+    ...variationMutations.map((m) => m.req.productId),
+  ]);
+
+  for (const productId of touchedProductIds) {
+    const pSnap = productDocMap.get(productId);
+    if (!pSnap) continue;
+    const pData = pSnap.data() as any;
+    if (pData?.type === "servico" || pData?.type === "digital") continue;
+    const patch: Record<string, any> = {
+      updatedAt: FieldValue.serverTimestamp(),
+    };
+
+    if (productBaseDeltas.has(productId) && typeof pData.stock === "number") {
+      patch.stock = Math.max(0, pData.stock + (productBaseDeltas.get(productId) || 0));
+    }
+
+    const prodVarMuts = variationMutations.filter((m) => m.req.productId === productId);
+    if (prodVarMuts.length > 0 && Array.isArray(pData.variations) && pData.variations.length > 0) {
+      const variations = normalizeProductVariations(pData.variations);
+      const combinations = normalizeVariationCombinations(pData.variationCombinations, variations);
+      let variationsDirty = false;
+      let combosDirty = false;
+
+      for (const mut of prodVarMuts) {
+        if (mut.reservedDelta === 0 && mut.stockDelta === 0) continue;
+        const { req, reservedDelta, stockDelta } = mut;
+
+        if (req.mode === "per_combination") {
+          const combo = combinations.find(
+            (c) =>
+              (req.combinationKey && c.key === req.combinationKey) ||
+              (req.combinationId && c.id === req.combinationId)
+          );
+          if (combo) {
+            combo.stock = Math.max(0, Math.floor(Number(combo.stock ?? 0) + stockDelta));
+            combo.reservedStock = Math.max(
+              0,
+              Math.floor(Number(combo.reservedStock ?? 0) + reservedDelta)
+            );
+            combosDirty = true;
+          }
+        } else {
+          const group = variations.find(
+            (g) => g.id === req.variationId || g.name === req.variationName
+          );
+          const opt = group?.options.find(
+            (o) => o.id === req.optionId || o.name === req.optionName
+          );
+          if (opt && opt.stockControlled) {
+            opt.stock = Math.max(0, Math.floor(Number(opt.stock ?? 0) + stockDelta));
+            opt.reservedStock = Math.max(
+              0,
+              Math.floor(Number(opt.reservedStock ?? 0) + reservedDelta)
+            );
+            variationsDirty = true;
+          }
+        }
+      }
+
+      if (variationsDirty) {
+        patch.variations = JSON.parse(JSON.stringify(variations));
+      }
+      if (combosDirty) {
+        patch.variationCombinations = JSON.parse(JSON.stringify(combinations));
+      }
+    }
+
+    if (Object.keys(patch).length > 1) {
+      transaction.update(pSnap.ref, patch);
+    }
+  }
 }
 
 /**
@@ -131,7 +235,8 @@ export async function reserveOrderStockTx(
           : options?.fallbackOrderData?.items || [],
     };
 
-    const { insumos, products, addons, insumosSnap } = await loadCatalogsInTransaction(transaction);
+    const { insumos, products, addons, insumosSnap, productsSnap } =
+      await loadCatalogsInTransaction(transaction);
     const evaluation = calculateOrderMaterialRequirements(effectiveOrder, {
       products,
       insumos,
@@ -140,6 +245,17 @@ export async function reserveOrderStockTx(
 
     const insumoDocMap = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
     for (const d of insumosSnap.docs) insumoDocMap.set(d.id, d);
+
+    const productDocMap = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
+    for (const d of productsSnap.docs) productDocMap.set(d.id, d);
+    const productsById = new Map<string, any>();
+    for (const p of products) if (p?.id) productsById.set(String(p.id), p);
+
+    const variationReqs = computeOrderVariationRequirements(effectiveOrder.items || [], products);
+    const variationValidation = validateAggregateVariationStock({
+      requirements: variationReqs,
+      productsById,
+    });
 
     const targetIds = evaluation.materials.filter((m) => m.existsInCatalog).map((m) => m.insumoId);
     const compSnaps = await readComponentSnaps(transaction, targetIds);
@@ -205,12 +321,23 @@ export async function reserveOrderStockTx(
       }
     }
 
+    if (variationReqs.length > 0) {
+      applyProductDocStockUpdates(
+        transaction,
+        productDocMap,
+        new Map(),
+        variationReqs.map((req) => ({ req, reservedDelta: req.quantity, stockDelta: 0 }))
+      );
+    }
+
     const nextControl: OrderStockControl = {
       state: "reserved",
       reservedAt: nowIso,
       idempotencyKey,
       reservedItems: reservedRecords,
+      reservedVariations: variationReqs,
       consumedItems: currentControl?.consumedItems || [],
+      consumedVariations: currentControl?.consumedVariations || [],
       recoveredItems: currentControl?.recoveredItems || [],
       lastOperationBy: userId,
       lastOperationNote: `Reserva de ${reservedRecords.length} material(is) efetuada.`,
@@ -223,21 +350,24 @@ export async function reserveOrderStockTx(
       });
     }
 
+    const materialWarnings = evaluation.materials
+      .filter((m) => m.status === "falta")
+      .map(
+        (m) =>
+          `Falta de ${m.name}: disponível ${m.effectiveAvailableQty} ${m.unit}, necessário ${m.requiredQty} ${m.unit} (falta ${m.shortageQty} ${m.unit}).`
+      );
+    const allWarnings = [...materialWarnings, ...variationValidation.warnings];
+
     result = {
       success: true,
       message:
-        evaluation.hasShortage
-          ? `Materiais reservados com ${evaluation.shortageCount} alerta(s) de falta para reposição.`
+        evaluation.hasShortage || !variationValidation.valid
+          ? `Materiais reservados com ${evaluation.shortageCount + variationValidation.warnings.length} alerta(s) de falta para reposição.`
           : "Materiais reservados com sucesso.",
       state: "reserved",
       lowStockAlerts,
       stockControl: nextControl,
-      warnings: evaluation.materials
-        .filter((m) => m.status === "falta")
-        .map(
-          (m) =>
-            `Falta de ${m.name}: disponível ${m.effectiveAvailableQty} ${m.unit}, necessário ${m.requiredQty} ${m.unit} (falta ${m.shortageQty} ${m.unit}).`
-        ),
+      warnings: allWarnings,
     };
   });
 
@@ -298,11 +428,22 @@ export async function deductOrderStockTx(
       await loadCatalogsInTransaction(transaction);
 
     const ownReserved = currentControl?.state === "reserved" ? currentControl.reservedItems || [] : [];
+    const ownReservedVariations: OrderVariationStockRequirement[] =
+      currentControl?.state === "reserved" ? currentControl.reservedVariations || [] : [];
     const evaluation = calculateOrderMaterialRequirements(effectiveOrder, {
       products,
       insumos,
       addons,
       excludeOwnReservedItems: ownReserved,
+    });
+
+    const productsById = new Map<string, any>();
+    for (const p of products) if (p?.id) productsById.set(String(p.id), p);
+    const variationReqs = computeOrderVariationRequirements(effectiveOrder.items || [], products);
+    const variationCheck = validateAggregateVariationStock({
+      requirements: variationReqs,
+      productsById,
+      ownReserved: ownReservedVariations,
     });
 
     const warnings: string[] = [];
@@ -320,6 +461,7 @@ export async function deductOrderStockTx(
         );
       }
     }
+    warnings.push(...variationCheck.warnings);
 
     const addonDocMap = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
     for (const d of addonsSnap.docs) addonDocMap.set(d.id, d);
@@ -368,17 +510,23 @@ export async function deductOrderStockTx(
     const consumedProducts: Array<{ productId: string; quantity: number; name?: string }> = [];
     const consumedAddons: Array<{ addonId: string; quantity: number; name?: string }> = [];
 
-    // 1. Deduct finished product stock (only when numeric stock is tracked)
+    // 1. Merge finished product stock + variation option/combination stocks into single atomic updates
+    const productBaseDeltas = new Map<string, number>();
     for (const pReq of evaluation.productStocks) {
       const pSnap = productDocMap.get(pReq.productId);
       if (!pSnap) continue;
       const pData = pSnap.data() as any;
       if (typeof pData.stock === "number") {
-        const newStock = Math.max(0, pData.stock - pReq.quantity);
-        transaction.update(pSnap.ref, { stock: newStock, updatedAt: FieldValue.serverTimestamp() });
+        productBaseDeltas.set(pReq.productId, (productBaseDeltas.get(pReq.productId) || 0) - pReq.quantity);
         consumedProducts.push({ productId: pReq.productId, quantity: pReq.quantity, name: pReq.name });
       }
     }
+
+    const variationMutations: VariationMutationEntry[] = [
+      ...ownReservedVariations.map((r) => ({ req: r, reservedDelta: -r.quantity, stockDelta: 0 })),
+      ...variationReqs.map((req) => ({ req, reservedDelta: 0, stockDelta: -req.quantity })),
+    ];
+    applyProductDocStockUpdates(transaction, productDocMap, productBaseDeltas, variationMutations);
 
     // 2. Deduct insumos / components / physical addons and release own reservations atomically
     const consumedSet = new Set<string>();
@@ -482,9 +630,11 @@ export async function deductOrderStockTx(
       deductedAt: nowIso,
       idempotencyKey,
       reservedItems: [],
+      reservedVariations: [],
       consumedItems: consumedRecords,
       consumedProducts,
       consumedAddons,
+      consumedVariations: variationReqs,
       recoveredItems: [],
       lastOperationBy: userId,
       lastOperationNote: `Baixa efetivada para ${consumedRecords.length} material(is).`,
@@ -541,9 +691,13 @@ export async function adjustOrderStockForEditTx(
       return;
     }
 
-    const { insumos, products, addons, insumosSnap } = await loadCatalogsInTransaction(transaction);
+    const { insumos, products, addons, insumosSnap, productsSnap } =
+      await loadCatalogsInTransaction(transaction);
     const insumoDocMap = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
     for (const d of insumosSnap.docs) insumoDocMap.set(d.id, d);
+
+    const productDocMap = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
+    for (const d of productsSnap.docs) productDocMap.set(d.id, d);
 
     const prevRecords: OrderStockMaterialRecord[] =
       state === "reserved"
@@ -566,8 +720,33 @@ export async function adjustOrderStockForEditTx(
       insumoDocMap.has(r.insumoId)
     );
 
+    const prevVars: OrderVariationStockRequirement[] =
+      state === "reserved"
+        ? currentControl?.reservedVariations || []
+        : currentControl?.consumedVariations || [];
+    const nextVars = computeOrderVariationRequirements(newItems, products);
+
+    const prevVarMap = new Map<string, OrderVariationStockRequirement>();
+    for (const v of prevVars) prevVarMap.set(getVariationRequirementKey(v), v);
+    const nextVarMap = new Map<string, OrderVariationStockRequirement>();
+    for (const v of nextVars) nextVarMap.set(getVariationRequirementKey(v), v);
+    const allVarKeys = new Set<string>([...prevVarMap.keys(), ...nextVarMap.keys()]);
+    const varMutations: VariationMutationEntry[] = [];
+    for (const key of allVarKeys) {
+      const pQty = prevVarMap.get(key)?.quantity || 0;
+      const nQty = nextVarMap.get(key)?.quantity || 0;
+      const delta = nQty - pQty;
+      if (delta === 0) continue;
+      const refReq = nextVarMap.get(key) || prevVarMap.get(key)!;
+      varMutations.push({
+        req: refReq,
+        reservedDelta: state === "reserved" ? delta : 0,
+        stockDelta: state === "deducted" ? -delta : 0,
+      });
+    }
+
     const deltas = buildStockDeltaForOrderEdit(prevRecords, nextRecords);
-    if (deltas.length === 0) {
+    if (deltas.length === 0 && varMutations.length === 0) {
       result = {
         success: true,
         alreadyProcessed: true,
@@ -577,6 +756,10 @@ export async function adjustOrderStockForEditTx(
         stockControl: currentControl || undefined,
       };
       return;
+    }
+
+    if (varMutations.length > 0) {
+      applyProductDocStockUpdates(transaction, productDocMap, new Map(), varMutations);
     }
 
     const compSnaps = await readComponentSnaps(
@@ -676,9 +859,11 @@ export async function adjustOrderStockForEditTx(
     const updatedControl: OrderStockControl = {
       ...(currentControl || { state }),
       state,
-      ...(state === "reserved" ? { reservedItems: nextRecords } : { consumedItems: nextRecords }),
+      ...(state === "reserved"
+        ? { reservedItems: nextRecords, reservedVariations: nextVars }
+        : { consumedItems: nextRecords, consumedVariations: nextVars }),
       lastOperationBy: userId,
-      lastOperationNote: `Ajuste incremental aplicado (${deltas.length} item(ns)).`,
+      lastOperationNote: `Ajuste incremental aplicado (${deltas.length + varMutations.length} item(ns)).`,
     };
 
     transaction.update(orderRef, {
@@ -901,16 +1086,39 @@ export async function cancelAndRecoverOrderStockTx(
       });
     }
 
-    // Restore finished products / kit addons ONLY when explicitly requested
+    // Release pending variation reservations & optionally restore consumed variations
+    const productBaseRestoreDeltas = new Map<string, number>();
     if (options?.restoreProducts && Array.isArray(currentControl?.consumedProducts)) {
       for (const cp of currentControl!.consumedProducts) {
-        const pSnap = productDocMap.get(cp.productId);
-        if (pSnap && typeof pSnap.data()?.stock === "number") {
-          transaction.update(pSnap.ref, {
-            stock: pSnap.data().stock + cp.quantity,
-            updatedAt: FieldValue.serverTimestamp(),
-          });
-        }
+        productBaseRestoreDeltas.set(
+          cp.productId,
+          (productBaseRestoreDeltas.get(cp.productId) || 0) + cp.quantity
+        );
+      }
+    }
+    const cancelVariationMutations: VariationMutationEntry[] = [];
+    const reservedVars: OrderVariationStockRequirement[] = Array.isArray(
+      currentControl?.reservedVariations
+    )
+      ? currentControl!.reservedVariations
+      : [];
+    for (const rv of reservedVars) {
+      cancelVariationMutations.push({ req: rv, reservedDelta: -rv.quantity, stockDelta: 0 });
+    }
+    if (options?.restoreProducts && Array.isArray(currentControl?.consumedVariations)) {
+      for (const cv of currentControl!.consumedVariations) {
+        cancelVariationMutations.push({ req: cv, reservedDelta: 0, stockDelta: cv.quantity });
+      }
+    }
+    if (productBaseRestoreDeltas.size > 0 || cancelVariationMutations.length > 0) {
+      applyProductDocStockUpdates(
+        transaction,
+        productDocMap,
+        productBaseRestoreDeltas,
+        cancelVariationMutations
+      );
+      if (reservedVars.length > 0) {
+        releasedCount += reservedVars.length;
       }
     }
     if (options?.restoreAddons && Array.isArray(currentControl?.consumedAddons)) {
@@ -950,6 +1158,7 @@ export async function cancelAndRecoverOrderStockTx(
       ...(currentControl || { state: nextState }),
       state: nextState,
       reservedItems: [],
+      reservedVariations: [],
       consumedItems,
       recoveredItems: updatedRecoveredHistory,
       ...(releasedCount > 0 ? { releasedAt: nowIso } : {}),
@@ -1084,4 +1293,207 @@ export async function updateOrderProductionStageTx(
     label: def.label,
     order: updatedOrder,
   };
+}
+
+/**
+ * Records or adjusts effective (actual) equipment utilization for an order inside a Firestore transaction.
+ * - Separates estimated vs actual utilization (`equipmentUsageControl`).
+ * - Idempotent via `appliedUsagesSnapshot` diffing: re-saving or changing order stages NEVER double-counts usage.
+ * - Never deducts physical stock (`insumos` remain untouched).
+ */
+export async function recordOrderEquipmentUsageTx(
+  orderId: string,
+  actualUsagesInput: Array<{
+    equipmentId: string;
+    equipmentName?: string;
+    equipmentCode?: string;
+    usageUnit?: string;
+    estimatedQuantity?: number;
+    actualQuantity: number;
+    notes?: string;
+  }>,
+  options?: { userId?: string }
+): Promise<{
+  success: boolean;
+  alreadyProcessed: boolean;
+  message: string;
+  equipmentUsageControl: OrderEquipmentUsageControl;
+}> {
+  const orderRef = dbAdmin.collection("orders").doc(orderId);
+  const userId = options?.userId || "Madrinha Admin";
+  let result: {
+    success: boolean;
+    alreadyProcessed: boolean;
+    message: string;
+    equipmentUsageControl: OrderEquipmentUsageControl;
+  } = {
+    success: true,
+    alreadyProcessed: false,
+    message: "Utilização de equipamentos registrada com sucesso.",
+    equipmentUsageControl: {
+      estimatedUsages: [],
+      actualUsages: [],
+      appliedUsagesSnapshot: {},
+      appliedToEquipment: false,
+    },
+  };
+
+  await dbAdmin.runTransaction(async (transaction) => {
+    const orderSnap = await transaction.get(orderRef);
+    if (!orderSnap.exists) {
+      const err = new Error("Pedido não encontrado.") as any;
+      err.statusCode = 404;
+      throw err;
+    }
+
+    const orderData = { id: orderSnap.id, ...(orderSnap.data() as Record<string, any>) } as Order;
+    const [productsSnap, equipmentsSnap] = await Promise.all([
+      transaction.get(dbAdmin.collection("products")),
+      transaction.get(dbAdmin.collection("equipamentos")),
+    ]);
+
+    const products = productsSnap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, any>) }) as Product
+    );
+    const equipments = equipmentsSnap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, any>) }) as Equipment
+    );
+    const equipmentDocMap = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
+    for (const d of equipmentsSnap.docs) equipmentDocMap.set(d.id, d);
+    const equipmentMap = new Map<string, Equipment>();
+    for (const eq of equipments) equipmentMap.set(eq.id, eq);
+
+    const existingControl = (orderData.equipmentUsageControl || null) as OrderEquipmentUsageControl | null;
+    const prevSnapshot: Record<string, number> = {
+      ...(existingControl?.appliedUsagesSnapshot || {}),
+    };
+
+    const computedEstimated = calculateOrderEstimatedEquipmentUsage(orderData, products, equipments);
+    const estimatedMap = new Map<string, OrderEquipmentUsageItem>();
+    for (const est of existingControl?.estimatedUsages || []) {
+      if (est?.equipmentId) estimatedMap.set(est.equipmentId, est);
+    }
+    for (const est of computedEstimated) {
+      if (!estimatedMap.has(est.equipmentId)) {
+        estimatedMap.set(est.equipmentId, est);
+      }
+    }
+
+    const normalizedActualsMap = new Map<string, OrderEquipmentUsageItem>();
+    for (const entry of Array.isArray(actualUsagesInput) ? actualUsagesInput : []) {
+      const eqId = String(entry?.equipmentId || "").trim();
+      if (!eqId) continue;
+      const eq = equipmentMap.get(eqId);
+      const estEntry = estimatedMap.get(eqId);
+      const actualQty = Math.max(0, roundDecimalPrecision(Number(entry.actualQuantity) || 0, 4));
+      const existingEntry = normalizedActualsMap.get(eqId);
+      if (existingEntry) {
+        existingEntry.actualQuantity = roundDecimalPrecision(
+          existingEntry.actualQuantity + actualQty,
+          4
+        );
+      } else {
+        normalizedActualsMap.set(eqId, {
+          equipmentId: eqId,
+          equipmentName: eq?.name || entry.equipmentName || estEntry?.equipmentName || "Equipamento",
+          equipmentCode: eq?.code || entry.equipmentCode || estEntry?.equipmentCode || "",
+          usageUnit: normalizeEquipmentUsageUnit(
+            eq?.usageUnit || entry.usageUnit || estEntry?.usageUnit
+          ),
+          estimatedQuantity:
+            estEntry?.estimatedQuantity ??
+            Math.max(0, roundDecimalPrecision(Number(entry.estimatedQuantity) || 0, 4)),
+          actualQuantity: actualQty,
+          ...(entry.notes ? { notes: String(entry.notes).trim() } : {}),
+        });
+      }
+    }
+
+    const allEquipmentIds = new Set<string>([
+      ...Object.keys(prevSnapshot),
+      ...normalizedActualsMap.keys(),
+    ]);
+
+    const nextSnapshot: Record<string, number> = {};
+    let changedCount = 0;
+
+    for (const eqId of allEquipmentIds) {
+      const prevQty = Math.max(0, roundDecimalPrecision(Number(prevSnapshot[eqId]) || 0, 4));
+      const nextQty = Math.max(
+        0,
+        roundDecimalPrecision(normalizedActualsMap.get(eqId)?.actualQuantity || 0, 4)
+      );
+      if (nextQty > 0) {
+        nextSnapshot[eqId] = nextQty;
+      }
+
+      const delta = roundDecimalPrecision(nextQty - prevQty, 4);
+      if (Math.abs(delta) < 0.0001) continue;
+
+      changedCount += 1;
+      const eqDocSnap = equipmentDocMap.get(eqId);
+      if (!eqDocSnap) continue;
+
+      const eqData = eqDocSnap.data() as Record<string, any>;
+      const currentAccumulated = Math.max(0, Number(eqData.accumulatedUsage) || 0);
+      const nextAccumulated = Math.max(0, roundDecimalPrecision(currentAccumulated + delta, 4));
+      const metrics = calculateEquipmentMetrics({
+        ...(eqData as Equipment),
+        accumulatedUsage: nextAccumulated,
+      });
+
+      transaction.update(eqDocSnap.ref, {
+        accumulatedUsage: nextAccumulated,
+        wearRatePerUnit: metrics.wearRatePerUnit,
+        maintenanceRatePerUnit: metrics.maintenanceRatePerUnit,
+        ...(metrics.nextMaintenanceUsage !== null
+          ? { nextMaintenanceUsage: metrics.nextMaintenanceUsage }
+          : {}),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }
+
+    const nowIso = new Date().toISOString();
+    const nextControl: OrderEquipmentUsageControl = {
+      estimatedUsages: Array.from(estimatedMap.values()),
+      actualUsages: Array.from(normalizedActualsMap.values()),
+      appliedUsagesSnapshot: nextSnapshot,
+      appliedToEquipment: Object.keys(nextSnapshot).length > 0,
+      lastUpdatedAt: nowIso,
+      lastUpdatedBy: userId,
+      idempotencyKey: `eq-usage:${orderId}:${nowIso}`,
+    };
+
+    if (changedCount === 0 && existingControl?.appliedToEquipment) {
+      // Update notes/metadata without re-incrementing equipment usage
+      transaction.update(orderRef, {
+        equipmentUsageControl: nextControl,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      result = {
+        success: true,
+        alreadyProcessed: true,
+        message: "Utilização já contabilizada anteriormente; nenhuma duplicidade aplicada.",
+        equipmentUsageControl: nextControl,
+      };
+      return;
+    }
+
+    transaction.update(orderRef, {
+      equipmentUsageControl: nextControl,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+
+    result = {
+      success: true,
+      alreadyProcessed: false,
+      message:
+        changedCount > 0
+          ? `Utilização efetiva atualizada em ${changedCount} equipamento(s).`
+          : "Registro de utilização salvo.",
+      equipmentUsageControl: nextControl,
+    };
+  });
+
+  return result;
 }

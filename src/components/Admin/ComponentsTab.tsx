@@ -31,11 +31,15 @@ import {
   AlertCircle,
   Power,
   RotateCcw,
-  Sparkles
+  Sparkles,
+  Wrench,
+  Gauge,
 } from "lucide-react";
-import { Componente, Product, ComponenteMovement, CompanyId } from "../../types";
+import { Componente, Product, ComponenteMovement, CompanyId, Equipment } from "../../types";
 import { formatCurrency } from "../../lib/currencyUtils";
 import { InsumoFormModal } from "./InsumoFormModal";
+import { EquipmentFormModal } from "./EquipmentFormModal";
+import { EquipmentMaintenanceModal } from "./EquipmentMaintenanceModal";
 import { asArray, asNumber, asString, safeToDate } from "../../utils/safeData";
 import {
   calculateComponentRecipeCost,
@@ -47,6 +51,11 @@ import {
   getUnitShortLabel,
   isManufacturedComponent,
 } from "../../utils/insumoPricing";
+import {
+  calculateEquipmentMetrics,
+  getEquipmentStatusMeta,
+  getEquipmentUsageUnitMeta,
+} from "../../utils/equipmentPricing";
 import {
   AdminFormPageShell,
   AdminFormSection,
@@ -68,8 +77,24 @@ interface ComponentsTabProps {
   companyId?: CompanyId;
   products: Product[];
   componentes: Componente[];
+  equipments?: Equipment[];
   onSaveComponente: (componente: Partial<Componente>) => Promise<void>;
   onDeleteComponente: (id: string) => Promise<void>;
+  onSaveEquipment?: (equipment: Partial<Equipment>) => Promise<void>;
+  onDeleteEquipment?: (id: string) => Promise<void>;
+  onRegisterEquipmentMaintenance?: (payload: {
+    equipmentId: string;
+    date: string;
+    cost: number;
+    notes?: string;
+    performedBy?: string;
+    nextMaintenanceAt?: string;
+    setAvailable?: boolean;
+  }) => Promise<void>;
+  onRecordEquipmentManualUsage?: (payload: {
+    equipmentId: string;
+    usageDelta: number;
+  }) => Promise<void>;
   onNavigateNewItem?: () => void;
 }
 
@@ -77,18 +102,42 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
   companyId,
   products,
   componentes,
+  equipments = [],
   onSaveComponente,
   onDeleteComponente,
+  onSaveEquipment,
+  onDeleteEquipment,
+  onRegisterEquipmentMaintenance,
+  onRecordEquipmentManualUsage,
   onNavigateNewItem,
 }) => {
   const orchestrator = useAdminOrchestrator();
   const [searchTerm, setSearchTerm] = useState("");
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingComponente, setEditingComponente] = useState<Partial<Componente> | null>(null);
+
+  // Equipment states
+  const [isEquipmentModalOpen, setIsEquipmentModalOpen] = useState(false);
+  const [editingEquipment, setEditingEquipment] = useState<Partial<Equipment> | null>(null);
+  const [maintenanceTarget, setMaintenanceTarget] = useState<Equipment | null>(null);
+  const [selectedEquipment, setSelectedEquipment] = useState<Equipment | null>(null);
+  const [manualUsageTarget, setManualUsageTarget] = useState<Equipment | null>(null);
+  const [manualUsageDeltaStr, setManualUsageDeltaStr] = useState("1");
+  const [isSavingManualUsage, setIsSavingManualUsage] = useState(false);
   
   // Quick Filters
-  // "all" | "insumo" | "componente" | "fabricados" | "adicionais" | "critico" | "baixo_minimo" | "sem_movimentacao"
-  const [filterType, setFilterType] = useState<"all" | "insumo" | "componente" | "fabricados" | "adicionais" | "critico" | "baixo_minimo" | "sem_movimentacao">("all");
+  const [filterType, setFilterType] = useState<
+    | "all"
+    | "insumo"
+    | "componente"
+    | "equipamento"
+    | "manutencao_pendente"
+    | "fabricados"
+    | "adicionais"
+    | "critico"
+    | "baixo_minimo"
+    | "sem_movimentacao"
+  >("all");
 
   // Selected item for Summary view (Resumo do Item)
   const [selectedItem, setSelectedItem] = useState<Componente | null>(null);
@@ -158,9 +207,48 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
   }, [selectedItem]);
 
   const safeComponentes = asArray<Componente>(componentes).filter(Boolean);
+  const safeEquipments = asArray<Equipment>(equipments).filter(Boolean);
   const safeProducts = asArray<Product>(products).filter(Boolean);
   const isMadeToOrderOnly = (item: Partial<Componente> | null | undefined) =>
     isManufacturedComponent(item) && getComponentProductionMode(item) === "sob_encomenda";
+
+  // Equipment metrics & alerts
+  const equipmentsWithMetrics = useMemo(
+    () =>
+      safeEquipments.map((eq) => ({
+        eq,
+        metrics: calculateEquipmentMetrics(eq),
+      })),
+    [safeEquipments]
+  );
+
+  const maintenanceAlertsCount = useMemo(
+    () =>
+      equipmentsWithMetrics.filter(
+        ({ eq, metrics }) =>
+          eq.isActive !== false && metrics.maintenanceAlertLevel !== "ok"
+      ).length,
+    [equipmentsWithMetrics]
+  );
+
+  const filteredEquipments = useMemo(() => {
+    const q = searchTerm.toLowerCase();
+    return equipmentsWithMetrics.filter(({ eq, metrics }) => {
+      const matchesSearch =
+        !q ||
+        asString(eq.name).toLowerCase().includes(q) ||
+        asString(eq.code).toLowerCase().includes(q) ||
+        asString(eq.brand).toLowerCase().includes(q) ||
+        asString(eq.model).toLowerCase().includes(q) ||
+        asString(eq.category).toLowerCase().includes(q) ||
+        asString(eq.subcategory).toLowerCase().includes(q);
+      if (!matchesSearch) return false;
+      if (filterType === "manutencao_pendente") {
+        return eq.isActive !== false && metrics.maintenanceAlertLevel !== "ok";
+      }
+      return true;
+    });
+  }, [equipmentsWithMetrics, searchTerm, filterType]);
 
   // KPIs (componentes sob encomenda não mantêm estoque físico próprio)
   const totalInsumosCount = safeComponentes.length;
@@ -179,6 +267,9 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
 
   // Filter components
   const filtered = useMemo(() => {
+    if (filterType === "equipamento" || filterType === "manutencao_pendente") {
+      return [];
+    }
     const q = searchTerm.toLowerCase();
     return safeComponentes.filter((c) => {
       // Search
@@ -414,6 +505,52 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
     return itemMovements.filter(m => m.type === "entrada");
   }, [itemMovements]);
 
+  const handleDeleteEquipment = async (eq: Equipment) => {
+    if (!onDeleteEquipment) return;
+    const confirmed = await appConfirm({
+      title: "Excluir Equipamento?",
+      message: `Deseja realmente excluir "${eq.name}" (${eq.code || "EQP"})? Produtos vinculados deixarão de calcular este desgaste.`,
+      confirmLabel: "Sim, Excluir",
+      destructive: true,
+    });
+    if (!confirmed) return;
+    try {
+      await onDeleteEquipment(eq.id);
+      if (selectedEquipment?.id === eq.id) {
+        setSelectedEquipment(null);
+      }
+      appToast("Equipamento excluído com sucesso!", "success");
+    } catch (err) {
+      console.error("Error deleting equipment:", err);
+      appToast("Erro ao excluir equipamento.", "error");
+    }
+  };
+
+  if (isEquipmentModalOpen && editingEquipment) {
+    return (
+      <EquipmentFormModal
+        companyId={companyId}
+        editing={editingEquipment}
+        existingEquipments={safeEquipments}
+        onClose={() => {
+          setIsEquipmentModalOpen(false);
+          setEditingEquipment(null);
+        }}
+        onSave={async (data) => {
+          if (onSaveEquipment) {
+            await onSaveEquipment(data);
+          }
+          setIsEquipmentModalOpen(false);
+          setEditingEquipment(null);
+          appToast(
+            data.id ? "Equipamento atualizado com sucesso!" : "Equipamento cadastrado com sucesso!",
+            "success"
+          );
+        }}
+      />
+    );
+  }
+
   if (isModalOpen && editingComponente) {
     return (
       <InsumoFormModal
@@ -421,6 +558,7 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
         companyId={companyId}
         editing={editingComponente}
         existingInsumos={safeComponentes}
+        equipments={safeEquipments}
         onClose={() => { setIsModalOpen(false); setEditingComponente(null); }}
         onSave={async (data) => {
           await onSaveComponente(data);
@@ -603,7 +741,7 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
 
       {/* SEARCH, ADD & QUICK FILTERS */}
       <div className="admin-glass-surface p-3 sm:p-4 rounded-[12px] flex flex-col gap-3">
-        {/* Top bar with search input and Novo Item button */}
+        {/* Top bar with search input and Novo Item + Novo Equipamento buttons */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
           <div className="relative flex-1 min-w-0">
             <Search
@@ -612,38 +750,54 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
             />
             <input
               type="text"
-              placeholder="Pesquisar por nome, código interno ou categoria..."
+              placeholder="Pesquisar insumos, componentes ou equipamentos por nome, código ou categoria..."
               className="admin-form-input !pl-10"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
             />
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              if (onNavigateNewItem) {
-                onNavigateNewItem();
-              } else {
-                setEditingComponente({});
-                setIsModalOpen(true);
-              }
-            }}
-            className="admin-btn-primary shrink-0 flex items-center justify-center gap-1.5"
-          >
-            <Plus size={16} />
-            <span>Novo Item de Estoque</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {onSaveEquipment && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingEquipment({});
+                  setIsEquipmentModalOpen(true);
+                }}
+                className="admin-btn-secondary shrink-0 flex items-center justify-center gap-1.5"
+              >
+                <Wrench size={15} className="text-[#0F2C59]" />
+                <span>Novo Equipamento</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                if (onNavigateNewItem) {
+                  onNavigateNewItem();
+                } else {
+                  setEditingComponente({});
+                  setIsModalOpen(true);
+                }
+              }}
+              className="admin-btn-primary shrink-0 flex items-center justify-center gap-1.5"
+            >
+              <Plus size={16} />
+              <span>Novo Insumo / Componente</span>
+            </button>
+          </div>
         </div>
 
         {/* Horizontal quick filter badges */}
         <div className="border-t border-slate-200/70 pt-3">
           <div className="flex flex-wrap gap-2">
             {[
-              { id: "all", label: "Todos os Itens", count: totalInsumosCount },
+              { id: "all", label: "Todos", count: totalInsumosCount + safeEquipments.length },
               {
                 id: "insumo",
-                label: "Insumos (Consumíveis)",
+                label: "Insumos",
                 count: activeInsumos.filter(
                   (c) => (c.classification === "insumo" || !c.classification) && !isManufacturedComponent(c)
                 ).length,
@@ -653,6 +807,16 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                 label: "Componentes",
                 count: activeInsumos.filter((c) => c.classification === "componente" || isManufacturedComponent(c))
                   .length,
+              },
+              {
+                id: "equipamento",
+                label: "Equipamentos",
+                count: safeEquipments.length,
+              },
+              {
+                id: "manutencao_pendente",
+                label: "Manutenção pendente",
+                count: maintenanceAlertsCount,
               },
               {
                 id: "fabricados",
@@ -672,6 +836,7 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                 <button
                   key={f.id}
                   type="button"
+                  data-admin-selected={active ? "true" : undefined}
                   onClick={() => setFilterType(f.id as any)}
                   className={`admin-filter-chip ${active ? "admin-filter-chip-active" : ""}`}
                 >
@@ -690,8 +855,35 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
         </div>
       </div>
 
+      {/* EQUIPMENT MAINTENANCE ALERT BANNER */}
+      {maintenanceAlertsCount > 0 && (
+        <div className="bg-rose-50/90 border border-rose-200/80 p-3 sm:p-4 rounded-[12px] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="w-9 h-9 rounded-[10px] bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+              <Wrench size={16} />
+            </div>
+            <div>
+              <h4 className="text-[13px] font-semibold text-rose-900">
+                Alerta de Manutenção de Equipamentos
+              </h4>
+              <p className="text-[12px] text-rose-800 mt-0.5">
+                Existem <strong className="font-semibold">{maintenanceAlertsCount} equipamento(s)</strong>{" "}
+                com manutenção preventiva próxima ou vencida.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setFilterType("manutencao_pendente")}
+            className="admin-btn-secondary shrink-0 border-rose-300 bg-white text-rose-900 hover:bg-rose-50 self-start sm:self-center"
+          >
+            Ver Equipamentos em Alerta
+          </button>
+        </div>
+      )}
+
       {/* ACTIVE CRITICAL ALERTS BANNER */}
-      {(lowStockCount > 0 || criticalStockCount > 0) && (
+      {(lowStockCount > 0 || criticalStockCount > 0) && filterType !== "equipamento" && filterType !== "manutencao_pendente" && (
         <div className="bg-amber-50/90 border border-amber-200/80 p-3 sm:p-4 rounded-[12px] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-3">
             <div className="w-9 h-9 rounded-[10px] bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
@@ -718,8 +910,201 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
         </div>
       )}
 
-      {/* RESPONSIVE LISTING: MOBILE CARDS + DESKTOP TABLE */}
-      <div className="md:hidden space-y-2.5">
+      {/* EQUIPAMENTOS SECTION (shown on 'equipamento', 'manutencao_pendente', or 'all' when equipments exist) */}
+      {(filterType === "equipamento" ||
+        filterType === "manutencao_pendente" ||
+        (filterType === "all" && filteredEquipments.length > 0)) && (
+        <div className="admin-glass-surface rounded-[12px] overflow-hidden">
+          <div className="px-3.5 py-2.5 bg-slate-50/85 border-b border-slate-200/80 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Wrench size={15} className="text-[#0F2C59] shrink-0" />
+              <h2 className="whitespace-nowrap text-[14px] font-semibold text-[#0F2C59]">
+                Equipamentos ({filteredEquipments.length})
+              </h2>
+            </div>
+            {onSaveEquipment && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingEquipment({});
+                  setIsEquipmentModalOpen(true);
+                }}
+                className="text-[12px] font-semibold text-[#0F2C59] hover:underline flex items-center gap-1 cursor-pointer"
+              >
+                <Plus size={13} />
+                Cadastrar equipamento
+              </button>
+            )}
+          </div>
+
+          {filteredEquipments.length === 0 ? (
+            <div className="p-6 text-center text-[#64748B]">
+              <Wrench size={28} className="mx-auto text-[#94A3B8] mb-2" />
+              <p className="text-[13px] font-semibold text-[#1B2537]">
+                Nenhum equipamento encontrado
+              </p>
+              <p className="text-[12px] mt-1">
+                Cadastre impressoras, plotters ou prensas para calcular desgaste e manutenção nos produtos.
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-slate-50/60 border-b border-slate-200/70">
+                    <th className="px-3.5 py-2 text-[12px] font-medium text-[#64748B]">Equipamento / SKU</th>
+                    <th className="px-3.5 py-2 text-[12px] font-medium text-[#64748B]">Categoria</th>
+                    <th className="px-3.5 py-2 text-[12px] font-medium text-[#64748B]">Desgaste / Manut.</th>
+                    <th className="px-3.5 py-2 text-[12px] font-medium text-[#64748B]">Vida útil & Uso</th>
+                    <th className="px-3.5 py-2 text-[12px] font-medium text-[#64748B] text-center">Status</th>
+                    <th className="px-3.5 py-2 text-[12px] font-medium text-[#64748B] text-right">Ações</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredEquipments.map(({ eq, metrics }) => {
+                    const unitMeta = getEquipmentUsageUnitMeta(eq.usageUnit);
+                    const statusMeta = getEquipmentStatusMeta(eq.status);
+                    const catLabel = [eq.category, eq.subcategory].filter(Boolean).join(" › ");
+
+                    return (
+                      <tr
+                        key={eq.id}
+                        onClick={() => setSelectedEquipment(eq)}
+                        className="hover:bg-slate-50/70 cursor-pointer transition-colors"
+                      >
+                        <td className="px-3.5 py-2.5">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-semibold text-[13px] text-[#1B2537]">
+                              {eq.name}
+                            </span>
+                            {eq.code && (
+                              <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-100 text-[#475569]">
+                                {eq.code}
+                              </span>
+                            )}
+                          </div>
+                          {(eq.brand || eq.model) && (
+                            <span className="text-[12px] text-[#64748B] block">
+                              {[eq.brand, eq.model].filter(Boolean).join(" • ")}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-[12px] text-[#475569]">
+                          {catLabel || "---"}
+                        </td>
+                        <td className="px-3.5 py-2.5">
+                          <span className="font-mono text-[12px] font-semibold text-[#0F2C59] block tabular-nums">
+                            Desgaste: {formatUnitCost(metrics.wearRatePerUnit)}/{unitMeta.shortLabel}
+                          </span>
+                          <span className="font-mono text-[11px] text-[#64748B] block tabular-nums">
+                            Manut.: {formatUnitCost(metrics.maintenanceRatePerUnit)}/{unitMeta.shortLabel}
+                          </span>
+                        </td>
+                        <td className="px-3.5 py-2.5">
+                          <div className="flex items-center justify-between text-[11.5px] font-mono tabular-nums mb-1 gap-2">
+                            <span className="text-[#1B2537]">
+                              {formatMeasureQuantity(metrics.accumulatedUsage)} /{" "}
+                              {formatMeasureQuantity(metrics.estimatedUsefulLife)} {unitMeta.shortLabel}
+                            </span>
+                            <span className="text-[#64748B]">{metrics.usefulLifeUsedPercent}%</span>
+                          </div>
+                          <div className="w-full max-w-[180px] h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${
+                                metrics.usefulLifeUsedPercent >= 90
+                                  ? "bg-rose-500"
+                                  : metrics.usefulLifeUsedPercent >= 70
+                                  ? "bg-amber-500"
+                                  : "bg-[#0F2C59]"
+                              }`}
+                              style={{ width: `${metrics.usefulLifeUsedPercent}%` }}
+                            />
+                          </div>
+                          {metrics.maintenanceAlertMessage && (
+                            <span
+                              className={`inline-block mt-1 text-[11px] font-medium ${
+                                metrics.maintenanceAlertLevel === "overdue"
+                                  ? "text-rose-700"
+                                  : "text-amber-700"
+                              }`}
+                            >
+                              {metrics.maintenanceAlertMessage}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-center">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[11px] font-medium border inline-flex items-center gap-1.5 ${statusMeta.badgeClass}`}
+                          >
+                            <span className={`w-1.5 h-1.5 rounded-full ${statusMeta.dotClass}`} />
+                            {statusMeta.label}
+                          </span>
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right" onClick={(e) => e.stopPropagation()}>
+                          <div className="flex items-center justify-end gap-1.5">
+                            {onRegisterEquipmentMaintenance && (
+                              <button
+                                type="button"
+                                onClick={() => setMaintenanceTarget(eq)}
+                                title="Registrar Manutenção"
+                                className="h-8 px-2 rounded-[8px] inline-flex items-center gap-1 bg-indigo-50 hover:bg-indigo-100 text-[#0F2C59] border border-indigo-200/70 text-[11px] font-medium cursor-pointer"
+                              >
+                                <Wrench size={13} />
+                                <span className="hidden lg:inline">Manutenção</span>
+                              </button>
+                            )}
+                            {onRecordEquipmentManualUsage && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setManualUsageTarget(eq);
+                                  setManualUsageDeltaStr("1");
+                                }}
+                                title="Registrar Uso Manual"
+                                className="w-8 h-8 rounded-[8px] inline-flex items-center justify-center bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200/60 cursor-pointer"
+                              >
+                                <Gauge size={14} />
+                              </button>
+                            )}
+                            {onSaveEquipment && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingEquipment(eq);
+                                  setIsEquipmentModalOpen(true);
+                                }}
+                                title="Editar Equipamento"
+                                className="w-8 h-8 rounded-[8px] inline-flex items-center justify-center bg-slate-50 hover:bg-slate-100 text-[#0F2C59] border border-slate-200/70 cursor-pointer"
+                              >
+                                <Edit size={15} />
+                              </button>
+                            )}
+                            {onDeleteEquipment && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteEquipment(eq)}
+                                title="Excluir Equipamento"
+                                className="w-8 h-8 rounded-[8px] inline-flex items-center justify-center bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200/50 cursor-pointer"
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* RESPONSIVE LISTING: MOBILE CARDS + DESKTOP TABLE (hidden when viewing only equipments) */}
+      {filterType !== "equipamento" && filterType !== "manutencao_pendente" && (
+        <>
+          <div className="md:hidden space-y-2.5">
         {filtered.length === 0 ? (
           <div className="admin-glass-surface rounded-[12px] p-6 text-center text-[#64748B]">
             <Package size={28} className="mx-auto text-[#94A3B8] mb-2" />
@@ -1089,6 +1474,305 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
           </table>
         </div>
       </div>
+        </>
+      )}
+
+      {/* MAINTENANCE MODAL */}
+      {maintenanceTarget && onRegisterEquipmentMaintenance && (
+        <EquipmentMaintenanceModal
+          equipment={maintenanceTarget}
+          onClose={() => setMaintenanceTarget(null)}
+          onSubmit={async (payload) => {
+            await onRegisterEquipmentMaintenance(payload);
+            appToast("Manutenção registrada e histórico atualizado!", "success");
+          }}
+        />
+      )}
+
+      {/* MANUAL EQUIPMENT USAGE MODAL */}
+      {manualUsageTarget && onRecordEquipmentManualUsage && (
+        <div className="fixed inset-0 z-[165] flex items-center justify-center p-3 bg-slate-900/45 backdrop-blur-xs">
+          <div className="admin-glass-surface admin-glass-elevated bg-white w-full max-w-md rounded-[12px] p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-[15px] font-semibold text-[#0F2C59] truncate">
+                Registrar uso manual — {manualUsageTarget.name}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setManualUsageTarget(null)}
+                className="w-8 h-8 rounded-[8px] flex items-center justify-center hover:bg-slate-100 text-[#64748B] cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <p className="text-[12px] text-[#64748B]">
+              Soma ao contador de utilização acumulada do equipamento (sem descontar estoque de insumos).
+            </p>
+            <div>
+              <label htmlFor="manual-eq-delta" className="admin-form-label">
+                Quantidade utilizada ({getEquipmentUsageUnitMeta(manualUsageTarget.usageUnit).label})
+              </label>
+              <input
+                id="manual-eq-delta"
+                type="number"
+                step="any"
+                min="0.0001"
+                value={manualUsageDeltaStr}
+                onChange={(e) => setManualUsageDeltaStr(e.target.value)}
+                className="admin-form-input tabular-nums"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setManualUsageTarget(null)}
+                className="admin-btn-secondary"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={isSavingManualUsage}
+                onClick={async () => {
+                  const delta = Number(String(manualUsageDeltaStr).replace(",", "."));
+                  if (!Number.isFinite(delta) || delta <= 0) {
+                    appToast("Informe uma quantidade maior que zero.", "warning");
+                    return;
+                  }
+                  setIsSavingManualUsage(true);
+                  try {
+                    await onRecordEquipmentManualUsage({
+                      equipmentId: manualUsageTarget.id,
+                      usageDelta: delta,
+                    });
+                    setManualUsageTarget(null);
+                    appToast("Utilização acumulada atualizada!", "success");
+                  } finally {
+                    setIsSavingManualUsage(false);
+                  }
+                }}
+                className="admin-btn-primary"
+              >
+                Confirmar uso
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* EQUIPMENT SUMMARY DRAWER */}
+      <AnimatePresence>
+        {selectedEquipment && (
+          <div className="fixed inset-0 z-[155] flex items-center justify-end bg-slate-900/50 backdrop-blur-sm">
+            <motion.div
+              initial={{ x: "100%", opacity: 0.9 }}
+              animate={{ x: 0, opacity: 1 }}
+              exit={{ x: "100%", opacity: 0.9 }}
+              transition={{ type: "spring", damping: 25, stiffness: 220 }}
+              className="bg-[#FAF8F5] w-full max-w-3xl h-full shadow-2xl border-l border-slate-200 flex flex-col overflow-hidden"
+            >
+              {(() => {
+                const metrics = calculateEquipmentMetrics(selectedEquipment);
+                const unitMeta = getEquipmentUsageUnitMeta(selectedEquipment.usageUnit);
+                const statusMeta = getEquipmentStatusMeta(selectedEquipment.status);
+                const linkedProducts = safeProducts.filter((p) =>
+                  asArray<NonNullable<Product["linkedEquipments"]>[number]>(p.linkedEquipments).some(
+                    (le) => le.equipmentId === selectedEquipment.id
+                  )
+                );
+                const relatedInsumos = safeComponentes.filter(
+                  (c) => c.linkedEquipmentId === selectedEquipment.id
+                );
+
+                return (
+                  <>
+                    <div className="p-3 sm:p-4 bg-white border-b border-slate-200 flex justify-between items-center gap-3 shrink-0">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="admin-icon-orb w-9 h-9 rounded-[10px] shrink-0 flex items-center justify-center text-[#0F2C59]">
+                          <Wrench size={16} />
+                        </div>
+                        <div className="min-w-0">
+                          <h3 className="text-[16px] font-semibold text-[#0F2C59] leading-tight truncate whitespace-nowrap">
+                            {selectedEquipment.name}
+                          </h3>
+                          <p className="text-[12px] text-[#64748B] font-mono">
+                            {selectedEquipment.code} • {[selectedEquipment.brand, selectedEquipment.model].filter(Boolean).join(" ") || "Equipamento"}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {onRegisterEquipmentMaintenance && (
+                          <button
+                            type="button"
+                            onClick={() => setMaintenanceTarget(selectedEquipment)}
+                            className="admin-btn-secondary flex items-center gap-1.5"
+                          >
+                            <Wrench size={14} />
+                            <span>Manutenção</span>
+                          </button>
+                        )}
+                        {onSaveEquipment && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingEquipment(selectedEquipment);
+                              setSelectedEquipment(null);
+                              setIsEquipmentModalOpen(true);
+                            }}
+                            className="admin-btn-secondary flex items-center gap-1.5"
+                          >
+                            <Edit size={14} />
+                            <span>Editar</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setSelectedEquipment(null)}
+                          className="w-9 h-9 rounded-[10px] inline-flex items-center justify-center hover:bg-slate-100 text-[#64748B] cursor-pointer"
+                        >
+                          <X size={18} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-4">
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        <div className="admin-glass-surface p-3 rounded-[12px] space-y-1.5 text-[12px]">
+                          <span className="text-[13px] font-semibold text-[#0F2C59] block">
+                            Desgaste & Aquisição
+                          </span>
+                          <div className="flex justify-between">
+                            <span className="text-[#64748B]">Aquisição:</span>
+                            <span className="font-mono font-semibold text-[#1B2537]">
+                              {formatCurrency(selectedEquipment.acquisitionValue)}
+                            </span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-[#64748B]">Vida útil est.:</span>
+                            <span className="font-mono font-medium">
+                              {formatMeasureQuantity(metrics.estimatedUsefulLife)} {unitMeta.shortLabel}
+                            </span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-[#64748B]">Taxa desgaste:</span>
+                            <span className="font-mono font-semibold text-[#0F2C59]">
+                              {formatUnitCost(metrics.wearRatePerUnit)}/{unitMeta.shortLabel}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="admin-glass-surface p-3 rounded-[12px] space-y-1.5 text-[12px]">
+                          <span className="text-[13px] font-semibold text-[#0F2C59] block">
+                            Utilização & Restante
+                          </span>
+                          <div className="flex justify-between">
+                            <span className="text-[#64748B]">Acumulado:</span>
+                            <span className="font-mono font-semibold text-[#1B2537]">
+                              {formatMeasureQuantity(metrics.accumulatedUsage)} {unitMeta.shortLabel}
+                            </span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-[#64748B]">Vida restante:</span>
+                            <span className="font-mono font-semibold text-emerald-700">
+                              {formatMeasureQuantity(metrics.remainingUsefulLife)} {unitMeta.shortLabel}
+                            </span>
+                          </div>
+                          <div className="flex justify-between items-center">
+                            <span className="text-[#64748B]">Status:</span>
+                            <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${statusMeta.badgeClass}`}>
+                              {statusMeta.label}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="admin-glass-surface p-3 rounded-[12px] space-y-1.5 text-[12px]">
+                          <span className="text-[13px] font-semibold text-[#0F2C59] block">
+                            Manutenção Preventiva
+                          </span>
+                          <div className="flex justify-between">
+                            <span className="text-[#64748B]">Taxa manutenção:</span>
+                            <span className="font-mono font-semibold text-[#0F2C59]">
+                              {formatUnitCost(metrics.maintenanceRatePerUnit)}/{unitMeta.shortLabel}
+                            </span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-[#64748B]">Intervalo:</span>
+                            <span className="font-mono">
+                              {metrics.maintenanceInterval > 0
+                                ? `${formatMeasureQuantity(metrics.maintenanceInterval)} ${unitMeta.shortLabel}`
+                                : "Não definido"}
+                            </span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-[#64748B]">Última:</span>
+                            <span>{selectedEquipment.lastMaintenanceAt || "---"}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div className="admin-glass-surface p-3 rounded-[12px]">
+                          <span className="text-[13px] font-semibold text-[#0F2C59] block mb-2">
+                            Produtos e serviços vinculados ({linkedProducts.length})
+                          </span>
+                          {linkedProducts.length === 0 ? (
+                            <p className="text-[12px] text-[#64748B]">
+                              Nenhum produto ou serviço utiliza este equipamento ainda.
+                            </p>
+                          ) : (
+                            <div className="space-y-1.5">
+                              {linkedProducts.map((p) => (
+                                <div
+                                  key={p.id}
+                                  className="px-2.5 py-1.5 rounded-[8px] bg-white border border-slate-200/75 text-[12px] flex justify-between"
+                                >
+                                  <span className="font-medium text-[#1B2537] truncate">
+                                    {p.product_name}
+                                  </span>
+                                  <span className="font-mono text-[#64748B] shrink-0">
+                                    {p.code}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="admin-glass-surface p-3 rounded-[12px]">
+                          <span className="text-[13px] font-semibold text-[#0F2C59] block mb-2">
+                            Insumos relacionados ({relatedInsumos.length})
+                          </span>
+                          {relatedInsumos.length === 0 ? (
+                            <p className="text-[12px] text-[#64748B]">
+                              Nenhum insumo vinculado como referência técnica.
+                            </p>
+                          ) : (
+                            <div className="space-y-1.5">
+                              {relatedInsumos.map((ins) => (
+                                <div
+                                  key={ins.id}
+                                  className="px-2.5 py-1.5 rounded-[8px] bg-white border border-slate-200/75 text-[12px] flex justify-between"
+                                >
+                                  <span className="font-medium text-[#1B2537] truncate">
+                                    {ins.name}
+                                  </span>
+                                  <span className="font-mono text-[#0F2C59] shrink-0">
+                                    {formatUnitCost(ins.unitCost || 0)}/{getUnitShortLabel(ins.unit)}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                );
+              })()}
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* ITEM SUMMARY DETAIL MODAL (RESUMO DO ITEM) */}
       <AnimatePresence>

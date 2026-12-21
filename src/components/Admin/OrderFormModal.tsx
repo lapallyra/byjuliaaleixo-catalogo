@@ -21,6 +21,21 @@ import {
   shouldShowWholesalePersonalization,
   validateItemPersonalizationList,
 } from "../../utils/wholesalePricing";
+import {
+  formatVariationPriceHint,
+  formatVariationStockBadge,
+  getInitialVariationSelection,
+  getOptionAvailabilityForSelection,
+  normalizeProductVariations,
+  parseVariationSelectionMap,
+  resolveVariationSelectionContext,
+} from "../../utils/productVariations";
+import { ServicePersonalizationGroupsEditor } from "../ServicePersonalizationGroupsEditor";
+import {
+  isServiceProduct,
+  normalizeServicePersonalizationGroups,
+  resolveServiceItemPricing,
+} from "../../utils/serviceOrders";
 import { formatCurrency } from "../../lib/currencyUtils";
 import { addBusinessDays } from "../../lib/dateUtils";
 import { formatPhone, formatCPFOrCNPJ } from "../../utils/masks";
@@ -352,6 +367,120 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
     setPayments((prev) => prev.filter((p) => p.id !== id));
   };
 
+  const handleAddCatalogProduct = (p: Product, forceNewRow = false) => {
+    const minQty = getProductMinPurchaseQty(p);
+    const isService = isServiceProduct(p);
+    const hasVariations = normalizeProductVariations(p.variations).length > 0;
+    const initSel = hasVariations ? getInitialVariationSelection(p, minQty) : {};
+    const initVarCtx = resolveVariationSelectionContext({
+      product: p,
+      quantity: minQty,
+      selectedVariations: initSel,
+      enforceSelection: false,
+      enforceStock: false,
+    });
+    const targetVarKey = initVarCtx.variationKey || "";
+
+    const existingIdx = !forceNewRow
+      ? items.findIndex(
+          (i) => (i.productId || i.id) === p.id && (i.variationKey || "") === targetVarKey
+        )
+      : -1;
+
+    if (existingIdx !== -1) {
+      const newItems = [...items];
+      const existingItem = newItems[existingIdx];
+      const nextQty = (existingItem.quantity || 1) + 1;
+      const srvPricing = isService
+        ? resolveServiceItemPricing({
+            product: p,
+            quantity: nextQty,
+            servicePersonalizationGroups: existingItem.servicePersonalizationGroups,
+            selectedVariations: existingItem.selectedVariations,
+            selectedVariationText: existingItem.selectedVariation,
+            enforceSelection: false,
+          })
+        : null;
+      const nextCtx = srvPricing
+        ? srvPricing.baseContext
+        : resolveVariationSelectionContext({
+            product: p,
+            quantity: nextQty,
+            selectedVariations: existingItem.selectedVariations,
+            selectedVariationText: existingItem.selectedVariation,
+            enforceSelection: false,
+            enforceStock: false,
+          });
+      const nextUnit = srvPricing ? srvPricing.unitPrice : nextCtx.unitPrice;
+      const nextTotals = computeOrderItemTotals({
+        ...existingItem,
+        quantity: nextQty,
+        baseUnitPrice: nextUnit,
+        retail_price: nextUnit,
+        current_price: nextUnit,
+      });
+      newItems[existingIdx] = {
+        ...existingItem,
+        quantity: nextQty,
+        baseUnitPrice: nextTotals.baseUnitPrice,
+        retail_price: nextTotals.baseUnitPrice,
+        current_price: nextTotals.baseUnitPrice,
+        addonsTotal: nextTotals.addonsTotal,
+        totalItem: nextTotals.totalItem,
+        appliedWholesaleTierLabel: nextCtx.wholesaleTierLabel || undefined,
+      };
+      setItems(newItems);
+      return;
+    }
+
+    const lineId = hasVariations || isService
+      ? `${p.id}__${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+      : p.id;
+    const nextTotals = computeOrderItemTotals({
+      ...p,
+      id: lineId,
+      productId: p.id,
+      quantity: minQty,
+      baseUnitPrice: initVarCtx.unitPrice,
+      retail_price: initVarCtx.unitPrice,
+      current_price: initVarCtx.unitPrice,
+    });
+    setItems([
+      ...items,
+      {
+        ...p,
+        id: lineId,
+        productId: p.id,
+        quantity: minQty,
+        baseUnitPrice: nextTotals.baseUnitPrice,
+        retail_price: nextTotals.baseUnitPrice,
+        current_price: nextTotals.baseUnitPrice,
+        addonsTotal: nextTotals.addonsTotal,
+        totalItem: nextTotals.totalItem,
+        selectedVariation: initVarCtx.selectedVariationText || undefined,
+        selectedVariations:
+          Object.keys(initVarCtx.selectedVariations).length > 0
+            ? initVarCtx.selectedVariations
+            : undefined,
+        selectedVariationDetails:
+          initVarCtx.selectedVariationDetails.length > 0
+            ? initVarCtx.selectedVariationDetails
+            : undefined,
+        variationKey: initVarCtx.variationKey || undefined,
+        appliedWholesaleTierLabel: initVarCtx.wholesaleTierLabel || undefined,
+        ...(isService
+          ? {
+              type: "servico" as const,
+              isCustomerSuppliedService: true,
+              customerSuppliedProductName: "",
+              customerSuppliedProductDescription: "",
+              servicePersonalizationGroups: [],
+            }
+          : {}),
+      },
+    ]);
+  };
+
   useEffect(() => {
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
@@ -436,6 +565,17 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
 
     for (const item of items) {
       const catalogProd = products.find((p) => p.id === (item.productId || item.id)) || item;
+      const isService = isServiceProduct(catalogProd, item);
+      const hasSrvGroupAllocs =
+        isService &&
+        Array.isArray(item.servicePersonalizationGroups) &&
+        item.servicePersonalizationGroups.some(
+          (g: any) =>
+            Array.isArray(g.allocations) &&
+            g.allocations.some(
+              (a: any) => a.selectedVariations && Object.keys(a.selectedVariations).length > 0
+            )
+        );
       const listCheck = validateItemPersonalizationList(
         catalogProd,
         item.quantity || 1,
@@ -443,6 +583,18 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
       );
       if (!listCheck.isValid && listCheck.error) {
         nextErrors.items = `${item.product_name}: ${listCheck.error}`;
+        break;
+      }
+      const varCheck = resolveVariationSelectionContext({
+        product: catalogProd,
+        quantity: item.quantity || 1,
+        selectedVariations: item.selectedVariations,
+        selectedVariationText: item.selectedVariation,
+        enforceSelection: !hasSrvGroupAllocs,
+        enforceStock: !editingOrder?.id && !isService,
+      });
+      if (!varCheck.isAvailable && varCheck.unavailableReason) {
+        nextErrors.items = `${item.product_name}: ${varCheck.unavailableReason}`;
         break;
       }
     }
@@ -544,18 +696,50 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
         paymentStatus: calculatedPaymentStatus,
         items: items.map((item) => {
           const catalogProd = products.find((p) => p.id === (item.productId || item.id)) || item;
-          const resolved = resolveProductUnitPriceForQty(catalogProd, item.quantity || 1);
+          const isService = isServiceProduct(catalogProd, item);
+          const varCtx = resolveVariationSelectionContext({
+            product: catalogProd,
+            quantity: item.quantity || 1,
+            selectedVariations: item.selectedVariations,
+            selectedVariationText: item.selectedVariation,
+            enforceSelection: false,
+            enforceStock: false,
+          });
           const totals = computeOrderItemTotals(item);
           return {
             ...item,
+            productId: item.productId || catalogProd.id || item.id,
+            type: isService ? "servico" : item.type || catalogProd.type,
+            isCustomerSuppliedService: isService,
+            ...(isService
+              ? {
+                  customerSuppliedProductName: String(item.customerSuppliedProductName || "").trim(),
+                  customerSuppliedProductDescription: String(
+                    item.customerSuppliedProductDescription || ""
+                  ).trim(),
+                  servicePersonalizationGroups: normalizeServicePersonalizationGroups(
+                    item.servicePersonalizationGroups
+                  ),
+                }
+              : {}),
             baseUnitPrice: totals.baseUnitPrice,
             retail_price: totals.baseUnitPrice,
             current_price: totals.baseUnitPrice,
             addonsTotal: totals.addonsTotal,
             totalItem: totals.totalItem,
             selectedAddons: totals.selectedAddons.length > 0 ? totals.selectedAddons : [],
+            selectedVariation: varCtx.selectedVariationText || item.selectedVariation || "",
+            selectedVariations:
+              Object.keys(varCtx.selectedVariations).length > 0
+                ? varCtx.selectedVariations
+                : item.selectedVariations || {},
+            selectedVariationDetails:
+              varCtx.selectedVariationDetails.length > 0
+                ? varCtx.selectedVariationDetails
+                : item.selectedVariationDetails || [],
+            variationKey: varCtx.variationKey || item.variationKey || "",
             personalizationList: normalizePersonalizationList(item.personalizationList),
-            appliedWholesaleTierLabel: item.appliedWholesaleTierLabel || resolved.tierLabel || "",
+            appliedWholesaleTierLabel: item.appliedWholesaleTierLabel || varCtx.wholesaleTierLabel || "",
           };
         }),
         isWholesale: isWholesale || items.some((item) => {
@@ -1223,54 +1407,7 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
               onChange={(e) => {
                 const p = products.find((prod) => prod.id === e.target.value);
                 if (p) {
-                  const minQty = getProductMinPurchaseQty(p);
-                  const existingIdx = items.findIndex((i) => i.id === p.id);
-                  if (existingIdx !== -1) {
-                    const newItems = [...items];
-                    const nextQty = (newItems[existingIdx].quantity || 1) + 1;
-                    const resolved = resolveProductUnitPriceForQty(p, nextQty);
-                    const nextTotals = computeOrderItemTotals({
-                      ...newItems[existingIdx],
-                      quantity: nextQty,
-                      baseUnitPrice: resolved.unitPrice,
-                      retail_price: resolved.unitPrice,
-                      current_price: resolved.unitPrice,
-                    });
-                    newItems[existingIdx] = {
-                      ...newItems[existingIdx],
-                      quantity: nextQty,
-                      baseUnitPrice: nextTotals.baseUnitPrice,
-                      retail_price: nextTotals.baseUnitPrice,
-                      current_price: nextTotals.baseUnitPrice,
-                      addonsTotal: nextTotals.addonsTotal,
-                      totalItem: nextTotals.totalItem,
-                      appliedWholesaleTierLabel: resolved.tierLabel || undefined,
-                    };
-                    setItems(newItems);
-                  } else {
-                    const resolved = resolveProductUnitPriceForQty(p, minQty);
-                    const nextTotals = computeOrderItemTotals({
-                      ...p,
-                      quantity: minQty,
-                      baseUnitPrice: resolved.unitPrice,
-                      retail_price: resolved.unitPrice,
-                      current_price: resolved.unitPrice,
-                    });
-                    setItems([
-                      ...items,
-                      {
-                        ...p,
-                        productId: p.id,
-                        quantity: minQty,
-                        baseUnitPrice: nextTotals.baseUnitPrice,
-                        retail_price: nextTotals.baseUnitPrice,
-                        current_price: nextTotals.baseUnitPrice,
-                        addonsTotal: nextTotals.addonsTotal,
-                        totalItem: nextTotals.totalItem,
-                        appliedWholesaleTierLabel: resolved.tierLabel || undefined,
-                      },
-                    ]);
-                  }
+                  handleAddCatalogProduct(p);
                 }
                 e.target.value = "";
               }}
@@ -1331,7 +1468,12 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                       <React.Fragment key={`edit-cart-item-${item.id || "new"}-${idx}`}>
                         <tr>
                           <td className="px-3.5 py-2.5 text-[14px] font-medium text-[#1E293B]">
-                            {item.product_name}
+                            <div>{item.product_name}</div>
+                            {isServiceProduct(catalogProd, item) && (
+                              <span className="inline-flex items-center mt-0.5 px-1.5 py-0.5 rounded bg-amber-50 border border-[#D4AF37]/60 text-[10px] font-semibold text-[#0F2C59]">
+                                Serviço · Produto do cliente
+                              </span>
+                            )}
                             {totals.addonsTotal > 0 && (
                               <span className="block text-[11px] text-emerald-700 font-semibold">
                                 + {formatCurrency(totals.addonsTotal)} em adicionais
@@ -1372,16 +1514,38 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                               min={getProductMinPurchaseQty(catalogProd || item)}
                               value={item.quantity}
                               onChange={(e) => {
-                                const minQty = getProductMinPurchaseQty(catalogProd || item);
+                                const srcProd = catalogProd || item;
+                                const isService = isServiceProduct(catalogProd, item);
+                                const minQty = getProductMinPurchaseQty(srcProd);
                                 const nextQty = Math.max(minQty, Number(e.target.value) || minQty);
-                                const resolved = resolveProductUnitPriceForQty(catalogProd || item, nextQty);
+                                const srvPricing = isService
+                                  ? resolveServiceItemPricing({
+                                      product: srcProd,
+                                      quantity: nextQty,
+                                      servicePersonalizationGroups: item.servicePersonalizationGroups,
+                                      selectedVariations: item.selectedVariations,
+                                      selectedVariationText: item.selectedVariation,
+                                      enforceSelection: false,
+                                    })
+                                  : null;
+                                const nextVarCtx = srvPricing
+                                  ? srvPricing.baseContext
+                                  : resolveVariationSelectionContext({
+                                      product: srcProd,
+                                      quantity: nextQty,
+                                      selectedVariations: item.selectedVariations,
+                                      selectedVariationText: item.selectedVariation,
+                                      enforceSelection: false,
+                                      enforceStock: false,
+                                    });
+                                const nextUnit = srvPricing ? srvPricing.unitPrice : nextVarCtx.unitPrice;
                                 const newItems = [...items];
                                 const nextTotals = computeOrderItemTotals({
                                   ...newItems[idx],
                                   quantity: nextQty,
-                                  baseUnitPrice: resolved.unitPrice,
-                                  retail_price: resolved.unitPrice,
-                                  current_price: resolved.unitPrice,
+                                  baseUnitPrice: nextUnit,
+                                  retail_price: nextUnit,
+                                  current_price: nextUnit,
                                 });
                                 newItems[idx] = {
                                   ...newItems[idx],
@@ -1395,7 +1559,7 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                                       : newItems[idx].selectedAddons,
                                   addonsTotal: nextTotals.addonsTotal,
                                   totalItem: nextTotals.totalItem,
-                                  appliedWholesaleTierLabel: resolved.tierLabel || undefined,
+                                  appliedWholesaleTierLabel: nextVarCtx.wholesaleTierLabel || undefined,
                                 };
                                 setItems(newItems);
                               }}
@@ -1416,6 +1580,174 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                             </button>
                           </td>
                         </tr>
+                        {(() => {
+                          const sourceForVariations = catalogProd || item;
+                          const isService = isServiceProduct(catalogProd, item);
+                          const hasSrvGroupAllocs =
+                            isService &&
+                            Array.isArray(item.servicePersonalizationGroups) &&
+                            item.servicePersonalizationGroups.some(
+                              (g: any) =>
+                                Array.isArray(g.allocations) &&
+                                g.allocations.some(
+                                  (a: any) =>
+                                    a.selectedVariations &&
+                                    Object.keys(a.selectedVariations).length > 0
+                                )
+                            );
+                          const itemVariations = normalizeProductVariations(sourceForVariations.variations);
+                          if (itemVariations.length === 0) return null;
+                          const selectedVarMap = parseVariationSelectionMap(
+                            sourceForVariations,
+                            item.selectedVariation,
+                            item.selectedVariations
+                          );
+                          const rowVarCtx = resolveVariationSelectionContext({
+                            product: sourceForVariations,
+                            quantity: totals.itemQty,
+                            selectedVariations: selectedVarMap,
+                            enforceSelection: !hasSrvGroupAllocs,
+                            enforceStock: !editingOrder?.id && !isService,
+                          });
+                          return (
+                            <tr>
+                              <td colSpan={5} className="px-3.5 pb-3 pt-1 bg-slate-50/40">
+                                <div className="rounded-[10px] border border-slate-200/80 bg-white/90 p-2.5 space-y-2">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span className="text-[12px] font-semibold text-[#334155]">
+                                      Variações do item
+                                    </span>
+                                    {catalogProd && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleAddCatalogProduct(catalogProd, true)}
+                                        className="text-[11px] font-semibold text-pink-700 hover:text-pink-800 inline-flex items-center gap-1 cursor-pointer"
+                                      >
+                                        <Plus size={12} /> Duplicar p/ outra variação
+                                      </button>
+                                    )}
+                                  </div>
+                                  <div className="space-y-2">
+                                    {itemVariations.map((variation, vIdx) => (
+                                      <div key={variation.id || `${variation.name}-${vIdx}`} className="space-y-1">
+                                        <div className="text-[11px] font-medium text-[#64748B]">
+                                          {variation.name}
+                                          {variation.unit && variation.unit !== "nenhuma" ? ` (${variation.unit})` : ""}
+                                          {selectedVarMap[variation.name] && (
+                                            <span className="ml-1.5 font-semibold text-[#1E293B]">
+                                              : {selectedVarMap[variation.name]}
+                                            </span>
+                                          )}
+                                        </div>
+                                        <div className="flex flex-wrap gap-1.5">
+                                          {variation.options.map((opt, oIdx) => {
+                                            const isSelected = selectedVarMap[variation.name] === opt.name;
+                                            const avail = getOptionAvailabilityForSelection({
+                                              product: sourceForVariations,
+                                              groupIdOrName: variation.id,
+                                              optionNameOrId: opt.name,
+                                              currentSelections: selectedVarMap,
+                                              quantity: totals.itemQty,
+                                            });
+                                            const priceHint = formatVariationPriceHint(
+                                              opt,
+                                              Boolean(variation.isBasePriceGroup),
+                                              sourceForVariations,
+                                              totals.itemQty
+                                            );
+                                            const stockBadge = formatVariationStockBadge(
+                                              opt,
+                                              avail.stockControlled ? avail.availableStock : undefined
+                                            );
+                                            const canClick = editingOrder?.id
+                                              ? avail.selectable || avail.active
+                                              : avail.selectable;
+                                            return (
+                                              <button
+                                                key={opt.id || `${variation.name}-${oIdx}`}
+                                                type="button"
+                                                disabled={!canClick && !isSelected}
+                                                onClick={() => {
+                                                  if (!canClick) return;
+                                                  setFormError(null);
+                                                  const nextMap = { ...selectedVarMap, [variation.name]: opt.name };
+                                                  const nextCtx = resolveVariationSelectionContext({
+                                                    product: sourceForVariations,
+                                                    quantity: totals.itemQty,
+                                                    selectedVariations: nextMap,
+                                                    enforceSelection: false,
+                                                    enforceStock: false,
+                                                  });
+                                                  const newItems = [...items];
+                                                  const nextTotals = computeOrderItemTotals({
+                                                    ...newItems[idx],
+                                                    baseUnitPrice: nextCtx.unitPrice,
+                                                    retail_price: nextCtx.unitPrice,
+                                                    current_price: nextCtx.unitPrice,
+                                                  });
+                                                  newItems[idx] = {
+                                                    ...newItems[idx],
+                                                    selectedVariation: nextCtx.selectedVariationText || undefined,
+                                                    selectedVariations: nextCtx.selectedVariations,
+                                                    selectedVariationDetails: nextCtx.selectedVariationDetails,
+                                                    variationKey: nextCtx.variationKey,
+                                                    baseUnitPrice: nextTotals.baseUnitPrice,
+                                                    retail_price: nextTotals.baseUnitPrice,
+                                                    current_price: nextTotals.baseUnitPrice,
+                                                    addonsTotal: nextTotals.addonsTotal,
+                                                    totalItem: nextTotals.totalItem,
+                                                    appliedWholesaleTierLabel:
+                                                      nextCtx.wholesaleTierLabel || newItems[idx].appliedWholesaleTierLabel,
+                                                  };
+                                                  setItems(newItems);
+                                                }}
+                                                className={`px-2.5 py-1.5 rounded-[9px] border text-left transition-all ${
+                                                  !canClick && !isSelected
+                                                    ? "bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed opacity-75"
+                                                    : isSelected
+                                                    ? "bg-pink-600 text-white border-pink-600 shadow-xs cursor-pointer"
+                                                    : "bg-white text-[#1E293B] border-slate-200 hover:border-pink-300 cursor-pointer"
+                                                }`}
+                                              >
+                                                <div className="text-[12px] font-medium flex items-center gap-1">
+                                                  <span>{opt.name}</span>
+                                                  {priceHint && (
+                                                    <span className={isSelected ? "text-pink-100" : "text-pink-700"}>
+                                                      ({priceHint})
+                                                    </span>
+                                                  )}
+                                                </div>
+                                                {(opt.description || stockBadge) && (
+                                                  <div
+                                                    className={`text-[10px] flex flex-wrap gap-x-1.5 ${
+                                                      isSelected
+                                                        ? "text-pink-100"
+                                                        : stockBadge?.isOut
+                                                        ? "text-rose-600"
+                                                        : "text-[#64748B]"
+                                                    }`}
+                                                  >
+                                                    {opt.description && <span>{opt.description}</span>}
+                                                    {stockBadge && <span>{stockBadge.text}</span>}
+                                                  </div>
+                                                )}
+                                              </button>
+                                            );
+                                          })}
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                  {!rowVarCtx.isAvailable && rowVarCtx.unavailableReason && (
+                                    <p className="text-[11px] font-medium text-rose-600">
+                                      {rowVarCtx.unavailableReason}
+                                    </p>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })()}
                         {hasAddonRow && (
                           <tr>
                             <td colSpan={5} className="px-3.5 pb-3 pt-1 bg-slate-50/40">
@@ -1455,14 +1787,36 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                                   quantity={totals.itemQty}
                                   variant="compact"
                                   onSelectQuantity={(qty) => {
-                                    const resolved = resolveProductUnitPriceForQty(catalogProd || item, qty);
+                                    const srcProd = catalogProd || item;
+                                    const isService = isServiceProduct(catalogProd, item);
+                                    const srvPricing = isService
+                                      ? resolveServiceItemPricing({
+                                          product: srcProd,
+                                          quantity: qty,
+                                          servicePersonalizationGroups: item.servicePersonalizationGroups,
+                                          selectedVariations: item.selectedVariations,
+                                          selectedVariationText: item.selectedVariation,
+                                          enforceSelection: false,
+                                        })
+                                      : null;
+                                    const nextVarCtx = srvPricing
+                                      ? srvPricing.baseContext
+                                      : resolveVariationSelectionContext({
+                                          product: srcProd,
+                                          quantity: qty,
+                                          selectedVariations: item.selectedVariations,
+                                          selectedVariationText: item.selectedVariation,
+                                          enforceSelection: false,
+                                          enforceStock: false,
+                                        });
+                                    const nextUnit = srvPricing ? srvPricing.unitPrice : nextVarCtx.unitPrice;
                                     const newItems = [...items];
                                     const nextTotals = computeOrderItemTotals({
                                       ...newItems[idx],
                                       quantity: qty,
-                                      baseUnitPrice: resolved.unitPrice,
-                                      retail_price: resolved.unitPrice,
-                                      current_price: resolved.unitPrice,
+                                      baseUnitPrice: nextUnit,
+                                      retail_price: nextUnit,
+                                      current_price: nextUnit,
                                     });
                                     newItems[idx] = {
                                       ...newItems[idx],
@@ -1472,7 +1826,7 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                                       current_price: nextTotals.baseUnitPrice,
                                       addonsTotal: nextTotals.addonsTotal,
                                       totalItem: nextTotals.totalItem,
-                                      appliedWholesaleTierLabel: resolved.tierLabel || undefined,
+                                      appliedWholesaleTierLabel: nextVarCtx.wholesaleTierLabel || undefined,
                                     };
                                     setItems(newItems);
                                   }}
@@ -1500,6 +1854,106 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                                   />
                                 );
                               })()}
+                            </td>
+                          </tr>
+                        )}
+                        {isServiceProduct(catalogProd, item) && (
+                          <tr>
+                            <td colSpan={5} className="px-3.5 pb-3 pt-1 bg-slate-50/40">
+                              <ServicePersonalizationGroupsEditor
+                                productName={item.product_name}
+                                productVariations={(catalogProd || item).variations}
+                                contractedQuantity={totals.itemQty}
+                                onContractedQuantityChange={(nextQty) => {
+                                  const srcProd = catalogProd || item;
+                                  const minQty = getProductMinPurchaseQty(srcProd);
+                                  const clamped = Math.max(minQty, Math.floor(nextQty || minQty));
+                                  const srvPricing = resolveServiceItemPricing({
+                                    product: srcProd,
+                                    quantity: clamped,
+                                    servicePersonalizationGroups: item.servicePersonalizationGroups,
+                                    selectedVariations: item.selectedVariations,
+                                    selectedVariationText: item.selectedVariation,
+                                    enforceSelection: false,
+                                  });
+                                  const nextTotals = computeOrderItemTotals({
+                                    ...item,
+                                    quantity: clamped,
+                                    baseUnitPrice: srvPricing.unitPrice,
+                                    retail_price: srvPricing.unitPrice,
+                                    current_price: srvPricing.unitPrice,
+                                  });
+                                  setItems((prev) =>
+                                    prev.map((curr, i) =>
+                                      i === idx
+                                        ? {
+                                            ...curr,
+                                            quantity: clamped,
+                                            baseUnitPrice: nextTotals.baseUnitPrice,
+                                            retail_price: nextTotals.baseUnitPrice,
+                                            current_price: nextTotals.baseUnitPrice,
+                                            addonsTotal: nextTotals.addonsTotal,
+                                            totalItem: nextTotals.totalItem,
+                                            appliedWholesaleTierLabel:
+                                              srvPricing.baseContext.wholesaleTierLabel ||
+                                              curr.appliedWholesaleTierLabel,
+                                          }
+                                        : curr
+                                    )
+                                  );
+                                }}
+                                customerSuppliedProductName={item.customerSuppliedProductName || ""}
+                                customerSuppliedProductDescription={
+                                  item.customerSuppliedProductDescription || ""
+                                }
+                                onCustomerSuppliedChange={(patch) => {
+                                  setFormError(null);
+                                  setItems((prev) =>
+                                    prev.map((curr, i) => (i === idx ? { ...curr, ...patch } : curr))
+                                  );
+                                }}
+                                groups={item.servicePersonalizationGroups || []}
+                                onGroupsChange={(nextGroups) => {
+                                  setFormError(null);
+                                  setItems((prev) =>
+                                    prev.map((curr, i) => {
+                                      if (i !== idx) return curr;
+                                      const srcProd =
+                                        products.find((p) => p.id === (curr.productId || curr.id)) ||
+                                        curr;
+                                      const srvPricing = resolveServiceItemPricing({
+                                        product: srcProd,
+                                        quantity: curr.quantity || 1,
+                                        servicePersonalizationGroups: nextGroups,
+                                        selectedVariations: curr.selectedVariations,
+                                        selectedVariationText: curr.selectedVariation,
+                                        enforceSelection: false,
+                                      });
+                                      const nextTotals = computeOrderItemTotals({
+                                        ...curr,
+                                        baseUnitPrice: srvPricing.unitPrice,
+                                        retail_price: srvPricing.unitPrice,
+                                        current_price: srvPricing.unitPrice,
+                                      });
+                                      return {
+                                        ...curr,
+                                        type: "servico",
+                                        isCustomerSuppliedService: true,
+                                        servicePersonalizationGroups: nextGroups,
+                                        baseUnitPrice: nextTotals.baseUnitPrice,
+                                        retail_price: nextTotals.baseUnitPrice,
+                                        current_price: nextTotals.baseUnitPrice,
+                                        addonsTotal: nextTotals.addonsTotal,
+                                        totalItem: nextTotals.totalItem,
+                                        appliedWholesaleTierLabel:
+                                          srvPricing.baseContext.wholesaleTierLabel ||
+                                          curr.appliedWholesaleTierLabel,
+                                      };
+                                    })
+                                  );
+                                }}
+                                variant="admin"
+                              />
                             </td>
                           </tr>
                         )}

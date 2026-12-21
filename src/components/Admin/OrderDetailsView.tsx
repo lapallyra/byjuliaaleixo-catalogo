@@ -3,6 +3,7 @@ import {
   Order,
   Product,
   Insumo,
+  Equipment,
   OrderPayment,
   OrderTimelineEvent,
   CheckoutAddon,
@@ -42,11 +43,13 @@ import { orderTrackingService } from "../../services/orderTrackingService";
 import { orderReviewService } from "../../services/orderReviewService";
 import { PersonalizationImagePreview } from "../shared/PersonalizationImagePreview";
 import { isPersonalizationImageRef } from "../../utils/personalizationFiles";
+import { formatServicePersonalizationLines, isServiceProduct } from "../../utils/serviceOrders";
 
 interface OrderDetailsViewProps {
   order: Order;
   products: Product[];
   insumos: Insumo[];
+  equipments?: Equipment[];
   onBack: () => void;
   onEdit: (order: Order) => void;
   onSave?: (order: Partial<Order>) => void;
@@ -59,7 +62,7 @@ interface OrderDetailsViewProps {
 }
 
 export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({ 
-  order, products, insumos, onBack, onEdit, onSave, onUpdateStatus, onPrint, onDelete, onDuplicate,
+  order, products, insumos, equipments = [], onBack, onEdit, onSave, onUpdateStatus, onPrint, onDelete, onDuplicate,
   initialTab, openPaymentModalOnMount
 }) => {
   const orchestrator = useAdminOrchestrator();
@@ -1449,6 +1452,25 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                           </div>
                           <div className="min-w-0 flex-1">
                             <p className="text-[13px] font-semibold text-[#1E293B]">{item.product_name}</p>
+                            {isServiceProduct(item) && (
+                              <span className="inline-flex items-center mt-0.5 px-1.5 py-0.5 rounded bg-amber-50 border border-[#D4AF37]/60 text-[10px] font-semibold text-[#0F2C59]">
+                                Serviço · Produto do cliente
+                              </span>
+                            )}
+                            {Array.isArray(item.selectedVariationDetails) && item.selectedVariationDetails.length > 0 ? (
+                              <div className="mt-1 space-y-0.5 text-[11px] text-[#475569]">
+                                {item.selectedVariationDetails.map((d: any, dIdx: number) => (
+                                  <p key={`${d.variationId || d.variationName || dIdx}-${dIdx}`}>
+                                    <span className="font-medium text-[#1E293B]">{d.variationName || d.groupName}:</span>{" "}
+                                    {d.optionName}
+                                    {d.description ? ` (${d.description})` : ""}
+                                    {d.unit && d.unit !== "nenhuma" ? ` [${d.unit}]` : ""}
+                                  </p>
+                                ))}
+                              </div>
+                            ) : item.selectedVariation ? (
+                              <p className="text-[11px] text-[#64748B] mt-0.5">{item.selectedVariation}</p>
+                            ) : null}
                             <div className="flex flex-wrap items-center gap-2 mt-1 text-[12px] text-[#64748B] tabular-nums">
                               <span>Qtd: <strong className="text-[#1E293B]">{qty}</strong></span>
                               <span>·</span>
@@ -1458,6 +1480,17 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                             </div>
                           </div>
                         </div>
+                        {isServiceProduct(item) && (() => {
+                          const srvLines = formatServicePersonalizationLines(item);
+                          if (srvLines.length === 0) return null;
+                          return (
+                            <div className="pt-1.5 border-t border-[#D4AF37]/25 space-y-0.5 text-[11px] text-[#0F2C59] bg-[#FCF9F3] rounded-md p-2">
+                              {srvLines.map((line, sIdx) => (
+                                <p key={`ms-${sIdx}`} className="break-words">{line}</p>
+                              ))}
+                            </div>
+                          );
+                        })()}
                         {totals.selectedAddons.length > 0 && (
                           <div className="pt-1.5 border-t border-slate-100 space-y-0.5 text-[12px]">
                             {totals.selectedAddons.map((addon) => (
@@ -1502,14 +1535,41 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                                 </div>
                                 <div className="min-w-0">
                                   <p className="font-semibold text-[#1E293B]">{item.product_name}</p>
+                                  {isServiceProduct(item) && (
+                                    <span className="inline-flex items-center mt-0.5 mr-1.5 px-1.5 py-0.5 rounded bg-amber-50 border border-[#D4AF37]/60 text-[10px] font-semibold text-[#0F2C59]">
+                                      Serviço · Produto do cliente
+                                    </span>
+                                  )}
                                   {item.appliedWholesaleTierLabel && (
                                     <span className="inline-block mt-0.5 px-2 py-0.5 rounded-[8px] bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-medium">
                                       Faixa: {item.appliedWholesaleTierLabel}
                                     </span>
                                   )}
-                                  {item.selectedVariation && (
+                                  {Array.isArray(item.selectedVariationDetails) && item.selectedVariationDetails.length > 0 ? (
+                                    <div className="mt-1 space-y-0.5 text-[12px] text-[#475569]">
+                                      {item.selectedVariationDetails.map((d: any, dIdx: number) => (
+                                        <p key={`${d.variationId || d.variationName || dIdx}-${dIdx}`}>
+                                          <span className="font-medium text-[#1E293B]">{d.variationName || d.groupName}:</span>{" "}
+                                          {d.optionName}
+                                          {d.description ? ` (${d.description})` : ""}
+                                          {d.unit && d.unit !== "nenhuma" ? ` [${d.unit}]` : ""}
+                                        </p>
+                                      ))}
+                                    </div>
+                                  ) : item.selectedVariation ? (
                                     <p className="text-[12px] text-[#64748B] mt-0.5">{item.selectedVariation}</p>
-                                  )}
+                                  ) : null}
+                                  {isServiceProduct(item) && (() => {
+                                    const srvLines = formatServicePersonalizationLines(item);
+                                    if (srvLines.length === 0) return null;
+                                    return (
+                                      <div className="mt-1.5 p-2 rounded-[8px] bg-[#FCF9F3] border border-[#D4AF37]/30 space-y-0.5 text-[12px] text-[#0F2C59]">
+                                        {srvLines.map((line, sIdx) => (
+                                          <p key={`ds-${sIdx}`} className="break-words">{line}</p>
+                                        ))}
+                                      </div>
+                                    );
+                                  })()}
                                   {totals.selectedAddons.length > 0 && (
                                     <div className="mt-1 space-y-0.5">
                                       {totals.selectedAddons.map((addon) => (
@@ -1892,6 +1952,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
               order={effectiveOrder}
               products={safeProducts}
               insumos={safeInsumos}
+              equipments={equipments}
               addons={allAddons}
               currentUserLabel={user?.email || user?.displayName || "Membro da Equipe"}
               onOrderUpdated={(patch) => {
