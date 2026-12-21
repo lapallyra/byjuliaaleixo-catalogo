@@ -216,6 +216,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
   const [newCustomerData, setNewCustomerData] = useState({ name: "", contact: "" });
   
   const [customerForm, setCustomerForm] = useState({
+    personType: "PF" as "PF" | "PJ",
     nome: "",
     contato: "",
     cpfCnpj: "",
@@ -511,8 +512,10 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                 lastFetchedCepRef.current = parsedAddress.cep.replace(/\D/g, "");
               }
 
+              const restoredDocDigits = String(fetched.customerCpfCnpj || "").replace(/\D/g, "");
               setCustomerForm(prev => ({
                 ...prev,
+                personType: restoredDocDigits.length === 14 ? "PJ" : "PF",
                 nome: fetched.customerName || "",
                 contato: fetched.contact || "",
                 cpfCnpj: fetched.customerCpfCnpj || "",
@@ -1778,7 +1781,11 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
     setStep2Error(null);
 
     if (!customerForm.nome.trim() || customerForm.nome.trim().length < 2) {
-      failStep2Validation("Informe seu nome completo para continuar.");
+      failStep2Validation(
+        customerForm.personType === "PJ"
+          ? "Informe a razão social para continuar."
+          : "Informe seu nome completo para continuar."
+      );
       return;
     }
 
@@ -1789,23 +1796,33 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
     }
 
     const docDigits = customerForm.cpfCnpj.replace(/[^\d]/g, "");
+    const isPJ = customerForm.personType === "PJ";
     if (docDigits.length === 0) {
-      failStep2Validation("CPF ou CNPJ é obrigatório para prosseguir.");
+      failStep2Validation(
+        isPJ
+          ? "CNPJ é obrigatório para prosseguir como Pessoa Jurídica."
+          : "CPF é obrigatório para prosseguir como Pessoa Física."
+      );
       return;
     }
-    if (docDigits.length === 11) {
-      if (!validateCPF(docDigits)) {
-        failStep2Validation("CPF inválido. Confira os 11 dígitos informados.");
+    if (isPJ) {
+      if (docDigits.length !== 14) {
+        failStep2Validation("Para Pessoa Jurídica, informe um CNPJ completo com 14 dígitos.");
         return;
       }
-    } else if (docDigits.length === 14) {
       if (!validateCNPJ(docDigits)) {
         failStep2Validation("CNPJ inválido. Confira os 14 dígitos informados.");
         return;
       }
     } else {
-      failStep2Validation("Informe um CPF (11 dígitos) ou CNPJ (14 dígitos) completo.");
-      return;
+      if (docDigits.length !== 11) {
+        failStep2Validation("Para Pessoa Física, informe um CPF completo com 11 dígitos.");
+        return;
+      }
+      if (!validateCPF(docDigits)) {
+        failStep2Validation("CPF inválido. Confira os 11 dígitos informados.");
+        return;
+      }
     }
 
     if (pendingLookupStatus === "ownership_verification_required") {
@@ -1917,6 +1934,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
         try {
           await syncCustomerFromCheckout(effectiveCompanyId, {
             name: customerForm.nome.trim(),
+            personType: customerForm.personType,
+            ...(customerForm.personType === "PJ" ? { legalName: customerForm.nome.trim() } : {}),
             contact: customerForm.contato.trim(),
             cpfCnpj: customerForm.cpfCnpj.trim(),
             email: customerForm.email.trim(),
@@ -2099,6 +2118,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
         try {
           await syncCustomerFromCheckout(effectiveCompanyId, {
             name: customerForm.nome.trim(),
+            personType: customerForm.personType,
+            ...(customerForm.personType === "PJ" ? { legalName: customerForm.nome.trim() } : {}),
             contact: customerForm.contato.trim(),
             cpfCnpj: customerForm.cpfCnpj.trim(),
             email: customerForm.email.trim(),
@@ -3537,12 +3558,67 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-8">
                   <div className="space-y-5">
                     <div className="space-y-1.5">
+                      <span className="text-[10px] font-bold text-[#0F2C59]/80 uppercase tracking-wider ml-1 block">
+                        Tipo de Pessoa <span className="text-rose-500">*</span>
+                      </span>
+                      <div
+                        role="radiogroup"
+                        aria-label="Tipo de pessoa"
+                        className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#F3ECDF]/75 border border-[#D4AF37]/25"
+                      >
+                        <button
+                          type="button"
+                          role="radio"
+                          aria-checked={customerForm.personType === "PF"}
+                          onClick={() => {
+                            setStep2Error(null);
+                            const digits = customerForm.cpfCnpj.replace(/\D/g, "");
+                            setCustomerForm({
+                              ...customerForm,
+                              personType: "PF",
+                              cpfCnpj: digits.length <= 11 ? formatCpfCnpjInput(digits) : "",
+                            });
+                          }}
+                          className={`min-h-[40px] rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap px-2 ${
+                            customerForm.personType === "PF"
+                              ? "bg-[#0F2C59] text-white"
+                              : "text-[#1B2537]/80 hover:text-[#0F2C59]"
+                          }`}
+                        >
+                          <span className="sm:hidden">PF · Física</span>
+                          <span className="hidden sm:inline">Pessoa Física (PF)</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="radio"
+                          aria-checked={customerForm.personType === "PJ"}
+                          onClick={() => {
+                            setStep2Error(null);
+                            const digits = customerForm.cpfCnpj.replace(/\D/g, "");
+                            setCustomerForm({
+                              ...customerForm,
+                              personType: "PJ",
+                              cpfCnpj: formatCpfCnpjInput(digits),
+                            });
+                          }}
+                          className={`min-h-[40px] rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap px-2 ${
+                            customerForm.personType === "PJ"
+                              ? "bg-[#0F2C59] text-white"
+                              : "text-[#1B2537]/80 hover:text-[#0F2C59]"
+                          }`}
+                        >
+                          <span className="sm:hidden">PJ · Jurídica</span>
+                          <span className="hidden sm:inline">Pessoa Jurídica (PJ)</span>
+                        </button>
+                      </div>
+                    </div>
+                    <div className="space-y-1.5">
                       <label className="text-[10px] font-bold text-[#0F2C59]/80 uppercase tracking-wider ml-1">
-                        Nome Completo <span className="text-rose-500">*</span>
+                        {customerForm.personType === "PJ" ? "Razão Social" : "Nome Completo"} <span className="text-rose-500">*</span>
                       </label>
                       <input 
                         type="text"
-                        placeholder="Seu nome completo"
+                        placeholder={customerForm.personType === "PJ" ? "Razão social da empresa" : "Seu nome completo"}
                         className="w-full bg-[#FAF8F5] border border-[#D4AF37]/25 rounded-2xl px-5 py-3.5 text-sm font-semibold text-[#1B2537] outline-none focus:border-[#0F2C59] transition-colors"
                         value={customerForm.nome}
                         onChange={(e) => {
@@ -3568,12 +3644,14 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                     </div>
                     <div className="space-y-1.5">
                       <label className="text-[10px] font-bold text-[#0F2C59]/80 uppercase tracking-wider ml-1">
-                        CPF / CNPJ <span className="text-rose-500">*</span>
+                        {customerForm.personType === "PJ" ? "CNPJ" : "CPF"} <span className="text-rose-500">*</span>
                       </label>
                       <input 
                         type="text"
-                        placeholder="000.000.000-00"
-                        className="w-full bg-[#FAF8F5] border border-[#D4AF37]/25 rounded-2xl px-5 py-3.5 text-sm font-semibold text-[#1B2537] outline-none focus:border-[#0F2C59] transition-colors"
+                        inputMode="numeric"
+                        maxLength={customerForm.personType === "PJ" ? 18 : 14}
+                        placeholder={customerForm.personType === "PJ" ? "00.000.000/0000-00" : "000.000.000-00"}
+                        className="w-full bg-[#FAF8F5] border border-[#D4AF37]/25 rounded-2xl px-5 py-3.5 text-sm font-semibold text-[#1B2537] outline-none focus:border-[#0F2C59] transition-colors tabular-nums"
                         value={customerForm.cpfCnpj}
                         onChange={(e) => {
                           setStep2Error(null);
@@ -3582,7 +3660,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                           setChallengeCodeInput("");
                           setOwnershipVerifyError(null);
                           setOwnershipVerifyInfo(null);
-                          setCustomerForm({ ...customerForm, cpfCnpj: formatCpfCnpjInput(e.target.value) });
+                          const maxDigits = customerForm.personType === "PJ" ? 14 : 11;
+                          const digits = e.target.value.replace(/\D/g, "").slice(0, maxDigits);
+                          setCustomerForm({ ...customerForm, cpfCnpj: formatCpfCnpjInput(digits) });
                         }}
                       />
                     </div>

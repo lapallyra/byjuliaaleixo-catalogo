@@ -15,6 +15,7 @@ import {
   Loader2,
   Clock,
   Sparkles,
+  ZoomIn,
 } from 'lucide-react';
 import { Product, CompanyId, Variation, ServicePersonalizationGroup } from '../types';
 import { ImageWithFallback } from './ImageWithFallback';
@@ -87,6 +88,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const [quantity, setQuantity] = useState(1);
   const [selectedVariations, setSelectedVariations] = useState<Record<string, string>>({});
   const [imageIndex, setImageIndex] = useState(0);
+  const [isZoomOpen, setIsZoomOpen] = useState(false);
   const [isFavorite, setIsFavorite] = useState(false);
 
   // Personalization states
@@ -189,6 +191,20 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     if (images.length <= 1) return;
     setImageIndex((prev) => (prev - 1 + images.length) % images.length);
   };
+
+  useEffect(() => {
+    if (!isZoomOpen) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsZoomOpen(false);
+      else if (e.key === 'ArrowRight' && images.length > 1) {
+        setImageIndex((prev) => (prev + 1) % images.length);
+      } else if (e.key === 'ArrowLeft' && images.length > 1) {
+        setImageIndex((prev) => (prev - 1 + images.length) % images.length);
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [isZoomOpen, images.length]);
 
   const normalizedVariations = useMemo(
     () => normalizeProductVariations(product.variations),
@@ -380,42 +396,69 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     setTimeout(() => setAddedFeedback(false), 2000);
   };
 
+  const saleModeLabel = isService
+    ? 'Serviço'
+    : hasWholesale
+      ? wholesaleOnly
+        ? 'Venda no atacado'
+        : 'Varejo e atacado'
+      : '';
+
   return (
     <div className="w-full bg-[#FAF8F5] min-h-screen text-[#1B2537] pb-16 font-poppins pt-3 sm:pt-5">
-      <div className="w-full px-2 sm:px-3">
+      <div className="w-full max-w-[1200px] mx-auto px-3 sm:px-5 lg:px-6">
         {/* Compact back link */}
         <button
           type="button"
           onClick={onClose}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0F2C59] hover:text-[#A88334] mb-3 transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0F2C59] hover:text-[#A88334] mb-3.5 transition-colors cursor-pointer"
         >
           <ArrowLeft size={14} className="text-[#D4AF37]" />
           <span>Voltar ao catálogo</span>
         </button>
 
-        {/* Two proportional columns on desktop, single column on mobile */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 lg:gap-8 items-start">
-          {/* COLUNA 1: Galeria (foto principal + até 5 fotos detalhadas) + Tabela atacado imediatamente abaixo */}
-          <div className="w-full flex flex-col gap-3 lg:sticky lg:top-4">
-            <div className="w-full aspect-square bg-white rounded-2xl overflow-hidden relative border border-[#E2D8C7] group">
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={imageIndex}
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.22 }}
-                  className="w-full h-full"
+        {/* Two proportional columns: 42% gallery / 58% purchase info on desktop, 24px gap */}
+        <div className="grid grid-cols-1 md:grid-cols-[minmax(0,44%)_minmax(0,56%)] lg:grid-cols-[minmax(0,42%)_minmax(0,58%)] gap-5 lg:gap-6 items-start">
+          {/* COLUNA ESQUERDA (42%): Foto principal (<= 450px) + Miniaturas + Tabela atacado */}
+          <div className="w-full min-w-0 flex flex-col gap-3 md:sticky md:top-4">
+            <div className="w-full h-[320px] sm:h-[400px] lg:h-[450px] bg-white rounded-2xl overflow-hidden relative border border-[#E2D8C7]/90 group flex items-center justify-center">
+              <button
+                type="button"
+                onClick={() => images[imageIndex] && setIsZoomOpen(true)}
+                aria-label="Ampliar imagem do produto"
+                className="w-full h-full flex items-center justify-center cursor-zoom-in p-2 sm:p-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0F2C59]"
+              >
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={imageIndex}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.2 }}
+                    className="w-full h-full flex items-center justify-center"
+                  >
+                    <ImageWithFallback
+                      src={images[imageIndex] || ''}
+                      alt={product.product_name}
+                      className="max-w-full max-h-full w-auto h-auto object-contain rounded-lg"
+                      isCritical={true}
+                      fetchPriority="high"
+                    />
+                  </motion.div>
+                </AnimatePresence>
+              </button>
+
+              {images[imageIndex] && (
+                <button
+                  type="button"
+                  onClick={() => setIsZoomOpen(true)}
+                  aria-label="Ampliar foto"
+                  title="Ampliar foto"
+                  className="absolute bottom-2.5 right-2.5 w-8 h-8 bg-white/90 hover:bg-white rounded-full flex items-center justify-center text-[#0F2C59] border border-[#E2D8C7] shadow-xs transition-opacity cursor-pointer"
                 >
-                  <ImageWithFallback
-                    src={images[imageIndex] || ''}
-                    alt={product.product_name}
-                    className="w-full h-full object-cover"
-                    isCritical={true}
-                    fetchPriority="high"
-                  />
-                </motion.div>
-              </AnimatePresence>
+                  <ZoomIn size={15} />
+                </button>
+              )}
 
               {images.length > 1 && (
                 <>
@@ -423,17 +466,17 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                     type="button"
                     onClick={prevImage}
                     aria-label="Foto anterior"
-                    className="absolute left-2.5 top-1/2 -translate-y-1/2 w-9 h-9 bg-white/90 hover:bg-white rounded-full flex items-center justify-center text-[#0F2C59] border border-[#E2D8C7] shadow-sm transition-opacity cursor-pointer"
+                    className="absolute left-2.5 top-1/2 -translate-y-1/2 w-8 h-8 bg-white/90 hover:bg-white rounded-full flex items-center justify-center text-[#0F2C59] border border-[#E2D8C7] shadow-xs transition-opacity cursor-pointer"
                   >
-                    <ChevronLeft size={18} />
+                    <ChevronLeft size={16} />
                   </button>
                   <button
                     type="button"
                     onClick={nextImage}
                     aria-label="Próxima foto"
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 w-9 h-9 bg-white/90 hover:bg-white rounded-full flex items-center justify-center text-[#0F2C59] border border-[#E2D8C7] shadow-sm transition-opacity cursor-pointer"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 bg-white/90 hover:bg-white rounded-full flex items-center justify-center text-[#0F2C59] border border-[#E2D8C7] shadow-xs transition-opacity cursor-pointer"
                   >
-                    <ChevronRight size={18} />
+                    <ChevronRight size={16} />
                   </button>
                 </>
               )}
@@ -441,13 +484,13 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
 
             {/* Thumbnails strip (1 main + up to 5 detail images) */}
             {images.length > 1 && (
-              <div className="flex items-center gap-2 overflow-x-auto scrollbar-none pb-1">
+              <div className="flex items-center gap-2 overflow-x-auto scrollbar-none pb-0.5">
                 {images.map((img, i) => (
                   <button
                     key={`thumb-${i}`}
                     type="button"
                     onClick={() => setImageIndex(i)}
-                    className={`w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-xl overflow-hidden shrink-0 border-2 transition-all cursor-pointer bg-white ${
+                    className={`w-14 h-14 sm:w-16 sm:h-16 rounded-xl overflow-hidden shrink-0 border-2 transition-all cursor-pointer bg-white ${
                       i === imageIndex
                         ? 'border-[#0F2C59]'
                         : 'border-[#E2D8C7] opacity-65 hover:opacity-100'
@@ -483,17 +526,17 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             )}
           </div>
 
-          {/* COLUNA 2: Nome e descrição → Quantidade → Adicionais → Prazo → Total → Adicionar ao carrinho */}
-          <div className="w-full min-w-0 flex flex-col gap-5 bg-white border border-[#E2D8C7] rounded-2xl p-4 sm:p-6">
-            {/* 1. Nome e descrição */}
-            <div className="space-y-2.5 border-b border-[#ECE4D6] pb-4">
-              {(breadcrumb || hasWholesale || isExclusive || product.isExclusive || campaignYear || product.edition_year) && (
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-medium text-[#A88334]">
+          {/* COLUNA DIREITA (58%): Informações comerciais compactas */}
+          <div className="w-full min-w-0 flex flex-col gap-4">
+            {/* 1. Categoria/modalidade, Nome, Aviso de serviço (se serviço) e Preço */}
+            <div className="space-y-2 border-b border-[#E2D8C7]/85 pb-4">
+              {(breadcrumb || saleModeLabel || isExclusive || product.isExclusive || campaignYear || product.edition_year) && (
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-medium text-[#A88334]">
                   {breadcrumb && <span>{breadcrumb}</span>}
-                  {breadcrumb && hasWholesale && <span aria-hidden="true">·</span>}
-                  {hasWholesale && (
+                  {breadcrumb && saleModeLabel && <span aria-hidden="true">·</span>}
+                  {saleModeLabel && (
                     <span className="text-[#0F2C59] font-semibold">
-                      {wholesaleOnly ? 'Venda no atacado' : 'Varejo e atacado'}
+                      {saleModeLabel}
                     </span>
                   )}
                   {(isExclusive || product.isExclusive) && (
@@ -516,14 +559,14 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 </div>
               )}
 
-              <h1 className="text-[clamp(1.35rem,2.4vw,2rem)] font-serif font-semibold text-[#0F2C59] leading-tight">
+              <h1 className="text-[clamp(1.25rem,2.2vw,1.75rem)] font-semibold text-[#0F2C59] leading-snug tracking-tight">
                 {product.product_name}
               </h1>
 
-              {isService && <ServiceHighlightCard className="mt-1" />}
+              {isService && <ServiceHighlightCard compact className="mt-1.5" />}
 
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 pt-1">
-                <span className="text-2xl sm:text-3xl font-bold text-[#0F2C59] tabular-nums">
+                <span className="text-2xl sm:text-[1.75rem] font-bold text-[#0F2C59] tabular-nums leading-tight">
                   {formatCurrency(currentPrice)}
                   <span className="text-xs font-medium text-[#1B2537]/55 ml-1">/unid.</span>
                 </span>
@@ -539,12 +582,6 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                   </span>
                 )}
               </div>
-
-              {product.description && (
-                <p className="text-sm text-[#1B2537]/75 leading-relaxed pt-1 whitespace-pre-line">
-                  {product.description}
-                </p>
-              )}
             </div>
 
             {/* Variações */}
@@ -1018,42 +1055,151 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 </button>
               )}
             </div>
-
-            {/* Technical Specs (compact, quiet) */}
-            {(product.code || product.category || product.dimensions || product.weight) && (
-              <div className="pt-3 border-t border-[#ECE4D6] grid grid-cols-2 gap-x-4 gap-y-2 text-[11.5px] text-[#1B2537]/70">
-                {product.code && (
-                  <p>
-                    <span className="text-[#1B2537]/45">Código: </span>
-                    <strong className="text-[#0F2C59] font-mono">{product.code}</strong>
-                  </p>
-                )}
-                {product.category && (
-                  <p>
-                    <span className="text-[#1B2537]/45">Categoria: </span>
-                    <strong className="text-[#0F2C59]">{product.category}</strong>
-                  </p>
-                )}
-                {product.dimensions && (
-                  <p>
-                    <span className="text-[#1B2537]/45">Dimensões: </span>
-                    <strong className="text-[#0F2C59]">
-                      {product.dimensions.length}×{product.dimensions.width}×
-                      {product.dimensions.height} cm
-                    </strong>
-                  </p>
-                )}
-                {product.weight && (
-                  <p>
-                    <span className="text-[#1B2537]/45">Peso: </span>
-                    <strong className="text-[#0F2C59]">{product.weight} g</strong>
-                  </p>
-                )}
-              </div>
-            )}
           </div>
         </div>
+
+        {/* Full Description & Technical Specifications below the two columns */}
+        {(() => {
+          const hasDims = Boolean(
+            product.dimensions &&
+              (Number(product.dimensions.length) > 0 ||
+                Number(product.dimensions.width) > 0 ||
+                Number(product.dimensions.height) > 0)
+          );
+          const hasWeight = Boolean(Number(product.weight) > 0);
+          const hasSpecs = Boolean(product.code || product.category || hasDims || hasWeight);
+          if (!product.description && !hasSpecs) return null;
+
+          return (
+            <section
+              aria-label="Descrição completa do produto"
+              className="mt-8 pt-6 border-t border-[#E2D8C7]"
+            >
+              <div className="rounded-2xl bg-[#FCF9F3] border border-[#E8DEC9] p-5 sm:p-7 space-y-5">
+                {product.description && (
+                  <div className="space-y-3">
+                    <h2 className="whitespace-nowrap text-[clamp(1.05rem,2vw,1.25rem)] font-semibold text-[#0F2C59]">
+                      Descrição do produto
+                    </h2>
+                    <div className="text-sm sm:text-[15px] text-[#1B2537]/85 leading-[1.7] whitespace-pre-line max-w-[92ch]">
+                      {product.description}
+                    </div>
+                  </div>
+                )}
+
+                {hasSpecs && (
+                  <div
+                    className={`${
+                      product.description ? 'pt-4 border-t border-[#ECE4D6]' : ''
+                    } flex flex-wrap gap-x-6 gap-y-2 text-xs text-[#1B2537]/75`}
+                  >
+                    {product.code && (
+                      <p>
+                        <span className="text-[#1B2537]/50">Código: </span>
+                        <strong className="text-[#0F2C59] font-mono">{product.code}</strong>
+                      </p>
+                    )}
+                    {product.category && (
+                      <p>
+                        <span className="text-[#1B2537]/50">Categoria: </span>
+                        <strong className="text-[#0F2C59]">{product.category}</strong>
+                      </p>
+                    )}
+                    {hasDims && product.dimensions && (
+                      <p>
+                        <span className="text-[#1B2537]/50">Dimensões: </span>
+                        <strong className="text-[#0F2C59] tabular-nums">
+                          {product.dimensions.length}×{product.dimensions.width}×
+                          {product.dimensions.height} cm
+                        </strong>
+                      </p>
+                    )}
+                    {hasWeight && (
+                      <p>
+                        <span className="text-[#1B2537]/50">Peso: </span>
+                        <strong className="text-[#0F2C59] tabular-nums">{product.weight} g</strong>
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            </section>
+          );
+        })()}
       </div>
+
+      {/* Image Zoom Lightbox */}
+      <AnimatePresence>
+        {isZoomOpen && images[imageIndex] && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            onClick={() => setIsZoomOpen(false)}
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Visualização ampliada de ${product.product_name}`}
+            className="fixed inset-0 z-[3000] bg-[#081220]/90 backdrop-blur-sm flex items-center justify-center p-4"
+          >
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setIsZoomOpen(false);
+              }}
+              aria-label="Fechar ampliação"
+              className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer transition-colors"
+            >
+              <X size={20} />
+            </button>
+
+            {images.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    prevImage();
+                  }}
+                  aria-label="Foto anterior"
+                  className="absolute left-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer transition-colors"
+                >
+                  <ChevronLeft size={22} />
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    nextImage();
+                  }}
+                  aria-label="Próxima foto"
+                  className="absolute right-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer transition-colors"
+                >
+                  <ChevronRight size={22} />
+                </button>
+              </>
+            )}
+
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="max-w-[92vw] max-h-[86vh] flex flex-col items-center gap-3"
+            >
+              <img
+                src={images[imageIndex]}
+                alt={product.product_name}
+                referrerPolicy="no-referrer"
+                className="max-w-[92vw] max-h-[80vh] object-contain rounded-xl shadow-2xl bg-white/5"
+              />
+              {images.length > 1 && (
+                <span className="text-xs text-white/80 font-medium tabular-nums">
+                  {imageIndex + 1} / {images.length}
+                </span>
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

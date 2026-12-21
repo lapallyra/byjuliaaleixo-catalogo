@@ -1402,6 +1402,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                   )}
                   {activeTab === "novo-cliente" && (
                     <CustomerFormPage
+                      existingCustomers={customers}
                       onClose={() => handleSetTab("clients")}
                     />
                   )}

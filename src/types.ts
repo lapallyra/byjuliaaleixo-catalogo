@@ -900,6 +900,10 @@ export interface Customer {
   id: string;
   code: string; // 5 digits
   name: string;
+  personType?: 'PF' | 'PJ';
+  legalName?: string;
+  tradeName?: string;
+  responsibleName?: string;
   contact?: string; // Legacy field
   phone?: string;
   email?: string; // Legacy field

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, Minus, Plus, Share2, ShoppingCart, Gift, Upload, Trash2, Loader2, Check, Sparkles, Clock } from 'lucide-react';
+import { X, Minus, Plus, Share2, ShoppingCart, Gift, Upload, Trash2, Loader2, Check, Sparkles, Clock, ZoomIn } from 'lucide-react';
 import { PriceDisplay } from './ui/PriceDisplay';
 import { appToast } from './AppDialogProvider';
 import { Product, CompanyId, ServicePersonalizationGroup } from '../types';
@@ -77,6 +77,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
 
   const [quantity, setQuantity] = useState(1);
   const [imageIndex, setImageIndex] = useState(0);
+  const [isZoomOpen, setIsZoomOpen] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [selectedVariations, setSelectedVariations] = useState<Record<string, string>>({});
 
@@ -229,25 +230,42 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 md:p-8 space-y-6 sm:space-y-8 no-scrollbar pb-44 sm:pb-40">
           {/* Main image carousel */}
           <div className="space-y-3 flex flex-col items-center">
-            <div className="w-full max-w-[20rem] aspect-square bg-white rounded-2xl overflow-hidden relative border border-[#E8E2D5] shadow-xs flex items-center justify-center">
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={imageIndex}
-                  initial={{ opacity: 0, scale: 0.98 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 1.02 }}
-                  transition={{ duration: 0.2 }}
-                  className="w-full h-full"
+            <div className="w-full max-w-[22rem] h-[260px] sm:h-[300px] bg-white rounded-2xl overflow-hidden relative border border-[#E8E2D5] shadow-xs flex items-center justify-center">
+              <button
+                type="button"
+                onClick={() => images[imageIndex] && setIsZoomOpen(true)}
+                aria-label="Ampliar imagem"
+                className="w-full h-full flex items-center justify-center p-2 cursor-zoom-in"
+              >
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={imageIndex}
+                    initial={{ opacity: 0, scale: 0.98 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 1.02 }}
+                    transition={{ duration: 0.2 }}
+                    className="w-full h-full flex items-center justify-center"
+                  >
+                    <ImageWithFallback 
+                      src={images[imageIndex] || ''} 
+                      alt={product.product_name}
+                      className="max-w-full max-h-full w-auto h-auto object-contain rounded-lg"
+                      isCritical={true}
+                      fetchPriority="high"
+                    />
+                  </motion.div>
+                </AnimatePresence>
+              </button>
+              {images[imageIndex] && (
+                <button
+                  type="button"
+                  onClick={() => setIsZoomOpen(true)}
+                  aria-label="Ampliar foto"
+                  className="absolute bottom-2 right-2 w-8 h-8 rounded-full bg-white/90 hover:bg-white border border-[#E8E2D5] text-[#0F2C59] flex items-center justify-center shadow-xs cursor-pointer"
                 >
-                  <ImageWithFallback 
-                    src={images[imageIndex] || ''} 
-                    alt={product.product_name}
-                    className="w-full h-full object-cover"
-                    isCritical={true}
-                    fetchPriority="high"
-                  />
-                </motion.div>
-              </AnimatePresence>
+                  <ZoomIn size={14} />
+                </button>
+              )}
             </div>
 
             {/* Miniaturas das outras fotos cadastradas do mesmo produto */}
@@ -326,10 +344,6 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                 </span>
               )}
             </div>
-
-            <p className="text-[#4A5568] text-xs sm:text-sm leading-relaxed whitespace-pre-line font-light italic">
-              "{product.description || "Uma criação exclusiva que combina sofisticação e qualidade incomparável."}"
-            </p>
           </div>
 
           {/* Kit Items */}
@@ -654,6 +668,18 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
               />
             </div>
           )}
+
+          {/* Descrição completa abaixo das opções de compra */}
+          {product.description && (
+            <div className="border-t border-[#E8E2D5] pt-6 text-left space-y-2">
+              <h4 className="text-xs font-semibold text-[#0F2C59]">
+                Descrição do produto
+              </h4>
+              <p className="text-[#1B2537]/80 text-xs sm:text-sm leading-relaxed whitespace-pre-line">
+                {product.description}
+              </p>
+            </div>
+          )}
         </div>
 
         {/* Sticky bottom actions */}
@@ -834,6 +860,40 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
           </div>
         </div>
       </motion.div>
+
+      <AnimatePresence>
+        {isZoomOpen && images[imageIndex] && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setIsZoomOpen(false)}
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Imagem ampliada de ${product.product_name}`}
+            className="fixed inset-0 z-[3000] bg-[#081220]/90 backdrop-blur-sm flex items-center justify-center p-4"
+          >
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setIsZoomOpen(false);
+              }}
+              aria-label="Fechar ampliação"
+              className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
+            >
+              <X size={20} />
+            </button>
+            <img
+              src={images[imageIndex]}
+              alt={product.product_name}
+              referrerPolicy="no-referrer"
+              onClick={(e) => e.stopPropagation()}
+              className="max-w-[92vw] max-h-[82vh] object-contain rounded-xl shadow-2xl"
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

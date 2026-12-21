@@ -58,6 +58,9 @@ export interface SanitizedCompletionSubmission {
   name: string;
   contact: string;
   personType: "PF" | "PJ";
+  legalName?: string;
+  tradeName?: string;
+  responsibleName?: string;
   cpfCnpj: string;
   email: string;
   birthDate: string;
@@ -360,12 +363,19 @@ export function validateAndSanitizeCompletionPayload(
     };
   }
 
+  const legalName = readCleanString(body, "legalName", 160);
+  const tradeName = readCleanString(body, "tradeName", 160);
+  const responsibleName = readCleanString(body, "responsibleName", 160);
+
   return {
     valid: true,
     data: {
-      name,
+      name: resolvedPersonType === "PJ" ? legalName || name : name,
       contact: formatPhone(contactDigits.length > 11 && contactDigits.startsWith("55") ? contactDigits.slice(2) : contactDigits),
       personType: resolvedPersonType,
+      legalName: resolvedPersonType === "PJ" ? legalName || name : "",
+      tradeName: resolvedPersonType === "PJ" ? tradeName : "",
+      responsibleName: resolvedPersonType === "PJ" ? responsibleName : "",
       cpfCnpj: formatCPFOrCNPJ(resolvedDocDigits),
       email,
       birthDate,
@@ -461,6 +471,10 @@ export function buildCustomerUpdatePayload(
   const mergedForStatus: Partial<Customer> = {
     ...existingCustomer,
     name: sanitized.name,
+    personType: sanitized.personType,
+    legalName: sanitized.legalName ?? existingCustomer.legalName,
+    tradeName: sanitized.tradeName ?? existingCustomer.tradeName,
+    responsibleName: sanitized.responsibleName ?? existingCustomer.responsibleName,
     contact: sanitized.contact,
     phone: sanitized.contact,
     cpfCnpj: sanitized.cpfCnpj,
@@ -484,6 +498,7 @@ export function buildCustomerUpdatePayload(
 
   const updateData: Record<string, unknown> = {
     name: sanitized.name,
+    personType: sanitized.personType,
     contact: sanitized.contact,
     phone: sanitized.contact,
     cpfCnpj: sanitized.cpfCnpj,
@@ -499,6 +514,12 @@ export function buildCustomerUpdatePayload(
     status: statusResult.status,
     updatedAt: referenceDate.toISOString(),
   };
+
+  if (sanitized.personType === "PJ") {
+    updateData.legalName = sanitized.legalName || sanitized.name;
+    if (sanitized.tradeName) updateData.tradeName = sanitized.tradeName;
+    if (sanitized.responsibleName) updateData.responsibleName = sanitized.responsibleName;
+  }
 
   if (sanitized.birthDate) {
     updateData.birthDate = sanitized.birthDate;

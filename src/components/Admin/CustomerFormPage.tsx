@@ -1,4 +1,4 @@
-import React, { useState, useRef } from "react";
+import React, { useMemo, useState, useRef } from "react";
 import {
   Save,
   Loader2,
@@ -11,9 +11,11 @@ import { CompanyId, Customer } from "../../types";
 import { addCustomer } from "../../services/firebaseService";
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
 import { OFFICIAL_COMPANY_ID } from "../../config/company";
-import { formatCPFOrCNPJ, formatPhone } from "../../utils/masks";
+import { formatCNPJ, formatCPF } from "../../utils/masks";
 import {
   calculateCustomerStatus,
+  findDuplicateCustomerByDocument,
+  onlyDigits,
   validateAdminCustomerInput,
 } from "../../utils/customerStatus";
 import {
@@ -22,15 +24,18 @@ import {
   AdminFormActions,
   focusFirstFormError,
 } from "./AdminFormPageShell";
+import { CustomerIdentityFields } from "./CustomerFormSections";
 import { useCepAutofill } from "../../hooks/useCepAutofill";
 
 interface CustomerFormPageProps {
   companyId?: CompanyId;
+  existingCustomers?: Customer[];
   onClose: () => void;
   onSave?: (customerData: Partial<Customer>) => Promise<void>;
 }
 
 export const CustomerFormPage: React.FC<CustomerFormPageProps> = ({
+  existingCustomers = [],
   onClose,
   onSave,
 }) => {
@@ -41,7 +46,11 @@ export const CustomerFormPage: React.FC<CustomerFormPageProps> = ({
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const [formData, setFormData] = useState({
+    personType: "PF" as "PF" | "PJ",
     name: "",
+    legalName: "",
+    tradeName: "",
+    responsibleName: "",
     contact: "",
     email: "",
     cpfCnpj: "",
@@ -54,6 +63,11 @@ export const CustomerFormPage: React.FC<CustomerFormPageProps> = ({
     state: "",
     notes: "",
   });
+
+  const duplicateCustomer = useMemo(
+    () => findDuplicateCustomerByDocument(existingCustomers, formData.cpfCnpj),
+    [existingCustomers, formData.cpfCnpj]
+  );
 
   const {
     cepLoading: isSearchingCep,
@@ -89,15 +103,26 @@ export const CustomerFormPage: React.FC<CustomerFormPageProps> = ({
     e.preventDefault();
 
     const validation = validateAdminCustomerInput({
+      personType: formData.personType,
       name: formData.name,
+      legalName: formData.legalName,
       contact: formData.contact,
+      cpfCnpj: formData.cpfCnpj,
     });
 
-    if (!validation.valid) {
-      setErrors(validation.errors);
+    const nextErrors: Record<string, string> = { ...validation.errors };
+    if (!nextErrors.cpfCnpj && duplicateCustomer) {
+      const docLabel = formData.personType === "PJ" ? "CNPJ" : "CPF";
+      nextErrors.cpfCnpj = `Este ${docLabel} já está cadastrado para ${duplicateCustomer.name}${
+        duplicateCustomer.code ? ` (Cód. ${duplicateCustomer.code})` : ""
+      }.`;
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setErrors(nextErrors);
       orchestrator.dispatchEvent({
         type: "FEEDBACK",
-        message: Object.values(validation.errors)[0],
+        message: Object.values(nextErrors)[0],
         priority: "HIGH",
         customerName: "",
         productName: "",
@@ -113,13 +138,29 @@ export const CustomerFormPage: React.FC<CustomerFormPageProps> = ({
     setErrors({});
     setIsSaving(true);
     try {
+      const isPJ = formData.personType === "PJ";
+      const docDigits = onlyDigits(formData.cpfCnpj);
+      const formattedDoc = docDigits
+        ? isPJ
+          ? formatCNPJ(docDigits)
+          : formatCPF(docDigits)
+        : "";
+      const primaryName = isPJ
+        ? formData.legalName.trim()
+        : formData.name.trim();
+
       const basePayload: Partial<Customer> = {
         ...formData,
-        name: formData.name.trim(),
+        personType: formData.personType,
+        name: primaryName,
+        legalName: isPJ ? formData.legalName.trim() : "",
+        tradeName: isPJ ? formData.tradeName.trim() : "",
+        responsibleName: isPJ ? formData.responsibleName.trim() : "",
+        birthDate: isPJ ? "" : formData.birthDate.trim(),
         contact: formData.contact.trim(),
         phone: formData.contact.trim(),
         email: formData.email.trim(),
-        cpfCnpj: formData.cpfCnpj.trim(),
+        cpfCnpj: formattedDoc,
         companyId: OFFICIAL_COMPANY_ID,
         totalSpent: 0,
         ordersCount: 0,
@@ -142,7 +183,7 @@ export const CustomerFormPage: React.FC<CustomerFormPageProps> = ({
         type: "FEEDBACK",
         message: "Cliente cadastrado com sucesso!",
         priority: "HIGH",
-        customerName: formData.name,
+        customerName: primaryName,
         productName: "",
         companyId: OFFICIAL_COMPANY_ID,
         data: { success: true, title: "Sucesso" },
@@ -185,104 +226,16 @@ export const CustomerFormPage: React.FC<CustomerFormPageProps> = ({
           icon={<User size={16} strokeWidth={1.75} />}
           tint="rose"
         >
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-            <div>
-              <label htmlFor="customer-name" className="admin-form-label">
-                Nome completo <span className="text-rose-500">*</span>
-              </label>
-              <input
-                id="customer-name"
-                type="text"
-                required
-                aria-invalid={Boolean(errors.name)}
-                placeholder="Nome do cliente..."
-                className={`admin-form-input ${errors.name ? "admin-form-input-error" : ""}`}
-                value={formData.name}
-                onChange={(e) => {
-                  clearError("name");
-                  setFormData((prev) => ({ ...prev, name: e.target.value }));
-                }}
-              />
-              {errors.name && (
-                <p className="text-[12px] text-rose-600 mt-1">{errors.name}</p>
-              )}
-            </div>
-
-            <div>
-              <label htmlFor="customer-contact" className="admin-form-label">
-                WhatsApp <span className="text-rose-500">*</span>
-              </label>
-              <input
-                id="customer-contact"
-                type="text"
-                required
-                aria-invalid={Boolean(errors.contact)}
-                placeholder="(00) 00000-0000"
-                className={`admin-form-input ${errors.contact ? "admin-form-input-error" : ""}`}
-                value={formData.contact}
-                onChange={(e) => {
-                  clearError("contact");
-                  setFormData((prev) => ({
-                    ...prev,
-                    contact: formatPhone(e.target.value),
-                  }));
-                }}
-              />
-              {errors.contact && (
-                <p className="text-[12px] text-rose-600 mt-1">{errors.contact}</p>
-              )}
-            </div>
-
-            <div>
-              <label htmlFor="customer-email" className="admin-form-label">
-                E-mail
-              </label>
-              <input
-                id="customer-email"
-                type="email"
-                placeholder="cliente@exemplo.com"
-                className="admin-form-input"
-                value={formData.email}
-                onChange={(e) =>
-                  setFormData((prev) => ({ ...prev, email: e.target.value }))
-                }
-              />
-            </div>
-
-            <div>
-              <label htmlFor="customer-cpf" className="admin-form-label">
-                CPF / CNPJ
-              </label>
-              <input
-                id="customer-cpf"
-                type="text"
-                placeholder="000.000.000-00"
-                className="admin-form-input"
-                value={formData.cpfCnpj}
-                onChange={(e) =>
-                  setFormData((prev) => ({
-                    ...prev,
-                    cpfCnpj: formatCPFOrCNPJ(e.target.value),
-                  }))
-                }
-              />
-            </div>
-
-            <div>
-              <label htmlFor="customer-birthdate" className="admin-form-label">
-                Data de nascimento
-              </label>
-              <input
-                id="customer-birthdate"
-                type="date"
-                className="admin-form-input"
-                value={formData.birthDate}
-                onChange={(e) =>
-                  setFormData((prev) => ({ ...prev, birthDate: e.target.value }))
-                }
-              />
-            </div>
-          </div>
+          <CustomerIdentityFields
+            idPrefix="customer"
+            values={formData}
+            errors={errors}
+            duplicateCustomer={duplicateCustomer}
+            onClearError={clearError}
+            onChange={(patch) =>
+              setFormData((prev) => ({ ...prev, ...patch }))
+            }
+          />
         </AdminFormSection>
 
         {/* 2. Endereço */}

@@ -60,14 +60,23 @@ import { calculateCustomerMetrics } from "../../utils/customerMetrics";
 import {
   buildCustomerStatusMap,
   calculateCustomerStatus,
+  findDuplicateCustomerByDocument,
+  inferCustomerPersonType,
+  onlyDigits,
   validateAdminCustomerInput,
   CustomerAutomaticStatus,
 } from "../../utils/customerStatus";
-import { formatPhone, formatCPFOrCNPJ } from "../../utils/masks";
+import { formatCNPJ, formatCPF, formatPhone, formatCPFOrCNPJ } from "../../utils/masks";
 import { HorizontalScroll } from "../shared/HorizontalScroll";
 import { motion, AnimatePresence } from "motion/react";
 import { fetchAddressByCep } from "../../utils/address";
-import { ContactsSection, AddressesSection } from "./CustomerFormSections";
+import {
+  AddressesSection,
+  ContactsSection,
+  CustomerIdentityFields,
+  formatBirthDateDisplay,
+  normalizeBirthDateForDateInput,
+} from "./CustomerFormSections";
 import { TagsSection } from "./TagsSection";
 import { NotesSection } from "./NotesSection";
 import { InteractionsSection } from "./InteractionsSection";
@@ -329,7 +338,11 @@ export const ClientsTab: React.FC<ClientsTabProps> = React.memo(({
   const [loading, setLoading] = useState(false);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [formData, setFormData] = useState({
+    personType: "PF" as "PF" | "PJ",
     name: "",
+    legalName: "",
+    tradeName: "",
+    responsibleName: "",
     contact: "",
     email: "",
     cpfCnpj: "",
@@ -347,6 +360,16 @@ export const ClientsTab: React.FC<ClientsTabProps> = React.memo(({
     internalNotes: [] as CustomerNote[],
     commercialNotes: [] as CustomerNote[],
   });
+
+  const duplicateCustomerInForm = useMemo(
+    () =>
+      findDuplicateCustomerByDocument(
+        customers,
+        formData.cpfCnpj,
+        activeCustomer?.id || null
+      ),
+    [customers, formData.cpfCnpj, activeCustomer?.id]
+  );
 
   // Sync internal notes text when selected customer changes
   useEffect(() => {
@@ -516,7 +539,11 @@ export const ClientsTab: React.FC<ClientsTabProps> = React.memo(({
     return asArray<Customer>(customers).map((c) => {
       return {
         customer: c,
+        personType: inferCustomerPersonType(c),
         normName: asString(c?.name).toLowerCase().trim(),
+        normLegalName: asString(c?.legalName).toLowerCase().trim(),
+        normTradeName: asString(c?.tradeName).toLowerCase().trim(),
+        normResponsibleName: asString(c?.responsibleName).toLowerCase().trim(),
         normEmail: asString(c?.email).toLowerCase().trim(),
         normCity: asString(c?.city).toLowerCase().trim(),
         normCode: asString(c?.code).toLowerCase().trim(),
@@ -532,10 +559,13 @@ export const ClientsTab: React.FC<ClientsTabProps> = React.memo(({
     const cleanSearch = searchTerm.replace(/\D/g, "");
 
     return preprocessedCustomers
-      .filter(({ customer: c, normName, normEmail, normCity, normCode, cleanContact, cleanCpfCnpj }) => {
+      .filter(({ customer: c, personType, normName, normLegalName, normTradeName, normResponsibleName, normEmail, normCity, normCode, cleanContact, cleanCpfCnpj }) => {
         const matchesSearch =
           !normSearch ||
           normName.includes(normSearch) ||
+          normLegalName.includes(normSearch) ||
+          normTradeName.includes(normSearch) ||
+          normResponsibleName.includes(normSearch) ||
           normEmail.includes(normSearch) ||
           normCity.includes(normSearch) ||
           normCode.includes(normSearch) ||
@@ -553,8 +583,8 @@ export const ClientsTab: React.FC<ClientsTabProps> = React.memo(({
         if (quickFilter === "Incompletos" && statusInfo?.status !== "Cadastro incompleto") return false;
 
         // Secondary CRM filters
-        if (quickFilter === "PF" && cleanCpfCnpj.length !== 11) return false;
-        if (quickFilter === "PJ" && cleanCpfCnpj.length !== 14) return false;
+        if (quickFilter === "PF" && personType !== "PF") return false;
+        if (quickFilter === "PJ" && personType !== "PJ") return false;
         if (quickFilter === "ComPedidos" && (statusInfo?.confirmedOrdersCount || 0) === 0) return false;
         if (quickFilter === "SemPedidos" && (statusInfo?.confirmedOrdersCount || 0) > 0) return false;
         if (quickFilter === "Recorrentes" && metricsData?.segment !== "Recorrente") return false;
@@ -839,7 +869,11 @@ export const ClientsTab: React.FC<ClientsTabProps> = React.memo(({
     setSelectedCustomer(null);
     setFormErrors({});
     setFormData({
+      personType: "PF",
       name: "",
+      legalName: "",
+      tradeName: "",
+      responsibleName: "",
       contact: "",
       email: "",
       cpfCnpj: "",
@@ -863,6 +897,14 @@ export const ClientsTab: React.FC<ClientsTabProps> = React.memo(({
   const handleOpenEdit = (customer: Customer) => {
     setSelectedCustomer(customer);
     setFormErrors({});
+    const inferredType = inferCustomerPersonType(customer);
+    const rawDoc = asString(customer?.cpfCnpj || (customer as any)?.cpf);
+    const docDigits = onlyDigits(rawDoc);
+    const formattedDoc = docDigits
+      ? inferredType === "PJ"
+        ? formatCNPJ(docDigits)
+        : formatCPF(docDigits)
+      : rawDoc;
     const safeContact = asString(customer?.contact || customer?.phone);
     const safeEmail = asString(customer?.email);
     const safeNotes = asString(customer?.notes);
@@ -873,11 +915,18 @@ export const ClientsTab: React.FC<ClientsTabProps> = React.memo(({
     const existingCommercialNotes = asArray<CustomerNote>(customer?.commercialNotes).filter(Boolean);
 
     setFormData({
+      personType: inferredType,
       name: asString(customer?.name),
-      contact: safeContact,
+      legalName:
+        inferredType === "PJ"
+          ? asString(customer?.legalName || customer?.name)
+          : asString(customer?.legalName),
+      tradeName: asString(customer?.tradeName),
+      responsibleName: asString(customer?.responsibleName),
+      contact: safeContact ? formatPhone(safeContact) : "",
       email: safeEmail,
-      cpfCnpj: asString(customer?.cpfCnpj || (customer as any)?.cpf),
-      birthDate: asString(customer?.birthDate),
+      cpfCnpj: formattedDoc,
+      birthDate: normalizeBirthDateForDateInput(asString(customer?.birthDate)),
       address: asString(customer?.address),
       number: asString(customer?.number),
       neighborhood: asString(customer?.neighborhood),
@@ -940,15 +989,26 @@ export const ClientsTab: React.FC<ClientsTabProps> = React.memo(({
     const formEl = e.currentTarget;
 
     const validation = validateAdminCustomerInput({
+      personType: formData.personType,
       name: formData.name,
+      legalName: formData.legalName,
       contact: formData.contact,
+      cpfCnpj: formData.cpfCnpj,
     });
 
-    if (!validation.valid) {
-      setFormErrors(validation.errors);
+    const nextErrors: Record<string, string> = { ...validation.errors };
+    if (!nextErrors.cpfCnpj && duplicateCustomerInForm) {
+      const docLabel = formData.personType === "PJ" ? "CNPJ" : "CPF";
+      nextErrors.cpfCnpj = `Este ${docLabel} já está cadastrado para ${duplicateCustomerInForm.name}${
+        duplicateCustomerInForm.code ? ` (Cód. ${duplicateCustomerInForm.code})` : ""
+      }.`;
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFormErrors(nextErrors);
       orchestrator.dispatchEvent({
         type: 'FEEDBACK',
-        message: Object.values(validation.errors)[0],
+        message: Object.values(nextErrors)[0],
         priority: 'HIGH',
         customerName: '',
         productName: '',
@@ -962,6 +1022,17 @@ export const ClientsTab: React.FC<ClientsTabProps> = React.memo(({
     setFormErrors({});
     setLoading(true);
     try {
+      const isPJ = formData.personType === "PJ";
+      const docDigits = onlyDigits(formData.cpfCnpj);
+      const formattedDoc = docDigits
+        ? isPJ
+          ? formatCNPJ(docDigits)
+          : formatCPF(docDigits)
+        : "";
+      const primaryName = isPJ
+        ? formData.legalName.trim()
+        : formData.name.trim();
+
       const normalizedAddresses: CustomerAddress[] = (() => {
         const list = Array.isArray(formData.addresses) ? [...formData.addresses] : [];
         const hasTopAddress = Boolean(
@@ -987,11 +1058,16 @@ export const ClientsTab: React.FC<ClientsTabProps> = React.memo(({
 
       const basePayload: Partial<Customer> = {
         ...formData,
-        name: formData.name.trim(),
+        personType: formData.personType,
+        name: primaryName,
+        legalName: isPJ ? formData.legalName.trim() : "",
+        tradeName: isPJ ? formData.tradeName.trim() : "",
+        responsibleName: isPJ ? formData.responsibleName.trim() : "",
+        birthDate: isPJ ? "" : formData.birthDate.trim(),
         contact: formData.contact.trim(),
         phone: formData.contact.trim(),
         email: formData.email.trim(),
-        cpfCnpj: formData.cpfCnpj.trim(),
+        cpfCnpj: formattedDoc,
         contacts: formData.contacts,
         addresses: normalizedAddresses,
       };
@@ -1150,105 +1226,30 @@ Histórico de Compras Confirmadas:
           noValidate
           className="w-full flex flex-col"
         >
-          {/* 1. Informações Pessoais */}
+          {/* 1. Dados Pessoais e Comerciais */}
           <AdminFormSection
-            title="Informações pessoais"
+            title="Dados pessoais e comerciais"
             icon={<Users size={16} strokeWidth={1.75} />}
             tint="rose"
           >
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-              <div>
-                <label htmlFor="client-edit-name" className="admin-form-label">
-                  Nome completo <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  id="client-edit-name"
-                  required
-                  type="text"
-                  aria-invalid={Boolean(formErrors.name)}
-                  placeholder="Ex: Maria Alice Ferreira"
-                  className={`admin-form-input ${formErrors.name ? "admin-form-input-error" : ""}`}
-                  value={formData.name}
-                  onChange={(e) => {
-                    if (formErrors.name) setFormErrors((prev) => ({ ...prev, name: "" }));
-                    setFormData({ ...formData, name: e.target.value });
-                  }}
-                />
-                {formErrors.name && (
-                  <p className="text-[12px] text-rose-600 mt-1">{formErrors.name}</p>
-                )}
-              </div>
-
-              <div>
-                <label htmlFor="client-edit-contact" className="admin-form-label">
-                  WhatsApp <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  id="client-edit-contact"
-                  required
-                  type="text"
-                  aria-invalid={Boolean(formErrors.contact)}
-                  placeholder="(00) 00000-0000"
-                  className={`admin-form-input ${formErrors.contact ? "admin-form-input-error" : ""}`}
-                  value={formData.contact}
-                  onChange={(e) => {
-                    if (formErrors.contact) setFormErrors((prev) => ({ ...prev, contact: "" }));
-                    setFormData({ ...formData, contact: formatPhone(e.target.value) });
-                  }}
-                />
-                {formErrors.contact && (
-                  <p className="text-[12px] text-rose-600 mt-1">{formErrors.contact}</p>
-                )}
-              </div>
-
-              <div>
-                <label htmlFor="client-edit-email" className="admin-form-label">
-                  E-mail
-                </label>
-                <input
-                  id="client-edit-email"
-                  type="email"
-                  placeholder="exemplo@gmail.com"
-                  className="admin-form-input"
-                  value={formData.email}
-                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                />
-              </div>
-
-              <div>
-                <label htmlFor="client-edit-cpf" className="admin-form-label">
-                  CPF / CNPJ
-                </label>
-                <input
-                  id="client-edit-cpf"
-                  type="text"
-                  placeholder="000.000.000-00"
-                  className="admin-form-input"
-                  value={formData.cpfCnpj}
-                  onChange={(e) =>
-                    setFormData({ ...formData, cpfCnpj: formatCPFOrCNPJ(e.target.value) })
-                  }
-                />
-              </div>
-
-              <div>
-                <label htmlFor="client-edit-birth" className="admin-form-label">
-                  Data de nascimento
-                </label>
-                <input
-                  id="client-edit-birth"
-                  type="text"
-                  placeholder="DD/MM/AAAA"
-                  className="admin-form-input"
-                  value={formData.birthDate}
-                  onChange={(e) => {
-                    let v = e.target.value.replace(/\D/g, "");
-                    v = v.replace(/(\d{2})(\d{2})(\d{4})/, "$1/$2/$3");
-                    setFormData({ ...formData, birthDate: v });
-                  }}
-                />
-              </div>
-            </div>
+            <CustomerIdentityFields
+              idPrefix="client-edit"
+              values={formData}
+              errors={formErrors}
+              duplicateCustomer={duplicateCustomerInForm}
+              onClearError={(field) => {
+                if (formErrors[field]) {
+                  setFormErrors((prev) => {
+                    const next = { ...prev };
+                    delete next[field];
+                    return next;
+                  });
+                }
+              }}
+              onChange={(patch) =>
+                setFormData((prev) => ({ ...prev, ...patch }))
+              }
+            />
           </AdminFormSection>
 
           {/* 2. Endereço */}
@@ -2387,34 +2388,82 @@ Histórico de Compras Confirmadas:
                         </h3>
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <span className="text-[12px] font-medium text-[#64748B] block">Nome</span>
-                          <span className="text-[13px] font-semibold text-[#1B2537]">{activeCustomer.name}</span>
-                        </div>
-                        <div>
-                          <span className="text-[12px] font-medium text-[#64748B] block">WhatsApp / Telefone</span>
-                          <span className="text-[13px] font-semibold text-[#1B2537]">{formatPhone(activeCustomer.contact || activeCustomer.phone || "") || "-"}</span>
-                        </div>
-                        <div>
-                          <span className="text-[12px] font-medium text-[#64748B] block">E-mail</span>
-                          <span className="text-[13px] font-semibold text-[#1B2537] break-all">{activeCustomer.email || "-"}</span>
-                        </div>
-                        <div>
-                          <span className="text-[12px] font-medium text-[#64748B] block">CPF / CNPJ</span>
-                          <span className="text-[13px] font-semibold text-[#1B2537]">{activeCustomer.cpfCnpj || (activeCustomer as any).cpf || "-"}</span>
-                        </div>
-                        <div>
-                          <span className="text-[12px] font-medium text-[#64748B] block">Aniversário</span>
-                          <span className="text-[13px] font-semibold text-[#1B2537]">{activeCustomer.birthDate || "-"}</span>
-                        </div>
-                        <div>
-                          <span className="text-[12px] font-medium text-[#64748B] block">Última compra confirmada</span>
-                          <span className="text-[13px] font-semibold text-[#1B2537] tabular-nums">
-                            {activeCustomerStatus?.lastConfirmedPurchaseDate
-                              ? activeCustomerStatus.lastConfirmedPurchaseDate.toLocaleDateString("pt-BR")
-                              : "Sem compra confirmada"}
-                          </span>
-                        </div>
+                        {(() => {
+                          const drawerPersonType = inferCustomerPersonType(activeCustomer);
+                          const isDrawerPJ = drawerPersonType === "PJ";
+                          const rawDoc = activeCustomer.cpfCnpj || (activeCustomer as any).cpf || "";
+                          const formattedDoc = rawDoc ? formatCPFOrCNPJ(rawDoc) : "-";
+                          return (
+                            <>
+                              <div>
+                                <span className="text-[12px] font-medium text-[#64748B] block">Tipo de pessoa</span>
+                                <span className="text-[13px] font-semibold text-[#1B2537]">
+                                  {isDrawerPJ ? "Pessoa Jurídica (PJ)" : "Pessoa Física (PF)"}
+                                </span>
+                              </div>
+                              <div>
+                                <span className="text-[12px] font-medium text-[#64748B] block">
+                                  {isDrawerPJ ? "Razão social" : "Nome"}
+                                </span>
+                                <span className="text-[13px] font-semibold text-[#1B2537]">
+                                  {isDrawerPJ ? activeCustomer.legalName || activeCustomer.name : activeCustomer.name}
+                                </span>
+                              </div>
+                              {isDrawerPJ && (
+                                <>
+                                  <div>
+                                    <span className="text-[12px] font-medium text-[#64748B] block">Nome fantasia</span>
+                                    <span className="text-[13px] font-semibold text-[#1B2537]">
+                                      {activeCustomer.tradeName || "-"}
+                                    </span>
+                                  </div>
+                                  <div>
+                                    <span className="text-[12px] font-medium text-[#64748B] block">Responsável</span>
+                                    <span className="text-[13px] font-semibold text-[#1B2537]">
+                                      {activeCustomer.responsibleName || "-"}
+                                    </span>
+                                  </div>
+                                </>
+                              )}
+                              <div>
+                                <span className="text-[12px] font-medium text-[#64748B] block">
+                                  {isDrawerPJ ? "CNPJ" : "CPF"}
+                                </span>
+                                <span className="text-[13px] font-semibold text-[#1B2537] tabular-nums">
+                                  {formattedDoc}
+                                </span>
+                              </div>
+                              {!isDrawerPJ && (
+                                <div>
+                                  <span className="text-[12px] font-medium text-[#64748B] block">Aniversário</span>
+                                  <span className="text-[13px] font-semibold text-[#1B2537] tabular-nums">
+                                    {formatBirthDateDisplay(activeCustomer.birthDate)}
+                                  </span>
+                                </div>
+                              )}
+                              <div>
+                                <span className="text-[12px] font-medium text-[#64748B] block">WhatsApp / Telefone</span>
+                                <span className="text-[13px] font-semibold text-[#1B2537] tabular-nums">
+                                  {formatPhone(activeCustomer.contact || activeCustomer.phone || "") || "-"}
+                                </span>
+                              </div>
+                              <div>
+                                <span className="text-[12px] font-medium text-[#64748B] block">E-mail</span>
+                                <span className="text-[13px] font-semibold text-[#1B2537] break-all">
+                                  {activeCustomer.email || "-"}
+                                </span>
+                              </div>
+                              <div className="sm:col-span-2">
+                                <span className="text-[12px] font-medium text-[#64748B] block">Última compra confirmada</span>
+                                <span className="text-[13px] font-semibold text-[#1B2537] tabular-nums">
+                                  {activeCustomerStatus?.lastConfirmedPurchaseDate
+                                    ? activeCustomerStatus.lastConfirmedPurchaseDate.toLocaleDateString("pt-BR")
+                                    : "Sem compra confirmada"}
+                                </span>
+                              </div>
+                            </>
+                          );
+                        })()}
                       </div>
                     </div>
 

@@ -239,6 +239,46 @@ function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 }
 
+export function inferCustomerPersonType(
+  customer?: Partial<Customer> | null
+): "PF" | "PJ" {
+  if (!customer) return "PF";
+  if (customer.personType === "PJ") return "PJ";
+  if (customer.personType === "PF") {
+    const digits = onlyDigits(getRawCpfCnpj(customer));
+    if (digits.length === 14) return "PJ";
+    return "PF";
+  }
+  const digits = onlyDigits(getRawCpfCnpj(customer));
+  if (digits.length === 14) return "PJ";
+  if (customer.legalName?.trim() || customer.tradeName?.trim()) return "PJ";
+  return "PF";
+}
+
+/**
+ * Finds an existing customer with the same normalized CPF or CNPJ (digits only).
+ * Optionally excludes a specific customer ID (e.g., the record currently being edited).
+ */
+export function findDuplicateCustomerByDocument(
+  customers: Customer[] | undefined | null,
+  rawDoc?: string | null,
+  excludeCustomerId?: string | null
+): Customer | null {
+  const targetDigits = onlyDigits(rawDoc);
+  if (targetDigits.length !== 11 && targetDigits.length !== 14) return null;
+  if (!Array.isArray(customers) || customers.length === 0) return null;
+
+  for (const customer of customers) {
+    if (!customer) continue;
+    if (excludeCustomerId && customer.id === excludeCustomerId) continue;
+    const customerDigits = onlyDigits(getRawCpfCnpj(customer));
+    if (customerDigits && customerDigits === targetDigits) {
+      return customer;
+    }
+  }
+  return null;
+}
+
 /**
  * Evaluates whether a customer has all mandatory registration fields completed.
  * Used as the #1 priority rule for "Cadastro incompleto".
@@ -247,10 +287,17 @@ export function getCustomerCompleteness(
   customer: Partial<Customer>
 ): CustomerCompletenessResult {
   const missingFields: CustomerMissingField[] = [];
+  const personType = inferCustomerPersonType(customer);
 
-  const name = (customer.name || "").trim();
-  if (name.length < 2) {
-    missingFields.push({ key: "name", label: "Nome completo" });
+  const primaryName =
+    personType === "PJ"
+      ? (customer.legalName || customer.name || "").trim()
+      : (customer.name || "").trim();
+  if (primaryName.length < 2) {
+    missingFields.push({
+      key: "name",
+      label: personType === "PJ" ? "Razão social" : "Nome completo",
+    });
   }
 
   const phoneDigits = onlyDigits(getPrimaryContactPhone(customer));
@@ -259,11 +306,22 @@ export function getCustomerCompleteness(
   }
 
   const rawDoc = getRawCpfCnpj(customer);
-  const docValidation = validateCpfOrCnpj(rawDoc);
+  const docValidation = validateCpfOrCnpj(
+    rawDoc,
+    customer.personType === "PF" || customer.personType === "PJ"
+      ? customer.personType
+      : undefined
+  );
   if (!rawDoc) {
-    missingFields.push({ key: "cpfCnpj", label: "CPF/CNPJ" });
+    missingFields.push({
+      key: "cpfCnpj",
+      label: personType === "PJ" ? "CNPJ" : "CPF",
+    });
   } else if (!docValidation.valid) {
-    missingFields.push({ key: "cpfCnpj", label: "CPF/CNPJ válido" });
+    missingFields.push({
+      key: "cpfCnpj",
+      label: personType === "PJ" ? "CNPJ válido" : "CPF válido",
+    });
   }
 
   const email = getPrimaryEmail(customer);
@@ -610,21 +668,46 @@ export function buildCustomerStatusMap(
 
 /**
  * Validation rules for Admin registration:
- * ONLY Nome completo and WhatsApp are required. All other fields (including CPF/CNPJ) are optional.
+ * ONLY Nome completo (PF) / Razão social (PJ) and WhatsApp are required.
+ * CPF/CNPJ remain optional, but MUST be valid and match the selected person type when filled.
  */
 export function validateAdminCustomerInput(input: {
   name?: string;
+  legalName?: string;
   contact?: string;
+  personType?: "PF" | "PJ";
+  cpfCnpj?: string;
 }): CustomerValidationResult {
   const errors: Record<string, string> = {};
+  const personType: "PF" | "PJ" = input.personType === "PJ" ? "PJ" : "PF";
 
-  if (!input.name || input.name.trim().length < 2) {
-    errors.name = "Informe o nome completo do cliente.";
+  if (personType === "PJ") {
+    const legal = (input.legalName ?? input.name ?? "").trim();
+    if (legal.length < 2) {
+      errors.legalName = "Informe a razão social do cliente.";
+    }
+  } else {
+    if (!input.name || input.name.trim().length < 2) {
+      errors.name = "Informe o nome completo do cliente.";
+    }
   }
 
   const phoneDigits = onlyDigits(input.contact);
   if (phoneDigits.length < 10) {
     errors.contact = "Informe o WhatsApp do cliente com DDD.";
+  }
+
+  const rawDoc = String(input.cpfCnpj || "").trim();
+  const docDigits = onlyDigits(rawDoc);
+  if (rawDoc.length > 0 || docDigits.length > 0) {
+    const docCheck = validateCpfOrCnpj(rawDoc, personType);
+    if (!docCheck.valid) {
+      errors.cpfCnpj =
+        docCheck.error ||
+        (personType === "PJ"
+          ? "Informe um CNPJ válido com 14 dígitos."
+          : "Informe um CPF válido com 11 dígitos.");
+    }
   }
 
   return {
@@ -642,9 +725,17 @@ export function validateSelfServiceCustomerInput(
   personType?: "PF" | "PJ"
 ): CustomerValidationResult {
   const errors: Record<string, string> = {};
+  const effectiveType: "PF" | "PJ" = personType || inferCustomerPersonType(input);
 
-  if (!input.name || input.name.trim().length < 2) {
-    errors.name = "Informe seu nome completo.";
+  const primaryName =
+    effectiveType === "PJ"
+      ? (input.legalName || input.name || "").trim()
+      : (input.name || "").trim();
+  if (primaryName.length < 2) {
+    errors.name =
+      effectiveType === "PJ"
+        ? "Informe a razão social."
+        : "Informe seu nome completo.";
   }
 
   const phoneDigits = onlyDigits(getPrimaryContactPhone(input));
@@ -652,7 +743,7 @@ export function validateSelfServiceCustomerInput(
     errors.contact = "Informe um WhatsApp válido com DDD.";
   }
 
-  const docResult = validateCpfOrCnpj(getRawCpfCnpj(input), personType);
+  const docResult = validateCpfOrCnpj(getRawCpfCnpj(input), effectiveType);
   if (!docResult.valid) {
     errors.cpfCnpj = docResult.error || "Informe um CPF ou CNPJ válido.";
   }

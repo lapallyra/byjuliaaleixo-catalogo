@@ -699,7 +699,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
       
       <div className="flex-1 flex overflow-hidden">
         {selectedProduct ? (
-          <div className="flex-1 overflow-y-auto bg-[#FAFAF9]" id="product-detail-scroll-container">
+          <div className="flex-1 overflow-y-auto bg-[#FAF8F5]" id="product-detail-scroll-container">
             <ProductDetailPage 
               product={selectedProduct}
               onClose={() => {

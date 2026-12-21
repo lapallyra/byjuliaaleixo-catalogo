@@ -2835,6 +2835,10 @@ export const syncCustomerFromCheckout = async (companyId: CompanyId, data: Parti
 
           const updateData: any = {};
           if (data.name && !existingData.name) updateData.name = data.name;
+          if (data.personType && !existingData.personType) updateData.personType = data.personType;
+          if (data.legalName && !existingData.legalName) updateData.legalName = data.legalName;
+          if (data.tradeName && !existingData.tradeName) updateData.tradeName = data.tradeName;
+          if (data.responsibleName && !existingData.responsibleName) updateData.responsibleName = data.responsibleName;
           if (data.cpfCnpj && !existingData.cpfCnpj) updateData.cpfCnpj = data.cpfCnpj;
           if (data.email && !existingData.email) updateData.email = data.email;
           if (data.address && !existingData.address) updateData.address = data.address;
@@ -2858,6 +2862,10 @@ export const syncCustomerFromCheckout = async (companyId: CompanyId, data: Parti
       const customerCode = Array.from({ length: 7 }, () => Math.floor(Math.random() * 10)).join('');
       const baseCustomer: any = {
         name: data.name,
+        ...(data.personType ? { personType: data.personType } : {}),
+        ...(data.legalName ? { legalName: data.legalName } : {}),
+        ...(data.tradeName ? { tradeName: data.tradeName } : {}),
+        ...(data.responsibleName ? { responsibleName: data.responsibleName } : {}),
         contact: data.contact || '',
         companyId: companyId,
         cpfCnpj: data.cpfCnpj || '',
