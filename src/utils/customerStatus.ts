@@ -1,5 +1,5 @@
-import { Customer, CustomerAddress, Order } from "../types";
-import { validateCNPJ, validateCPF } from "./validation";
+import type { Customer, CustomerAddress, Order } from "../types.js";
+import { validateCNPJ, validateCPF } from "./validation.js";
 
 export type CustomerAutomaticStatus =
   | "Ativo"

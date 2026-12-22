@@ -8,8 +8,8 @@ import type {
   InsumoTaxonomyScope,
   InsumoUnit,
   PurchasePackageType,
-} from "../types";
-import { asArray, asNumber, asString } from "./safeData";
+} from "../types.js";
+import { asArray, asNumber, asString } from "./safeData.js";
 
 export const MAX_INSUMO_TAXONOMY_NAME_LENGTH = 80;
 

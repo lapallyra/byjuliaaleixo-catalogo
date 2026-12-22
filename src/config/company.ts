@@ -1,4 +1,4 @@
-import type { CompanyId } from '../types';
+import type { CompanyId } from '../types.js';
 
 /**
  * Configuração centralizada de Empresa Única.

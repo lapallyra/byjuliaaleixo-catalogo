@@ -7,14 +7,14 @@ import type {
   InsumoUnit,
   Product,
   SelectedOrderAddon,
-} from "../types";
-import { asArray, asNumber, asString } from "./safeData";
+} from "../types.js";
+import { asArray, asNumber, asString } from "./safeData.js";
 import {
   convertUnitQuantity,
   expandStockRequirementsDetailedForItem,
   normalizeInsumoUnit,
   roundDecimalPrecision,
-} from "./insumoPricing";
+} from "./insumoPricing.js";
 
 export const OFFICIAL_ADDON_COMPANY_ID = "madrinha" as const;
 

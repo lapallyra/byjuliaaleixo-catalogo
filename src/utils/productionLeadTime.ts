@@ -1,4 +1,4 @@
-import type { ProductionLeadTimeTier, WholesalePriceTier } from "../types";
+import type { ProductionLeadTimeTier, WholesalePriceTier } from "../types.js";
 
 export const MIN_FABRICATED_LEAD_TIME_DAYS = 3;
 export const LEAD_TIME_PENDING_LABEL = "Prazo de produção a confirmar";

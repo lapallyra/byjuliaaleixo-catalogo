@@ -1,6 +1,6 @@
-import type { Product, ProductSaleMode, WholesalePriceTier } from "../types";
-import { asArray, asNumber, asString } from "./safeData";
-import { roundCurrency } from "./addons";
+import type { Product, ProductSaleMode, WholesalePriceTier } from "../types.js";
+import { asArray, asNumber, asString } from "./safeData.js";
+import { roundCurrency } from "./addons.js";
 
 /**
  * Resolves the effective sale mode of a product while remaining fully backward-compatible
