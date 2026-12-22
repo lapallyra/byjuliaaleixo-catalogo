@@ -148,6 +148,7 @@ apiRouter.post("/orders/:id/version", orderController.addVersion);
 
 // Payment Routes
 apiRouter.post("/payment/create-preference", paymentController.createPreference);
+apiRouter.post("/payment/order-pix", requireAdminAuth, paymentController.getOrCreateOrderPix);
 apiRouter.post("/payment/webhook", paymentController.webhook);
 apiRouter.post("/payment/verify-return", paymentController.verifyReturn);
 

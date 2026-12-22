@@ -643,6 +643,13 @@ export interface Order {
   mpLastPaymentDetail?: string;
   mpPaymentId?: string;
   mpExternalReference?: string;
+  mpPreferenceInvalidatedAt?: string;
+  mpPixPaymentId?: string;
+  mpPixQrCode?: string;
+  mpPixAmount?: number;
+  mpPixExpiresAt?: string;
+  mpPixStatus?: string;
+  mpPixCreatedAt?: string;
   idempotencyKey?: string;
   trackingToken?: string;
   trackingLinkCreatedAt?: string;

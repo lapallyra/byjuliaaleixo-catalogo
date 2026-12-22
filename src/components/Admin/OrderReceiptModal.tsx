@@ -28,12 +28,16 @@ import {
   THERMAL_OUTER_MARGIN_MM,
   THERMAL_PAPER_HEIGHT_MM,
   THERMAL_PAPER_WIDTH_MM,
+  THERMAL_PIX_QR_SIZE_MM,
+  THERMAL_SIDE_MARGIN_MM,
+  THERMAL_VERTICAL_MARGIN_MM,
   getThermalPrintConfig,
 } from "../../utils/thermalPrint";
 import { OFFICIAL_COMPANY_ID, OFFICIAL_COMPANY_NAME } from "../../config/company";
 import { computeOrderItemTotals } from "../../utils/addons";
+import { getAdminAuthHeaders } from "../../utils/adminAuthHeader";
+import { isOrderPixChargeValid, isValidPixEmvPayload } from "../../utils/orderRules";
 import {
-  buildOrderQrPayload,
   buildQuoteShareText,
   collectItemCustomizationLines,
   resolveOrderCode,
@@ -61,7 +65,9 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const viewMode: "quote" | "coupon" = initialView ?? (autoPrint ? "coupon" : "quote");
   const [copies, setCopies] = useState<1 | 2>(() => getThermalPrintConfig().copies);
-  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [pixQrCode, setPixQrCode] = useState<string | null>(null);
+  const [pixQrDataUrl, setPixQrDataUrl] = useState<string | null>(null);
+  const [pixAmount, setPixAmount] = useState<number | null>(null);
   const [qrReady, setQrReady] = useState(false);
   const [pdfAction, setPdfAction] = useState<"idle" | "download" | "share">("idle");
   const [pdfError, setPdfError] = useState<string | null>(null);
@@ -102,7 +108,23 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
   const storeEmail = String((settings as any)?.store_email || "").trim();
   const storeLogo = String(settings.store_logo || "").trim();
   const customizationAge = String((order as any)?.customizationAge || "").trim();
-  const qrPayload = useMemo(() => buildOrderQrPayload(order), [order]);
+  const canShowPixQr = useMemo(() => {
+    const isSample = String(order?.id || "").toUpperCase() === "TESTE58MM" || orderCode === "TESTE58MM";
+    const isCancelled =
+      String(order?.status || "").toLowerCase() === "cancelled" ||
+      String(order?.status || "").toLowerCase() === "cancelado";
+    const isInvestment =
+      Boolean((order as any)?.isInvestment) ||
+      String((order as any)?.orderType || "").toLowerCase() === "investment";
+    return (
+      viewMode === "coupon" &&
+      !isSample &&
+      !isCancelled &&
+      !isInvestment &&
+      paymentInfo.tone !== "paid" &&
+      financials.remainingAmount > 0.01
+    );
+  }, [viewMode, order, orderCode, paymentInfo.tone, financials.remainingAmount]);
 
   // Load company settings with timeout fallback so documents always open quickly
   useEffect(() => {
@@ -142,38 +164,104 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
     };
   }, [order?.companyId, order?.id, order?.code]);
 
-  // Generate real monochrome QR Code for 58mm thermal receipt (never blocks printing)
+  // Resolve real Mercado Pago PIX QR Code ONLY for open unpaid thermal coupons (never tracking URLs, never fake fallbacks)
   useEffect(() => {
+    if (!canShowPixQr) {
+      setPixQrCode(null);
+      setPixQrDataUrl(null);
+      setPixAmount(null);
+      setQrReady(true);
+      return;
+    }
+
     let active = true;
     setQrReady(false);
 
     const fallbackTimer = setTimeout(() => {
       if (active) setQrReady(true);
-    }, 800);
+    }, 3500);
 
-    const generateQr = async () => {
+    const renderEmvQr = async (emvPayload: string, amountValue: number) => {
+      if (!isValidPixEmvPayload(emvPayload)) return false;
+      const dataUrl = await QRCode.toDataURL(emvPayload.trim(), {
+        width: 360,
+        margin: 2,
+        errorCorrectionLevel: "M",
+        color: { dark: "#000000", light: "#FFFFFF" },
+      });
+      if (!active) return true;
+      setPixQrCode(emvPayload.trim());
+      setPixQrDataUrl(dataUrl);
+      setPixAmount(amountValue);
+      return true;
+    };
+
+    const resolvePix = async () => {
       try {
-        const url = await QRCode.toDataURL(qrPayload || orderCode, {
-          width: 180,
-          margin: 1,
-          errorCorrectionLevel: "M",
-          color: { dark: "#000000", light: "#FFFFFF" },
+        // 1. Reuse already-loaded valid unexpired matching charge without calling backend
+        if (isOrderPixChargeValid(order, financials.remainingAmount)) {
+          await renderEmvQr(String(order.mpPixQrCode), financials.remainingAmount);
+          return;
+        }
+
+        // 2. Ask backend to reuse or create a real MP PIX charge (protected by per-order lock)
+        const orderRefId = String(order?.id || order?.code || "").trim();
+        if (!orderRefId) return;
+
+        const headers = await getAdminAuthHeaders(true);
+        const resp = await fetch("/api/payment/order-pix", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ orderId: orderRefId }),
         });
-        if (active) setQrDataUrl(url);
+        if (!resp.ok) {
+          if (active) {
+            setPixQrCode(null);
+            setPixQrDataUrl(null);
+            setPixAmount(null);
+          }
+          return;
+        }
+        const data = await resp.json();
+        if (data?.available && typeof data?.qrCode === "string" && isValidPixEmvPayload(data.qrCode)) {
+          const amt =
+            typeof data.amount === "number" && Number.isFinite(data.amount) && data.amount > 0.01
+              ? data.amount
+              : financials.remainingAmount;
+          await renderEmvQr(data.qrCode, amt);
+        } else if (active) {
+          setPixQrCode(null);
+          setPixQrDataUrl(null);
+          setPixAmount(null);
+        }
       } catch {
-        if (active) setQrDataUrl(null);
+        if (active) {
+          setPixQrCode(null);
+          setPixQrDataUrl(null);
+          setPixAmount(null);
+        }
       } finally {
         clearTimeout(fallbackTimer);
         if (active) setQrReady(true);
       }
     };
 
-    generateQr();
+    void resolvePix();
     return () => {
       active = false;
       clearTimeout(fallbackTimer);
     };
-  }, [qrPayload, orderCode]);
+  }, [
+    canShowPixQr,
+    order?.id,
+    order?.code,
+    order?.mpPixQrCode,
+    order?.mpPixAmount,
+    order?.mpPixExpiresAt,
+    order?.mpPixStatus,
+    order?.mpPreferenceInvalidatedAt,
+    financials.remainingAmount,
+  ]);
 
   const triggerBrowserPrint = (isAuto = false) => {
     try {
@@ -252,7 +340,9 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
     try {
       const { pageCount } = await exportOrderThermalReceiptPDF(order, settings, {
         copies,
-        qrDataUrl,
+        pixQrCode,
+        pixQrDataUrl,
+        pixAmount,
       });
       appToast(
         `PDF térmico 58×210mm (#${orderCode}) gerado (${pageCount} ${
@@ -342,59 +432,82 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
   const renderThermalCopy = (copyIndex: number) => (
     <div
       key={`copy-${copyIndex}`}
-      className={`thermal-58-sheet bg-white text-black font-mono text-[9.5px] leading-[1.25] w-[58mm] max-w-[58mm] mx-auto p-[2mm] box-border ${
+      style={{
+        fontFamily: "Arial, Helvetica, sans-serif",
+        width: `${THERMAL_PAPER_WIDTH_MM}mm`,
+        padding: `${THERMAL_VERTICAL_MARGIN_MM}mm ${THERMAL_SIDE_MARGIN_MM}mm`,
+        fontSize: "10pt",
+        lineHeight: 1.25,
+        color: "#000000",
+        backgroundColor: "#FFFFFF",
+      }}
+      className={`thermal-58-sheet mx-auto box-border break-words ${
         copyIndex > 0 ? "thermal-copy-break mt-4 pt-2 border-t-2 border-dashed border-black" : ""
       }`}
     >
       {/* Header (atomic block) */}
-      <div className="thermal-atomic-block text-center border-b border-dashed border-black pb-1 mb-1.5">
-        <p className="font-bold text-[10.5px] uppercase tracking-tight leading-tight break-words">
+      <div className="thermal-atomic-block text-center border-b border-dashed border-black pb-2 mb-2">
+        <p className="font-bold uppercase leading-tight break-words" style={{ fontSize: "12pt" }}>
           {storeName}
         </p>
-        {storePhone && <p className="text-[8.5px] mt-0.5 leading-tight">{storePhone}</p>}
-        <p className="font-bold text-[10px] uppercase tracking-wide mt-1 border border-black py-[2px] px-1 leading-tight">
+        {storePhone && (
+          <p className="mt-1 leading-tight" style={{ fontSize: "9pt" }}>
+            {storePhone}
+          </p>
+        )}
+        <p
+          className="font-bold uppercase mt-1.5 border border-black py-1 px-1 leading-tight"
+          style={{ fontSize: "12pt" }}
+        >
           RESUMO DO PEDIDO
         </p>
-        <p className="text-[7.5px] uppercase mt-0.5 leading-tight">Documento sem valor fiscal</p>
+        <p className="uppercase mt-1 leading-tight" style={{ fontSize: "9pt" }}>
+          Sem valor fiscal
+        </p>
         {copies === 2 && (
-          <p className="text-[8px] font-bold mt-0.5 leading-tight">
+          <p className="font-bold mt-1 leading-tight" style={{ fontSize: "9pt" }}>
             {copyIndex === 0 ? "VIA 1/2 — PRODUÇÃO" : "VIA 2/2 — CLIENTE"}
           </p>
         )}
       </div>
 
-      {/* Order ID & Date (atomic block) */}
-      <div className="thermal-atomic-block border-b border-dashed border-black pb-1 mb-1.5 space-y-[1px]">
-        <div className="flex justify-between gap-1 font-bold text-[9.5px]">
-          <span>PEDIDO:</span>
-          <span className="whitespace-nowrap">#{orderCode}</span>
-        </div>
-        <div className="flex justify-between gap-1 text-[8.5px]">
-          <span>DATA:</span>
-          <span className="whitespace-nowrap">{createdDateLabel}</span>
-        </div>
+      {/* Order ID & Date */}
+      <div className="thermal-atomic-block border-b border-dashed border-black pb-2 mb-2 space-y-0.5 text-center">
+        <p className="font-bold leading-tight" style={{ fontSize: "12pt" }}>
+          PEDIDO #{orderCode}
+        </p>
+        <p className="leading-tight" style={{ fontSize: "9pt" }}>
+          DATA: {createdDateLabel}
+        </p>
       </div>
 
-      {/* Customer (atomic block) */}
-      <div className="thermal-atomic-block border-b border-dashed border-black pb-1 mb-1.5 space-y-[1px] break-words">
-        <p className="font-bold uppercase text-[8.5px] leading-tight">CLIENTE</p>
-        <p className="font-bold text-[9.5px] leading-tight">{order?.customerName || "Cliente"}</p>
+      {/* Customer */}
+      <div className="thermal-atomic-block border-b border-dashed border-black pb-2 mb-2 space-y-0.5 break-words">
+        <p className="font-bold uppercase leading-tight" style={{ fontSize: "12pt" }}>
+          CLIENTE
+        </p>
+        <p className="font-bold leading-snug" style={{ fontSize: "10pt" }}>
+          {order?.customerName || "Cliente"}
+        </p>
         {(order?.contact || (order as any)?.customerPhone) && (
-          <p className="text-[8.5px] leading-tight">
+          <p className="leading-snug" style={{ fontSize: "10pt" }}>
             TEL: {order?.contact || (order as any)?.customerPhone}
           </p>
         )}
       </div>
 
-      {/* Items (line-by-line pagination so long personalization lists never clip) */}
-      <div className="border-b border-dashed border-black pb-1 mb-1.5">
-        <p className="thermal-section-heading font-bold uppercase text-[8.5px] mb-1 leading-tight">
+      {/* Items */}
+      <div className="border-b border-dashed border-black pb-2 mb-2">
+        <p
+          className="thermal-section-heading font-bold uppercase mb-1.5 leading-tight"
+          style={{ fontSize: "12pt" }}
+        >
           PRODUTOS ({safeItems.length})
         </p>
         {safeItems.length === 0 ? (
-          <p className="italic text-[8.5px]">Nenhum item informado.</p>
+          <p style={{ fontSize: "10pt" }}>Nenhum item informado.</p>
         ) : (
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             {safeItems.map((item: any, idx: number) => {
               const totals = computeOrderItemTotals(item);
               const details = collectItemCustomizationLines(item);
@@ -402,40 +515,46 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
               return (
                 <div
                   key={`t-item-${idx}`}
-                  className={idx > 0 ? "border-t border-dotted border-black pt-1" : ""}
+                  className={idx > 0 ? "border-t border-dashed border-black pt-1.5" : ""}
                 >
                   <div className="thermal-atomic-block">
-                    <div className="flex justify-between items-start gap-1 font-bold text-[9.5px] leading-[1.2]">
-                      <span className="break-words flex-1 min-w-0">
-                        {details.qty}x {name}
-                      </span>
-                      <span className="whitespace-nowrap shrink-0">
+                    <p className="font-bold break-words leading-snug" style={{ fontSize: "10pt" }}>
+                      {details.qty}x {name}
+                    </p>
+                    <div
+                      className="flex flex-wrap justify-between items-baseline gap-x-1 mt-0.5 leading-snug"
+                      style={{ fontSize: "9pt" }}
+                    >
+                      <span>Unit.: {formatCurrency(totals.baseUnitPrice)}</span>
+                      <span className="font-bold whitespace-nowrap" style={{ fontSize: "10pt" }}>
                         {formatCurrency(totals.totalItem)}
                       </span>
                     </div>
-                    <p className="text-[8px] leading-tight mt-[1px]">
-                      Unit.: {formatCurrency(totals.baseUnitPrice)}
-                    </p>
                   </div>
                   {details.variationLines.map((line, vIdx) => (
                     <p
                       key={`v-${vIdx}`}
-                      className="thermal-line-atomic text-[8.5px] break-words pl-1 leading-[1.2]"
+                      className="thermal-line-atomic break-words pl-1.5 leading-snug"
+                      style={{ fontSize: "9pt" }}
                     >
                       - {line}
                     </p>
                   ))}
                   {details.addonLines.length > 0 && (
-                    <div className="pl-1 mt-0.5">
-                      <p className="thermal-section-heading text-[8px] font-bold leading-tight">
+                    <div className="pl-1.5 mt-1">
+                      <p
+                        className="thermal-section-heading font-bold leading-tight"
+                        style={{ fontSize: "9pt" }}
+                      >
                         Adicionais:
                       </p>
                       {details.addonLines.map((addon, aIdx) => (
                         <div
                           key={`a-${aIdx}`}
-                          className="thermal-line-atomic flex justify-between gap-1 text-[8px] leading-[1.2]"
+                          className="thermal-line-atomic flex flex-wrap justify-between gap-x-1 leading-snug"
+                          style={{ fontSize: "9pt" }}
                         >
-                          <span className="break-words flex-1 min-w-0">+ {addon.label}</span>
+                          <span className="break-words min-w-0">+ {addon.label}</span>
                           <span className="whitespace-nowrap shrink-0">
                             {formatCurrency(addon.value)}
                           </span>
@@ -444,14 +563,18 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
                     </div>
                   )}
                   {details.personalizationList.length > 0 && (
-                    <div className="pl-1 mt-0.5">
-                      <p className="thermal-section-heading text-[8px] font-bold leading-tight">
+                    <div className="pl-1.5 mt-1">
+                      <p
+                        className="thermal-section-heading font-bold leading-tight"
+                        style={{ fontSize: "9pt" }}
+                      >
                         Personalização ({details.personalizationList.length}):
                       </p>
                       {details.personalizationList.map((entry, pIdx) => (
                         <p
                           key={`p-${pIdx}`}
-                          className="thermal-line-atomic text-[8px] break-words leading-[1.2]"
+                          className="thermal-line-atomic break-words leading-snug"
+                          style={{ fontSize: "9pt" }}
                         >
                           {pIdx + 1}. {entry}
                         </p>
@@ -467,9 +590,15 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
 
       {/* Order-level Customizations */}
       {hasOrderCustomizations && (
-        <div className="border-b border-dashed border-black pb-1 mb-1.5 break-words space-y-[1px] text-[8.5px] leading-[1.2]">
-          <p className="thermal-section-heading font-bold uppercase text-[8.5px] leading-tight">
-            PERSONALIZAÇÃO GERAL
+        <div
+          className="border-b border-dashed border-black pb-2 mb-2 break-words space-y-0.5 leading-snug"
+          style={{ fontSize: "10pt" }}
+        >
+          <p
+            className="thermal-section-heading font-bold uppercase leading-tight"
+            style={{ fontSize: "12pt" }}
+          >
+            PERSONALIZAÇÃO
           </p>
           {order?.customizationName && (
             <p className="thermal-line-atomic">Nome: {order.customizationName}</p>
@@ -493,20 +622,23 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
         </div>
       )}
 
-      {/* Totals & Payment Status (atomic block) */}
-      <div className="thermal-atomic-block border-b border-dashed border-black pb-1 mb-1.5 space-y-[1px] text-[9px] leading-[1.25]">
-        <div className="flex justify-between gap-1">
+      {/* Totals & Payment Status */}
+      <div
+        className="thermal-atomic-block border-b border-dashed border-black pb-2 mb-2 space-y-0.5 leading-snug"
+        style={{ fontSize: "10pt" }}
+      >
+        <div className="flex flex-wrap justify-between gap-x-1">
           <span>SUBTOTAL:</span>
           <span className="whitespace-nowrap">{formatCurrency(financials.subtotal)}</span>
         </div>
         {financials.discount > 0 && (
-          <div className="flex justify-between gap-1">
+          <div className="flex flex-wrap justify-between gap-x-1">
             <span>DESCONTO:</span>
             <span className="whitespace-nowrap">- {formatCurrency(financials.discount)}</span>
           </div>
         )}
-        <div className="flex justify-between gap-1">
-          <span>{financials.isPickup ? "TAXA RETIRADA:" : "FRETE:"}</span>
+        <div className="flex flex-wrap justify-between gap-x-1">
+          <span>{financials.isPickup ? "RETIRADA:" : "FRETE:"}</span>
           <span className="whitespace-nowrap">
             {financials.isPickup
               ? financials.pickupFee > 0
@@ -515,79 +647,102 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
               : formatCurrency(financials.shipping)}
           </span>
         </div>
-        <div className="flex justify-between gap-1 font-bold text-[11px] border-t border-black pt-0.5 mt-0.5">
-          <span>TOTAL:</span>
-          <span className="whitespace-nowrap">{formatCurrency(financials.total)}</span>
+        <div className="border-t-2 border-black pt-1 mt-1 flex flex-wrap justify-between items-baseline gap-x-1">
+          <span className="font-bold" style={{ fontSize: "12pt" }}>
+            TOTAL:
+          </span>
+          <span className="font-bold whitespace-nowrap" style={{ fontSize: "14pt" }}>
+            {formatCurrency(financials.total)}
+          </span>
         </div>
-        <div className="flex justify-between gap-1 pt-[1px] text-[8.5px]">
-          <span className="font-bold">PAGAMENTO:</span>
-          <span className="font-bold text-right">{paymentInfo.label}</span>
-        </div>
-        {paymentInfo.tone === "partial" && (
-          <>
-            <div className="flex justify-between gap-1 text-[8px]">
-              <span>PAGO (LEGADO):</span>
-              <span className="whitespace-nowrap">{formatCurrency(financials.paidAmount)}</span>
-            </div>
-            <div className="flex justify-between gap-1 text-[8px]">
-              <span>SALDO:</span>
-              <span className="whitespace-nowrap">{formatCurrency(financials.remainingAmount)}</span>
-            </div>
-          </>
+        <p className="font-bold pt-1 leading-snug" style={{ fontSize: "10pt" }}>
+          PAGAMENTO: {paymentInfo.label}
+        </p>
+        {(paymentInfo.tone === "partial" || financials.paidAmount > 0.01) && (
+          <div className="flex flex-wrap justify-between gap-x-1" style={{ fontSize: "9pt" }}>
+            <span>QUITADO:</span>
+            <span className="whitespace-nowrap">{formatCurrency(financials.paidAmount)}</span>
+          </div>
+        )}
+        {financials.remainingAmount > 0.01 && (
+          <div
+            className="flex flex-wrap justify-between gap-x-1 font-bold"
+            style={{ fontSize: "10pt" }}
+          >
+            <span>A PAGAR:</span>
+            <span className="whitespace-nowrap">{formatCurrency(financials.remainingAmount)}</span>
+          </div>
         )}
       </div>
 
-      {/* Delivery / Pickup Forecast (atomic block) */}
-      <div className="thermal-atomic-block border-b border-dashed border-black pb-1 mb-1.5 break-words space-y-[1px] text-[8.5px] leading-[1.2]">
-        <p className="font-bold uppercase text-[8.5px] leading-tight">
+      {/* Delivery / Pickup Forecast */}
+      <div
+        className="thermal-atomic-block border-b border-dashed border-black pb-2 mb-2 break-words space-y-0.5 leading-snug"
+        style={{ fontSize: "10pt" }}
+      >
+        <p className="font-bold uppercase leading-tight" style={{ fontSize: "12pt" }}>
           {deliveryInfo.isPickup ? "RETIRADA" : "ENTREGA / ENVIO"}
         </p>
         <p>{deliveryInfo.typeLabel}</p>
         {deliveryInfo.productionLeadTimeLabel && (
-          <p>Produção: {deliveryInfo.productionLeadTimeLabel}</p>
+          <p style={{ fontSize: "9pt" }}>Produção: {deliveryInfo.productionLeadTimeLabel}</p>
         )}
         <p className="font-bold">Previsão: {deliveryInfo.forecastLabel}</p>
-        {deliveryInfo.addressLine && <p>End.: {deliveryInfo.addressLine}</p>}
+        {deliveryInfo.addressLine && (
+          <p style={{ fontSize: "9pt" }}>End.: {deliveryInfo.addressLine}</p>
+        )}
       </div>
 
-      {/* Observations (line-by-line pagination for long notes) */}
+      {/* Observations */}
       {(() => {
         const publicObs = resolvePublicOrderObservations(order);
         if (!publicObs) return null;
         return (
-          <div className="border-b border-dashed border-black pb-1 mb-1.5 break-words text-[8.5px] leading-[1.2]">
-            <p className="thermal-section-heading font-bold uppercase text-[8.5px] leading-tight">
+          <div
+            className="border-b border-dashed border-black pb-2 mb-2 break-words leading-snug"
+            style={{ fontSize: "9pt" }}
+          >
+            <p
+              className="thermal-section-heading font-bold uppercase leading-tight mb-0.5"
+              style={{ fontSize: "12pt" }}
+            >
               OBSERVAÇÕES
             </p>
-            {publicObs
-              .split(/\r?\n/)
-              .map((obsLine, oIdx) => (
-                <p key={`obs-${oIdx}`} className="thermal-line-atomic break-words">
-                  {obsLine || "\u00A0"}
-                </p>
-              ))}
+            {publicObs.split(/\r?\n/).map((obsLine, oIdx) => (
+              <p key={`obs-${oIdx}`} className="thermal-line-atomic break-words">
+                {obsLine || "\u00A0"}
+              </p>
+            ))}
           </div>
         );
       })()}
 
-      {/* QR Code Identification (strictly atomic — never cut across pages) */}
+      {/* Valid Mercado Pago PIX Payment QR Code (NEVER tracking URL, NEVER fake fallback) & Footer */}
       <div className="thermal-atomic-block text-center pt-1 flex flex-col items-center">
-        {qrDataUrl ? (
-          <img
-            src={qrDataUrl}
-            alt={`QR Code do pedido ${orderCode}`}
-            className="w-[24mm] h-[24mm] block bg-white"
-          />
-        ) : (
-          <div className="border border-black px-2 py-1 text-[8.5px] font-bold">
-            #{orderCode}
+        {pixQrDataUrl && canShowPixQr && (
+          <div className="w-full flex flex-col items-center border-b border-dashed border-black pb-2 mb-2">
+            <img
+              src={pixQrDataUrl}
+              alt={`QR Code PIX do pedido ${orderCode}`}
+              style={{
+                width: `${THERMAL_PIX_QR_SIZE_MM}mm`,
+                height: `${THERMAL_PIX_QR_SIZE_MM}mm`,
+                backgroundColor: "#FFFFFF",
+              }}
+              className="block mx-auto"
+            />
+            <p className="font-bold mt-1.5 leading-tight" style={{ fontSize: "11pt" }}>
+              PAGUE VIA PIX
+            </p>
+            <p className="font-bold mt-0.5 leading-tight" style={{ fontSize: "10pt" }}>
+              Valor: {formatCurrency(pixAmount ?? financials.remainingAmount)}
+            </p>
           </div>
         )}
-        <p className="font-bold text-[9.5px] tracking-wider mt-1 leading-tight">#{orderCode}</p>
-        <p className="text-[7.5px] mt-[1px] leading-tight">
-          {order?.trackingToken ? "Escaneie para acompanhar" : "Identificação do pedido"}
+        <p className="font-bold leading-tight" style={{ fontSize: "10pt" }}>
+          #{orderCode}
         </p>
-        <p className="text-[7.5px] mt-1 leading-tight break-words max-w-full">
+        <p className="mt-1 leading-snug break-words max-w-full" style={{ fontSize: "9pt" }}>
           {settings.receipt_footer || "Obrigado pela preferência!"}
         </p>
       </div>
@@ -732,9 +887,8 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
               </div>
               <p className="print:hidden text-[11px] text-[#1B2537]/65 text-center mt-3 max-w-md leading-relaxed">
                 Formato: <strong>{THERMAL_PAPER_WIDTH_MM} × {THERMAL_PAPER_HEIGHT_MM} mm</strong> (retrato) •
-                Margens externas: <strong>{THERMAL_OUTER_MARGIN_MM} mm</strong> •
-                Internas: <strong>{THERMAL_INNER_MARGIN_MM} mm</strong> •
-                Escala: <strong>100%</strong> • Monocromático (P&amp;B).
+                Margens laterais: <strong>{THERMAL_INNER_MARGIN_MM} mm</strong> (48 mm úteis) •
+                Escala: <strong>100%</strong> • P&amp;B puro (#000 / #FFF).
                 <br />
                 Impressão automática usa o diálogo do navegador, exceto com{" "}
                 <span className="font-mono font-bold">--kiosk-printing</span> ativo na estação.
@@ -1130,23 +1284,27 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
             max-width: ${THERMAL_PAPER_WIDTH_MM}mm !important;
             min-width: ${THERMAL_PAPER_WIDTH_MM}mm !important;
             margin: 0 !important;
-            padding: ${THERMAL_INNER_MARGIN_MM}mm !important;
+            padding: ${THERMAL_VERTICAL_MARGIN_MM}mm ${THERMAL_SIDE_MARGIN_MM}mm !important;
             box-sizing: border-box !important;
+            font-family: Arial, Helvetica, sans-serif !important;
             color: #000000 !important;
-            background: #ffffff !important;
+            background: #FFFFFF !important;
             box-shadow: none !important;
             border: none !important;
             overflow: visible !important;
-            font-size: 9px !important;
-            line-height: 1.24 !important;
+            font-size: 10pt !important;
+            line-height: 1.25 !important;
+            zoom: 1 !important;
           }
           .thermal-58-sheet,
           .thermal-58-sheet * {
+            font-family: Arial, Helvetica, sans-serif !important;
             color: #000000 !important;
-            background-color: #ffffff !important;
+            background-color: #FFFFFF !important;
             border-color: #000000 !important;
             box-shadow: none !important;
             text-shadow: none !important;
+            opacity: 1 !important;
           }
           .thermal-atomic-block {
             break-inside: avoid !important;
@@ -1164,7 +1322,7 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
             page-break-before: always !important;
             break-before: page !important;
             margin-top: 0 !important;
-            padding-top: ${THERMAL_INNER_MARGIN_MM}mm !important;
+            padding-top: ${THERMAL_VERTICAL_MARGIN_MM}mm !important;
             border-top: none !important;
           }
           .a4-quote-sheet {

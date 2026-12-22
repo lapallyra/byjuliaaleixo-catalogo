@@ -4,7 +4,11 @@ import { safeParseDate } from '../lib/dateUtils';
 export const THERMAL_PAPER_WIDTH_MM = 58;
 export const THERMAL_PAPER_HEIGHT_MM = 210;
 export const THERMAL_OUTER_MARGIN_MM = 0;
-export const THERMAL_INNER_MARGIN_MM = 2;
+export const THERMAL_SIDE_MARGIN_MM = 5;
+export const THERMAL_VERTICAL_MARGIN_MM = 4;
+export const THERMAL_INNER_MARGIN_MM = THERMAL_SIDE_MARGIN_MM;
+export const THERMAL_CONTENT_WIDTH_MM = THERMAL_PAPER_WIDTH_MM - THERMAL_SIDE_MARGIN_MM * 2;
+export const THERMAL_PIX_QR_SIZE_MM = 30;
 
 export interface ThermalPrintConfig {
   autoPrintEnabled: boolean;

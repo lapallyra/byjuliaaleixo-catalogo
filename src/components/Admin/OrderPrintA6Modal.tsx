@@ -1,12 +1,12 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import QRCode from "qrcode";
 import { Download, Loader2, Printer, Tag, X } from "lucide-react";
 import { Order, SiteSettings } from "../../types";
 import { getGlobalSettings, getSiteSettings } from "../../services/firebaseService";
 import { OFFICIAL_COMPANY_ID, OFFICIAL_COMPANY_NAME } from "../../config/company";
-import { buildOrderQrPayload, resolveOrderCode } from "../../utils/orderDocumentUtils";
+import { resolveOrderCode } from "../../utils/orderDocumentUtils";
 import { exportOrderLabelPDF, OrderLabelUnit } from "../../utils/pdfGenerator";
+import { THERMAL_PAPER_WIDTH_MM } from "../../utils/thermalPrint";
 import { appToast } from "../AppDialogProvider";
 import { OrderProductionLabel } from "./OrderProductionLabel";
 
@@ -23,12 +23,10 @@ const ROLL_HEIGHT_PRESETS = [40, 60, 70, 80, 100];
  */
 export const OrderPrintA6Modal: React.FC<OrderPrintA6ModalProps> = ({ order, onClose }) => {
   const [settings, setSettings] = useState<Partial<SiteSettings>>({});
-  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [heightMm, setHeightMm] = useState<number>(70);
   const [isExporting, setIsExporting] = useState(false);
 
   const orderCode = useMemo(() => resolveOrderCode(order), [order]);
-  const hasTrackingToken = Boolean(String(order.trackingToken || "").trim());
 
   const units = useMemo<OrderLabelUnit[]>(() => {
     const rawItems = Array.isArray(order.items) ? order.items : [];
@@ -76,30 +74,6 @@ export const OrderPrintA6Modal: React.FC<OrderPrintA6ModalProps> = ({ order, onC
   }, [order.id]);
 
   useEffect(() => {
-    if (!hasTrackingToken) {
-      setQrDataUrl(null);
-      return;
-    }
-    let active = true;
-    const payload = buildOrderQrPayload(order);
-    QRCode.toDataURL(payload, {
-      width: 180,
-      margin: 1,
-      errorCorrectionLevel: "M",
-      color: { dark: "#000000", light: "#FFFFFF" },
-    })
-      .then((url) => {
-        if (active) setQrDataUrl(url);
-      })
-      .catch(() => {
-        if (active) setQrDataUrl(null);
-      });
-    return () => {
-      active = false;
-    };
-  }, [hasTrackingToken, order]);
-
-  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
@@ -121,7 +95,6 @@ export const OrderPrintA6Modal: React.FC<OrderPrintA6ModalProps> = ({ order, onC
     try {
       const { pageCount } = await exportOrderLabelPDF(order, settings, {
         heightMm,
-        qrDataUrl,
         units,
       });
       appToast(
@@ -214,14 +187,13 @@ export const OrderPrintA6Modal: React.FC<OrderPrintA6ModalProps> = ({ order, onC
                 unitLabel={unit.unitLabel}
                 logoUrl={String(settings.store_logo || "").trim()}
                 storeName={String(settings.store_name || OFFICIAL_COMPANY_NAME).trim()}
-                qrDataUrl={qrDataUrl}
                 heightMm={heightMm}
               />
             </div>
           ))}
 
           <p className="print:hidden text-[11px] text-[#1B2537]/65 text-center max-w-sm leading-relaxed">
-            Etiqueta de identificação <strong>58 × {heightMm} mm</strong> (sem valores financeiros).
+            Etiqueta de identificação <strong>{THERMAL_PAPER_WIDTH_MM} × {heightMm} mm</strong> (48 mm úteis, sem QR Code e sem valores financeiros).
             {units.length > 1 ? ` ${units.length} etiquetas geradas (uma por item).` : ""}
           </p>
         </div>
@@ -271,13 +243,27 @@ export const OrderPrintA6Modal: React.FC<OrderPrintA6ModalProps> = ({ order, onC
             border: none !important;
             margin: 0 !important;
             box-shadow: none !important;
+            font-family: Arial, Helvetica, sans-serif !important;
+            color: #000000 !important;
+            background: #FFFFFF !important;
+            zoom: 1 !important;
+          }
+          .label-58-sheet,
+          .label-58-sheet * {
+            font-family: Arial, Helvetica, sans-serif !important;
+            color: #000000 !important;
+            background-color: #FFFFFF !important;
+            border-color: #000000 !important;
+            box-shadow: none !important;
+            text-shadow: none !important;
+            opacity: 1 !important;
           }
           .label-page-break {
             page-break-before: always !important;
             break-before: page !important;
           }
           @page {
-            size: 58mm ${heightMm}mm;
+            size: ${THERMAL_PAPER_WIDTH_MM}mm ${heightMm}mm;
             margin: 0mm;
           }
         }

@@ -7,6 +7,8 @@ import type { Order, PendingOrderBalanceItem, SettledPendingOrderRecord } from "
 import {
   calculateSignalBreakdown,
   isLegacySignalOrder,
+  isOrderPixChargeValid,
+  isValidPixEmvPayload,
   resolveOrderPaidAmount,
   resolveOrderRemainingAmount,
 } from "../../utils/orderRules.js";
@@ -690,6 +692,7 @@ export async function applyApprovedMercadoPagoPayment({
       mpPaymentId: phase === "remaining" ? current.mpPaymentId || paymentId : paymentId,
       mpLastPaymentStatus: "approved",
       mpLastPaymentDetail: statusDetail,
+      ...(current.mpPixPaymentId ? { mpPixStatus: "approved" } : {}),
       ...(phase === "remaining" ? { mpRemainingPaymentId: paymentId } : {}),
       payments: existingPayments,
       timeline: existingTimeline,
@@ -1525,6 +1528,232 @@ export const paymentController = {
       res.status(500).json({
         success: false,
         error: "Erro interno no servidor ao processar o webhook.",
+      });
+    }
+  },
+
+  async getOrCreateOrderPix(req: Request, res: Response): Promise<void> {
+    const rawOrderId = String(req.body?.orderId || req.body?.code || "").trim();
+    if (!rawOrderId) {
+      res.status(400).json({
+        success: false,
+        available: false,
+        reason: "missing_order_id",
+        error: "ID ou código do pedido é obrigatório.",
+      });
+      return;
+    }
+
+    const resolveOrderDoc = async () => {
+      const directSnap = await dbAdmin.collection("orders").doc(rawOrderId).get();
+      if (directSnap.exists) return directSnap;
+      const byCode = await dbAdmin
+        .collection("orders")
+        .where("code", "==", rawOrderId)
+        .limit(1)
+        .get();
+      if (!byCode.empty) return byCode.docs[0];
+      const byUpperCode = await dbAdmin
+        .collection("orders")
+        .where("code", "==", rawOrderId.toUpperCase())
+        .limit(1)
+        .get();
+      return byUpperCode.empty ? null : byUpperCode.docs[0];
+    };
+
+    try {
+      const initialSnap = await resolveOrderDoc();
+      if (!initialSnap) {
+        res.status(404).json({
+          success: false,
+          available: false,
+          reason: "order_not_found",
+          error: "Pedido não encontrado.",
+        });
+        return;
+      }
+
+      const orderDocId = initialSnap.id;
+      const lockKey = `${orderDocId}:pix`;
+      const prevLock = inFlightPreferenceLocks.get(lockKey);
+      if (prevLock) {
+        await prevLock.catch(() => {});
+      }
+
+      let releaseLock: () => void = () => {};
+      const lockPromise = new Promise<void>((resolve) => {
+        releaseLock = resolve;
+      });
+      inFlightPreferenceLocks.set(lockKey, lockPromise);
+
+      try {
+        // Re-read inside mutex so concurrent print requests reuse the first charge
+        const orderRef = dbAdmin.collection("orders").doc(orderDocId);
+        const orderSnap = await orderRef.get();
+        if (!orderSnap.exists) {
+          res.status(404).json({
+            success: false,
+            available: false,
+            reason: "order_not_found",
+            error: "Pedido não encontrado.",
+          });
+          return;
+        }
+
+        const orderData = (orderSnap.data() || {}) as Order & Record<string, any>;
+        const paymentStatus = String(orderData.paymentStatus || "").toLowerCase().trim();
+        const orderStatus = String(orderData.status || "").toLowerCase().trim();
+        const isInvestment = Boolean(
+          orderData.isInvestment ||
+            String(orderData.orderType || "").toLowerCase() === "investment"
+        );
+        const isCancelled = orderStatus === "cancelled" || orderStatus === "cancelado";
+
+        if (isInvestment || isCancelled || paymentStatus === "paid" || orderStatus === "fully_paid") {
+          res.status(200).json({
+            success: true,
+            available: false,
+            reason: isInvestment ? "investment_order" : isCancelled ? "order_cancelled" : "order_paid",
+          });
+          return;
+        }
+
+        const total = roundCurrency2(Number(orderData.total) || 0);
+        const paidAmount = roundCurrency2(resolveOrderPaidAmount(orderData));
+        const remainingAmount = roundCurrency2(resolveOrderRemainingAmount(orderData));
+        const chargeAmount = remainingAmount > 0.01 ? remainingAmount : Math.max(0, roundCurrency2(total - paidAmount));
+
+        if (chargeAmount <= 0.01) {
+          res.status(200).json({
+            success: true,
+            available: false,
+            reason: "order_paid",
+          });
+          return;
+        }
+
+        if (isOrderPixChargeValid(orderData, chargeAmount)) {
+          res.status(200).json({
+            success: true,
+            available: true,
+            reused: true,
+            qrCode: String(orderData.mpPixQrCode).trim(),
+            amount: chargeAmount,
+            expiresAt: orderData.mpPixExpiresAt,
+            paymentId: orderData.mpPixPaymentId,
+          });
+          return;
+        }
+
+        const accessToken = await resolveMpAccessToken(orderData.companyId);
+        const mpClient = new MercadoPagoConfig({ accessToken });
+        const mpPayment = new Payment(mpClient);
+
+        const orderCode = String(orderData.code || orderDocId).trim();
+        const isRemainingPhase = paidAmount > 0.01 && isLegacySignalOrder(orderData);
+        const paymentPhase = isRemainingPhase ? "remaining" : "full";
+        const externalReference = isRemainingPhase ? `${orderCode}__remaining` : orderCode;
+        const expiresDate = new Date(Date.now() + 24 * 60 * 60 * 1000);
+        const expiresAtIso = expiresDate.toISOString();
+
+        const rawEmail = String(orderData.customerEmail || "").trim();
+        const safeEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)
+          ? rawEmail
+          : `pedido.${orderCode.replace(/[^a-zA-Z0-9]/g, "").toLowerCase() || "cliente"}@madrinhapersonalizados.com.br`;
+        const firstName = String(orderData.customerName || "Cliente")
+          .trim()
+          .split(/\s+/)[0]
+          ?.slice(0, 60) || "Cliente";
+
+        const created = await mpPayment.create({
+          body: {
+            transaction_amount: chargeAmount,
+            description: `Pedido #${orderCode} - Madrinha dos Personalizados`,
+            payment_method_id: "pix",
+            external_reference: externalReference,
+            date_of_expiration: expiresAtIso,
+            payer: {
+              email: safeEmail,
+              first_name: firstName,
+            },
+            metadata: {
+              orderId: orderDocId,
+              order_id: orderDocId,
+              orderCode,
+              payment_phase: paymentPhase,
+              charge_amount: chargeAmount,
+              source: "thermal_receipt_pix",
+            },
+          },
+          requestOptions: {
+            idempotencyKey: `pix_${orderDocId}_${Math.round(chargeAmount * 100)}_${orderData.mpPreferenceInvalidatedAt || "v1"}`,
+          },
+        });
+
+        const txData = (created as any)?.point_of_interaction?.transaction_data;
+        const qrCode = typeof txData?.qr_code === "string" ? txData.qr_code.trim() : "";
+        const paymentId = created?.id != null ? String(created.id) : "";
+        const createdStatus = String(created?.status || "pending").toLowerCase().trim();
+        const resolvedExpiry = String((created as any)?.date_of_expiration || expiresAtIso);
+
+        if (!isValidPixEmvPayload(qrCode) || !paymentId) {
+          console.error("[paymentController.getOrCreateOrderPix] Invalid PIX payload returned by MP", {
+            orderDocId,
+            hasPaymentId: Boolean(paymentId),
+            startsWithEmv: qrCode.startsWith("000201"),
+          });
+          res.status(200).json({
+            success: true,
+            available: false,
+            reason: "invalid_pix_payload",
+          });
+          return;
+        }
+
+        const nowIso = new Date().toISOString();
+        await orderRef.set(
+          {
+            mpPixPaymentId: paymentId,
+            mpPixQrCode: qrCode,
+            mpPixAmount: chargeAmount,
+            mpPixExpiresAt: resolvedExpiry,
+            mpPixStatus: createdStatus === "approved" ? "approved" : "pending",
+            mpPixCreatedAt: nowIso,
+            mpExternalReference: externalReference,
+            updatedAt: new Date(),
+          },
+          { merge: true }
+        );
+
+        res.status(200).json({
+          success: true,
+          available: true,
+          reused: false,
+          qrCode,
+          amount: chargeAmount,
+          expiresAt: resolvedExpiry,
+          paymentId,
+        });
+      } finally {
+        releaseLock();
+        if (inFlightPreferenceLocks.get(lockKey) === lockPromise) {
+          inFlightPreferenceLocks.delete(lockKey);
+        }
+      }
+    } catch (error: any) {
+      if (error?.code === "MP_NOT_CONFIGURED") {
+        res.status(200).json({
+          success: true,
+          available: false,
+          reason: "mp_not_configured",
+        });
+        return;
+      }
+      console.error("[paymentController.getOrCreateOrderPix] Error:", error?.message || error);
+      res.status(200).json({
+        success: true,
+        available: false,
+        reason: "mp_error",
       });
     }
   },

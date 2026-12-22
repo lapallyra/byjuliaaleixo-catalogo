@@ -41,7 +41,63 @@ export const CLEARED_MP_PREFERENCE_FIELDS = {
   mpPreferenceAmount: 0,
   mpPreferencePhase: "",
   mpPreferenceCreatedAt: "",
+  mpPixPaymentId: "",
+  mpPixQrCode: "",
+  mpPixAmount: 0,
+  mpPixExpiresAt: "",
+  mpPixStatus: "",
+  mpPixCreatedAt: "",
 } as const;
+
+export function isValidPixEmvPayload(payload?: string | null): boolean {
+  if (!payload || typeof payload !== "string") return false;
+  const trimmed = payload.trim();
+  // EMV BR Code payload for PIX always begins with payload format indicator 000201
+  return trimmed.startsWith("000201") && trimmed.length >= 40;
+}
+
+export function isOrderPixChargeValid(
+  order: any,
+  expectedAmount: number,
+  nowMs: number = Date.now()
+): boolean {
+  if (!order) return false;
+  const paymentStatus = String(order.paymentStatus || "").toLowerCase().trim();
+  const orderStatus = String(order.status || "").toLowerCase().trim();
+  if (paymentStatus === "paid" || orderStatus === "fully_paid" || orderStatus === "cancelled" || orderStatus === "cancelado") {
+    return false;
+  }
+
+  const safeExpected = roundCurrency2(Number(expectedAmount) || 0);
+  if (safeExpected <= 0.01) return false;
+
+  const qrCode = typeof order.mpPixQrCode === "string" ? order.mpPixQrCode.trim() : "";
+  if (!isValidPixEmvPayload(qrCode)) return false;
+
+  const pixStatus = String(order.mpPixStatus || "").toLowerCase().trim();
+  if (pixStatus !== "pending") return false;
+
+  const pixAmount = roundCurrency2(Number(order.mpPixAmount) || 0);
+  if (Math.abs(pixAmount - safeExpected) >= 0.01) return false;
+
+  const expiresAtRaw = order.mpPixExpiresAt;
+  if (!expiresAtRaw) return false;
+  const expiresMs = Date.parse(String(expiresAtRaw));
+  // Require at least 2 minutes of remaining validity before printing
+  if (!Number.isFinite(expiresMs) || expiresMs <= nowMs + 2 * 60 * 1000) {
+    return false;
+  }
+
+  if (order.mpPreferenceInvalidatedAt) {
+    const invalidatedMs = Date.parse(String(order.mpPreferenceInvalidatedAt));
+    const createdMs = order.mpPixCreatedAt ? Date.parse(String(order.mpPixCreatedAt)) : NaN;
+    if (Number.isFinite(invalidatedMs) && (!Number.isFinite(createdMs) || createdMs <= invalidatedMs)) {
+      return false;
+    }
+  }
+
+  return true;
+}
 
 export function shouldInvalidatePendingMpPreference(
   previousOrder: any,
@@ -56,7 +112,10 @@ export function shouldInvalidatePendingMpPreference(
   const hasPendingPreference = Boolean(
     previousOrder.mpPreferenceId ||
       previousOrder.mpInitPoint ||
-      Number(previousOrder.mpPreferenceAmount || 0) > 0
+      Number(previousOrder.mpPreferenceAmount || 0) > 0 ||
+      previousOrder.mpPixPaymentId ||
+      previousOrder.mpPixQrCode ||
+      Number(previousOrder.mpPixAmount || 0) > 0
   );
   if (!hasPendingPreference) return false;
   const prevTotal = roundCurrency2(Number(previousOrder.total) || 0);
