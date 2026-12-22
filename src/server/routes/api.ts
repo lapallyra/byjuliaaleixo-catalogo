@@ -11,6 +11,7 @@ import { customerCompletionController } from "../controllers/customerCompletionC
 import { trackingController } from "../controllers/trackingController.js";
 import { orderReviewController } from "../controllers/orderReviewController.js";
 import { personalizationFileController } from "../controllers/personalizationFileController.js";
+import { telegramController } from "../controllers/telegramController.js";
 import {
   createAdminSessionHandler,
   getAdminSessionHandler,
@@ -180,5 +181,13 @@ apiRouter.post("/production/start", requireAdminAuth, productionController.start
 apiRouter.post("/production/cancel", requireAdminAuth, productionController.cancelProduction);
 apiRouter.post("/production/stage", requireAdminAuth, productionController.updateStage);
 apiRouter.post("/production/equipment-usage", requireAdminAuth, productionController.recordEquipmentUsage);
+
+// Telegram Notification Routes (credentials kept exclusively in server env vars)
+apiRouter.get("/telegram/status", requireAdminAuth, telegramController.getStatus);
+apiRouter.patch("/telegram/preferences", requireAdminAuth, telegramController.updatePreferences);
+apiRouter.post("/telegram/test", requireAdminAuth, telegramController.testConnection);
+apiRouter.post("/telegram/send", requireAdminAuth, telegramController.send);
+apiRouter.post("/telegram/resend/:logId", requireAdminAuth, telegramController.resend);
+apiRouter.get("/telegram/logs", requireAdminAuth, telegramController.getLogs);
 
 export { apiRouter };

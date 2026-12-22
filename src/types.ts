@@ -965,16 +965,20 @@ export interface FinanceEntry {
 export interface SystemNotificationConfig {
   id?: string;
   telegram_enabled: boolean;
-  telegram_bot_token: string;
-  telegram_chat_id: string;
   notify_new_order?: boolean;
   notify_payment_confirmed?: boolean;
   notify_order_canceled?: boolean;
   notify_order_completed?: boolean;
   notify_low_stock?: boolean;
   notify_new_client?: boolean;
-  created_at: string;
-  updated_at: string;
+  last_test_ok?: boolean;
+  last_test_at?: string | null;
+  last_test_error?: string | null;
+  last_test_step?: string | null;
+  bot_username?: string | null;
+  chat_title?: string | null;
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface SiteSettings {
@@ -1139,8 +1143,6 @@ export interface AppConfig {
   store_cnpj: string;
   store_qrcode: string;
   discord_webhook: string;
-  telegram_bot_token: string;
-  telegram_chat_id: string;
   email_para_pedidos: string;
   
   site_title?: string;

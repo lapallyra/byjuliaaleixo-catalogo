@@ -21,8 +21,6 @@ export const INITIAL_CONFIG: AppConfig = {
   store_cnpj: "63.348.579/0001-06",
   store_qrcode: "https://via.placeholder.com/200?text=QR+Code",
   discord_webhook: "https://discord.com/api/webhooks/1499112536627351612/3an-navBtSEVdKXEIQ86Vi54VBmPjw6WxnoBimk_9cxVpKZDyT3DkIN0oMoLpI9gFdJS",
-  telegram_bot_token: "8661786975:AAGazZQl2JOVfLF90m2BKu8y8N3UieBBSvA",
-  telegram_chat_id: "8661786975",
   email_para_pedidos: ""
 };
 

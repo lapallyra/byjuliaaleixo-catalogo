@@ -1,10 +1,8 @@
 import "dotenv/config";
 import express from "express";
 import path from "node:path";
-import { dbAdmin } from "./src/server/config/firebaseAdmin.js";
 import { apiRouter } from "./src/server/routes/api.js";
 import { trackableLinkController } from "./src/server/controllers/trackableLinkController.js";
-import { requireAdminAuth } from "./src/server/middleware/adminSession.js";
 
 function isAllowedOrigin(origin: string, reqHost?: string): boolean {
   try {
@@ -66,73 +64,8 @@ export async function createApp() {
     res.status(200).json({ ok: true });
   });
 
-  // Mount Checkout and Payment modular routers
+  // Mount Checkout, Payment, Admin and Telegram modular routers
   app.use("/api", apiRouter);
-
-
-  app.post("/api/telegram/send", requireAdminAuth, async (req, res) => {
-    try {
-      const { type, message } = req.body || {};
-      if (typeof message !== "string" || !message.trim() || message.length > 4000) {
-        return res.status(400).json({ error: "Mensagem inválida ou excede o limite permitido." });
-      }
-      const token = process.env.TELEGRAM_BOT_TOKEN;
-      const chatId = process.env.TELEGRAM_CHAT_ID;
-
-      if (!token || !chatId) {
-        return res.status(503).json({
-          success: false,
-          code: "TELEGRAM_NOT_CONFIGURED",
-          error: "Notificações do Telegram não configuradas no servidor.",
-        });
-      }
-
-      // Read config from Firestore using Admin SDK (bypassing security rules)
-      const configDoc = await dbAdmin.collection('system_notifications').doc('settings').get();
-      const tgConfig = configDoc.exists ? configDoc.data() : null;
-
-      if (tgConfig) {
-        if (!tgConfig.telegram_enabled) {
-          return res.json({ success: true, status: 'disabled_by_config' });
-        }
-        
-        // Check specific preferences
-        const preferences: Record<string, string> = {
-          'new_order': 'notify_new_order',
-          'payment_confirmed': 'notify_payment_confirmed',
-          'order_canceled': 'notify_order_canceled',
-          'order_completed': 'notify_order_completed',
-          'low_stock': 'notify_low_stock',
-          'new_client': 'notify_new_client'
-        };
-
-        const prefKey = preferences[type];
-        if (prefKey && tgConfig[prefKey] === false) {
-          return res.json({ success: true, status: 'muted_by_preference' });
-        }
-      }
-
-      const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          chat_id: chatId,
-          text: message,
-          parse_mode: "HTML"
-        }),
-      });
-
-      if (response.ok) {
-        res.json({ success: true });
-      } else {
-        const err = await response.text();
-        res.status(response.status).json({ error: err });
-      }
-    } catch (error: any) {
-      console.error("Error sending Telegram message:", error);
-      res.status(500).json({ error: error.message });
-    }
-  });
 
   app.use("/api", (_req, res) => {
     res.status(404).json({ success: false, error: "Rota da API não encontrada." });

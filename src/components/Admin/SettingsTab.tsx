@@ -50,13 +50,21 @@ import {
   getGlobalSettings,
   saveGlobalSettings,
   saveAppConfig,
-  getSystemNotificationsConfig,
-  saveSystemNotificationsConfig,
-  subscribeToTelegramLogs,
   performSystemReset
 } from "../../services/firebaseService";
 import { ImageWithFallback } from "../ImageWithFallback";
-import { resendTelegramNotification } from "../../services/telegramService";
+import {
+  TELEGRAM_EVENT_LABELS,
+  TelegramLogItem,
+  TelegramPreferences,
+  TelegramPublicStatus,
+  fetchTelegramLogs,
+  formatTelegramLogDate,
+  getTelegramStatus,
+  resendTelegramNotification,
+  testTelegramConnection,
+  updateTelegramPreferences,
+} from "../../services/telegramService";
 
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
 import { appAlert, appConfirm, appToast } from "../AppDialogProvider";
@@ -95,13 +103,21 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
   const [settings, setSettings] = useState<Partial<SiteSettings>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [telegramConfig, setTelegramConfig] = useState<any>({
+  const [telegramConfig, setTelegramConfig] = useState<TelegramPreferences>({
     telegram_enabled: false,
-    telegram_bot_token: '',
-    telegram_chat_id: '',
+    notify_new_order: true,
+    notify_payment_confirmed: true,
+    notify_order_canceled: true,
+    notify_order_completed: true,
+    notify_low_stock: true,
+    notify_new_client: true,
   });
+  const [telegramServerStatus, setTelegramServerStatus] = useState<TelegramPublicStatus | null>(null);
   const [telegramStatus, setTelegramStatus] = useState<'idle' | 'success' | 'error' | 'loading'>('idle');
-  const [telegramLogs, setTelegramLogs] = useState<any[]>([]);
+  const [telegramErrorMsg, setTelegramErrorMsg] = useState<string | null>(null);
+  const [telegramLogs, setTelegramLogs] = useState<TelegramLogItem[]>([]);
+  const [telegramLogsLoading, setTelegramLogsLoading] = useState(false);
+  const [resendingLogId, setResendingLogId] = useState<string | null>(null);
 
   const [showEditor, setShowEditor] = useState(false);
   const [tempLogo, setTempLogo] = useState<string | null>(null);
@@ -186,33 +202,44 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
     };
   }, []);
 
+  const loadTelegramPanel = async () => {
+    setTelegramLogsLoading(true);
+    try {
+      const [statusRes, logsRes] = await Promise.all([
+        getTelegramStatus(),
+        fetchTelegramLogs(25),
+      ]);
+
+      if (statusRes.ok && statusRes.status) {
+        const s = statusRes.status;
+        setTelegramServerStatus(s);
+        setTelegramConfig(s.preferences);
+        if (s.connected) {
+          setTelegramStatus("success");
+          setTelegramErrorMsg(null);
+        } else if (s.lastTestError) {
+          setTelegramStatus("error");
+          setTelegramErrorMsg(s.lastTestError);
+        } else {
+          setTelegramStatus("idle");
+          setTelegramErrorMsg(null);
+        }
+      } else if (statusRes.error) {
+        setTelegramStatus("error");
+        setTelegramErrorMsg(statusRes.error);
+      }
+
+      if (logsRes.ok) {
+        setTelegramLogs(logsRes.logs);
+      }
+    } finally {
+      setTelegramLogsLoading(false);
+    }
+  };
+
   useEffect(() => {
     if (activeSubTab !== "notifications") return;
-    let active = true;
-    let unsubscribeTelegramLogs: (() => void) | null = null;
-
-    import("../../lib/firebase").then(({ auth }) => {
-      if (!active || !auth.currentUser) return;
-      getSystemNotificationsConfig().then((tgConfig) => {
-        if (!active || !tgConfig) return;
-        setTelegramConfig({
-          ...tgConfig,
-          telegram_bot_token: tgConfig.telegram_bot_token ? decryptHex(tgConfig.telegram_bot_token) : ''
-        });
-        if (tgConfig.telegram_enabled && tgConfig.telegram_bot_token && tgConfig.telegram_chat_id) {
-          setTelegramStatus('success');
-        }
-      });
-
-      unsubscribeTelegramLogs = subscribeToTelegramLogs((logs) => {
-        setTelegramLogs(logs);
-      });
-    });
-
-    return () => {
-      active = false;
-      if (unsubscribeTelegramLogs) unsubscribeTelegramLogs();
-    };
+    void loadTelegramPanel();
   }, [activeSubTab]);
 
   const handleSave = async () => {
@@ -287,47 +314,81 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
     setSettings((prev) => ({ ...prev, [field]: value }));
   };
 
-  const encryptHex = (str: string) => btoa(str).split('').reverse().join('');
-  const decryptHex = (str: string) => {
-    try {
-       return atob(str.split('').reverse().join(''));
-    } catch(e) { return "" }
-  };
-
-  const handleTelegramChange = async (key: string, value: any) => {
+  const handleTelegramChange = async (key: keyof TelegramPreferences, value: boolean) => {
+    const previous = telegramConfig;
     const updated = { ...telegramConfig, [key]: value };
     setTelegramConfig(updated);
-    
-    const toSave = { ...updated };
-    if (toSave.telegram_bot_token && toSave.telegram_bot_token.trim() !== '') {
-        toSave.telegram_bot_token = encryptHex(toSave.telegram_bot_token);
+
+    const res = await updateTelegramPreferences({ [key]: value });
+    if (res.ok && res.status) {
+      setTelegramServerStatus(res.status);
+      setTelegramConfig(res.status.preferences);
+      appToast("Preferência do Telegram atualizada.", "success");
     } else {
-        toSave.telegram_bot_token = '';
+      setTelegramConfig(previous);
+      appToast(
+        res.error || "Não foi possível salvar a preferência do Telegram.",
+        "error"
+      );
     }
-    await saveSystemNotificationsConfig(toSave);
   };
 
   const testTelegram = async () => {
     setTelegramStatus('loading');
+    setTelegramErrorMsg(null);
     try {
-      const token = telegramConfig.telegram_bot_token;
-      if (!token) throw new Error("Sem token");
-
-      const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          chat_id: telegramConfig.telegram_chat_id,
-          text: "🎉 Integração Telegram configurada com sucesso!"
-        })
-      });
-      if (res.ok) {
-        setTelegramStatus('success');
-      } else {
-        setTelegramStatus('error');
+      const result = await testTelegramConnection();
+      if (result.publicStatus) {
+        setTelegramServerStatus(result.publicStatus);
+        setTelegramConfig(result.publicStatus.preferences);
       }
-    } catch {
-       setTelegramStatus('error');
+      if (result.ok && result.connected) {
+        setTelegramStatus('success');
+        setTelegramErrorMsg(null);
+        appToast(
+          `Telegram conectado! Mensagem de teste enviada${
+            result.botUsername ? ` via ${result.botUsername}` : ""
+          }.`,
+          "success"
+        );
+      } else {
+        const msg =
+          result.error || "Não foi possível confirmar a conexão com o Telegram.";
+        setTelegramStatus('error');
+        setTelegramErrorMsg(msg);
+        appToast(msg, "error");
+      }
+      const logsRes = await fetchTelegramLogs(25);
+      if (logsRes.ok) {
+        setTelegramLogs(logsRes.logs);
+      }
+    } catch (err: any) {
+      const msg = err?.message || "Erro ao testar conexão com o Telegram.";
+      setTelegramStatus('error');
+      setTelegramErrorMsg(msg);
+      appToast(msg, "error");
+    }
+  };
+
+  const handleResendTelegram = async (log: TelegramLogItem) => {
+    if (resendingLogId) return;
+    setResendingLogId(log.id);
+    try {
+      const result = await resendTelegramNotification(log.id);
+      if (result.ok) {
+        appToast("Notificação reenviada com sucesso pelo Telegram.", "success");
+      } else {
+        appToast(
+          result.error || "Falha ao reenviar a notificação pelo Telegram.",
+          "error"
+        );
+      }
+      const logsRes = await fetchTelegramLogs(25);
+      if (logsRes.ok) {
+        setTelegramLogs(logsRes.logs);
+      }
+    } finally {
+      setResendingLogId(null);
     }
   };
 
@@ -1456,7 +1517,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
               <div className="p-3 rounded-[10px] bg-[#FAF8F5] border border-[#D4AF37]/20 text-[12px] text-[#475569] leading-relaxed space-y-1">
                 <p className="font-semibold text-[#0F2C59]">Dica para impressão 100% direta sem janela de confirmação:</p>
                 <p>
-                  Defina sua impressora térmica 58mm como padrão no Windows/macOS (margens: Nenhuma) e, no atalho do Chrome/Edge usado no caixa, adicione o parâmetro{" "}
+                  Defina sua impressora térmica 58mm como padrão no Windows/macOS com papel <strong>58 × 210 mm (retrato)</strong>, margens externas: <strong>Nenhuma (0 mm)</strong>, escala: <strong>100%</strong> e, no atalho do Chrome/Edge usado no caixa, adicione o parâmetro{" "}
                   <code className="px-1.5 py-0.5 bg-white border border-slate-200 rounded font-mono text-[12px]">--kiosk-printing</code>.
                 </p>
               </div>
@@ -1546,27 +1607,41 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
                     Telegram
                   </h4>
                   <p className="text-[12px] text-[#64748B]">
-                    Receba notificações de pedidos no seu Telegram.
+                    Receba notificações de pedidos diretamente pelo backend (variáveis seguras da Vercel).
                   </p>
                 </div>
-                {telegramStatus === "success" && (
+                {telegramStatus === "loading" && (
+                  <div className="flex items-center gap-2 px-2.5 py-1 bg-[#F3ECDF] rounded-[8px] border border-[#D4AF37]/40 text-[12px] font-medium text-[#0F2C59]">
+                    <RotateCw size={12} className="animate-spin" />
+                    Testando Conexão...
+                  </div>
+                )}
+                {telegramStatus === "success" && telegramServerStatus?.connected && (
                   <div className="flex items-center gap-2 px-2.5 py-1 bg-emerald-50 rounded-[8px] border border-emerald-200 text-[12px] font-medium text-emerald-700">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                     Telegram Conectado
                   </div>
                 )}
-                {(telegramStatus === "error" || telegramStatus === "idle") && telegramConfig.telegram_bot_token === "" && (
-                  <div className="flex items-center gap-2 px-2.5 py-1 bg-rose-50 rounded-[8px] border border-rose-200 text-[12px] font-medium text-rose-700">
-                    <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
-                    Telegram Desconectado
+                {telegramStatus !== "loading" && !telegramServerStatus?.configured && (
+                  <div className="flex items-center gap-2 px-2.5 py-1 bg-amber-50 rounded-[8px] border border-amber-200 text-[12px] font-medium text-amber-800">
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                    Pendente na Vercel
                   </div>
                 )}
-                {telegramStatus === "error" && telegramConfig.telegram_bot_token !== "" && (
+                {telegramStatus === "error" && telegramServerStatus?.configured && (
                   <div className="flex items-center gap-2 px-2.5 py-1 bg-rose-50 rounded-[8px] border border-rose-200 text-[12px] font-medium text-rose-700">
                     <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
                     Falha ao Conectar
                   </div>
                 )}
+                {telegramStatus === "idle" &&
+                  telegramServerStatus?.configured &&
+                  !telegramServerStatus?.connected && (
+                    <div className="flex items-center gap-2 px-2.5 py-1 bg-slate-100 rounded-[8px] border border-slate-200 text-[12px] font-medium text-[#475569]">
+                      <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+                      Telegram Não Verificado
+                    </div>
+                  )}
               </div>
 
               <div className="p-3 bg-slate-50/70 rounded-[10px] border border-slate-200/70 flex flex-col gap-3">
@@ -1577,6 +1652,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
                   </div>
                   <button
                     type="button"
+                    aria-pressed={telegramConfig.telegram_enabled}
                     onClick={() => handleTelegramChange("telegram_enabled", !telegramConfig.telegram_enabled)}
                     className={`w-11 h-6 rounded-full transition-all relative flex items-center px-0.5 shrink-0 cursor-pointer ${
                       telegramConfig.telegram_enabled ? "bg-emerald-600" : "bg-slate-300"
@@ -1590,33 +1666,78 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
                   </button>
                 </div>
 
+                {/* Read-only server environment credential status (never exposes secrets to browser) */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3 pt-3 border-t border-slate-200/70">
-                  <div>
-                    <label className="admin-form-label">Bot Token</label>
-                    <input
-                      type="password"
-                      value={telegramConfig.telegram_bot_token || ""}
-                      onChange={(e) => handleTelegramChange("telegram_bot_token", e.target.value)}
-                      placeholder="Ex: 123456789:ABCdefGHIjklMNOpqrSTUvwxYZ"
-                      className="admin-form-input font-mono"
-                    />
-                    {telegramConfig.telegram_bot_token && telegramConfig.telegram_bot_token.length > 5 && (
-                      <p className="text-[12px] font-mono text-[#64748B] mt-1">
-                        Token Salvo: {"*".repeat(Math.max(0, telegramConfig.telegram_bot_token.length - 4)) + telegramConfig.telegram_bot_token.slice(-4)}
+                  <div className="p-2.5 rounded-[10px] bg-white border border-slate-200/80">
+                    <p className="admin-form-label mb-1">Bot Token (servidor)</p>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[12px] text-[#1B2537]">TELEGRAM_BOT_TOKEN</span>
+                      <span
+                        className={`text-[11px] font-semibold px-2 py-0.5 rounded-[6px] whitespace-nowrap ${
+                          telegramServerStatus?.tokenConfigured
+                            ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            : "bg-amber-50 text-amber-800 border border-amber-200"
+                        }`}
+                      >
+                        {telegramServerStatus?.tokenConfigured
+                          ? "Configurado"
+                          : telegramServerStatus?.tokenPresent
+                            ? "Formato inválido"
+                            : "Pendente"}
+                      </span>
+                    </div>
+                    {telegramServerStatus?.botUsername && (
+                      <p className="text-[11px] text-[#64748B] mt-1">
+                        Bot validado: <strong className="text-[#0F2C59]">{telegramServerStatus.botUsername}</strong>
                       </p>
                     )}
                   </div>
-                  <div>
-                    <label className="admin-form-label">Chat ID</label>
-                    <input
-                      type="text"
-                      value={telegramConfig.telegram_chat_id || ""}
-                      onChange={(e) => handleTelegramChange("telegram_chat_id", e.target.value)}
-                      placeholder="Ex: -1001234567890"
-                      className="admin-form-input font-mono"
-                    />
+
+                  <div className="p-2.5 rounded-[10px] bg-white border border-slate-200/80">
+                    <p className="admin-form-label mb-1">Chat ID (servidor)</p>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[12px] text-[#1B2537]">TELEGRAM_CHAT_ID</span>
+                      <span
+                        className={`text-[11px] font-semibold px-2 py-0.5 rounded-[6px] whitespace-nowrap ${
+                          telegramServerStatus?.chatIdConfigured
+                            ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            : "bg-amber-50 text-amber-800 border border-amber-200"
+                        }`}
+                      >
+                        {telegramServerStatus?.chatIdConfigured
+                          ? "Configurado"
+                          : telegramServerStatus?.chatIdPresent
+                            ? "Formato inválido"
+                            : "Pendente"}
+                      </span>
+                    </div>
+                    {telegramServerStatus?.chatTitle && (
+                      <p className="text-[11px] text-[#64748B] mt-1">
+                        Destino validado: <strong className="text-[#0F2C59]">{telegramServerStatus.chatTitle}</strong>
+                      </p>
+                    )}
                   </div>
                 </div>
+
+                <p className="text-[11.5px] text-[#64748B] leading-relaxed">
+                  Por segurança, as credenciais ficam protegidas exclusivamente nas variáveis de ambiente da Vercel (
+                  <code className="font-mono text-[#0F2C59]">TELEGRAM_BOT_TOKEN</code> e{" "}
+                  <code className="font-mono text-[#0F2C59]">TELEGRAM_CHAT_ID</code>) e nunca são expostas no navegador ou no Firestore.
+                </p>
+
+                {telegramErrorMsg && telegramStatus === "error" && (
+                  <div className="p-2.5 rounded-[10px] bg-rose-50/80 border border-rose-200 text-[12px] text-rose-700 leading-relaxed">
+                    <strong className="font-semibold">Causa da falha: </strong>
+                    {telegramErrorMsg}
+                  </div>
+                )}
+
+                {telegramServerStatus?.lastTestAt && telegramStatus === "success" && (
+                  <div className="p-2.5 rounded-[10px] bg-emerald-50/70 border border-emerald-200 text-[12px] text-emerald-800">
+                    Último teste confirmado com envio real em{" "}
+                    <strong>{formatTelegramLogDate({ createdAtIso: telegramServerStatus.lastTestAt })}</strong>.
+                  </div>
+                )}
 
                 {telegramConfig.telegram_enabled && (
                   <div className="pt-3 border-t border-slate-200/70 space-y-2.5">
@@ -1624,15 +1745,20 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
                       Eventos para Notificar
                     </h5>
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                      {[
-                        { key: "notify_new_order", label: "Novo Pedido" },
-                        { key: "notify_payment_confirmed", label: "Pagamento Confirmado" },
-                        { key: "notify_order_canceled", label: "Pedido Cancelado" },
-                        { key: "notify_order_completed", label: "Pedido Finalizado" },
-                        { key: "notify_low_stock", label: "Estoque Baixo" },
-                        { key: "notify_new_client", label: "Novo Cliente" }
-                      ].map((evt) => (
-                        <label key={evt.key} className="flex items-center gap-2.5 p-2.5 bg-white border border-slate-200 rounded-[10px] cursor-pointer hover:border-[#D4AF37] transition-colors">
+                      {(
+                        [
+                          { key: "notify_new_order", label: "Novo Pedido" },
+                          { key: "notify_payment_confirmed", label: "Pagamento Confirmado" },
+                          { key: "notify_order_canceled", label: "Pedido Cancelado" },
+                          { key: "notify_order_completed", label: "Pedido Finalizado" },
+                          { key: "notify_low_stock", label: "Estoque Baixo" },
+                          { key: "notify_new_client", label: "Novo Cliente" },
+                        ] as Array<{ key: keyof TelegramPreferences; label: string }>
+                      ).map((evt) => (
+                        <label
+                          key={evt.key}
+                          className="flex items-center gap-2.5 p-2.5 bg-white border border-slate-200 rounded-[10px] cursor-pointer hover:border-[#D4AF37] transition-colors"
+                        >
                           <input
                             type="checkbox"
                             checked={!!telegramConfig[evt.key]}
@@ -1648,7 +1774,16 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
                   </div>
                 )}
 
-                <div className="flex justify-end pt-1">
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={telegramLogsLoading}
+                    onClick={() => void loadTelegramPanel()}
+                    className="admin-btn-secondary admin-btn-compact rounded-[10px] px-3 inline-flex items-center gap-1.5 text-[12px]"
+                  >
+                    <RotateCw size={13} className={telegramLogsLoading ? "animate-spin" : ""} />
+                    Atualizar
+                  </button>
                   <button
                     type="button"
                     disabled={telegramStatus === "loading"}
@@ -1660,35 +1795,100 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
                 </div>
 
                 {/* Logs de Notificações */}
-                {telegramLogs.length > 0 && (
-                  <div className="pt-3 border-t border-slate-200/70 space-y-2.5">
-                    <h5 className="text-[13px] font-semibold text-[#0F2C59]">Últimas Notificações (Logs)</h5>
-                    <div className="space-y-2">
-                      {telegramLogs.map((log) => (
-                        <div key={log.id} className={`p-3 rounded-[10px] border ${log.status === "error" ? "bg-rose-50/60 border-rose-200" : "bg-white border-slate-200/80"}`}>
-                          <div className="flex flex-wrap justify-between items-start gap-2">
-                            <div className="min-w-0 flex-1">
-                              <span className={`text-[12px] font-medium flex items-center gap-1.5 ${log.status === "success" ? "text-emerald-700" : "text-rose-700"}`}>
-                                {log.status === "success" ? "Enviado" : "Falha"} - {new Date(log.createdAt?.seconds * 1000).toLocaleString()}
-                              </span>
-                              <p className="text-[12px] text-[#475569] mt-1 whitespace-pre-wrap">{log.message}</p>
-                              {log.status === "error" && log.errorDetails && (
-                                <p className="text-[12px] text-rose-600 mt-1 font-mono">{log.errorDetails}</p>
-                              )}
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => resendTelegramNotification(log.id, log)}
-                              className="admin-btn-secondary admin-btn-compact px-3 rounded-[10px] inline-flex items-center gap-2 text-[12px] cursor-pointer"
-                            >
-                              <RotateCw size={14} /> Reenviar
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
+                <div className="pt-3 border-t border-slate-200/70 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h5 className="text-[13px] font-semibold text-[#0F2C59]">
+                      Últimas Notificações (Logs)
+                    </h5>
+                    <span className="text-[11px] text-[#64748B]">
+                      {telegramLogs.length} {telegramLogs.length === 1 ? "registro" : "registros"}
+                    </span>
                   </div>
-                )}
+                  {telegramLogs.length === 0 ? (
+                    <p className="text-[12px] text-[#64748B] bg-white border border-slate-200/70 rounded-[10px] p-3">
+                      {telegramLogsLoading
+                        ? "Carregando histórico de notificações..."
+                        : "Nenhuma notificação registrada ainda."}
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {telegramLogs.map((log) => {
+                        const isError = log.status === "error";
+                        const isSkipped = log.status === "skipped";
+                        const eventLabel = TELEGRAM_EVENT_LABELS[log.type] || log.type || "Notificação";
+                        const isResending = resendingLogId === log.id;
+                        return (
+                          <div
+                            key={log.id}
+                            className={`p-3 rounded-[10px] border ${
+                              isError
+                                ? "bg-rose-50/60 border-rose-200"
+                                : isSkipped
+                                  ? "bg-slate-50 border-slate-200"
+                                  : "bg-white border-slate-200/80"
+                            }`}
+                          >
+                            <div className="flex flex-wrap justify-between items-start gap-2">
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] font-medium">
+                                  <span
+                                    className={
+                                      isError
+                                        ? "text-rose-700"
+                                        : isSkipped
+                                          ? "text-slate-600"
+                                          : "text-emerald-700"
+                                    }
+                                  >
+                                    {isError ? "Falha" : isSkipped ? "Ignorado" : "Enviado"}
+                                  </span>
+                                  <span className="text-[#0F2C59] font-semibold">• {eventLabel}</span>
+                                  <span className="text-[#64748B] font-normal">
+                                    • {formatTelegramLogDate(log)}
+                                  </span>
+                                  {typeof log.httpStatus === "number" && (
+                                    <span className="font-mono text-[11px] text-[#64748B]">
+                                      HTTP {log.httpStatus}
+                                    </span>
+                                  )}
+                                  {(log.attemptCount || 0) > 1 && (
+                                    <span className="text-[11px] text-[#A88334] font-medium">
+                                      ({log.attemptCount} tentativas)
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-[12px] text-[#475569] mt-1 whitespace-pre-wrap break-words">
+                                  {log.message}
+                                </p>
+                                {isError && log.errorDetails && (
+                                  <p className="text-[12px] text-rose-700 mt-1.5 bg-white/80 border border-rose-200/80 rounded-[8px] px-2.5 py-1.5 break-words">
+                                    <strong>Motivo: </strong>
+                                    {log.errorDetails}
+                                  </p>
+                                )}
+                                {log.resentAtIso && (
+                                  <p className="text-[11px] text-[#64748B] mt-1">
+                                    Último reenvio em {formatTelegramLogDate({ createdAtIso: log.resentAtIso })} (
+                                    {log.lastResendStatus === "success" ? "enviado" : "falhou"})
+                                  </p>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                disabled={isResending || Boolean(resendingLogId)}
+                                onClick={() => void handleResendTelegram(log)}
+                                className="admin-btn-secondary admin-btn-compact px-3 rounded-[10px] inline-flex items-center gap-1.5 text-[12px] cursor-pointer disabled:opacity-60"
+                              >
+                                <RotateCw size={13} className={isResending ? "animate-spin" : ""} />
+                                {isResending ? "Reenviando..." : "Reenviar"}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           </div>

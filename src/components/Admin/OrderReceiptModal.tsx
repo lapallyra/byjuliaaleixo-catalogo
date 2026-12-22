@@ -21,9 +21,17 @@ import { appToast } from "../AppDialogProvider";
 import {
   buildOrderQuotePDF,
   exportOrderReceiptPDF,
+  exportOrderThermalReceiptPDF,
   previewOrderQuotePDF,
+  previewOrderThermalReceiptPDF,
 } from "../../utils/pdfGenerator";
-import { getThermalPrintConfig } from "../../utils/thermalPrint";
+import {
+  THERMAL_INNER_MARGIN_MM,
+  THERMAL_OUTER_MARGIN_MM,
+  THERMAL_PAPER_HEIGHT_MM,
+  THERMAL_PAPER_WIDTH_MM,
+  getThermalPrintConfig,
+} from "../../utils/thermalPrint";
 import { OFFICIAL_COMPANY_ID, OFFICIAL_COMPANY_NAME } from "../../config/company";
 import { computeOrderItemTotals } from "../../utils/addons";
 import {
@@ -249,6 +257,46 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
     }
   };
 
+  const handlePreviewThermalPdf = async () => {
+    setPdfError(null);
+    setPdfAction("preview");
+    try {
+      await previewOrderThermalReceiptPDF(order, settings, { copies, qrDataUrl });
+    } catch (err: any) {
+      console.error("[OrderReceiptModal] Erro ao visualizar PDF térmico:", err);
+      const message =
+        err?.message || "Erro ao gerar visualização do resumo térmico 58×210mm em PDF.";
+      setPdfError(message);
+      appToast(message, "error");
+    } finally {
+      setPdfAction("idle");
+    }
+  };
+
+  const handleDownloadThermalPdf = async () => {
+    setPdfError(null);
+    setPdfAction("download");
+    try {
+      const { pageCount } = await exportOrderThermalReceiptPDF(order, settings, {
+        copies,
+        qrDataUrl,
+      });
+      appToast(
+        `PDF térmico 58×210mm (#${orderCode}) gerado (${pageCount} ${
+          pageCount === 1 ? "página" : "páginas"
+        }).`,
+        "success"
+      );
+    } catch (err: any) {
+      console.error("[OrderReceiptModal] Erro ao baixar PDF térmico:", err);
+      const message = err?.message || "Erro ao gerar PDF térmico 58×210mm.";
+      setPdfError(message);
+      appToast(message, "error");
+    } finally {
+      setPdfAction("idle");
+    }
+  };
+
   const handleSharePdf = async () => {
     setPdfError(null);
     setPdfAction("share");
@@ -321,55 +369,59 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
   const renderThermalCopy = (copyIndex: number) => (
     <div
       key={`copy-${copyIndex}`}
-      className={`thermal-58-sheet bg-white text-black font-mono text-[10px] leading-[1.35] w-full max-w-[58mm] mx-auto px-[2mm] py-[3mm] box-border ${
-        copyIndex > 0 ? "thermal-copy-break mt-6 pt-4 border-t-2 border-dashed border-black" : ""
+      className={`thermal-58-sheet bg-white text-black font-mono text-[9.5px] leading-[1.25] w-[58mm] max-w-[58mm] mx-auto p-[2mm] box-border ${
+        copyIndex > 0 ? "thermal-copy-break mt-4 pt-2 border-t-2 border-dashed border-black" : ""
       }`}
     >
-      {/* Header */}
-      <div className="text-center border-b border-dashed border-black pb-2 mb-2">
-        <p className="font-bold text-[11px] uppercase tracking-tight leading-tight">
+      {/* Header (atomic block) */}
+      <div className="thermal-atomic-block text-center border-b border-dashed border-black pb-1 mb-1.5">
+        <p className="font-bold text-[10.5px] uppercase tracking-tight leading-tight break-words">
           {storeName}
         </p>
-        {storePhone && <p className="text-[9px] mt-0.5">{storePhone}</p>}
-        <p className="font-bold text-[11px] uppercase tracking-wide mt-1.5 border border-black py-0.5 px-1">
+        {storePhone && <p className="text-[8.5px] mt-0.5 leading-tight">{storePhone}</p>}
+        <p className="font-bold text-[10px] uppercase tracking-wide mt-1 border border-black py-[2px] px-1 leading-tight">
           RESUMO DO PEDIDO
         </p>
-        <p className="text-[8.5px] uppercase mt-0.5">Documento sem valor fiscal</p>
+        <p className="text-[7.5px] uppercase mt-0.5 leading-tight">Documento sem valor fiscal</p>
         {copies === 2 && (
-          <p className="text-[8.5px] font-bold mt-0.5">
+          <p className="text-[8px] font-bold mt-0.5 leading-tight">
             {copyIndex === 0 ? "VIA 1/2 — PRODUÇÃO" : "VIA 2/2 — CLIENTE"}
           </p>
         )}
       </div>
 
-      {/* Order ID & Date */}
-      <div className="border-b border-dashed border-black pb-1.5 mb-2 space-y-0.5">
-        <div className="flex justify-between gap-1">
-          <span className="font-bold">PEDIDO:</span>
-          <span className="font-bold">#{orderCode}</span>
+      {/* Order ID & Date (atomic block) */}
+      <div className="thermal-atomic-block border-b border-dashed border-black pb-1 mb-1.5 space-y-[1px]">
+        <div className="flex justify-between gap-1 font-bold text-[9.5px]">
+          <span>PEDIDO:</span>
+          <span className="whitespace-nowrap">#{orderCode}</span>
         </div>
-        <div className="flex justify-between gap-1">
+        <div className="flex justify-between gap-1 text-[8.5px]">
           <span>DATA:</span>
-          <span>{createdDateLabel}</span>
+          <span className="whitespace-nowrap">{createdDateLabel}</span>
         </div>
       </div>
 
-      {/* Customer */}
-      <div className="border-b border-dashed border-black pb-1.5 mb-2 space-y-0.5 break-words">
-        <p className="font-bold uppercase text-[9.5px]">CLIENTE</p>
-        <p className="font-bold">{order?.customerName || "Cliente"}</p>
+      {/* Customer (atomic block) */}
+      <div className="thermal-atomic-block border-b border-dashed border-black pb-1 mb-1.5 space-y-[1px] break-words">
+        <p className="font-bold uppercase text-[8.5px] leading-tight">CLIENTE</p>
+        <p className="font-bold text-[9.5px] leading-tight">{order?.customerName || "Cliente"}</p>
         {(order?.contact || (order as any)?.customerPhone) && (
-          <p>TEL: {order?.contact || (order as any)?.customerPhone}</p>
+          <p className="text-[8.5px] leading-tight">
+            TEL: {order?.contact || (order as any)?.customerPhone}
+          </p>
         )}
       </div>
 
-      {/* Items */}
-      <div className="border-b border-dashed border-black pb-1.5 mb-2">
-        <p className="font-bold uppercase text-[9.5px] mb-1">PRODUTOS ({safeItems.length})</p>
+      {/* Items (line-by-line pagination so long personalization lists never clip) */}
+      <div className="border-b border-dashed border-black pb-1 mb-1.5">
+        <p className="thermal-section-heading font-bold uppercase text-[8.5px] mb-1 leading-tight">
+          PRODUTOS ({safeItems.length})
+        </p>
         {safeItems.length === 0 ? (
-          <p className="italic">Nenhum item informado.</p>
+          <p className="italic text-[8.5px]">Nenhum item informado.</p>
         ) : (
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             {safeItems.map((item: any, idx: number) => {
               const totals = computeOrderItemTotals(item);
               const details = collectItemCustomizationLines(item);
@@ -377,33 +429,40 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
               return (
                 <div
                   key={`t-item-${idx}`}
-                  className={idx > 0 ? "border-t border-dotted border-black pt-1.5" : ""}
+                  className={idx > 0 ? "border-t border-dotted border-black pt-1" : ""}
                 >
-                  <div className="flex justify-between items-start gap-1 font-bold">
-                    <span className="break-words flex-1">
-                      {details.qty}x {name}
-                    </span>
-                    <span className="whitespace-nowrap shrink-0">
-                      {formatCurrency(totals.totalItem)}
-                    </span>
+                  <div className="thermal-atomic-block">
+                    <div className="flex justify-between items-start gap-1 font-bold text-[9.5px] leading-[1.2]">
+                      <span className="break-words flex-1 min-w-0">
+                        {details.qty}x {name}
+                      </span>
+                      <span className="whitespace-nowrap shrink-0">
+                        {formatCurrency(totals.totalItem)}
+                      </span>
+                    </div>
+                    <p className="text-[8px] leading-tight mt-[1px]">
+                      Unit.: {formatCurrency(totals.baseUnitPrice)}
+                    </p>
                   </div>
-                  <p className="text-[8.5px]">
-                    Unit.: {formatCurrency(totals.baseUnitPrice)}
-                  </p>
                   {details.variationLines.map((line, vIdx) => (
-                    <p key={`v-${vIdx}`} className="text-[9px] break-words pl-1">
+                    <p
+                      key={`v-${vIdx}`}
+                      className="thermal-line-atomic text-[8.5px] break-words pl-1 leading-[1.2]"
+                    >
                       - {line}
                     </p>
                   ))}
                   {details.addonLines.length > 0 && (
                     <div className="pl-1 mt-0.5">
-                      <p className="text-[8.5px] font-bold">Adicionais:</p>
+                      <p className="thermal-section-heading text-[8px] font-bold leading-tight">
+                        Adicionais:
+                      </p>
                       {details.addonLines.map((addon, aIdx) => (
                         <div
                           key={`a-${aIdx}`}
-                          className="flex justify-between gap-1 text-[8.5px]"
+                          className="thermal-line-atomic flex justify-between gap-1 text-[8px] leading-[1.2]"
                         >
-                          <span className="break-words">+ {addon.label}</span>
+                          <span className="break-words flex-1 min-w-0">+ {addon.label}</span>
                           <span className="whitespace-nowrap shrink-0">
                             {formatCurrency(addon.value)}
                           </span>
@@ -413,11 +472,14 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
                   )}
                   {details.personalizationList.length > 0 && (
                     <div className="pl-1 mt-0.5">
-                      <p className="text-[8.5px] font-bold">
+                      <p className="thermal-section-heading text-[8px] font-bold leading-tight">
                         Personalização ({details.personalizationList.length}):
                       </p>
                       {details.personalizationList.map((entry, pIdx) => (
-                        <p key={`p-${pIdx}`} className="text-[8.5px] break-words">
+                        <p
+                          key={`p-${pIdx}`}
+                          className="thermal-line-atomic text-[8px] break-words leading-[1.2]"
+                        >
                           {pIdx + 1}. {entry}
                         </p>
                       ))}
@@ -432,33 +494,47 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
 
       {/* Order-level Customizations */}
       {hasOrderCustomizations && (
-        <div className="border-b border-dashed border-black pb-1.5 mb-2 break-words space-y-0.5">
-          <p className="font-bold uppercase text-[9.5px]">PERSONALIZAÇÃO GERAL</p>
-          {order?.customizationName && <p>Nome: {order.customizationName}</p>}
-          {customizationAge && <p>Idade: {customizationAge}</p>}
-          {order?.customizationTheme && <p>Tema: {order.customizationTheme}</p>}
-          {order?.customizationColors && <p>Cores: {order.customizationColors}</p>}
-          {order?.customizationArtText && <p>Texto arte: {order.customizationArtText}</p>}
-          {order?.customizationEventDate && <p>Evento: {order.customizationEventDate}</p>}
-          {order?.customizationNotes && <p>Notas: {order.customizationNotes}</p>}
+        <div className="border-b border-dashed border-black pb-1 mb-1.5 break-words space-y-[1px] text-[8.5px] leading-[1.2]">
+          <p className="thermal-section-heading font-bold uppercase text-[8.5px] leading-tight">
+            PERSONALIZAÇÃO GERAL
+          </p>
+          {order?.customizationName && (
+            <p className="thermal-line-atomic">Nome: {order.customizationName}</p>
+          )}
+          {customizationAge && <p className="thermal-line-atomic">Idade: {customizationAge}</p>}
+          {order?.customizationTheme && (
+            <p className="thermal-line-atomic">Tema: {order.customizationTheme}</p>
+          )}
+          {order?.customizationColors && (
+            <p className="thermal-line-atomic">Cores: {order.customizationColors}</p>
+          )}
+          {order?.customizationArtText && (
+            <p className="thermal-line-atomic">Texto arte: {order.customizationArtText}</p>
+          )}
+          {order?.customizationEventDate && (
+            <p className="thermal-line-atomic">Evento: {order.customizationEventDate}</p>
+          )}
+          {order?.customizationNotes && (
+            <p className="thermal-line-atomic">Notas: {order.customizationNotes}</p>
+          )}
         </div>
       )}
 
-      {/* Totals & Payment Status */}
-      <div className="border-b border-dashed border-black pb-1.5 mb-2 space-y-0.5">
+      {/* Totals & Payment Status (atomic block) */}
+      <div className="thermal-atomic-block border-b border-dashed border-black pb-1 mb-1.5 space-y-[1px] text-[9px] leading-[1.25]">
         <div className="flex justify-between gap-1">
           <span>SUBTOTAL:</span>
-          <span>{formatCurrency(financials.subtotal)}</span>
+          <span className="whitespace-nowrap">{formatCurrency(financials.subtotal)}</span>
         </div>
         {financials.discount > 0 && (
           <div className="flex justify-between gap-1">
             <span>DESCONTO:</span>
-            <span>- {formatCurrency(financials.discount)}</span>
+            <span className="whitespace-nowrap">- {formatCurrency(financials.discount)}</span>
           </div>
         )}
         <div className="flex justify-between gap-1">
           <span>{financials.isPickup ? "TAXA RETIRADA:" : "FRETE:"}</span>
-          <span>
+          <span className="whitespace-nowrap">
             {financials.isPickup
               ? financials.pickupFee > 0
                 ? formatCurrency(financials.pickupFee)
@@ -466,31 +542,31 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
               : formatCurrency(financials.shipping)}
           </span>
         </div>
-        <div className="flex justify-between gap-1 font-bold text-[12px] border-t border-black pt-1 mt-1">
+        <div className="flex justify-between gap-1 font-bold text-[11px] border-t border-black pt-0.5 mt-0.5">
           <span>TOTAL:</span>
-          <span>{formatCurrency(financials.total)}</span>
+          <span className="whitespace-nowrap">{formatCurrency(financials.total)}</span>
         </div>
-        <div className="flex justify-between gap-1 pt-0.5">
+        <div className="flex justify-between gap-1 pt-[1px] text-[8.5px]">
           <span className="font-bold">PAGAMENTO:</span>
           <span className="font-bold text-right">{paymentInfo.label}</span>
         </div>
         {paymentInfo.tone === "partial" && (
           <>
-            <div className="flex justify-between gap-1 text-[9px]">
+            <div className="flex justify-between gap-1 text-[8px]">
               <span>PAGO (LEGADO):</span>
-              <span>{formatCurrency(financials.paidAmount)}</span>
+              <span className="whitespace-nowrap">{formatCurrency(financials.paidAmount)}</span>
             </div>
-            <div className="flex justify-between gap-1 text-[9px]">
+            <div className="flex justify-between gap-1 text-[8px]">
               <span>SALDO:</span>
-              <span>{formatCurrency(financials.remainingAmount)}</span>
+              <span className="whitespace-nowrap">{formatCurrency(financials.remainingAmount)}</span>
             </div>
           </>
         )}
       </div>
 
-      {/* Delivery / Pickup Forecast */}
-      <div className="border-b border-dashed border-black pb-1.5 mb-2 break-words space-y-0.5">
-        <p className="font-bold uppercase text-[9.5px]">
+      {/* Delivery / Pickup Forecast (atomic block) */}
+      <div className="thermal-atomic-block border-b border-dashed border-black pb-1 mb-1.5 break-words space-y-[1px] text-[8.5px] leading-[1.2]">
+        <p className="font-bold uppercase text-[8.5px] leading-tight">
           {deliveryInfo.isPickup ? "RETIRADA" : "ENTREGA / ENVIO"}
         </p>
         <p>{deliveryInfo.typeLabel}</p>
@@ -501,32 +577,41 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
         {deliveryInfo.addressLine && <p>End.: {deliveryInfo.addressLine}</p>}
       </div>
 
-      {/* Observations */}
+      {/* Observations (line-by-line pagination for long notes) */}
       {order?.observations && String(order.observations).trim() && (
-        <div className="border-b border-dashed border-black pb-1.5 mb-2 break-words">
-          <p className="font-bold uppercase text-[9.5px]">OBSERVAÇÕES</p>
-          <p className="whitespace-pre-wrap">{String(order.observations).trim()}</p>
+        <div className="border-b border-dashed border-black pb-1 mb-1.5 break-words text-[8.5px] leading-[1.2]">
+          <p className="thermal-section-heading font-bold uppercase text-[8.5px] leading-tight">
+            OBSERVAÇÕES
+          </p>
+          {String(order.observations)
+            .trim()
+            .split(/\r?\n/)
+            .map((obsLine, oIdx) => (
+              <p key={`obs-${oIdx}`} className="thermal-line-atomic break-words">
+                {obsLine || "\u00A0"}
+              </p>
+            ))}
         </div>
       )}
 
-      {/* QR Code Identification */}
-      <div className="text-center pt-1.5 flex flex-col items-center">
+      {/* QR Code Identification (strictly atomic — never cut across pages) */}
+      <div className="thermal-atomic-block text-center pt-1 flex flex-col items-center">
         {qrDataUrl ? (
           <img
             src={qrDataUrl}
             alt={`QR Code do pedido ${orderCode}`}
-            className="w-[26mm] h-[26mm] block bg-white"
+            className="w-[24mm] h-[24mm] block bg-white"
           />
         ) : (
-          <div className="border border-black px-2 py-1 text-[9px] font-bold">
+          <div className="border border-black px-2 py-1 text-[8.5px] font-bold">
             #{orderCode}
           </div>
         )}
-        <p className="font-bold text-[10px] tracking-wider mt-1">#{orderCode}</p>
-        <p className="text-[8.5px] mt-0.5">
+        <p className="font-bold text-[9.5px] tracking-wider mt-1 leading-tight">#{orderCode}</p>
+        <p className="text-[7.5px] mt-[1px] leading-tight">
           {order?.trackingToken ? "Escaneie para acompanhar" : "Identificação do pedido"}
         </p>
-        <p className="text-[8px] mt-2 leading-tight">
+        <p className="text-[7.5px] mt-1 leading-tight break-words max-w-full">
           {settings.receipt_footer || "Obrigado pela preferência!"}
         </p>
       </div>
@@ -587,8 +672,35 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
                 </select>
                 <button
                   type="button"
+                  onClick={handlePreviewThermalPdf}
+                  disabled={pdfAction !== "idle"}
+                  className="inline-flex items-center gap-1.5 h-9 px-3 bg-white hover:bg-[#F3ECDF] border border-[#DFD2BA] text-[#0F2C59] rounded-xl text-xs font-bold whitespace-nowrap disabled:opacity-60 transition-colors"
+                >
+                  {pdfAction === "preview" ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    <Eye size={14} />
+                  )}
+                  <span>PDF 58mm</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadThermalPdf}
+                  disabled={pdfAction !== "idle"}
+                  className="inline-flex items-center gap-1.5 h-9 px-3 bg-white hover:bg-[#F3ECDF] border border-[#DFD2BA] text-[#0F2C59] rounded-xl text-xs font-bold whitespace-nowrap disabled:opacity-60 transition-colors"
+                >
+                  {pdfAction === "download" ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    <Download size={14} />
+                  )}
+                  <span>Baixar PDF</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => triggerBrowserPrint(false)}
-                  className="inline-flex items-center gap-1.5 h-9 px-3.5 bg-[#0F2C59] hover:bg-[#163B74] text-white rounded-xl text-xs font-bold whitespace-nowrap transition-colors"
+                  disabled={pdfAction !== "idle"}
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 bg-[#0F2C59] hover:bg-[#163B74] text-white rounded-xl text-xs font-bold whitespace-nowrap disabled:opacity-60 transition-colors"
                 >
                   <Printer size={14} />
                   <span>{hasPrintedOnce ? "Reimprimir 58mm" : "Imprimir 58mm"}</span>
@@ -680,13 +792,17 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
         >
           {viewMode === "coupon" ? (
             <div className="flex flex-col items-center">
-              <div className="bg-white shadow-md border border-[#E5DAC5] print:border-none print:shadow-none w-[58mm] max-w-full">
+              <div className="thermal-preview-frame bg-white shadow-md border border-[#E5DAC5] print:border-none print:shadow-none w-[58mm] min-h-[210mm] max-w-full print:min-h-0">
                 {Array.from({ length: copies }).map((_, idx) => renderThermalCopy(idx))}
               </div>
               <p className="print:hidden text-[11px] text-[#1B2537]/65 text-center mt-3 max-w-md leading-relaxed">
-                Impressão automática usa o diálogo do navegador, exceto se a estação do ateliê
-                for iniciada com <span className="font-mono font-bold">--kiosk-printing</span> e
-                a impressora térmica 58mm definida como padrão (margens 0mm).
+                Formato: <strong>{THERMAL_PAPER_WIDTH_MM} × {THERMAL_PAPER_HEIGHT_MM} mm</strong> (retrato) •
+                Margens externas: <strong>{THERMAL_OUTER_MARGIN_MM} mm</strong> •
+                Internas: <strong>{THERMAL_INNER_MARGIN_MM} mm</strong> •
+                Escala: <strong>100%</strong> • Monocromático (P&amp;B).
+                <br />
+                Impressão automática usa o diálogo do navegador, exceto com{" "}
+                <span className="font-mono font-bold">--kiosk-printing</span> ativo na estação.
               </p>
             </div>
           ) : (
@@ -1029,6 +1145,11 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
             margin: 0 !important;
             padding: 0 !important;
             background: #ffffff !important;
+            color: ${viewMode === "coupon" ? "#000000" : "#1B2537"} !important;
+            ${viewMode === "coupon" ? `width: ${THERMAL_PAPER_WIDTH_MM}mm !important;` : ""}
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+            zoom: 1 !important;
           }
           body > *:not(.thermal-print-portal-root) {
             display: none !important;
@@ -1037,7 +1158,8 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
             position: static !important;
             inset: auto !important;
             display: block !important;
-            width: ${viewMode === "coupon" ? "58mm" : "100%"} !important;
+            width: ${viewMode === "coupon" ? `${THERMAL_PAPER_WIDTH_MM}mm` : "100%"} !important;
+            max-width: ${viewMode === "coupon" ? `${THERMAL_PAPER_WIDTH_MM}mm` : "none"} !important;
             padding: 0 !important;
             margin: 0 !important;
             background: #ffffff !important;
@@ -1045,8 +1167,8 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
           }
           .thermal-print-portal-root > div {
             position: static !important;
-            width: 100% !important;
-            max-width: none !important;
+            width: ${viewMode === "coupon" ? `${THERMAL_PAPER_WIDTH_MM}mm` : "100%"} !important;
+            max-width: ${viewMode === "coupon" ? `${THERMAL_PAPER_WIDTH_MM}mm` : "none"} !important;
             height: auto !important;
             max-height: none !important;
             margin: 0 !important;
@@ -1066,23 +1188,60 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
             padding: 0 !important;
             margin: 0 !important;
             background: #ffffff !important;
-            width: ${viewMode === "coupon" ? "58mm" : "100%"} !important;
-            max-width: ${viewMode === "coupon" ? "58mm" : "none"} !important;
+            width: ${viewMode === "coupon" ? `${THERMAL_PAPER_WIDTH_MM}mm` : "100%"} !important;
+            max-width: ${viewMode === "coupon" ? `${THERMAL_PAPER_WIDTH_MM}mm` : "none"} !important;
+            overflow: visible !important;
+          }
+          .thermal-preview-frame {
+            width: ${THERMAL_PAPER_WIDTH_MM}mm !important;
+            max-width: ${THERMAL_PAPER_WIDTH_MM}mm !important;
+            min-height: 0 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            border: none !important;
+            box-shadow: none !important;
+            background: #ffffff !important;
           }
           .thermal-58-sheet {
-            width: 58mm !important;
-            max-width: 58mm !important;
+            width: ${THERMAL_PAPER_WIDTH_MM}mm !important;
+            max-width: ${THERMAL_PAPER_WIDTH_MM}mm !important;
+            min-width: ${THERMAL_PAPER_WIDTH_MM}mm !important;
             margin: 0 !important;
-            padding: 2mm !important;
+            padding: ${THERMAL_INNER_MARGIN_MM}mm !important;
+            box-sizing: border-box !important;
             color: #000000 !important;
             background: #ffffff !important;
             box-shadow: none !important;
             border: none !important;
+            overflow: visible !important;
+            font-size: 9px !important;
+            line-height: 1.24 !important;
+          }
+          .thermal-58-sheet,
+          .thermal-58-sheet * {
+            color: #000000 !important;
+            background-color: #ffffff !important;
+            border-color: #000000 !important;
+            box-shadow: none !important;
+            text-shadow: none !important;
+          }
+          .thermal-atomic-block {
+            break-inside: avoid !important;
+            page-break-inside: avoid !important;
+          }
+          .thermal-line-atomic {
+            break-inside: avoid !important;
+            page-break-inside: avoid !important;
+          }
+          .thermal-section-heading {
+            break-after: avoid !important;
+            page-break-after: avoid !important;
           }
           .thermal-copy-break {
             page-break-before: always !important;
             break-before: page !important;
             margin-top: 0 !important;
+            padding-top: ${THERMAL_INNER_MARGIN_MM}mm !important;
             border-top: none !important;
           }
           .a4-quote-sheet {
@@ -1093,8 +1252,12 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
             box-shadow: none !important;
           }
           @page {
-            margin: ${viewMode === "coupon" ? "0mm" : "10mm"};
-            size: ${viewMode === "coupon" ? "58mm auto" : "A4 portrait"};
+            margin: ${viewMode === "coupon" ? `${THERMAL_OUTER_MARGIN_MM}mm` : "10mm"};
+            size: ${
+              viewMode === "coupon"
+                ? `${THERMAL_PAPER_WIDTH_MM}mm ${THERMAL_PAPER_HEIGHT_MM}mm`
+                : "A4 portrait"
+            };
           }
         }
       `,

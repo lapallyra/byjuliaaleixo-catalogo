@@ -1,5 +1,6 @@
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
+import QRCode from "qrcode";
 import { Order, SiteSettings } from "../types";
 import { formatCurrency } from "../lib/currencyUtils";
 import { safeFormat, safeFormatISO } from "../lib/dateUtils";
@@ -7,7 +8,14 @@ import { openExternalUrl } from "../lib/openExternal";
 import { computeOrderItemTotals } from "./addons";
 import { OFFICIAL_COMPANY_NAME } from "../config/company";
 import {
+  THERMAL_INNER_MARGIN_MM,
+  THERMAL_PAPER_HEIGHT_MM,
+  THERMAL_PAPER_WIDTH_MM,
+} from "./thermalPrint";
+import {
+  buildOrderQrPayload,
   buildOrderQuoteFilename,
+  buildOrderThermalFilename,
   collectItemCustomizationLines,
   resolveOrderCode,
   resolveOrderCreatedDateLabel,
@@ -724,6 +732,630 @@ export const previewOrderQuotePDF = async (
   settings: Partial<SiteSettings> = {}
 ): Promise<string> => {
   const { blob, filename } = await buildOrderQuotePDF(order, settings);
+  const url = URL.createObjectURL(blob);
+  openExternalUrl(url, filename);
+  setTimeout(() => URL.revokeObjectURL(url), 120_000);
+  return url;
+};
+
+export interface ThermalReceiptPDFOptions {
+  copies?: 1 | 2;
+  qrDataUrl?: string | null;
+}
+
+const sanitizeThermalPdfText = (value: unknown): string =>
+  String(value ?? "")
+    .replace(/\u00A0/g, " ")
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/\u2026/g, "...")
+    .replace(/\u00D7/g, "x")
+    .replace(/[^\x09\x0A\x0D\x20-\x7E\xA1-\xFF\u2013\u2014\u2022]/g, "")
+    .replace(/\r\n?/g, "\n");
+
+/**
+ * Generates a monochrome 58 x 210 mm portrait thermal summary PDF.
+ * Outer margin: 0 mm | Inner margin: 2 mm | Scale: 100% | Automatic multi-page overflow.
+ */
+export const buildOrderThermalReceiptPDF = async (
+  order: Order,
+  settings: Partial<SiteSettings> = {},
+  options: ThermalReceiptPDFOptions = {}
+): Promise<{ doc: jsPDF; blob: Blob; filename: string; pageCount: number }> => {
+  const pageWidth = THERMAL_PAPER_WIDTH_MM; // 58 mm
+  const pageHeight = THERMAL_PAPER_HEIGHT_MM; // 210 mm
+  const margin = THERMAL_INNER_MARGIN_MM; // 2 mm inner margin (0 mm outer page margin)
+  const contentX = margin;
+  const contentRight = pageWidth - margin; // 56 mm
+  const contentWidth = pageWidth - margin * 2; // 54 mm
+  const topY = margin;
+  const maxBottomY = pageHeight - margin - 2.2; // keeps content + optional page indicator strictly inside 2mm safe area
+  const centerX = pageWidth / 2;
+
+  const copies: 1 | 2 = options.copies === 2 ? 2 : 1;
+  const storeName = sanitizeThermalPdfText(settings.store_name || OFFICIAL_COMPANY_NAME).trim();
+  const storePhone = sanitizeThermalPdfText(
+    (settings as any)?.whatsapp_number ||
+      (settings as any)?.store_phone ||
+      (settings as any)?.store_whatsapp ||
+      ""
+  ).trim();
+  const orderCode = sanitizeThermalPdfText(resolveOrderCode(order));
+  const createdDateLabel = sanitizeThermalPdfText(resolveOrderCreatedDateLabel(order, true));
+  const paymentInfo = resolveOrderPaymentStatusInfo(order);
+  const deliveryInfo = resolveOrderDeliveryInfo(order);
+  const financials = resolveOrderFinancials(order);
+  const safeItems = Array.isArray(order?.items) ? order.items : [];
+  const customizationAge = sanitizeThermalPdfText((order as any)?.customizationAge || "").trim();
+  const hasOrderCustomizations = Boolean(
+    order?.customizationName ||
+      customizationAge ||
+      order?.customizationTheme ||
+      order?.customizationColors ||
+      order?.customizationArtText ||
+      order?.customizationEventDate ||
+      order?.customizationNotes
+  );
+  const money = (value: number) => sanitizeThermalPdfText(formatCurrency(value));
+
+  // Ensure pure black-on-white QR code (uses provided dataURL when already generated)
+  let qrDataUrl = options.qrDataUrl ?? null;
+  if (!qrDataUrl) {
+    try {
+      const payload = buildOrderQrPayload(order) || orderCode;
+      qrDataUrl = await QRCode.toDataURL(payload, {
+        width: 240,
+        margin: 1,
+        errorCorrectionLevel: "M",
+        color: { dark: "#000000", light: "#FFFFFF" },
+      });
+    } catch {
+      qrDataUrl = null;
+    }
+  }
+
+  const doc = new jsPDF({
+    orientation: "portrait",
+    unit: "mm",
+    format: [pageWidth, pageHeight],
+    compress: true,
+  });
+
+  const applyMonochromeState = () => {
+    doc.setTextColor(0, 0, 0);
+    doc.setDrawColor(0, 0, 0);
+    doc.setFillColor(255, 255, 255);
+    doc.setFont("Courier", "normal");
+  };
+
+  const drawDashedDivider = (atY: number) => {
+    doc.setDrawColor(0, 0, 0);
+    doc.setLineWidth(0.2);
+    doc.setLineDashPattern([1, 0.8], 0);
+    doc.line(contentX, atY, contentRight, atY);
+    doc.setLineDashPattern([], 0);
+  };
+
+  const drawSolidDivider = (atY: number, width = 0.25) => {
+    doc.setDrawColor(0, 0, 0);
+    doc.setLineWidth(width);
+    doc.setLineDashPattern([], 0);
+    doc.line(contentX, atY, contentRight, atY);
+  };
+
+  // Track which logical copy each PDF page belongs to so we can stamp compact page numbers only when needed
+  const pageCopyMeta: Array<{ copyIndex: number; pageInCopy: number }> = [];
+
+  for (let copyIndex = 0; copyIndex < copies; copyIndex++) {
+    let pageInCopy = 1;
+    let y = topY;
+
+    if (copyIndex > 0) {
+      doc.addPage([pageWidth, pageHeight], "portrait");
+    }
+    pageCopyMeta.push({ copyIndex, pageInCopy });
+    applyMonochromeState();
+
+    const addContinuationPage = () => {
+      doc.addPage([pageWidth, pageHeight], "portrait");
+      pageInCopy += 1;
+      pageCopyMeta.push({ copyIndex, pageInCopy });
+      applyMonochromeState();
+      y = topY;
+      doc.setFont("Courier", "bold");
+      doc.setFontSize(6.2);
+      const contLeft = sanitizeThermalPdfText(`#${orderCode} (cont.)`);
+      const contRight = copies === 2 ? `VIA ${copyIndex + 1}/2` : `PAG. ${pageInCopy}`;
+      doc.text(contLeft, contentX, y + 2.2);
+      doc.text(contRight, contentRight, y + 2.2, { align: "right" });
+      y += 3.2;
+      drawDashedDivider(y);
+      y += 1.8;
+    };
+
+    const ensureSpace = (neededMm: number) => {
+      if (y + neededMm > maxBottomY) {
+        addContinuationPage();
+      }
+    };
+
+    const writeWrapped = (
+      rawText: string,
+      opts: {
+        size?: number;
+        style?: "normal" | "bold" | "italic";
+        lineHeight?: number;
+        indent?: number;
+        align?: "left" | "center" | "right";
+        gapAfter?: number;
+      } = {}
+    ) => {
+      const size = opts.size ?? 6.4;
+      const style = opts.style ?? "normal";
+      const lineHeight = opts.lineHeight ?? size * 0.44;
+      const indent = opts.indent ?? 0;
+      const align = opts.align ?? "left";
+      const text = sanitizeThermalPdfText(rawText).trim();
+      if (!text) return;
+
+      doc.setFont("Courier", style);
+      doc.setFontSize(size);
+      doc.setTextColor(0, 0, 0);
+
+      const availW = Math.max(10, contentWidth - indent);
+      const lines = doc.splitTextToSize(text, availW) as string[];
+      for (const line of lines) {
+        ensureSpace(lineHeight);
+        const x =
+          align === "center"
+            ? centerX
+            : align === "right"
+              ? contentRight
+              : contentX + indent;
+        doc.text(line, x, y + lineHeight * 0.78, align === "left" ? undefined : { align });
+        y += lineHeight;
+      }
+      if (opts.gapAfter) y += opts.gapAfter;
+    };
+
+    const writeKeyValue = (
+      label: string,
+      value: string,
+      opts: { size?: number; style?: "normal" | "bold"; lineHeight?: number; indent?: number } = {}
+    ) => {
+      const size = opts.size ?? 6.4;
+      const style = opts.style ?? "normal";
+      const lineHeight = opts.lineHeight ?? size * 0.44;
+      const indent = opts.indent ?? 0;
+      const cleanLabel = sanitizeThermalPdfText(label).trim();
+      const cleanValue = sanitizeThermalPdfText(value).trim();
+
+      doc.setFont("Courier", style);
+      doc.setFontSize(size);
+      doc.setTextColor(0, 0, 0);
+
+      const valueWidth = doc.getTextWidth(cleanValue);
+      const labelMaxW = Math.max(12, contentWidth - indent - valueWidth - 2);
+      const labelLines = doc.splitTextToSize(cleanLabel, labelMaxW) as string[];
+      const rowHeight = Math.max(1, labelLines.length) * lineHeight;
+
+      if (labelLines.length <= 2) {
+        ensureSpace(rowHeight);
+      } else {
+        ensureSpace(lineHeight);
+      }
+
+      labelLines.forEach((line, idx) => {
+        if (idx > 0) ensureSpace(lineHeight);
+        doc.text(line, contentX + indent, y + lineHeight * 0.78);
+        if (idx === 0) {
+          doc.text(cleanValue, contentRight, y + lineHeight * 0.78, { align: "right" });
+        }
+        y += lineHeight;
+      });
+    };
+
+    // ------------------------------------------------------------------
+    // HEADER
+    // ------------------------------------------------------------------
+    writeWrapped(storeName.toUpperCase(), {
+      size: 7.8,
+      style: "bold",
+      lineHeight: 3.1,
+      align: "center",
+    });
+    if (storePhone) {
+      writeWrapped(storePhone, {
+        size: 6.0,
+        style: "normal",
+        lineHeight: 2.5,
+        align: "center",
+      });
+    }
+    y += 0.8;
+    const boxH = 4.2;
+    ensureSpace(boxH + 4);
+    doc.setLineWidth(0.28);
+    doc.setDrawColor(0, 0, 0);
+    doc.setLineDashPattern([], 0);
+    doc.rect(contentX, y, contentWidth, boxH);
+    doc.setFont("Courier", "bold");
+    doc.setFontSize(7.4);
+    doc.text("RESUMO DO PEDIDO", centerX, y + 2.95, { align: "center" });
+    y += boxH + 1.0;
+
+    writeWrapped("DOCUMENTO SEM VALOR FISCAL", {
+      size: 5.5,
+      style: "normal",
+      lineHeight: 2.2,
+      align: "center",
+    });
+    if (copies === 2) {
+      writeWrapped(copyIndex === 0 ? "VIA 1/2 - PRODUCAO" : "VIA 2/2 - CLIENTE", {
+        size: 5.9,
+        style: "bold",
+        lineHeight: 2.4,
+        align: "center",
+      });
+    }
+    y += 0.8;
+    drawDashedDivider(y);
+    y += 1.6;
+
+    // ------------------------------------------------------------------
+    // ORDER ID & DATE
+    // ------------------------------------------------------------------
+    writeKeyValue("PEDIDO:", `#${orderCode}`, { size: 6.6, style: "bold", lineHeight: 2.8 });
+    writeKeyValue("DATA:", createdDateLabel, { size: 6.1, style: "normal", lineHeight: 2.6 });
+    y += 0.8;
+    drawDashedDivider(y);
+    y += 1.6;
+
+    // ------------------------------------------------------------------
+    // CUSTOMER
+    // ------------------------------------------------------------------
+    writeWrapped("CLIENTE", { size: 6.2, style: "bold", lineHeight: 2.5 });
+    writeWrapped(String(order?.customerName || "Cliente"), {
+      size: 6.6,
+      style: "bold",
+      lineHeight: 2.75,
+    });
+    const customerPhone = String(order?.contact || (order as any)?.customerPhone || "").trim();
+    if (customerPhone) {
+      writeWrapped(`TEL: ${customerPhone}`, { size: 6.1, style: "normal", lineHeight: 2.5 });
+    }
+    y += 0.8;
+    drawDashedDivider(y);
+    y += 1.6;
+
+    // ------------------------------------------------------------------
+    // ITEMS
+    // ------------------------------------------------------------------
+    ensureSpace(6);
+    writeWrapped(`PRODUTOS (${safeItems.length})`, {
+      size: 6.3,
+      style: "bold",
+      lineHeight: 2.7,
+      gapAfter: 0.4,
+    });
+
+    if (safeItems.length === 0) {
+      writeWrapped("Nenhum item informado.", { size: 6.1, style: "italic", lineHeight: 2.6 });
+    } else {
+      safeItems.forEach((item: any, idx: number) => {
+        const totals = computeOrderItemTotals(item);
+        const details = collectItemCustomizationLines(item);
+        const itemName = sanitizeThermalPdfText(item?.product_name || item?.name || "Produto").trim();
+
+        if (idx > 0) {
+          y += 0.9;
+          ensureSpace(6.5);
+          doc.setDrawColor(0, 0, 0);
+          doc.setLineWidth(0.18);
+          doc.setLineDashPattern([0.5, 0.7], 0);
+          doc.line(contentX, y, contentRight, y);
+          doc.setLineDashPattern([], 0);
+          y += 1.4;
+        } else {
+          ensureSpace(5.5);
+        }
+
+        // Keep item title + unit price together when starting a page
+        writeKeyValue(`${details.qty}x ${itemName}`, money(totals.totalItem), {
+          size: 6.4,
+          style: "bold",
+          lineHeight: 2.7,
+        });
+        writeWrapped(`Unit.: ${money(totals.baseUnitPrice)}`, {
+          size: 5.7,
+          style: "normal",
+          lineHeight: 2.35,
+        });
+
+        for (const vLine of details.variationLines) {
+          writeWrapped(`- ${vLine}`, {
+            size: 5.9,
+            style: "normal",
+            lineHeight: 2.45,
+            indent: 1.2,
+          });
+        }
+
+        if (details.addonLines.length > 0) {
+          ensureSpace(4.8);
+          writeWrapped("Adicionais:", {
+            size: 5.8,
+            style: "bold",
+            lineHeight: 2.4,
+            indent: 1.2,
+          });
+          for (const addon of details.addonLines) {
+            writeKeyValue(`+ ${addon.label}`, money(addon.value), {
+              size: 5.7,
+              style: "normal",
+              lineHeight: 2.35,
+              indent: 1.6,
+            });
+          }
+        }
+
+        if (details.personalizationList.length > 0) {
+          ensureSpace(4.8);
+          writeWrapped(`Personalizacao (${details.personalizationList.length}):`, {
+            size: 5.8,
+            style: "bold",
+            lineHeight: 2.4,
+            indent: 1.2,
+          });
+          details.personalizationList.forEach((entry, pIdx) => {
+            writeWrapped(`${pIdx + 1}. ${entry}`, {
+              size: 5.7,
+              style: "normal",
+              lineHeight: 2.35,
+              indent: 1.6,
+            });
+          });
+        }
+      });
+    }
+
+    y += 1.0;
+    drawDashedDivider(y);
+    y += 1.6;
+
+    // ------------------------------------------------------------------
+    // ORDER-LEVEL CUSTOMIZATIONS
+    // ------------------------------------------------------------------
+    if (hasOrderCustomizations) {
+      ensureSpace(6);
+      writeWrapped("PERSONALIZACAO GERAL", { size: 6.2, style: "bold", lineHeight: 2.6 });
+      if (order?.customizationName) {
+        writeWrapped(`Nome: ${order.customizationName}`, { size: 6.0, lineHeight: 2.5 });
+      }
+      if (customizationAge) {
+        writeWrapped(`Idade: ${customizationAge}`, { size: 6.0, lineHeight: 2.5 });
+      }
+      if (order?.customizationTheme) {
+        writeWrapped(`Tema: ${order.customizationTheme}`, { size: 6.0, lineHeight: 2.5 });
+      }
+      if (order?.customizationColors) {
+        writeWrapped(`Cores: ${order.customizationColors}`, { size: 6.0, lineHeight: 2.5 });
+      }
+      if (order?.customizationArtText) {
+        writeWrapped(`Texto arte: ${order.customizationArtText}`, { size: 6.0, lineHeight: 2.5 });
+      }
+      if (order?.customizationEventDate) {
+        writeWrapped(`Evento: ${order.customizationEventDate}`, { size: 6.0, lineHeight: 2.5 });
+      }
+      if (order?.customizationNotes) {
+        writeWrapped(`Notas: ${order.customizationNotes}`, { size: 6.0, lineHeight: 2.5 });
+      }
+      y += 0.8;
+      drawDashedDivider(y);
+      y += 1.6;
+    }
+
+    // ------------------------------------------------------------------
+    // TOTALS & PAYMENT (keep compact block together when possible)
+    // ------------------------------------------------------------------
+    const totalsRowsCount =
+      3 + (financials.discount > 0 ? 1 : 0) + (paymentInfo.tone === "partial" ? 2 : 0);
+    ensureSpace(totalsRowsCount * 2.8 + 5);
+
+    writeKeyValue("SUBTOTAL:", money(financials.subtotal), { size: 6.2, lineHeight: 2.6 });
+    if (financials.discount > 0) {
+      writeKeyValue("DESCONTO:", `- ${money(financials.discount)}`, { size: 6.2, lineHeight: 2.6 });
+    }
+    writeKeyValue(
+      financials.isPickup ? "TAXA RETIRADA:" : "FRETE:",
+      financials.isPickup
+        ? financials.pickupFee > 0
+          ? money(financials.pickupFee)
+          : "GRATIS"
+        : money(financials.shipping),
+      { size: 6.2, lineHeight: 2.6 }
+    );
+
+    y += 0.5;
+    drawSolidDivider(y, 0.25);
+    y += 1.0;
+    writeKeyValue("TOTAL:", money(financials.total), {
+      size: 7.8,
+      style: "bold",
+      lineHeight: 3.3,
+    });
+    y += 0.4;
+    writeKeyValue("PAGAMENTO:", paymentInfo.label, {
+      size: 6.1,
+      style: "bold",
+      lineHeight: 2.6,
+    });
+    if (paymentInfo.tone === "partial") {
+      writeKeyValue("PAGO (LEGADO):", money(financials.paidAmount), { size: 5.8, lineHeight: 2.4 });
+      writeKeyValue("SALDO:", money(financials.remainingAmount), { size: 5.8, lineHeight: 2.4 });
+    }
+    y += 0.8;
+    drawDashedDivider(y);
+    y += 1.6;
+
+    // ------------------------------------------------------------------
+    // DELIVERY / PICKUP FORECAST
+    // ------------------------------------------------------------------
+    ensureSpace(11);
+    writeWrapped(deliveryInfo.isPickup ? "RETIRADA" : "ENTREGA / ENVIO", {
+      size: 6.2,
+      style: "bold",
+      lineHeight: 2.6,
+    });
+    writeWrapped(deliveryInfo.typeLabel, { size: 6.0, lineHeight: 2.5 });
+    if (deliveryInfo.productionLeadTimeLabel) {
+      writeWrapped(`Producao: ${deliveryInfo.productionLeadTimeLabel}`, {
+        size: 6.0,
+        lineHeight: 2.5,
+      });
+    }
+    writeWrapped(`Previsao: ${deliveryInfo.forecastLabel}`, {
+      size: 6.1,
+      style: "bold",
+      lineHeight: 2.6,
+    });
+    if (deliveryInfo.addressLine) {
+      writeWrapped(`End.: ${deliveryInfo.addressLine}`, { size: 5.9, lineHeight: 2.45 });
+    }
+    y += 0.8;
+    drawDashedDivider(y);
+    y += 1.6;
+
+    // ------------------------------------------------------------------
+    // OBSERVATIONS
+    // ------------------------------------------------------------------
+    const obsText = String(order?.observations || "").trim();
+    if (obsText) {
+      ensureSpace(6);
+      writeWrapped("OBSERVACOES", { size: 6.2, style: "bold", lineHeight: 2.6 });
+      const paragraphs = obsText.split(/\r?\n/);
+      for (const p of paragraphs) {
+        if (!p.trim()) {
+          y += 1.5;
+          continue;
+        }
+        writeWrapped(p, { size: 5.9, lineHeight: 2.45 });
+      }
+      y += 0.8;
+      drawDashedDivider(y);
+      y += 1.6;
+    }
+
+    // ------------------------------------------------------------------
+    // QR CODE & FOOTER (strictly atomic — NEVER splits across pages)
+    // ------------------------------------------------------------------
+    const qrSize = 24;
+    const footerText = sanitizeThermalPdfText(
+      settings.receipt_footer || "Obrigado pela preferencia!"
+    ).trim();
+    doc.setFont("Courier", "normal");
+    doc.setFontSize(5.5);
+    const footerLines = doc.splitTextToSize(footerText, contentWidth) as string[];
+    const captionText = order?.trackingToken
+      ? "Escaneie para acompanhar"
+      : "Identificacao do pedido";
+    const qrBlockHeight = (qrDataUrl ? qrSize + 1.5 : 6.5) + 3.0 + 2.5 + footerLines.length * 2.3 + 2.0;
+
+    ensureSpace(qrBlockHeight);
+    y += 0.8;
+
+    if (qrDataUrl) {
+      const qrX = (pageWidth - qrSize) / 2;
+      doc.addImage(qrDataUrl, "PNG", qrX, y, qrSize, qrSize);
+      y += qrSize + 1.5;
+    } else {
+      const badgeW = Math.min(contentWidth, 34);
+      const badgeX = (pageWidth - badgeW) / 2;
+      doc.setLineWidth(0.25);
+      doc.rect(badgeX, y, badgeW, 5.2);
+      doc.setFont("Courier", "bold");
+      doc.setFontSize(6.6);
+      doc.text(`#${orderCode}`, centerX, y + 3.4, { align: "center" });
+      y += 6.5;
+    }
+
+    doc.setFont("Courier", "bold");
+    doc.setFontSize(6.8);
+    doc.text(`#${orderCode}`, centerX, y + 2.2, { align: "center" });
+    y += 3.0;
+
+    doc.setFont("Courier", "normal");
+    doc.setFontSize(5.6);
+    doc.text(captionText, centerX, y + 1.8, { align: "center" });
+    y += 2.8;
+
+    doc.setFont("Courier", "normal");
+    doc.setFontSize(5.5);
+    for (const fLine of footerLines) {
+      doc.text(fLine, centerX, y + 1.8, { align: "center" });
+      y += 2.3;
+    }
+  }
+
+  // Stamp total pages per copy ONLY on multi-page copies (inside printable inner area, never overlapping)
+  const pagesPerCopy = new Map<number, number>();
+  for (const meta of pageCopyMeta) {
+    pagesPerCopy.set(meta.copyIndex, Math.max(pagesPerCopy.get(meta.copyIndex) || 0, meta.pageInCopy));
+  }
+  const totalPages = doc.getNumberOfPages();
+  for (let p = 1; p <= totalPages; p++) {
+    const meta = pageCopyMeta[p - 1];
+    const copyTotal = meta ? pagesPerCopy.get(meta.copyIndex) || 1 : 1;
+    if (copyTotal > 1) {
+      doc.setPage(p);
+      doc.setFont("Courier", "normal");
+      doc.setFontSize(5.0);
+      doc.setTextColor(0, 0, 0);
+      doc.text(
+        `#${orderCode} ${meta.pageInCopy}/${copyTotal}`,
+        contentRight,
+        pageHeight - margin - 0.2,
+        { align: "right" }
+      );
+    }
+  }
+
+  const blob = doc.output("blob");
+  const filename = buildOrderThermalFilename(order);
+  return { doc, blob, filename, pageCount: totalPages };
+};
+
+/**
+ * Generates and downloads the monochrome 58 x 210 mm thermal receipt PDF.
+ */
+export const exportOrderThermalReceiptPDF = async (
+  order: Order,
+  settings: Partial<SiteSettings> = {},
+  options: ThermalReceiptPDFOptions = {}
+): Promise<{ blob: Blob; filename: string; pageCount: number }> => {
+  const { blob, filename, pageCount } = await buildOrderThermalReceiptPDF(order, settings, options);
+  if (typeof document !== "undefined") {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }
+  return { blob, filename, pageCount };
+};
+
+/**
+ * Opens the monochrome 58 x 210 mm thermal receipt PDF in a new browser tab for preview / printing.
+ */
+export const previewOrderThermalReceiptPDF = async (
+  order: Order,
+  settings: Partial<SiteSettings> = {},
+  options: ThermalReceiptPDFOptions = {}
+): Promise<string> => {
+  const { blob, filename } = await buildOrderThermalReceiptPDF(order, settings, options);
   const url = URL.createObjectURL(blob);
   openExternalUrl(url, filename);
   setTimeout(() => URL.revokeObjectURL(url), 120_000);

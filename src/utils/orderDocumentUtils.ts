@@ -274,6 +274,11 @@ export function buildOrderQuoteFilename(order: Partial<Order> | null | undefined
   return `Orcamento_Pedido_${safeCode}.pdf`;
 }
 
+export function buildOrderThermalFilename(order: Partial<Order> | null | undefined): string {
+  const safeCode = resolveOrderCode(order).replace(/[^A-Z0-9_-]/g, "_");
+  return `Resumo_Termico_58x210_Pedido_${safeCode}.pdf`;
+}
+
 export function buildQuoteShareText(
   order: Partial<Order>,
   settings: Partial<SiteSettings>

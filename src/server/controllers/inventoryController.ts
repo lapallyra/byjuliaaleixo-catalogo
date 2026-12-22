@@ -1,6 +1,7 @@
 import type { Request, Response } from "express";
 import { dbAdmin } from "../config/firebaseAdmin.js";
 import { FieldValue } from "firebase-admin/firestore";
+import { dispatchTelegramMessage } from "../services/telegramService.js";
 import type { Insumo, ComponenteMovement } from "../../types.js";
 import {
   expandStockRequirementsForItem,
@@ -75,32 +76,18 @@ const syncStockAddonDoc = async (
   }
 };
 
-// Helper to notify low stock via Telegram (replicates sendTelegramNotification)
+// Helper to notify low stock via centralized backend Telegram service
 const notifyLowStock = async (insumoName: string, quantity: number) => {
   try {
-    const token = process.env.TELEGRAM_BOT_TOKEN;
-    const chatId = process.env.TELEGRAM_CHAT_ID;
-    if (!token || !chatId) return;
-
-    // Check system preference from Firestore
-    const configDoc = await dbAdmin.collection('system_notifications').doc('settings').get();
-    const tgConfig = configDoc.exists ? configDoc.data() : null;
-    if (tgConfig && (!tgConfig.telegram_enabled || tgConfig.notify_low_stock === false)) {
-      return;
-    }
-
     const message = `⚠️ ESTOQUE BAIXO\n\nMaterial:\n${insumoName}\n\nQuantidade Atual:\n${quantity}`;
-    await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        chat_id: chatId,
-        text: message,
-        parse_mode: "HTML"
-      }),
+    await dispatchTelegramMessage({
+      type: "low_stock",
+      message,
+      source: "inventory_controller",
+      logToFirestore: true,
     });
   } catch (error) {
-    console.error("[notifyLowStock] Error sending low stock notification:", error);
+    console.error("[notifyLowStock] Error sending low stock notification:", (error as any)?.message || error);
   }
 };
 

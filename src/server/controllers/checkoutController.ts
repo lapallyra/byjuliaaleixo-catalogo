@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import type { Request, Response } from "express";
 import { dbAdmin } from "../config/firebaseAdmin.js";
+import { dispatchTelegramMessage } from "../services/telegramService.js";
 import type { Order, CompanyId } from "../../types.js";
 import { buildTrackingPath } from "../../utils/orderTracking.js";
 import {
@@ -1219,6 +1220,24 @@ export const checkoutController = {
       console.log(
         `[checkoutController.createOrder] Created validated 100%-payment order successfully. ID: ${orderCode}, ProductsTotal: R$ ${recalculated.subtotal}, Discount: R$ ${recalculated.discount}, Shipping: R$ ${recalculated.shippingCost}, PickupFee: R$ ${recalculated.pickupFee}, Total: R$ ${recalculated.total}, PendingBalance: R$ ${resolvedPendingAmount}, ConsolidatedTotal: R$ ${resolvedConsolidatedTotal}`
       );
+
+      void dispatchTelegramMessage({
+        type: "new_order",
+        source: "checkout_server",
+        logToFirestore: true,
+        message: [
+          "🛒 NOVO PEDIDO",
+          "",
+          `Pedido: #${orderCode}`,
+          `Cliente: ${orderData.customerName || "N/D"}`,
+          `Valor: R$ ${Number(recalculated.total || 0).toFixed(2).replace(".", ",")}`,
+          `Pagamento: ${orderData.paymentMethod || "N/D"}`,
+          `Entrega: ${orderData.deliveryDate || "N/D"}`,
+          `Status: ${orderData.status || "N/D"}`,
+        ].join("\n"),
+      }).catch((err) => {
+        console.warn("[checkoutController.createOrder] Non-blocking Telegram notification error:", (err as any)?.message || err);
+      });
 
       res.status(201).json({
         success: true,

@@ -1,6 +1,11 @@
 import { Order, CompanyId } from '../types';
 import { safeParseDate } from '../lib/dateUtils';
 
+export const THERMAL_PAPER_WIDTH_MM = 58;
+export const THERMAL_PAPER_HEIGHT_MM = 210;
+export const THERMAL_OUTER_MARGIN_MM = 0;
+export const THERMAL_INNER_MARGIN_MM = 2;
+
 export interface ThermalPrintConfig {
   autoPrintEnabled: boolean;
   autoPrintAdminOrders: boolean;
@@ -8,6 +13,7 @@ export interface ThermalPrintConfig {
   autoCloseAfterPrint: boolean;
   copies: 1 | 2;
   paperWidthMm: 58;
+  paperHeightMm: 210;
 }
 
 const CONFIG_STORAGE_KEY = 'atelie_thermal_print_config_v1';
@@ -23,7 +29,8 @@ export const DEFAULT_THERMAL_PRINT_CONFIG: ThermalPrintConfig = {
   autoPrintSiteOrders: true,
   autoCloseAfterPrint: true,
   copies: 1,
-  paperWidthMm: 58,
+  paperWidthMm: THERMAL_PAPER_WIDTH_MM,
+  paperHeightMm: THERMAL_PAPER_HEIGHT_MM,
 };
 
 const inMemoryPrintedKeys = new Set<string>();
@@ -52,7 +59,8 @@ export const getThermalPrintConfig = (): ThermalPrintConfig => {
           ? parsed.autoCloseAfterPrint
           : DEFAULT_THERMAL_PRINT_CONFIG.autoCloseAfterPrint,
       copies: parsed?.copies === 2 ? 2 : 1,
-      paperWidthMm: 58,
+      paperWidthMm: THERMAL_PAPER_WIDTH_MM,
+      paperHeightMm: THERMAL_PAPER_HEIGHT_MM,
     };
   } catch {
     return { ...DEFAULT_THERMAL_PRINT_CONFIG };
@@ -67,7 +75,8 @@ export const saveThermalPrintConfig = (
     ...current,
     ...patch,
     copies: (patch.copies ?? current.copies) === 2 ? 2 : 1,
-    paperWidthMm: 58,
+    paperWidthMm: THERMAL_PAPER_WIDTH_MM,
+    paperHeightMm: THERMAL_PAPER_HEIGHT_MM,
   };
   try {
     if (typeof localStorage !== 'undefined') {

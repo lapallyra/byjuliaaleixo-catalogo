@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import { FieldValue } from "firebase-admin/firestore";
 import { MercadoPagoConfig, Preference, Payment } from "mercadopago";
 import { dbAdmin } from "../config/firebaseAdmin.js";
+import { dispatchTelegramMessage } from "../services/telegramService.js";
 import type { Order, PendingOrderBalanceItem, SettledPendingOrderRecord } from "../../types.js";
 import {
   calculateSignalBreakdown,
@@ -792,6 +793,22 @@ export async function applyApprovedMercadoPagoPayment({
       description: auditDescription,
       companyId: outcomeOrder.companyId || OFFICIAL_COMPANY_ID,
       createdAt: new Date(),
+    });
+
+    void dispatchTelegramMessage({
+      type: "payment_confirmed",
+      source: "payment_webhook",
+      logToFirestore: true,
+      message: [
+        "💰 PAGAMENTO CONFIRMADO",
+        "",
+        `Pedido: #${outcomeOrder.code || orderDocId}`,
+        `Cliente: ${outcomeOrder.customerName || "N/D"}`,
+        `Valor: R$ ${Number(outcomeOrder.total || 0).toFixed(2).replace(".", ",")}`,
+        `Forma: ${outcomeOrder.paymentMethod || "mercadopago"}`,
+      ].join("\n"),
+    }).catch((err) => {
+      console.warn("[paymentController] Non-blocking Telegram notification error:", (err as any)?.message || err);
     });
   }
 

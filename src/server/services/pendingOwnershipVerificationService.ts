@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import type { Request } from "express";
 import { authAdmin, dbAdmin } from "../config/firebaseAdmin.js";
+import { dispatchTelegramMessage } from "./telegramService.js";
 import {
   maskEmailAddress,
   maskPhoneNumber,
@@ -450,10 +451,6 @@ async function notifyAtelierTelegramFallback(params: {
   verificationUrl: string;
   channel: OwnershipChallengeChannel;
 }): Promise<boolean> {
-  const botToken = process.env.TELEGRAM_BOT_TOKEN?.trim();
-  const chatId = process.env.TELEGRAM_CHAT_ID?.trim();
-  if (!botToken || !chatId) return false;
-
   try {
     const clientMsg =
       `Olá! Para confirmar sua titularidade no Checkout da Madrinha dos Personalizados, informe o código ${params.code} ou clique no link: ${params.verificationUrl}`;
@@ -469,18 +466,16 @@ async function notifyAtelierTelegramFallback(params: {
       `Link de confirmação: ${params.verificationUrl}` +
       (waLink ? `\n\nEnviar para o WhatsApp cadastrado:\n${waLink}` : "");
 
-    const res = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        chat_id: chatId,
-        text,
-        disable_web_page_preview: true,
-      }),
+    const result = await dispatchTelegramMessage({
+      type: "ownership_verification",
+      message: text,
+      bypassPreference: true,
+      source: "ownership_verification",
+      logToFirestore: false,
     });
-    return res.ok;
+    return result.ok;
   } catch (err) {
-    console.warn("[pendingOwnershipVerification] Telegram fallback dispatch error:", err);
+    console.warn("[pendingOwnershipVerification] Telegram fallback dispatch error:", (err as any)?.message || err);
     return false;
   }
 }
