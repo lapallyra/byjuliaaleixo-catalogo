@@ -1,7 +1,9 @@
 import React from 'react';
 import { useOrders } from '../../hooks/useOrders';
-import { normalizeStatus } from '../../services/firebaseService';
-import { Package, Calendar, DollarSign, ArrowUpRight, Search } from 'lucide-react';
+import { resolveOrderStatusLabelPT } from '../../utils/orderDocumentUtils';
+import { formatCurrency } from '../../lib/currencyUtils';
+import { formatOrderDateBR } from '../../lib/dateUtils';
+import { Package, Calendar, ArrowUpRight } from 'lucide-react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 
 export const MeusPedidosPage: React.FC = () => {
@@ -44,7 +46,7 @@ export const MeusPedidosPage: React.FC = () => {
           </div>
           <h3 className="text-base font-bold text-[#2A2421]">Nenhum pedido encontrado</h3>
           <p className="text-xs text-[#6E645E] max-w-sm mx-auto">
-            {query ? `Nenhum resultado para "${query}".` : 'Você ainda não possui pedidos realizados no Madrinha VIP.'}
+            {query ? `Nenhum resultado para "${query}".` : 'Você ainda não possui pedidos realizados na Madrinha VIP.'}
           </p>
           <button
             onClick={() => navigate('/comomontar')}
@@ -70,11 +72,11 @@ export const MeusPedidosPage: React.FC = () => {
                   <div className="flex items-center gap-3 text-xs text-[#6E645E] mt-1">
                     <span className="flex items-center gap-1">
                       <Calendar size={13} />
-                      {order.createdAt?.seconds ? new Date(order.createdAt.seconds * 1000).toLocaleDateString('pt-BR') : 'Data recente'}
+                      {formatOrderDateBR(order.createdAt) || 'Data recente'}
                     </span>
                     <span>•</span>
                     <span className="font-semibold text-[#2A2421]">
-                      R$ {(order.total || 0).toFixed(2).replace('.', ',')}
+                      {formatCurrency(order.total || 0)}
                     </span>
                   </div>
                 </div>
@@ -82,7 +84,7 @@ export const MeusPedidosPage: React.FC = () => {
 
               <div className="flex items-center gap-3 self-end sm:self-center">
                 <span className="text-xs font-bold px-3.5 py-1 rounded-full bg-[#2A2421] text-white shadow-2xs uppercase tracking-wider">
-                  {normalizeStatus(order.status)}
+                  {resolveOrderStatusLabelPT(order.status)}
                 </span>
                 <button
                   onClick={() => navigate(`/document?code=${order.code}`)}

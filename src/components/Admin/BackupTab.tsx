@@ -3,6 +3,7 @@ import { Download, Upload, AlertTriangle, Shield, Database, Clock } from "lucide
 import { collection, getDocs, doc, writeBatch } from "firebase/firestore";
 import { db } from "../../lib/firebase";
 import { createAuditLog } from "../../services/auditService";
+import { safeFormat } from "../../lib/dateUtils";
 import { appConfirm, appPrompt, appAlert, appToast } from "../AppDialogProvider";
 
 export const BackupTab: React.FC = () => {
@@ -55,7 +56,7 @@ export const BackupTab: React.FC = () => {
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
 
-      const now = new Date().toLocaleString('pt-BR');
+      const now = safeFormat(new Date(), "dd/MM/yyyy HH:mm");
       setLastBackupDate(now);
       localStorage.setItem('last_backup_date', now);
 
@@ -207,7 +208,7 @@ export const BackupTab: React.FC = () => {
             ) : (
               <>
                 <Download size={16} />
-                <span>Fazer Download do Backup (JSON)</span>
+                <span>Baixar Backup (JSON)</span>
               </>
             )}
           </button>

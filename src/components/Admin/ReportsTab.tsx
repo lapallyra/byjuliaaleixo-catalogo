@@ -154,11 +154,14 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
                 p.category || "---",
                 `${p.sold} un.`
               ]);
+              const [yearPart, monthPart] = String(selectedMonth || "").split("-");
+              const formattedPeriod =
+                yearPart && monthPart ? `${monthPart}/${yearPart}` : selectedMonth;
               exportGenericReportPDF({
-                title: "Gerencial - Produtos Mais Vendidos (" + selectedMonth + ")",
+                title: `Gerencial - Produtos Mais Vendidos (${formattedPeriod})`,
                 columns: ["Ranking", "Produto", "Categoria", "Qtd. Vendida"],
                 rows,
-                filters: `Período: ${selectedMonth}`
+                filters: `Período: ${formattedPeriod}`
               });
             }}
             className="admin-btn-secondary !min-h-[38px] !h-[38px] px-3 text-[13px]"

@@ -562,7 +562,7 @@ export const ClienteAuthPage: React.FC<ClienteAuthPageProps> = ({
                   className="rounded border-[#E8DFC8] text-[#8C6D37] focus:ring-[#8C6D37] accent-[#8C6D37]"
                 />
                 <label htmlFor="acceptTerms" className="text-[11px] text-[#593E32]">
-                  Concordo em guardar minhas informações com segurança no Madrinha.
+                  Concordo em guardar minhas informações com segurança na Madrinha.
                 </label>
               </div>
 

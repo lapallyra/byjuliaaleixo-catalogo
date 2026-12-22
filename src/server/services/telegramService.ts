@@ -692,7 +692,14 @@ export async function testTelegramConnection() {
     "Destinatário validado";
 
   // Step 3: Real sendMessage
-  const formattedNow = new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" });
+  const formattedNow = new Date().toLocaleString("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
   const testMessage = [
     "Teste de conexão — Madrinha dos Personalizados",
     "",

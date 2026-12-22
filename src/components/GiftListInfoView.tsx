@@ -257,7 +257,7 @@ export const GiftListInfoView: React.FC = () => {
                 <div>
                   <h4 className="font-bold text-sm text-[#0F2C59]">Flexibilidade para trocar</h4>
                   <p className="text-xs text-[#1B2537]/75 leading-relaxed mt-1">
-                    Você pode optar por receber os mimos físicos ou convertê-los em créditos para utilizar como preferir nos madrinhas parceiros.
+                    Você pode optar por receber os mimos físicos ou convertê-los em créditos para utilizar como preferir nas coleções parceiras.
                   </p>
                 </div>
               </li>

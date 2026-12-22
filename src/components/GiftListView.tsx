@@ -7,6 +7,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { useMemo } from 'react';
 import { ImageWithFallback } from './ImageWithFallback';
 import { appToast } from './AppDialogProvider';
+import { formatCurrency } from '../lib/currencyUtils';
 
 interface GiftListViewProps {
   setCarts: any;
@@ -301,7 +302,7 @@ export const GiftListView: React.FC<GiftListViewProps> = ({ setCarts, config }) 
         {/* PRODUCTS GRID TITLE */}
         <div className="space-y-2 border-b border-pink-100/30 pb-4">
           <h3 className="text-2xl font-serif text-slate-900">Selecione o Presente</h3>
-          <p className="text-xs text-slate-400 font-medium">Toque em qualquer mimos para visualizar detalhes e presentear.</p>
+          <p className="text-xs text-slate-400 font-medium">Toque em qualquer mimo para visualizar detalhes e presentear.</p>
         </div>
 
         {/* PRODUCTS GRID */}
@@ -359,7 +360,7 @@ export const GiftListView: React.FC<GiftListViewProps> = ({ setCarts, config }) 
                   {/* PRICE TAG */}
                   <div className="absolute bottom-4 right-4">
                     <div className="bg-white/95 backdrop-blur-md px-3 py-1.5 rounded-xl border border-pink-100/40 shadow-sm">
-                      <span className="text-xs sm:text-sm font-bold text-pink-600">R$ {item.retail_price.toFixed(2)}</span>
+                      <span className="text-xs sm:text-sm font-bold text-pink-600">{formatCurrency(item.retail_price)}</span>
                     </div>
                   </div>
                 </div>
@@ -482,7 +483,7 @@ export const GiftListView: React.FC<GiftListViewProps> = ({ setCarts, config }) 
               
               <div className="flex items-center justify-between mb-6 pb-6 border-b border-pink-50">
                 <span className="text-[9px] font-bold uppercase tracking-widest text-slate-400">Valor do Mimo</span>
-                <span className="text-xl font-bold text-pink-600">R$ {selectedItemForDetails.retail_price.toFixed(2)}</span>
+                <span className="text-xl font-bold text-pink-600">{formatCurrency(selectedItemForDetails.retail_price)}</span>
               </div>
               
               <div className="flex flex-col gap-3">

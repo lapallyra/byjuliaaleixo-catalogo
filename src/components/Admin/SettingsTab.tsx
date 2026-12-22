@@ -35,6 +35,7 @@ import {
 import { ClientSettings } from "./Settings/ClientSettings";
 import { ProductSettings } from "./Settings/ProductSettings";
 import { PaymentSettings } from "./Settings/PaymentSettings";
+import { ThermalPixQrSettings } from "./Settings/ThermalPixQrSettings";
 import { ApprovalSettings } from "./Settings/ApprovalSettings";
 import { NotificationSettings } from "./Settings/NotificationSettings";
 import { SystemSettings } from "./Settings/SystemSettings";
@@ -44,10 +45,11 @@ import { DynamicPricingList } from "./DynamicPricingList";
 import { CompanyId, SiteSettings } from "../../types";
 import { resolveGlobalLaborRatePerMinute } from "../../utils/equipmentPricing";
 import { roundDecimalPrecision } from "../../utils/insumoPricing";
+import { formatCurrency } from "../../lib/currencyUtils";
 import {
-  getSiteSettings,
+  getAdminSiteSettings,
   saveSiteSettings,
-  getGlobalSettings,
+  getAdminGlobalSettings,
   saveGlobalSettings,
   saveAppConfig,
   performSystemReset
@@ -69,6 +71,7 @@ import {
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
 import { appAlert, appConfirm, appToast } from "../AppDialogProvider";
 import { OFFICIAL_WHATSAPP_CONTACT } from "../../lib/whatsapp";
+import { getAdminAuthHeaders } from "../../utils/adminAuthHeader";
 
 interface SettingsTabProps {
   companyId?: CompanyId;
@@ -118,6 +121,12 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
   const [telegramLogs, setTelegramLogs] = useState<TelegramLogItem[]>([]);
   const [telegramLogsLoading, setTelegramLogsLoading] = useState(false);
   const [resendingLogId, setResendingLogId] = useState<string | null>(null);
+  const [mpServerStatus, setMpServerStatus] = useState<{
+    configured: boolean;
+    tokenPresent: boolean;
+    envVarName: string;
+    missingEnvVar: string | null;
+  } | null>(null);
 
   const [showEditor, setShowEditor] = useState(false);
   const [tempLogo, setTempLogo] = useState<string | null>(null);
@@ -139,8 +148,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
     if (confirmInput.trim().toUpperCase() !== "RESETAR SISTEMA") return;
 
     if (!(await appConfirm({
-      title: "Resetar sistema para uso real",
-      message: "ATENÇÃO: Você confirma que deseja APAGAR os dados de teste e operacionais atuais? Clientes, Produtos, Insumos, Pedidos, Financeiro, Listas e Logs serão apagados em definitivo, mantendo os dados da empresa, usuários admin e configurações.",
+      title: "Redefinir sistema para uso real",
+      message: "ATENÇÃO: Você confirma que deseja APAGAR os dados de teste e operacionais atuais? Clientes, Produtos, Insumos, Pedidos, Financeiro, Listas e Registros serão apagados em definitivo, mantendo os dados da empresa, usuários administradores e configurações.",
       danger: true,
       confirmText: "Sim, Resetar Tudo"
     }))) {
@@ -182,9 +191,9 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
     let cancelled = false;
     const load = async () => {
       const [madrinhaData, legacyPallyraData, globalData] = await Promise.all([
-        getSiteSettings("madrinha"),
-        getSiteSettings("pallyra"),
-        getGlobalSettings(),
+        getAdminSiteSettings("madrinha"),
+        getAdminSiteSettings("pallyra"),
+        getAdminGlobalSettings(),
       ]);
       if (cancelled) return;
 
@@ -240,6 +249,26 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
   useEffect(() => {
     if (activeSubTab !== "notifications") return;
     void loadTelegramPanel();
+  }, [activeSubTab]);
+
+  useEffect(() => {
+    if (activeSubTab !== "pix" && activeSubTab !== "payments") return;
+    let active = true;
+    (async () => {
+      try {
+        const headers = await getAdminAuthHeaders();
+        const res = await fetch("/api/payment/status", { headers });
+        const json = await res.json().catch(() => null);
+        if (active && res.ok && json?.success && json?.status) {
+          setMpServerStatus(json.status);
+        }
+      } catch {
+        // Keep unknown status if server unreachable
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, [activeSubTab]);
 
   const handleSave = async () => {
@@ -410,11 +439,12 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
           { id: "products", label: "Produtos", icon: Package },
           { id: "approval", label: "Aprovação", icon: CheckCircle2 },
           { id: "pricing", label: "Formação de Preço", icon: Calculator },
+          { id: "payments", label: "Pagamentos / PIX", icon: CreditCard },
           { id: "receipt", label: "Comprovantes", icon: FileText },
           { id: "notifications", label: "Notificações", icon: Bell },
           { id: "system", label: "Sistema", icon: Settings },
           { id: "shortcuts", label: "Atalhos", icon: Keyboard },
-          { id: "reset", label: "Reset de Dados", icon: RotateCw },
+          { id: "reset", label: "Redefinição de Dados", icon: RotateCw },
         ].map((item) => {
           const isActive = activeSubTab === item.id;
           return (
@@ -866,15 +896,27 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
                     </h4>
                   </div>
 
-                  <div>
-                    <label className="admin-form-label">Access Token</label>
-                    <input
-                      type="password"
-                      value={settings.mercadopago_token || ""}
-                      onChange={(e) => updateField("mercadopago_token", e.target.value)}
-                      className="admin-form-input font-mono"
-                      placeholder="APP_USR-..."
-                    />
+                  <div className="p-2.5 rounded-[10px] bg-white border border-slate-200/80 space-y-1.5">
+                    <p className="admin-form-label mb-1">Access Token (servidor)</p>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[12px] text-[#1B2537]">MERCADOPAGO_ACCESS_TOKEN</span>
+                      <span
+                        className={`text-[11px] font-semibold px-2 py-0.5 rounded-[6px] whitespace-nowrap ${
+                          mpServerStatus?.configured
+                            ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            : "bg-amber-50 text-amber-800 border border-amber-200"
+                        }`}
+                      >
+                        {mpServerStatus
+                          ? mpServerStatus.configured
+                            ? "Configurado"
+                            : "Pendente"
+                          : "Verificando..."}
+                      </span>
+                    </div>
+                    <p className="text-[11.5px] text-[#64748B] leading-relaxed">
+                      Por segurança, o Access Token do Mercado Pago é lido exclusivamente da variável de ambiente protegida do servidor e nunca é armazenado ou exposto no Firestore.
+                    </p>
                   </div>
 
                   <div className="flex items-center justify-between gap-3 bg-emerald-50/50 p-3 rounded-[10px] border border-emerald-200/70">
@@ -909,6 +951,12 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
                 </div>
               </div>
             </div>
+
+            <ThermalPixQrSettings
+              onSettingsUpdated={(patch) =>
+                setSettings((prev) => ({ ...prev, ...patch }))
+              }
+            />
           </div>
         )}
 
@@ -1012,7 +1060,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
                           <div className="text-[12px] text-[#475569] tabular-nums">
                             Referência equivalente:{" "}
                             <strong className="text-[#0F2C59]">
-                              R$ {(activeRatePerMinute * 60).toFixed(2).replace(".", ",")} / 60 min
+                              {formatCurrency(activeRatePerMinute * 60)} / 60 min
                             </strong>
                             <span className="text-[#64748B] ml-1.5">
                               (calculado sob demanda conforme os minutos de cada item)
@@ -1030,7 +1078,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
                               }}
                               className="admin-btn-secondary h-[32px] px-2.5 rounded-[8px] text-[11.5px] font-medium whitespace-nowrap cursor-pointer"
                             >
-                              Fixar conversão anterior ({legacyHourly.toFixed(2)}/h ÷ 60)
+                              Fixar conversão anterior ({formatCurrency(legacyHourly)}/h ÷ 60)
                             </button>
                           )}
                         </div>
@@ -1555,7 +1603,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
 
               <div className="p-3 bg-slate-50/70 rounded-[10px] border border-slate-200/70 flex items-center justify-between gap-3">
                 <div className="space-y-0.5 min-w-0">
-                  <p className="text-[13px] font-medium text-[#1B2537]">Feedback Sonoro de Sucesso</p>
+                  <p className="text-[13px] font-medium text-[#1B2537]">Alerta Sonoro de Sucesso</p>
                   <p className="text-[12px] text-[#64748B] max-w-xl leading-relaxed">
                     Reproduzir automaticamente um som de confirmação quando novos pedidos forem criados ou marcados como pagos e concluídos.
                   </p>
@@ -1799,7 +1847,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
                 <div className="pt-3 border-t border-slate-200/70 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <h5 className="text-[13px] font-semibold text-[#0F2C59]">
-                      Últimas Notificações (Logs)
+                      Últimas Notificações (Registros)
                     </h5>
                     <span className="text-[11px] text-[#64748B]">
                       {telegramLogs.length} {telegramLogs.length === 1 ? "registro" : "registros"}
@@ -1902,7 +1950,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
                 <RotateCw size={16} />
               </div>
               <h3 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59]">
-                Reset Geral de Dados
+                Redefinição Geral de Dados
               </h3>
             </div>
 
@@ -1912,7 +1960,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
                   Zona de Perigo Extremo
                 </h4>
                 <p className="text-[12px] text-[#64748B] mt-0.5">
-                  Esta ação executará um reset completo dos dados cadastrados para que o sistema volte ao estado inicial de uso.
+                  Esta ação executará uma redefinição completa dos dados cadastrados para que o sistema volte ao estado inicial de uso.
                 </p>
               </div>
 
@@ -1925,8 +1973,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
                     <li>• <strong>Clientes & Memórias</strong>: todos os cadastros, histórico e relacionamentos vinculados.</li>
                     <li>• <strong>Produtos & Kits</strong>: catálogo completo, variações, links de imagens e estoques.</li>
                     <li>• <strong>Insumos, Componentes & Compras</strong>: materiais, fornecedores, pedidos de compra e lotes.</li>
-                    <li>• <strong>Pedidos, Listas & Funil</strong>: todas as vendas, produção, listas de presentes e logs.</li>
-                    <li>• <strong>Financeiro & Avaliações</strong>: fluxo de caixa, lucros, feedbacks, sugestões e auditoria.</li>
+                    <li>• <strong>Pedidos, Listas & Funil</strong>: todas as vendas, produção, listas de presentes e registros.</li>
+                    <li>• <strong>Financeiro & Avaliações</strong>: fluxo de caixa, lucros, avaliações, sugestões e auditoria.</li>
                   </ul>
                 </div>
 

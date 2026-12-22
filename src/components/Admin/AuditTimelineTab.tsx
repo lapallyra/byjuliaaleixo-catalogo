@@ -187,7 +187,7 @@ export const AuditTimelineTab: React.FC<{ companyId?: CompanyId, auditLogs: Audi
           {loading ? (
             <div className="flex flex-col items-center justify-center py-12 text-[#64748B]">
               <RefreshCw size={24} className="animate-spin text-[#0F2C59] mb-2" />
-              <p className="text-[12px] font-medium">Carregando logs de auditoria...</p>
+              <p className="text-[12px] font-medium">Carregando registros de auditoria...</p>
             </div>
           ) : filteredLogs.length > 0 ? (
             <div className="relative space-y-2.5">
@@ -240,7 +240,14 @@ export const AuditTimelineTab: React.FC<{ companyId?: CompanyId, auditLogs: Audi
                           <User size={14} className="text-[#64748B]" />
                           <span className="truncate max-w-[160px]">{resolveLogActor(log)}</span>
                           <span className="text-[12px] bg-slate-100 text-[#0F2C59] px-1.5 py-0.5 rounded font-medium">
-                            {log.user.role}
+                            {(() => {
+                              const roleStr = String(log.user.role || '').trim();
+                              const lower = roleStr.toLowerCase();
+                              if (lower === 'admin') return 'Administrador';
+                              if (lower === 'system') return 'Sistema';
+                              if (lower === 'customer') return 'Cliente';
+                              return roleStr;
+                            })()}
                           </span>
                         </div>
                         <div className="flex items-center gap-1.5 text-[12px] text-[#64748B]">

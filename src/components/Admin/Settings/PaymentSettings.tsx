@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from "react";
 import { CreditCard, QrCode, Webhook, RefreshCcw, Activity } from "lucide-react";
-import { getGlobalSettings, saveGlobalSettings } from "../../../services/firebaseService";
+import { getAdminGlobalSettings, saveGlobalSettings } from "../../../services/firebaseService";
 import { appToast } from "../../AppDialogProvider";
+import { ThermalPixQrSettings } from "./ThermalPixQrSettings";
 
 export const PaymentSettings: React.FC = () => {
   const [mercadoPago, setMercadoPago] = useState(true);
@@ -11,7 +12,7 @@ export const PaymentSettings: React.FC = () => {
   const [autoUpdate, setAutoUpdate] = useState(true);
 
   useEffect(() => {
-    getGlobalSettings().then((data) => {
+    getAdminGlobalSettings().then((data) => {
       if (!data) return;
       if (typeof data.payment_mercado_pago === "boolean") setMercadoPago(data.payment_mercado_pago);
       if (typeof data.payment_pix === "boolean") setPix(data.payment_pix);
@@ -111,6 +112,9 @@ export const PaymentSettings: React.FC = () => {
           </label>
         </div>
       </div>
+
+      {/* Static PIX QR Code for 58x210mm thermal non-fiscal receipt */}
+      <ThermalPixQrSettings />
     </div>
   );
 };

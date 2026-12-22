@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { CheckCircle2, Lock, History, MessageSquare } from "lucide-react";
-import { getGlobalSettings, saveGlobalSettings } from "../../../services/firebaseService";
+import { getAdminGlobalSettings, saveGlobalSettings } from "../../../services/firebaseService";
 import { appToast } from "../../AppDialogProvider";
 
 export const ApprovalSettings: React.FC = () => {
@@ -10,7 +10,7 @@ export const ApprovalSettings: React.FC = () => {
   const [versionHistory, setVersionHistory] = useState(true);
 
   useEffect(() => {
-    getGlobalSettings().then((data) => {
+    getAdminGlobalSettings().then((data) => {
       if (!data) return;
       if (typeof data.approval_flow === "boolean") setApprovalFlow(data.approval_flow);
       if (typeof data.approval_allow_adjustments === "boolean") setAllowAdjustments(data.approval_allow_adjustments);

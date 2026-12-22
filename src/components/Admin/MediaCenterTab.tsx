@@ -546,7 +546,7 @@ export const MediaCenterTab: React.FC<MediaCenterTabProps> = React.memo(({ produ
             onClick={triggerFileInput}
             className="admin-btn-primary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-2 cursor-pointer"
           >
-            <UploadCloud size={16} /> Upload arquivos
+            <UploadCloud size={16} /> Enviar arquivos
           </button>
           <input
             type="file"

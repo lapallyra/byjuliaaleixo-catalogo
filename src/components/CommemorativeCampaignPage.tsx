@@ -23,6 +23,7 @@ import { Product, CommemorativeDate, CompanyId } from '../types';
 import { themes, getTheme } from '../lib/theme';
 import { LoadingScreen } from './LoadingScreen';
 import { ProductDetailModal } from './ProductDetailModal';
+import { formatCurrency } from '../lib/currencyUtils';
 
 // BubbleHearts Floating Background Effect matching visual identity of Home
 const BubbleHearts = ({ themeColor }: { themeColor: string }) => {
@@ -378,7 +379,7 @@ export function CommemorativeCampaignPage({ allProducts = [] }: CommemorativeCam
 
             <div className="relative z-10 mt-4 pt-3 border-t border-[#EAE4DC]/50 flex items-center justify-between">
               <span className="text-[9px] font-bold tracking-[0.2em] uppercase text-[#8C7864]/70">
-                Feito inteiramente à mão no madrinha
+                Feito inteiramente à mão na Madrinha
               </span>
             </div>
 
@@ -423,11 +424,11 @@ export function CommemorativeCampaignPage({ allProducts = [] }: CommemorativeCam
                   </h3>
                   <div className="flex items-baseline gap-3">
                     <span className="text-lg sm:text-2xl font-black text-[#cca062] tracking-tight font-sans">
-                      R$ {(exclusiveProduct.retail_price || exclusiveProduct.current_price || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                      {formatCurrency(exclusiveProduct.retail_price || exclusiveProduct.current_price || 0)}
                     </span>
                     {exclusiveProduct.original_price > (exclusiveProduct.retail_price || exclusiveProduct.current_price) && (
                       <span className="text-xs text-white/50 line-through font-sans">
-                        R$ {exclusiveProduct.original_price.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                        {formatCurrency(exclusiveProduct.original_price)}
                       </span>
                     )}
                   </div>

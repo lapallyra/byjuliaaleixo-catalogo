@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Package, Upload, Type, Shield, Layers } from "lucide-react";
-import { getGlobalSettings, saveGlobalSettings } from "../../../services/firebaseService";
+import { getAdminGlobalSettings, saveGlobalSettings } from "../../../services/firebaseService";
 import { appPrompt, appToast } from "../../AppDialogProvider";
 
 export const ProductSettings: React.FC = () => {
@@ -11,7 +11,7 @@ export const ProductSettings: React.FC = () => {
   const [defaultFields, setDefaultFields] = useState<string[]>(["Nome", "Data", "Mensagem"]);
 
   useEffect(() => {
-    getGlobalSettings().then((data) => {
+    getAdminGlobalSettings().then((data) => {
       if (!data) return;
       if (typeof data.product_allow_upload === "boolean") setAllowUpload(data.product_allow_upload);
       if (data.product_file_limit !== undefined) setFileLimit(String(data.product_file_limit));
@@ -65,7 +65,7 @@ export const ProductSettings: React.FC = () => {
           <div className="flex items-center gap-3 min-w-0">
             <Upload size={16} className="text-[#64748B] shrink-0" />
             <div className="min-w-0">
-              <p className="text-[13px] font-medium text-[#1B2537]">Upload Permitido</p>
+              <p className="text-[13px] font-medium text-[#1B2537]">Envio de Arquivos Permitido</p>
               <p className="text-[12px] text-[#64748B]">Permite que clientes enviem imagens/arquivos.</p>
             </div>
           </div>

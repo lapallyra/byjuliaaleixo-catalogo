@@ -24,6 +24,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { commemorativeDateService } from "../../services/commemorativeDateService";
 import { CommemorativeDate, CategoryId, Product } from "../../types";
 import { subscribeToProducts } from "../../services/firebaseService";
+import { formatCurrency } from "../../lib/currencyUtils";
 import {
   format,
   isToday,
@@ -520,7 +521,7 @@ export function CommemorativeDatesTab({ onCreateCampaign, onViewSuggestions }: C
                           </div>
                           <div className="min-w-0">
                             <p className="text-[13px] font-medium text-[#1B2537] truncate">{p.product_name}</p>
-                            <p className="text-[12px] text-[#64748B] truncate">{p.category || p.company} • R$ {p.current_price?.toFixed(2).replace('.', ',')}</p>
+                            <p className="text-[12px] text-[#64748B] truncate">{p.category || p.company} • {formatCurrency(p.current_price || 0)}</p>
                           </div>
                         </div>
                         <span className="text-[12px] font-medium text-[#A88334] bg-[#FCF9F3] px-2.5 py-1 rounded-[8px] border border-[#D4AF37]/30 shrink-0">
@@ -552,7 +553,7 @@ export function CommemorativeDatesTab({ onCreateCampaign, onViewSuggestions }: C
                             </span>
                           </div>
                           <p className="text-[13px] font-semibold text-[#0F2C59] truncate">{selectedProd.product_name}</p>
-                          <p className="text-[12px] text-[#64748B]">R$ {selectedProd.current_price?.toFixed(2).replace('.', ',')}</p>
+                          <p className="text-[12px] text-[#64748B]">{formatCurrency(selectedProd.current_price || 0)}</p>
                         </div>
                       </div>
                       <button

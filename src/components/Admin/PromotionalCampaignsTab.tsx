@@ -20,6 +20,7 @@ import { promotionalCampaignService } from "../../services/promotionalCampaignSe
 import { ImageUpload } from "./ImageUpload";
 import { AdminFormPageShell } from "./AdminFormPageShell";
 import { appConfirm, appToast } from "../AppDialogProvider";
+import { formatCurrency } from "../../lib/currencyUtils";
 
 interface PromotionalCampaignsTabProps {
   products: Product[];
@@ -458,7 +459,7 @@ export function PromotionalCampaignsTab({ products }: PromotionalCampaignsTabPro
                       <option value="">Nenhum (usar padrão)</option>
                       {products.map((p) => (
                         <option key={p.id} value={p.id}>
-                          {p.product_name} - R$ {p.current_price?.toFixed(2).replace('.', ',')}
+                          {p.product_name} - {formatCurrency(p.current_price || 0)}
                         </option>
                       ))}
                     </select>
@@ -486,7 +487,7 @@ export function PromotionalCampaignsTab({ products }: PromotionalCampaignsTabPro
                               </span>
                             </div>
                             <p className="text-[13px] font-semibold text-[#0F2C59] truncate">{selectedProd.product_name}</p>
-                            <p className="text-[12px] text-[#64748B]">R$ {selectedProd.current_price?.toFixed(2).replace('.', ',')}</p>
+                            <p className="text-[12px] text-[#64748B]">{formatCurrency(selectedProd.current_price || 0)}</p>
                           </div>
                         </div>
                         <button

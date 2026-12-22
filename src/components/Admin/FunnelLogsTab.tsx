@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowDown, Flame, TrendingUp, Sparkles, Filter, ShoppingCart, User } from 'lucide-react';
 import { CompanyId } from '../../types';
+import { safeFormat } from '../../lib/dateUtils';
+import { formatCurrency } from '../../lib/currencyUtils';
 
 interface FunnelLogsTabProps {
   events: any[];
@@ -65,23 +67,8 @@ export const FunnelLogsTab: React.FC<FunnelLogsTabProps> = ({ events = [] }) => 
 
   const getFormattedDate = (createdAt?: any) => {
     if (!createdAt) return "Agora mesmo";
-    try {
-      if (createdAt.toDate) {
-        return createdAt.toDate().toLocaleTimeString('pt-BR', {
-          hour: '2-digit',
-          minute: '2-digit',
-          second: '2-digit'
-        }) + " - " + createdAt.toDate().toLocaleDateString('pt-BR');
-      }
-      if (createdAt.seconds) {
-        const d = new Date(createdAt.seconds * 1000);
-        return d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + " - " + d.toLocaleDateString('pt-BR');
-      }
-      const d = new Date(createdAt);
-      return d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + " - " + d.toLocaleDateString('pt-BR');
-    } catch {
-      return "Acabou de ocorrer";
-    }
+    const formatted = safeFormat(createdAt, "dd/MM/yyyy HH:mm");
+    return formatted || "Acabou de ocorrer";
   };
 
   return (
@@ -111,7 +98,7 @@ export const FunnelLogsTab: React.FC<FunnelLogsTabProps> = ({ events = [] }) => 
             <span className="text-[12px] font-medium text-[#64748B] block">Iniciaram Compra</span>
             <span className="text-[20px] font-semibold text-[#0F2C59]">{funnelStats.inicioCount}</span>
             <span className="text-[12px] text-[#64748B] block">
-              Potencial: R$ {funnelStats.totalPotential.toFixed(2).replace('.', ',')}
+              Potencial: {formatCurrency(funnelStats.totalPotential)}
             </span>
           </div>
         </div>
@@ -201,7 +188,7 @@ export const FunnelLogsTab: React.FC<FunnelLogsTabProps> = ({ events = [] }) => 
                 style={{ width: `${funnelStats.inicioCount > 0 ? (funnelStats.pagCount / funnelStats.inicioCount) * 100 : 0}%` }}
               />
               <span className="relative z-10 text-[12px] font-semibold text-[#1B2537]">
-                Redirect Pagamento ({funnelStats.pagCount} usuários) · {funnelStats.overallRate}%
+                Redirecionamento Pagamento ({funnelStats.pagCount} usuários) · {funnelStats.overallRate}%
               </span>
             </div>
           </div>
@@ -263,7 +250,7 @@ export const FunnelLogsTab: React.FC<FunnelLogsTabProps> = ({ events = [] }) => 
                     )}
                     {log.total > 0 && (
                       <span className="font-semibold text-[#0F2C59]">
-                        Potencial: R$ {log.total.toFixed(2).replace('.', ',')}
+                        Potencial: {formatCurrency(log.total)}
                       </span>
                     )}
                   </div>

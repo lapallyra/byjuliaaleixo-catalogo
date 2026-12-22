@@ -24,7 +24,7 @@ export const Footer: React.FC<FooterProps> = ({ config }) => {
             Kits afetivos luxuosos e presentes exclusivos sob medida para demonstrar carinho em momentos memoráveis.
           </p>
           <div className="flex items-center gap-3.5 text-[#cca062]">
-            <button type="button" onClick={() => navigate('/colecoes')} className="hover:text-[#3A312D] transition-colors outline-none cursor-pointer" title="Nossos madrinhas"><Info size={15} /></button>
+            <button type="button" onClick={() => navigate('/colecoes')} className="hover:text-[#3A312D] transition-colors outline-none cursor-pointer" title="Nossas coleções"><Info size={15} /></button>
             <a href={buildWhatsappUrl(config.whatsapp_number)} target="_blank" rel="noopener noreferrer" className="hover:text-[#3A312D] transition-colors" title="Fale pelo WhatsApp"><Mail size={15} /></a>
             <button onClick={() => navigate('/document')} className="hover:text-[#3A312D] transition-colors outline-none cursor-pointer" title="Verificar documentos"><Search size={15} /></button>
             <button onClick={() => {
@@ -53,7 +53,7 @@ export const Footer: React.FC<FooterProps> = ({ config }) => {
         <div className="min-w-0">
            <h4 className="text-[9.5px] font-bold tracking-[0.2em] text-[#3A312D] uppercase mb-3 font-poppins">Loja & Criação</h4>
            <ul className="space-y-2 text-[11px] font-light text-[#6d5443]/80 font-tahoma">
-             <li><button onClick={() => navigate('/')} className="hover:text-[#cca062] transition-colors outline-none cursor-pointer text-left">Início (LandingPage)</button></li>
+             <li><button onClick={() => navigate('/')} className="hover:text-[#cca062] transition-colors outline-none cursor-pointer text-left">Início</button></li>
              <li><button onClick={() => navigate('/loja')} className="hover:text-[#cca062] transition-colors outline-none cursor-pointer text-left">Loja (Catálogo)</button></li>
              <li><button onClick={() => navigate('/monte-seu-kit')} className="hover:text-[#cca062] transition-colors outline-none cursor-pointer text-left">Monte seu Kit</button></li>
              <li><button onClick={() => navigate('/kits')} className="hover:text-[#cca062] transition-colors outline-none cursor-pointer text-left">Kits Prontos</button></li>
@@ -82,7 +82,7 @@ export const Footer: React.FC<FooterProps> = ({ config }) => {
                   type="button"
                   onClick={() => appAlert({
                     title: 'Prazos e Entregas',
-                    message: 'Cada peça artesanal é produzida sob medida após aprovação da arte.\n\n• Produção padrão: 5 a 12 dias úteis conforme o item e quantidade.\n• Retirada no madrinha ou envio pelos Correios/Transportadora conforme o CEP informado no checkout.\n• Acompanhe cada etapa em tempo real pelo código de rastreamento do seu pedido.'
+                    message: 'Cada peça artesanal é produzida sob medida após aprovação da arte.\n\n• Produção padrão: 5 a 12 dias úteis conforme o item e quantidade.\n• Retirada no ateliê ou envio pelos Correios/Transportadora conforme o CEP informado no checkout.\n• Acompanhe cada etapa em tempo real pelo código de rastreamento do seu pedido.'
                   })}
                   className="hover:text-[#cca062] transition-colors outline-none cursor-pointer text-left"
                 >

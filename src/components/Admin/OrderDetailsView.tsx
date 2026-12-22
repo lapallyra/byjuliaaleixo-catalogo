@@ -50,6 +50,12 @@ import { orderReviewService } from "../../services/orderReviewService";
 import { PersonalizationImagePreview } from "../shared/PersonalizationImagePreview";
 import { isPersonalizationImageRef } from "../../utils/personalizationFiles";
 import { formatServicePersonalizationLines, isServiceProduct } from "../../utils/serviceOrders";
+import {
+  resolveOrderPriorityLabelPT,
+  resolveOrderSourceLabelPT,
+  resolveOrderStatusLabelPT,
+  resolvePaymentMethodLabelPT,
+} from "../../utils/orderDocumentUtils";
 
 interface OrderDetailsViewProps {
   order: Order;
@@ -459,7 +465,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
   const margin = total > 0 ? (profit / total) * 100 : 0;
 
   const formatTimelineDate = (dateStr: unknown) => {
-    return formatSafeISODate(dateStr, "");
+    return formatOrderDateBR(dateStr) || formatSafeISODate(dateStr, "");
   };
 
   const timelineEvents = useMemo(() => {
@@ -473,8 +479,8 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
         {
           id: 'imported_fallback',
           date: formattedDate !== "---" ? formattedDate : safeToISODate(new Date()),
-          time: formattedTime !== "---" ? formattedTime : new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
-          description: "Pedido importado para o novo sistema de Timeline",
+          time: formattedTime !== "---" ? formattedTime : safeFormatISO(new Date(), "HH:mm"),
+          description: "Pedido importado para a nova linha do tempo",
           user: "Sistema",
           timestamp: createdTime
         }
@@ -513,14 +519,20 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
     const s = (status || "").toLowerCase();
     const map: Record<string, { label: string; color: string; border: string }> = {
       "novo pedido": { label: "NOVO PEDIDO", color: "bg-slate-100 text-slate-700", border: "border-slate-200" },
+      "new": { label: "NOVO PEDIDO", color: "bg-slate-100 text-slate-700", border: "border-slate-200" },
       "quote": { label: "ORÇAMENTO", color: "bg-slate-100 text-slate-700", border: "border-slate-200" },
       "orçamento": { label: "ORÇAMENTO", color: "bg-slate-100 text-slate-700", border: "border-slate-200" },
-      "waiting_payment": { label: "SINAL", color: "bg-amber-100 text-amber-700", border: "border-amber-200" },
-      "waiting_deposit": { label: "SINAL", color: "bg-amber-100 text-amber-700", border: "border-amber-200" },
-      "aguardando sinal": { label: "SINAL", color: "bg-amber-100 text-amber-700", border: "border-amber-200" },
-      "approval": { label: "APROVAÇÃO", color: "bg-blue-100 text-blue-700", border: "border-blue-200" },
-      "aguardando aprovação cliente": { label: "APROVAÇÃO", color: "bg-blue-100 text-blue-700", border: "border-blue-200" },
+      "pending": { label: "AGUARDANDO PAGAMENTO", color: "bg-amber-100 text-amber-700", border: "border-amber-200" },
+      "pending_payment": { label: "AGUARDANDO PAGAMENTO", color: "bg-amber-100 text-amber-700", border: "border-amber-200" },
+      "waiting_payment": { label: "AGUARDANDO PAGAMENTO", color: "bg-amber-100 text-amber-700", border: "border-amber-200" },
+      "waiting_deposit": { label: "AGUARDANDO SINAL", color: "bg-amber-100 text-amber-700", border: "border-amber-200" },
+      "aguardando sinal": { label: "AGUARDANDO SINAL", color: "bg-amber-100 text-amber-700", border: "border-amber-200" },
+      "approval": { label: "AGUARDANDO APROVAÇÃO", color: "bg-blue-100 text-blue-700", border: "border-blue-200" },
+      "aguardando aprovação cliente": { label: "AGUARDANDO APROVAÇÃO", color: "bg-blue-100 text-blue-700", border: "border-blue-200" },
+      "adjustments_requested": { label: "AJUSTE DE ARTE", color: "bg-amber-100 text-amber-700", border: "border-amber-200" },
+      "waiting_production": { label: "AGUARDANDO PRODUÇÃO", color: "bg-blue-100 text-blue-700", border: "border-blue-200" },
       "production": { label: "EM PRODUÇÃO", color: "bg-blue-100 text-blue-700", border: "border-blue-200" },
+      "in_production": { label: "EM PRODUÇÃO", color: "bg-blue-100 text-blue-700", border: "border-blue-200" },
       "em produção": { label: "EM PRODUÇÃO", color: "bg-blue-100 text-blue-700", border: "border-blue-200" },
       "assembly": { label: "MONTAGEM", color: "bg-blue-100 text-blue-700", border: "border-blue-200" },
       "montagem": { label: "MONTAGEM", color: "bg-blue-100 text-blue-700", border: "border-blue-200" },
@@ -528,20 +540,22 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
       "conferencing": { label: "CONFERÊNCIA", color: "bg-purple-100 text-purple-700", border: "border-purple-200" },
       "embalagem": { label: "EMBALAGEM", color: "bg-purple-100 text-purple-700", border: "border-purple-200" },
       "packaging": { label: "EMBALAGEM", color: "bg-purple-100 text-purple-700", border: "border-purple-200" },
-      "ready": { label: "PRONTO PARA ENTREGAR", color: "bg-purple-100 text-purple-700", border: "border-purple-200" },
-      "pronto para entregar": { label: "PRONTO PARA ENTREGAR", color: "bg-purple-100 text-purple-700", border: "border-purple-200" },
+      "ready": { label: "PRONTO PARA ENTREGA", color: "bg-purple-100 text-purple-700", border: "border-purple-200" },
+      "pronto para entregar": { label: "PRONTO PARA ENTREGA", color: "bg-purple-100 text-purple-700", border: "border-purple-200" },
       "waiting_delivery_release": { label: "AGUARDANDO LIBERAÇÃO DE ENTREGA", color: "bg-amber-100 text-amber-800", border: "border-amber-200" },
       "aguardando liberação de entrega": { label: "AGUARDANDO LIBERAÇÃO DE ENTREGA", color: "bg-amber-100 text-amber-800", border: "border-amber-200" },
-      "delivery": { label: "À CAMINHO", color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
-      "à caminho": { label: "À CAMINHO", color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
-      "enviado": { label: "À CAMINHO", color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
-      "delivered": { label: "ENTREGUE/RECEBIDO", color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
-      "recebido": { label: "ENTREGUE/RECEBIDO", color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
-      "fully_paid": { label: "ENTREGUE/RECEBIDO", color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
-      "concluído (pagamento completo)": { label: "ENTREGUE/RECEBIDO", color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
+      "delivery": { label: "A CAMINHO", color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
+      "à caminho": { label: "A CAMINHO", color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
+      "shipped": { label: "ENVIADO", color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
+      "enviado": { label: "ENVIADO", color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
+      "delivered": { label: "ENTREGUE", color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
+      "recebido": { label: "ENTREGUE", color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
+      "fully_paid": { label: "CONCLUÍDO", color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
+      "concluído (pagamento completo)": { label: "CONCLUÍDO", color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
+      "paid": { label: "PAGO", color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
       "cancelled": { label: "CANCELADO", color: "bg-rose-100 text-rose-700", border: "border-rose-200" }
     };
-    return map[s] || { label: status, color: "bg-slate-100 text-slate-700", border: "border-slate-200" };
+    return map[s] || { label: resolveOrderStatusLabelPT(status).toUpperCase(), color: "bg-slate-100 text-slate-700", border: "border-slate-200" };
   };
 
   const getStatusBadge = (status: string) => {
@@ -563,7 +577,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
   };
 
   // Chronological timeline steps derived from order status
-  const timelineSteps = ["Pedido", "Pagamento", "Produção", "Pronto / Liberação", "À Caminho", "Entregue"];
+  const timelineSteps = ["Pedido", "Pagamento", "Produção", "Pronto / Liberação", "A Caminho", "Entregue"];
   let currentStepIndex = 0;
   if (["delivered", "fully_paid"].includes(order.status)) currentStepIndex = 5;
   else if (["delivery"].includes(order.status)) currentStepIndex = 4;
@@ -631,7 +645,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
       ? [
           {
             id: "label-58mm",
-            label: "Etiqueta 58 mm",
+            label: "Etiqueta A6",
             icon: <Tag size={15} className="text-purple-600" />,
             action: () => onGenerateLabel(order),
           },
@@ -936,7 +950,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                 <div className="grid grid-cols-2 gap-3 text-[13px]">
                   <div>
                     <span className="text-[12px] text-[#64748B] block">Origem</span>
-                    <span className="font-medium text-[#1E293B] capitalize">{order.source || "admin"}</span>
+                    <span className="font-medium text-[#1E293B]">{resolveOrderSourceLabelPT(order.source)}</span>
                   </div>
                   <div>
                     <span className="text-[12px] text-[#64748B] block">Tipo de operação</span>
@@ -1014,8 +1028,8 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                   </div>
                   <div>
                     <span className="text-[12px] text-[#64748B] block">Prioridade</span>
-                    <span className="font-medium text-[#1E293B] capitalize">
-                      {order.priority || order.productionPriority || "Normal"}
+                    <span className="font-medium text-[#1E293B]">
+                      {resolveOrderPriorityLabelPT(order.priority || order.productionPriority)}
                     </span>
                   </div>
                   {(order.roulettePrize || order.giftInfo) && (
@@ -1340,7 +1354,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
               <div className="border-b border-slate-200/75 pb-2 flex items-center justify-between">
                 <h2 className="text-[16px] font-semibold text-[#1E293B] flex items-center gap-2 whitespace-nowrap">
                   <Activity size={16} className="text-[#0F2C59]" />
-                  <span>Timeline do pedido</span>
+                  <span>Linha do tempo do pedido</span>
                 </h2>
               </div>
 
@@ -1835,7 +1849,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                       <span className="text-[12px] text-[#64748B] block">Método oficial</span>
                       <span className="font-medium text-[#1E293B]">
                         {effectiveOrder.paymentStatus === "paid"
-                          ? effectiveOrder.paymentMethod || "Mercado Pago (Integral)"
+                          ? resolvePaymentMethodLabelPT(effectiveOrder.paymentMethod, "Mercado Pago (Integral)")
                           : "Mercado Pago (Pagamento integral)"}
                       </span>
                     </div>
@@ -1964,7 +1978,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                                 )}
                               </div>
                             ) : (
-                              <span className="font-medium capitalize">{pay.method}</span>
+                              <span className="font-medium">{resolvePaymentMethodLabelPT(pay.method)}</span>
                             )}
                           </td>
                           <td
@@ -2080,8 +2094,8 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                     <Tag size={16} />
                   </div>
                   <div className="min-w-0">
-                    <p className="font-medium text-[#1E293B] truncate">Etiqueta 58 mm</p>
-                    <p className="text-[12px] text-[#64748B] truncate">Identificação sem valores</p>
+                    <p className="font-medium text-[#1E293B] truncate">Etiqueta A6</p>
+                    <p className="text-[12px] text-[#64748B] truncate">Ficha de identificação 105 × 148 mm</p>
                   </div>
                 </div>
                 {onGenerateLabel ? (
@@ -2090,8 +2104,8 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                     data-order-file-action="label-58mm"
                     onClick={() => onGenerateLabel(order)}
                     className="h-[36px] w-[36px] hover:bg-slate-100 rounded-[10px] text-[#334155] inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer"
-                    title="Abrir Etiqueta 58 mm"
-                    aria-label="Abrir Etiqueta 58 mm"
+                    title="Abrir Etiqueta A6"
+                    aria-label="Abrir Etiqueta A6"
                   >
                     <Eye size={16} />
                   </button>
@@ -2166,7 +2180,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                       const actorBadgeLabel = isCustomer
                         ? "Cliente"
                         : isAdminActor
-                          ? "Admin"
+                          ? "Administrador"
                           : "Sistema";
                       const actorBadgeClass = isCustomer
                         ? "bg-[#FAF8F5] text-[#A88334] border-[#D4AF37]/45"
@@ -2313,7 +2327,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                           </span>
                         </div>
                         <p className="text-[#334155] line-clamp-2">
-                          {ver.comment || "Snapshot do pedido"}
+                          {ver.comment || "Versão salva do pedido"}
                         </p>
                         <div className="flex items-center justify-between text-[11px] text-[#64748B] pt-1 border-t border-slate-100">
                           <span>{verItemsCount} un. · {formatCurrency(verTotal)}</span>
@@ -2322,6 +2336,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                               ? verDate.toLocaleString("pt-BR", {
                                   day: "2-digit",
                                   month: "2-digit",
+                                  year: "numeric",
                                   hour: "2-digit",
                                   minute: "2-digit",
                                 })

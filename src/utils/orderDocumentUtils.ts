@@ -1,15 +1,34 @@
 import type { Order, SiteSettings } from "../types";
-import { safeFormat, safeFormatISO } from "../lib/dateUtils";
+import { OFFICIAL_COMPANY_NAME } from "../config/company";
+import { formatCurrency } from "../lib/currencyUtils";
+import { formatOrderDateBR, safeFormat, safeFormatISO } from "../lib/dateUtils";
 import { computeOrderItemTotals } from "./addons";
 import {
   computeOrderFinancials,
+  resolveBatchStatusLabelPT,
+  resolveDeliveryTypeLabelPT,
   resolveOrderPaidAmount,
+  resolveOrderPriorityLabelPT,
   resolveOrderRemainingAmount,
+  resolveOrderSourceLabelPT,
+  resolveOrderStatusLabelPT,
+  resolvePaymentMethodLabelPT,
+  resolvePurchaseStatusLabelPT,
 } from "./orderRules";
 import { buildTrackingPath } from "./orderTracking";
 import { formatPersonalizationSummaryValue } from "./personalizationFiles";
 import { resolveOrderProductionLeadTimeLabel } from "./productionLeadTime";
 import { formatServicePersonalizationLines, isServiceProduct } from "./serviceOrders";
+
+export {
+  resolveBatchStatusLabelPT,
+  resolveDeliveryTypeLabelPT,
+  resolveOrderPriorityLabelPT,
+  resolveOrderSourceLabelPT,
+  resolveOrderStatusLabelPT,
+  resolvePaymentMethodLabelPT,
+  resolvePurchaseStatusLabelPT,
+};
 
 export interface OrderPaymentStatusInfo {
   label: string;
@@ -273,14 +292,13 @@ export function buildQuoteShareText(
   const financials = resolveOrderFinancials(order);
   const delivery = resolveOrderDeliveryInfo(order);
   const payment = resolveOrderPaymentStatusInfo(order);
-  const money = (v: number) => `R$ ${(Number(v) || 0).toFixed(2).replace(".", ",")}`;
 
   return [
     `*${storeName}*`,
     `ORÇAMENTO — DOCUMENTO SEM VALOR FISCAL`,
     `Pedido: #${code}`,
     `Cliente: ${order.customerName || "Cliente"}`,
-    `Valor total: ${money(financials.total)}`,
+    `Valor total: ${formatCurrency(financials.total)}`,
     `Pagamento: ${payment.label}`,
     `${delivery.isPickup ? "Retirada" : "Entrega"}: ${delivery.forecastLabel}`,
     ...(delivery.productionLeadTimeLabel
@@ -288,3 +306,273 @@ export function buildQuoteShareText(
       : []),
   ].join("\n");
 }
+
+/**
+ * Single source of truth determining whether the registered static PIX PNG QR Code
+ * may be shown on the 58 × 210 mm non-fiscal thermal receipt.
+ * Never returns true for paid, cancelled, quote, investment, sample, disabled, or missing QR orders.
+ */
+export function shouldShowStaticPixOnThermalReceipt(
+  order: Partial<Order> | null | undefined,
+  settings: Partial<SiteSettings> | null | undefined
+): { allowed: boolean; qrUrl: string | null; amountDue: number } {
+  if (!order || !settings) {
+    return { allowed: false, qrUrl: null, amountDue: 0 };
+  }
+
+  const enabled = settings.pix_thermal_qr_enabled === true;
+  const rawUrl = String(settings.pix_thermal_qr_url || "").trim();
+  const isSafeUrl =
+    rawUrl.startsWith("https://") || rawUrl.startsWith("data:image/png;base64,");
+  if (!enabled || !isSafeUrl) {
+    return { allowed: false, qrUrl: null, amountDue: 0 };
+  }
+
+  const code = resolveOrderCode(order);
+  const idUpper = String(order.id || "").trim().toUpperCase();
+  if (idUpper === "TESTE58MM" || code === "TESTE58MM") {
+    return { allowed: false, qrUrl: null, amountDue: 0 };
+  }
+
+  const statusNorm = String(order.status || "").toLowerCase().trim();
+  if (
+    statusNorm === "cancelled" ||
+    statusNorm === "cancelado" ||
+    statusNorm === "quote" ||
+    statusNorm === "orcamento" ||
+    statusNorm === "orçamento" ||
+    statusNorm === "fully_paid"
+  ) {
+    return { allowed: false, qrUrl: null, amountDue: 0 };
+  }
+
+  const isInvestment =
+    Boolean((order as any)?.isInvestment) ||
+    String((order as any)?.operationType || "").toLowerCase() === "investment" ||
+    String((order as any)?.orderType || "").toLowerCase() === "investment";
+  if (isInvestment) {
+    return { allowed: false, qrUrl: null, amountDue: 0 };
+  }
+
+  const paymentInfo = resolveOrderPaymentStatusInfo(order);
+  const financials = resolveOrderFinancials(order);
+  if (paymentInfo.tone === "paid" || financials.remainingAmount <= 0.01) {
+    return { allowed: false, qrUrl: null, amountDue: 0 };
+  }
+
+  return {
+    allowed: true,
+    qrUrl: rawUrl,
+    amountDue: financials.remainingAmount,
+  };
+}
+
+// ============================================================================
+// SHARED A6 LABEL & ACTIVE ORDERS VERIFICATION HELPERS (105 × 148 mm)
+// ============================================================================
+
+export const A6_WIDTH_MM = 105;
+export const A6_HEIGHT_MM = 148;
+export const A6_MARGIN_MM = 5;
+export const A6_CONTENT_WIDTH_MM = A6_WIDTH_MM - A6_MARGIN_MM * 2; // 95 mm
+export const A6_ISOTIPO_SIZE_MM = 50; // 5 × 5 cm square on the left
+
+// 4-column table widths inside the 95 mm useful width (sums strictly to 95 mm)
+export const A6_COL_WIDTHS_MM = {
+  status: 23,
+  name: 39,
+  qty: 11,
+  delivery: 22,
+} as const;
+
+export interface A6CompanyBrandInfo {
+  storeName: string;
+  logoUrl: string;
+  isotipoUrl: string;
+  cnpj: string;
+  contact: string;
+}
+
+export interface A6OrderItemRow {
+  status: string;
+  productName: string;
+  quantity: number;
+  deliveryDate: string;
+  estimatedHeightMm: number;
+}
+
+// PT-BR translation helpers re-exported from ./orderRules above
+
+export function resolveOrderItemStatusLabelPT(item: any, order: Partial<Order>): string {
+  const candidate =
+    item?.status ||
+    item?.itemStatus ||
+    item?.productionStatus ||
+    item?.productionStage ||
+    order?.status;
+  return resolveOrderStatusLabelPT(candidate ? String(candidate) : "");
+}
+
+export function resolveOrderItemDeliveryDateBR(item: any, order: Partial<Order>): string {
+  const candidates = [
+    item?.deliveryDate,
+    item?.estimatedDelivery,
+    order?.deliveryDate,
+    order?.retiradaDate,
+    (order as any)?.estimatedDelivery,
+  ];
+  for (const raw of candidates) {
+    const formatted = formatOrderDateBR(raw);
+    if (formatted) return formatted;
+  }
+  return "A combinar";
+}
+
+export function resolveA6CompanyBrandInfo(
+  settings: Partial<SiteSettings> | null | undefined
+): A6CompanyBrandInfo {
+  const s = (settings || {}) as Record<string, any>;
+  const storeName = String(s.store_name || OFFICIAL_COMPANY_NAME).trim();
+  const logoUrl = String(s.store_logo || s.logoUrl || "").trim();
+  const isotipoUrl = String(s.store_isotipo || "").trim();
+  const cnpj = String(s.store_cnpj || s.cnpj || "").trim();
+  const contact = String(
+    s.whatsapp_number ||
+      s.store_contact ||
+      s.store_whatsapp ||
+      s.store_phone ||
+      s.phone ||
+      ""
+  ).trim();
+  return { storeName, logoUrl, isotipoUrl, cnpj, contact };
+}
+
+function estimateWrappedLines(text: string, charsPerLine: number): number {
+  const safe = String(text || "").trim();
+  if (!safe) return 1;
+  const paragraphs = safe.split(/\r?\n/);
+  let total = 0;
+  for (const p of paragraphs) {
+    const words = p.trim().split(/\s+/).filter(Boolean);
+    if (words.length === 0) {
+      total += 1;
+      continue;
+    }
+    let lineLen = 0;
+    let lines = 1;
+    for (const w of words) {
+      if (w.length > charsPerLine) {
+        if (lineLen > 0) {
+          lines += 1;
+          lineLen = 0;
+        }
+        lines += Math.floor((w.length - 1) / charsPerLine);
+        lineLen = w.length % charsPerLine || charsPerLine;
+      } else if (lineLen === 0) {
+        lineLen = w.length;
+      } else if (lineLen + 1 + w.length <= charsPerLine) {
+        lineLen += 1 + w.length;
+      } else {
+        lines += 1;
+        lineLen = w.length;
+      }
+    }
+    total += lines;
+  }
+  return Math.max(1, total);
+}
+
+export function buildA6OrderRows(order: Partial<Order>): A6OrderItemRow[] {
+  const rawItems = Array.isArray(order?.items) ? order.items : [];
+  if (rawItems.length === 0) {
+    return [];
+  }
+  return rawItems.map((item: any) => {
+    const productName = String(
+      item?.product_name || item?.title || item?.name || "Produto"
+    ).trim();
+    const status = resolveOrderItemStatusLabelPT(item, order);
+    const quantity = Math.max(1, Number(item?.quantity) || 1);
+    const deliveryDate = resolveOrderItemDeliveryDateBR(item, order);
+
+    // Conservative line height estimation for 9pt Poppins inside A6 columns
+    const statusLines = estimateWrappedLines(status, 11);
+    const nameLines = estimateWrappedLines(productName, 19);
+    const deliveryLines = estimateWrappedLines(deliveryDate, 10);
+    const maxLines = Math.max(statusLines, nameLines, deliveryLines, 1);
+    const estimatedHeightMm = maxLines * 4.1 + 3.2;
+
+    return {
+      status,
+      productName,
+      quantity,
+      deliveryDate,
+      estimatedHeightMm,
+    };
+  });
+}
+
+// Available vertical table body height (mm) per A6 page (138 mm inner height)
+// Page 1: header 50mm + dividers + client + order info + table header ~ 96mm -> ~41mm remaining
+// Continuation pages: compact bar ~8mm + table header ~10mm -> ~118mm remaining
+export const A6_PAGE1_TABLE_BODY_HEIGHT_MM = 40;
+export const A6_CONT_TABLE_BODY_HEIGHT_MM = 114;
+
+export function paginateA6OrderRows(rows: A6OrderItemRow[]): A6OrderItemRow[][] {
+  if (rows.length === 0) return [[]];
+
+  const pages: A6OrderItemRow[][] = [];
+  let current: A6OrderItemRow[] = [];
+  let used = 0;
+  let limit = A6_PAGE1_TABLE_BODY_HEIGHT_MM;
+
+  for (const row of rows) {
+    const needed = row.estimatedHeightMm;
+    if (current.length > 0 && used + needed > limit) {
+      pages.push(current);
+      current = [row];
+      used = needed;
+      limit = A6_CONT_TABLE_BODY_HEIGHT_MM;
+    } else {
+      current.push(row);
+      used += needed;
+    }
+  }
+
+  if (current.length > 0) {
+    pages.push(current);
+  }
+  return pages;
+}
+
+export function buildOrderLabelFilename(order: Partial<Order> | null | undefined): string {
+  const safeCode = resolveOrderCode(order).replace(/[^A-Z0-9_-]/g, "_");
+  return `Etiqueta_A6_Pedido_${safeCode}.pdf`;
+}
+
+export function buildActiveOrdersLabelFilename(companyId?: string): string {
+  const safeCompany = String(companyId || "Geral")
+    .trim()
+    .replace(/[^A-Za-z0-9_-]/g, "_");
+  return `Conferencia_Ativos_A6_${safeCompany || "Geral"}.pdf`;
+}
+
+export function buildLabelShareText(
+  order: Partial<Order>,
+  settings?: Partial<SiteSettings> | null
+): string {
+  const brand = resolveA6CompanyBrandInfo(settings);
+  const code = resolveOrderCode(order);
+  const financials = resolveOrderFinancials(order);
+  const statusPt = resolveOrderStatusLabelPT(order?.status);
+  const deliveryDate = formatOrderDateBR(order?.deliveryDate || order?.retiradaDate) || "A combinar";
+  return [
+    `*${brand.storeName}*`,
+    `ETIQUETA A6 — Pedido #${code}`,
+    `Cliente: ${order.customerName || "Cliente"}`,
+    `Status: ${statusPt}`,
+    `Entrega: ${deliveryDate}`,
+    `Total final: ${formatCurrency(financials.total)}`,
+  ].join("\n");
+}
+

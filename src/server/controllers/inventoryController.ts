@@ -79,7 +79,8 @@ const syncStockAddonDoc = async (
 // Helper to notify low stock via centralized backend Telegram service
 const notifyLowStock = async (insumoName: string, quantity: number) => {
   try {
-    const message = `⚠️ ESTOQUE BAIXO\n\nMaterial:\n${insumoName}\n\nQuantidade Atual:\n${quantity}`;
+    const formattedQty = Number(quantity || 0).toLocaleString("pt-BR");
+    const message = `⚠️ ESTOQUE BAIXO\n\nMaterial:\n${insumoName}\n\nQuantidade atual:\n${formattedQty}`;
     await dispatchTelegramMessage({
       type: "low_stock",
       message,

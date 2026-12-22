@@ -11,7 +11,9 @@ import {
   isValidPixEmvPayload,
   resolveOrderPaidAmount,
   resolveOrderRemainingAmount,
+  resolvePaymentMethodLabelPT,
 } from "../../utils/orderRules.js";
+import { formatCurrency } from "../../lib/currencyUtils.js";
 import { reserveOrderStockTx } from "../services/orderStockService.js";
 import { addProductionBusinessDaysISO } from "../../utils/productionLeadTime.js";
 import {
@@ -108,21 +110,27 @@ export function validateMercadoPagoPaymentMatch({
   return { valid: true };
 }
 
-async function resolveMpAccessToken(companyId?: string): Promise<string> {
-  let accessToken = process.env.MP_ACCESS_TOKEN || process.env.MERCADOPAGO_ACCESS_TOKEN;
-  const candidateDocs = Array.from(
-    new Set([OFFICIAL_COMPANY_ID, companyId, "global", "pallyra"].filter(Boolean) as string[])
-  );
-  for (const docId of candidateDocs) {
-    if (accessToken) break;
-    const settingsSnap = await dbAdmin.collection("settings").doc(docId).get();
-    if (settingsSnap.exists) {
-      accessToken = settingsSnap.data()?.mercadopago_token;
-    }
-  }
+export function getMercadoPagoServerStatus() {
+  const mpEnv = process.env.MERCADOPAGO_ACCESS_TOKEN?.trim() || "";
+  const mpAlias = process.env.MP_ACCESS_TOKEN?.trim() || "";
+  const rawToken = mpEnv || mpAlias;
+  const configured = rawToken.length > 0;
+  return {
+    configured,
+    tokenPresent: configured,
+    envVarName: "MERCADOPAGO_ACCESS_TOKEN",
+    missingEnvVar: configured ? null : "MERCADOPAGO_ACCESS_TOKEN",
+  };
+}
+
+async function resolveMpAccessToken(): Promise<string> {
+  const accessToken =
+    process.env.MERCADOPAGO_ACCESS_TOKEN?.trim() ||
+    process.env.MP_ACCESS_TOKEN?.trim() ||
+    "";
   if (!accessToken) {
     const err = new Error(
-      "O token de acesso do Mercado Pago não está configurado nas variáveis de ambiente nem nas configurações do Madrinha."
+      "O token de acesso do Mercado Pago (MERCADOPAGO_ACCESS_TOKEN) não está configurado nas variáveis de ambiente do servidor."
     ) as Error & { code?: string };
     err.code = "MP_NOT_CONFIGURED";
     throw err;
@@ -806,9 +814,9 @@ export async function applyApprovedMercadoPagoPayment({
         "💰 PAGAMENTO CONFIRMADO",
         "",
         `Pedido: #${outcomeOrder.code || orderDocId}`,
-        `Cliente: ${outcomeOrder.customerName || "N/D"}`,
-        `Valor: R$ ${Number(outcomeOrder.total || 0).toFixed(2).replace(".", ",")}`,
-        `Forma: ${outcomeOrder.paymentMethod || "mercadopago"}`,
+        `Cliente: ${outcomeOrder.customerName || "Não informado"}`,
+        `Valor: ${formatCurrency(outcomeOrder.total || 0)}`,
+        `Forma: ${resolvePaymentMethodLabelPT(outcomeOrder.paymentMethod || "mercadopago", "Mercado Pago")}`,
       ].join("\n"),
     }).catch((err) => {
       console.warn("[paymentController] Non-blocking Telegram notification error:", (err as any)?.message || err);
@@ -1108,7 +1116,7 @@ export const paymentController = {
           return;
         }
 
-        const accessToken = await resolveMpAccessToken(orderData.companyId || OFFICIAL_COMPANY_ID);
+        const accessToken = await resolveMpAccessToken();
         const client = new MercadoPagoConfig({ accessToken });
         const mpPreference = new Preference(client);
 
@@ -1208,7 +1216,7 @@ export const paymentController = {
         res.status(401).json({
           success: false,
           error:
-            "Erro de autenticação com o provedor de pagamento. Verifique o token de acesso nas configurações do Madrinha.",
+            "Erro de autenticação com o provedor de pagamento. Verifique a variável MERCADOPAGO_ACCESS_TOKEN no servidor.",
         });
         return;
       }
@@ -1263,7 +1271,7 @@ export const paymentController = {
 
       if (mpPaymentId && String(mpPaymentId) !== "null" && String(mpPaymentId) !== "undefined") {
         try {
-          const accessToken = await resolveMpAccessToken(orderData.companyId || OFFICIAL_COMPANY_ID);
+          const accessToken = await resolveMpAccessToken();
           const client = new MercadoPagoConfig({ accessToken });
           const mpPayment = new Payment(client);
           const paymentDetails = await mpPayment.get({ id: String(mpPaymentId) });
@@ -1384,7 +1392,7 @@ export const paymentController = {
         return;
       }
 
-      const accessToken = await resolveMpAccessToken(OFFICIAL_COMPANY_ID);
+      const accessToken = await resolveMpAccessToken();
       const client = new MercadoPagoConfig({ accessToken });
       const mpPayment = new Payment(client);
 
@@ -1645,7 +1653,7 @@ export const paymentController = {
           return;
         }
 
-        const accessToken = await resolveMpAccessToken(orderData.companyId);
+        const accessToken = await resolveMpAccessToken();
         const mpClient = new MercadoPagoConfig({ accessToken });
         const mpPayment = new Payment(mpClient);
 
@@ -1756,5 +1764,12 @@ export const paymentController = {
         reason: "mp_error",
       });
     }
+  },
+
+  async getStatus(_req: Request, res: Response): Promise<void> {
+    res.status(200).json({
+      success: true,
+      status: getMercadoPagoServerStatus(),
+    });
   },
 };

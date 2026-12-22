@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Star, MessageSquare, Plus, Trash2, CheckCircle2, AlertCircle } from 'lucide-react';
 import { addFeedback, deleteFeedback, updateFeedbackStatus } from '../../services/firebaseService';
+import { safeFormat } from '../../lib/dateUtils';
 import { appConfirm, appToast } from '../AppDialogProvider';
 import {
   AdminFormPageShell,
@@ -21,38 +22,12 @@ export const FeedbacksTab: React.FC<FeedbacksTabProps> = ({ feedbacks = [] }) =>
   const totalCount = feedbacks.length;
   
   const averageStars = totalCount > 0
-    ? (feedbacks.reduce((sum, f) => sum + (f.stars || 5), 0) / totalCount).toFixed(1)
-    : "5.0";
+    ? (feedbacks.reduce((sum, f) => sum + (f.stars || 5), 0) / totalCount).toFixed(1).replace('.', ',')
+    : "5,0";
 
   const getFormattedDate = (createdAt?: any) => {
     if (!createdAt) return "Data não disponível";
-    try {
-      if (createdAt.toDate) {
-        return createdAt.toDate().toLocaleDateString('pt-BR', {
-          day: '2-digit',
-          month: '2-digit',
-          year: 'numeric',
-          hour: '2-digit',
-          minute: '2-digit'
-        });
-      }
-      if (createdAt.seconds) {
-        return new Date(createdAt.seconds * 1000).toLocaleDateString('pt-BR', {
-          day: '2-digit',
-          month: '2-digit',
-          year: 'numeric',
-          hour: '2-digit',
-          minute: '2-digit'
-        });
-      }
-      return new Date(createdAt).toLocaleDateString('pt-BR', {
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric'
-      });
-    } catch {
-      return "Data não disponível";
-    }
+    return safeFormat(createdAt, "dd/MM/yyyy HH:mm") || "Data não disponível";
   };
 
   const toggleStatus = async (id: string, currentStatus: string) => {
@@ -188,7 +163,7 @@ export const FeedbacksTab: React.FC<FeedbacksTabProps> = ({ feedbacks = [] }) =>
           </div>
           <div className="min-w-0">
             <h1 className="text-[clamp(1.125rem,2vw,1.25rem)] font-semibold text-[#0F2C59] whitespace-nowrap truncate">
-              Feedback de Clientes
+              Avaliações de Clientes
             </h1>
             <p className="text-[12px] text-[#64748B] truncate">
               Parede de Amor — depoimentos e avaliações recebidos pelo WhatsApp
@@ -214,7 +189,7 @@ export const FeedbacksTab: React.FC<FeedbacksTabProps> = ({ feedbacks = [] }) =>
           </div>
           <div className="min-w-0">
             <span className="text-[12px] font-medium text-[#64748B] block">Média geral</span>
-            <span className="text-[20px] font-semibold text-[#0F2C59] leading-tight">{averageStars} / 5.0</span>
+            <span className="text-[20px] font-semibold text-[#0F2C59] leading-tight">{averageStars} / 5,0</span>
           </div>
         </div>
 
@@ -232,7 +207,7 @@ export const FeedbacksTab: React.FC<FeedbacksTabProps> = ({ feedbacks = [] }) =>
       {/* Grade de Depoimentos */}
       {feedbacks.length === 0 ? (
         <div className="admin-glass-surface rounded-[12px] p-6 text-center">
-          <p className="text-[13px] font-medium text-[#64748B]">Nenhum feedback recebido ainda.</p>
+          <p className="text-[13px] font-medium text-[#64748B]">Nenhuma avaliação recebida ainda.</p>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

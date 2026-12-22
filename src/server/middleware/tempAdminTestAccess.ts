@@ -19,6 +19,7 @@ import {
   computeOrderFinancials,
   shouldInvalidatePendingMpPreference,
 } from "../../utils/orderRules.js";
+import { stripSecretSettings } from "../../utils/settingsSecurity.js";
 
 const LOCAL_HOSTNAMES = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 
@@ -191,7 +192,7 @@ export async function getDevTestBootstrapHandler(req: Request, res: Response): P
 
     const settings: Record<string, any> = {};
     settingsSnap.docs.forEach((d) => {
-      settings[d.id] = serializeFirestoreValue({ id: d.id, ...d.data() });
+      settings[d.id] = stripSecretSettings(serializeFirestoreValue({ id: d.id, ...d.data() }));
     });
 
     const suggestions = suggestionsSnap.docs.map((d) => serializeFirestoreValue({ id: d.id, ...d.data() }));

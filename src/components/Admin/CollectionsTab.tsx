@@ -32,6 +32,7 @@ import {
 import { ImageUpload } from "./ImageUpload";
 import { ImageWithFallback } from "../ImageWithFallback";
 import { OFFICIAL_COMPANY_ID } from "../../config/company";
+import { formatCurrency } from "../../lib/currencyUtils";
 
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
 import { AdminFormPageShell } from "./AdminFormPageShell";
@@ -543,7 +544,7 @@ export const CollectionsTab: React.FC<CollectionsTabProps> = React.memo(({ produ
                               {p.product_name}
                             </p>
                             <p className="text-[12px] text-[#64748B] tabular-nums">
-                              {p.category} • R$ {p.retail_price?.toFixed(2)}
+                              {p.category} • {formatCurrency(p.retail_price || 0)}
                             </p>
                           </div>
                         </div>
@@ -591,7 +592,7 @@ export const CollectionsTab: React.FC<CollectionsTabProps> = React.memo(({ produ
                               {p.product_name}
                             </p>
                             <p className="text-[12px] text-[#64748B] tabular-nums">
-                              R$ {p.retail_price?.toFixed(2)}
+                              {formatCurrency(p.retail_price || 0)}
                             </p>
                           </div>
                         </div>
@@ -692,7 +693,7 @@ export const CollectionsTab: React.FC<CollectionsTabProps> = React.memo(({ produ
                           {p.product_name}
                         </p>
                         <p className="text-[11px] text-[#64748B] tabular-nums">
-                          R$ {p.retail_price?.toFixed(2)}
+                          {formatCurrency(p.retail_price || 0)}
                         </p>
                       </div>
                     </div>
@@ -990,7 +991,7 @@ export const CollectionsTab: React.FC<CollectionsTabProps> = React.memo(({ produ
                               {prod.product_name}
                             </h5>
                             <p className="text-[12px] font-semibold text-[#cca062] tabular-nums">
-                              R$ {prod.retail_price?.toFixed(2)}
+                              {formatCurrency(prod.retail_price || 0)}
                             </p>
                           </div>
                         </div>

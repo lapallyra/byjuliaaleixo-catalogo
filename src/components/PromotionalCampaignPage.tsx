@@ -64,7 +64,7 @@ export function PromotionalCampaignPage({ allProducts }: PromotionalCampaignPage
           onClick={() => navigate('/')}
           className="bg-[#1F1F1F] text-white px-8 py-4 rounded-full font-sans text-xs uppercase tracking-widest hover:bg-[#333333] transition-colors"
         >
-          Voltar para Home
+          Voltar para o Início
         </button>
       </div>
     );

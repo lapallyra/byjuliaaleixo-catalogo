@@ -32,6 +32,8 @@ import {
   subMonths
 } from "date-fns";
 import { Order, Product, CompanyId } from "../../types";
+import { formatOrderDateBR } from "../../lib/dateUtils";
+import { resolveOrderStatusLabelPT } from "../../utils/orderDocumentUtils";
 import { 
   BarChart, 
   Bar, 
@@ -471,8 +473,8 @@ export const OperationalEfficiencyTab: React.FC<OperationalEfficiencyTabProps> =
                     </div>
                     <p className="text-[13px] font-semibold text-[#1B2537] truncate">{order.customerName}</p>
                     <div className="mt-1.5 flex items-center justify-between text-[12px] text-[#64748B]">
-                      <span>{order.status}</span>
-                      <span className="font-mono">{order.deliveryDate}</span>
+                      <span>{resolveOrderStatusLabelPT(order.status)}</span>
+                      <span className="font-mono tabular-nums">{formatOrderDateBR(order.deliveryDate) || "Não informado"}</span>
                     </div>
                   </div>
                 ))
@@ -510,7 +512,7 @@ export const OperationalEfficiencyTab: React.FC<OperationalEfficiencyTabProps> =
                       <Users size={16} />
                     </div>
                     <div>
-                      <p className="text-[12px] text-white/75">Aguard. Aprovação</p>
+                      <p className="text-[12px] text-white/75">Aguardando Aprovação</p>
                       <p className="text-[18px] font-semibold tabular-nums">{stats.stageBottlenecks['approval'] || 0}</p>
                     </div>
                   </div>

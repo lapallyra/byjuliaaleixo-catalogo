@@ -160,7 +160,7 @@ export const CartSidebar: React.FC<CartSidebarProps> = ({
     // Validate minOrderValue
     if (realCoupon.minOrderValue && subtotal < realCoupon.minOrderValue) {
       setAppliedCoupon(null);
-      setCouponError(`Valor mínimo de compra para este cupom é R$ ${realCoupon.minOrderValue.toFixed(2)}.`);
+      setCouponError(`Valor mínimo de compra para este cupom é ${formatCurrency(realCoupon.minOrderValue)}.`);
       return;
     }
 
@@ -550,7 +550,7 @@ export const CartSidebar: React.FC<CartSidebarProps> = ({
               <div className="flex flex-col items-center gap-4">
                 <div className={`text-[10px] font-bold ${theme.textPrimary} opacity-60 uppercase vertical-text`}>TOTAL</div>
                 <div className={`${theme.textPrimary} font-mono font-bold text-xs`}>
-                  R$ {total >= 1000 ? (total/1000).toFixed(1)+'k' : total.toLocaleString('pt-BR')}
+                  {total >= 1000 ? `R$ ${(total / 1000).toFixed(1).replace('.', ',')} mil` : formatCurrency(total)}
                 </div>
                 <button 
                   onClick={handleProceedToCheckout}

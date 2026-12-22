@@ -27,6 +27,7 @@ import { formatCPFOrCNPJ, formatPhone } from '../../utils/masks';
 import { validateCpfOrCnpj } from '../../utils/customerStatus';
 import { useCepAutofill } from '../../hooks/useCepAutofill';
 import { formatCep } from '../../utils/address';
+import { formatOrderDateBR } from '../../lib/dateUtils';
 
 export const MinhaContaPage: React.FC = () => {
   const { customer, loading } = useCustomer();
@@ -233,7 +234,7 @@ export const MinhaContaPage: React.FC = () => {
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-[#2A2421] tracking-tight">Minha Conta & Perfil</h1>
           <p className="text-xs text-[#6E645E] mt-0.5">
-            Gerencie suas informações pessoais e credenciais do Madrinha.
+            Gerencie suas informações pessoais e credenciais da Madrinha.
           </p>
         </div>
 
@@ -381,7 +382,7 @@ export const MinhaContaPage: React.FC = () => {
             ) : (
               <div className="flex items-center gap-3 p-3 bg-[#F5F1EB]/60 rounded-xl border border-stone-200/60 text-xs text-[#2A2421]">
                 <Calendar size={18} className="text-[#8C6D37] shrink-0" />
-                <span className="font-semibold">{formData.birthDate ? new Date(formData.birthDate + 'T00:00:00').toLocaleDateString('pt-BR') : 'Não informada'}</span>
+                <span className="font-semibold">{formData.birthDate ? (formatOrderDateBR(formData.birthDate) || 'Não informada') : 'Não informada'}</span>
               </div>
             )}
           </div>

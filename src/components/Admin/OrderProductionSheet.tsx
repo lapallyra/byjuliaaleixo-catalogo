@@ -414,8 +414,69 @@ export const OrderProductionSheet: React.FC<OrderProductionSheetProps> = ({
     }
   };
 
+  const handlePrintSheet = () => {
+    const styleId = "madrinha-production-a4-print-style";
+    const existing = document.getElementById(styleId);
+    if (existing) existing.remove();
+
+    const styleEl = document.createElement("style");
+    styleEl.id = styleId;
+    styleEl.textContent = `
+      @media print {
+        @page {
+          size: A4 portrait;
+          margin: 10mm;
+        }
+        html, body {
+          width: 100% !important;
+          height: auto !important;
+          min-height: 0 !important;
+          margin: 0 !important;
+          padding: 0 !important;
+          background: #FFFFFF !important;
+          -webkit-print-color-adjust: exact !important;
+          print-color-adjust: exact !important;
+        }
+        body * {
+          visibility: hidden !important;
+        }
+        #printable-production-sheet,
+        #printable-production-sheet * {
+          visibility: visible !important;
+        }
+        #printable-production-sheet {
+          position: absolute !important;
+          left: 0 !important;
+          top: 0 !important;
+          width: 100% !important;
+          max-width: 100% !important;
+          margin: 0 !important;
+          padding: 0 !important;
+          background: #FFFFFF !important;
+          box-sizing: border-box !important;
+        }
+        #printable-production-sheet .print\\:hidden {
+          display: none !important;
+          visibility: hidden !important;
+        }
+      }
+    `;
+    document.head.appendChild(styleEl);
+
+    const cleanup = () => {
+      styleEl.remove();
+      window.removeEventListener("afterprint", cleanup);
+    };
+    window.addEventListener("afterprint", cleanup);
+    setTimeout(cleanup, 60_000);
+    window.print();
+  };
+
   return (
-    <div className="w-full space-y-3 text-[#1B2537] print:space-y-2">
+    <div
+      id="printable-production-sheet"
+      className="w-full space-y-3 text-[#1B2537] print:space-y-2 print:bg-white"
+    >
       {/* HEADER DA FICHA DE PRODUÇÃO */}
       <div className="w-full bg-[#FAF8F5] border border-[#D4AF37]/35 rounded-2xl px-3 py-3 space-y-3 print:border-slate-300 print:bg-white">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D4AF37]/25 pb-2.5">
@@ -430,7 +491,7 @@ export const OrderProductionSheet: React.FC<OrderProductionSheetProps> = ({
           </div>
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={handlePrintSheet}
             className="print:hidden px-3 py-1.5 rounded-xl border border-[#0F2C59]/20 bg-white text-[#0F2C59] text-xs font-bold hover:bg-[#F3ECDF] transition-colors flex items-center gap-1.5 shrink-0"
           >
             <Printer size={14} /> Imprimir ficha

@@ -15,6 +15,7 @@ import { playSuccessSound } from "../utils/audio";
 import { buildWhatsappUrl } from "../lib/whatsapp";
 import { formatPickupDateBR } from "../utils/pickupScheduling";
 import { formatServicePersonalizationLines, isServiceProduct } from "../utils/serviceOrders";
+import { formatCurrency } from "../lib/currencyUtils";
 
 export const PublicOrderPaymentPage: React.FC = () => {
   const { slug } = useParams<{ slug: string }>();
@@ -215,7 +216,7 @@ export const PublicOrderPaymentPage: React.FC = () => {
               }`}
             >
               {isOnTheWay
-                ? "À Caminho"
+                ? "A caminho"
                 : isPaid
                   ? "Pagamento Confirmado"
                   : "Aguardando Liberação de Entrega"}
@@ -246,20 +247,20 @@ export const PublicOrderPaymentPage: React.FC = () => {
               <p className="text-[10px] font-bold uppercase text-[#A88334]">Entrega / Retirada</p>
               <p className="font-bold text-[#1B2537] mt-0.5">
                 {order.deliveryType === "retirada"
-                  ? `Retirada no ateliê${order.retiradaDate ? ` (${formatPickupDateBR(order.retiradaDate)}${order.retiradaTime ? ` às ${order.retiradaTime}` : ""})` : ""}${Number(order.pickupFee || 0) > 0 ? ` · + R$ ${Number(order.pickupFee).toFixed(2).replace(".", ",")}` : " · Grátis"}`
-                  : `Entrega Local (R$ ${Number(order.shippingCost ?? 2.5).toFixed(2).replace(".", ",")})`}
+                  ? `Retirada no ateliê${order.retiradaDate ? ` (${formatPickupDateBR(order.retiradaDate)}${order.retiradaTime ? ` às ${order.retiradaTime}` : ""})` : ""}${Number(order.pickupFee || 0) > 0 ? ` · + ${formatCurrency(Number(order.pickupFee))}` : " · Grátis"}`
+                  : `Entrega Local (${formatCurrency(Number(order.shippingCost ?? 2.5))})`}
               </p>
             </div>
             <div>
               <p className="text-[10px] font-bold uppercase text-[#A88334]">Pago Anteriormente (Legado)</p>
               <p className="font-bold text-emerald-700 mt-0.5 tabular-nums">
-                R$ {paidAmount.toFixed(2).replace(".", ",")}
+                {formatCurrency(paidAmount)}
               </p>
             </div>
             <div>
               <p className="text-[10px] font-bold uppercase text-[#A88334]">Valor Restante</p>
               <p className="font-black text-[#0F2C59] text-base mt-0.5 tabular-nums">
-                R$ {remainingValue.toFixed(2).replace(".", ",")}
+                {formatCurrency(remainingValue)}
               </p>
             </div>
           </div>
@@ -305,7 +306,7 @@ export const PublicOrderPaymentPage: React.FC = () => {
                       )}
                     </div>
                     <span className="font-bold text-[#0F2C59] tabular-nums shrink-0">
-                      R$ {(Number(item.current_price || 0) * Number(item.quantity || 1)).toFixed(2).replace(".", ",")}
+                      {formatCurrency(Number(item.current_price || 0) * Number(item.quantity || 1))}
                     </span>
                   </div>
                 );
@@ -321,7 +322,7 @@ export const PublicOrderPaymentPage: React.FC = () => {
                 Saldo quitado com sucesso!
               </p>
               <p className="text-xs text-[#1B2537]/80 max-w-md mx-auto">
-                O pedido <strong>#{order.code}</strong> está com o pagamento 100% aprovado (total de R$ {totalValue.toFixed(2).replace(".", ",")}) e com entrega liberada ({isOnTheWay ? "À Caminho" : "Pronto para envio/retirada"}).
+                O pedido <strong>#{order.code}</strong> está com o pagamento 100% aprovado (total de {formatCurrency(totalValue)}) e com entrega liberada ({isOnTheWay ? "A caminho" : "Pronto para envio/retirada"}).
               </p>
               <div className="flex flex-wrap gap-3 justify-center pt-2">
                 <button
@@ -361,9 +362,9 @@ export const PublicOrderPaymentPage: React.FC = () => {
                   </p>
                 </div>
                 <div className="text-left sm:text-right">
-                  <span className="text-[10px] font-bold uppercase text-[#A88334] block">Total do Pedido: R$ {totalValue.toFixed(2).replace(".", ",")}</span>
+                  <span className="text-[10px] font-bold uppercase text-[#A88334] block">Total do Pedido: {formatCurrency(totalValue)}</span>
                   <span className="text-xl font-black text-[#0F2C59] tabular-nums">
-                    Restante: R$ {remainingValue.toFixed(2).replace(".", ",")}
+                    Restante: {formatCurrency(remainingValue)}
                   </span>
                 </div>
               </div>
@@ -388,7 +389,7 @@ export const PublicOrderPaymentPage: React.FC = () => {
                 ) : (
                   <>
                     <CreditCard size={18} className="text-[#D4AF37]" />
-                    <span>Pagar Valor Restante (R$ {remainingValue.toFixed(2).replace(".", ",")}) via Mercado Pago</span>
+                    <span>Pagar Valor Restante ({formatCurrency(remainingValue)}) via Mercado Pago</span>
                   </>
                 )}
               </button>

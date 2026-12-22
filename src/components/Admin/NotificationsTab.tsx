@@ -218,12 +218,18 @@ export const NotificationsTab: React.FC = () => {
                   <div className="flex-1 min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
-                        <span className={`text-[12px] font-medium px-2 py-0.5 rounded-[8px] border capitalize ${
+                        <span className={`text-[12px] font-medium px-2 py-0.5 rounded-[8px] border ${
                           notif.read
                             ? 'bg-white border-slate-200 text-[#64748B]'
                             : 'bg-[#0F2C59] border-[#0F2C59] text-white'
                         }`}>
-                          {notif.type}
+                          {notif.type === 'producao'
+                            ? 'Produção'
+                            : notif.type === 'financeiro'
+                              ? 'Financeiro'
+                              : notif.type === 'sistema'
+                                ? 'Sistema'
+                                : 'Pedido'}
                         </span>
                         {!notif.read && (
                           <span className="text-[12px] font-semibold text-[#A88334] bg-[#D4AF37]/15 px-2 py-0.5 rounded-[8px] border border-[#D4AF37]/30">

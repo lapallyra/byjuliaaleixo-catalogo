@@ -1,7 +1,13 @@
 import type { Order, OrderChangeLogEntry } from "../types.js";
-import { resolveOrderPaidAmount } from "./orderRules.js";
+import {
+  resolveDeliveryTypeLabelPT,
+  resolveOrderPaidAmount,
+  resolveOrderStatusLabelPT,
+} from "./orderRules.js";
 import { buildWhatsappUrl } from "../lib/whatsapp.js";
 import { buildServiceItemDiffSummary, isServiceProduct } from "./serviceOrders.js";
+import { formatCurrency } from "../lib/currencyUtils.js";
+import { formatSafeISODate } from "./safeData.js";
 
 const REVIEW_TOKEN_REGEX = /^[a-f0-9]{24,128}$/i;
 const REVIEW_CODE_REGEX = /^[A-Z0-9_-]{3,40}$/i;
@@ -74,8 +80,8 @@ export function isOrderFinanciallyLocked(order: Partial<Order> | Record<string, 
 
 function formatMoneyBR(value: unknown): string {
   const num = Number(value || 0);
-  if (!Number.isFinite(num)) return "R$ 0,00";
-  return `R$ ${num.toFixed(2).replace(".", ",")}`;
+  if (!Number.isFinite(num)) return formatCurrency(0);
+  return formatCurrency(num);
 }
 
 function cleanText(val: unknown): string {
@@ -84,10 +90,8 @@ function cleanText(val: unknown): string {
 }
 
 function formatDeliveryTypeLabel(type: unknown): string {
-  const t = String(type || "").toLowerCase();
-  if (t === "retirada" || t === "pickup") return "Retirada no ateliê";
-  if (t === "shipping" || t === "correios") return "Envio (Correios / Transportadora)";
-  return "Entrega local";
+  const clean = cleanText(type);
+  return clean ? resolveDeliveryTypeLabelPT(clean) : "";
 }
 
 function formatApprovalLabel(status: unknown): string {
@@ -168,7 +172,7 @@ export function computeOrderChangeEntries(
   const entries: OrderChangeLogEntry[] = [];
   const timestamp = options.timestamp || new Date().toISOString();
   const actor = options.actor;
-  const actorName = cleanText(options.actorName) || (actor === "admin" ? "Admin" : "Cliente");
+  const actorName = cleanText(options.actorName) || (actor === "admin" ? "Administrador" : "Cliente");
   const version = options.version;
 
   const prevTotal = Number(before?.total ?? 0);
@@ -225,18 +229,18 @@ export function computeOrderChangeEntries(
     { key: "customerNeighborhood", label: "Bairro" },
     { key: "customerCity", label: "Cidade" },
     { key: "customerState", label: "UF" },
-    { key: "retiradaDate", label: "Data de retirada" },
+    { key: "retiradaDate", label: "Data de retirada", format: (v) => formatSafeISODate(v, "") },
     { key: "retiradaTime", label: "Horário de retirada" },
-    { key: "deliveryDate", label: "Previsão de entrega" },
+    { key: "deliveryDate", label: "Previsão de entrega", format: (v) => formatSafeISODate(v, "") },
     { key: "productionLeadTimeLabel", label: "Prazo de produção" },
     { key: "customizationName", label: "Personalização — Nome" },
     { key: "customizationTheme", label: "Personalização — Tema" },
     { key: "customizationColors", label: "Personalização — Cores" },
     { key: "customizationArtText", label: "Personalização — Texto da arte" },
-    { key: "customizationEventDate", label: "Personalização — Data do evento" },
+    { key: "customizationEventDate", label: "Personalização — Data do evento", format: (v) => formatSafeISODate(v, "") },
     { key: "customizationNotes", label: "Personalização — Observações" },
     { key: "observations", label: "Observações do pedido" },
-    { key: "status", label: "Status do pedido" },
+    { key: "status", label: "Status do pedido", format: (v) => (cleanText(v) ? resolveOrderStatusLabelPT(cleanText(v)) : "") },
     { key: "approvalStatus", label: "Conferência do cliente", format: formatApprovalLabel },
   ];
 
@@ -406,7 +410,7 @@ export function createInitialOrderChangeEntry(
     id: makeEntryId("created", 0),
     timestamp: new Date().toISOString(),
     actor,
-    actorName: cleanText(actorName) || (actor === "admin" ? "Admin" : "Cliente"),
+    actorName: cleanText(actorName) || (actor === "admin" ? "Administrador" : "Cliente"),
     field: "created",
     fieldLabel: "Cadastro inicial do pedido",
     previousValue: "—",

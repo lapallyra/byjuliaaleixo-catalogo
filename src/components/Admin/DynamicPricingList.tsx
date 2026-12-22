@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Plus, Trash2, Edit2, Check, X } from "lucide-react";
 import { appConfirm, appToast } from "../AppDialogProvider";
+import { formatCurrency } from "../../lib/currencyUtils";
 
 interface ListItem {
   id: string;
@@ -84,9 +85,7 @@ export const DynamicPricingList: React.FC<DynamicPricingListProps> = ({
         <div className="sm:text-right shrink-0">
           <p className="text-[12px] font-medium text-[#64748B]">Total acumulado</p>
           <p className="text-[18px] font-semibold text-[#0F2C59] tabular-nums">
-            {!isPercentage && "R$ "}
-            {total.toFixed(2)}
-            {isPercentage && "%"}
+            {isPercentage ? `${total.toFixed(2).replace(".", ",")}%` : formatCurrency(total)}
           </p>
         </div>
       </div>
@@ -143,9 +142,7 @@ export const DynamicPricingList: React.FC<DynamicPricingListProps> = ({
                 </div>
                 <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
                   <div className="text-[14px] font-semibold text-[#0F2C59] tabular-nums">
-                    {!isPercentage && "R$ "}
-                    {item.value.toFixed(2)}
-                    {isPercentage && "%"}
+                    {isPercentage ? `${item.value.toFixed(2).replace(".", ",")}%` : formatCurrency(item.value)}
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <button

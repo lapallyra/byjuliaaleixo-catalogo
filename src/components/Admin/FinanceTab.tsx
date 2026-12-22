@@ -49,7 +49,7 @@ import { appConfirm, appToast } from "../AppDialogProvider";
 import { Order, Product, Componente, CompanyId, FinanceEntry, AuditLog } from "../../types";
 import { formatCurrency } from "../../lib/currencyUtils";
 import { calculateProductCost } from "../../lib/finance";
-import { safeFormatISO } from "../../lib/dateUtils";
+import { formatOrderDateBR, safeFormat, safeFormatISO } from "../../lib/dateUtils";
 import { matchesAtelierScope } from "../../services/atelierScopePolicy";
 import {
   subscribeToFinance,
@@ -66,6 +66,7 @@ import {
 } from "./AdminFormPageShell";
 import { OFFICIAL_COMPANY_ID, preserveOrDefaultCompanyId } from "../../config/company";
 import { computeOrderFinancials } from "../../utils/orderRules";
+import { resolveOrderStatusLabelPT, resolvePaymentMethodLabelPT } from "../../utils/orderDocumentUtils";
 import { useAuth } from "../AuthProvider";
 import { resolveActorDisplayName } from "../../utils/actorDisplay";
 
@@ -167,8 +168,8 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
       const order = orders.find((o) => o.id === entry.orderId || o.code === entry.orderId);
       list.push({
         ...entry,
-        customerName: order?.customerName || entry.description.split(" - ")[1] || "N/A",
-        code: order?.code || entry.description.split(" ")[1] || "N/A",
+        customerName: order?.customerName || entry.description.split(" - ")[1] || "Não informado",
+        code: order?.code || entry.description.split(" ")[1] || "Sem código",
         user: (entry as any).user || "Sistema",
       });
     });
@@ -1416,7 +1417,7 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
                       <div className="min-w-0">
                         <p className="text-[13px] font-semibold text-[#1B2537] truncate">{t.description}</p>
                         <p className="text-[12px] text-[#64748B] font-mono">
-                          {new Date(t.date + "T12:00:00").toLocaleDateString("pt-BR")} • {origin}
+                          {formatOrderDateBR(t.date) || t.date} • {origin}
                         </p>
                       </div>
                       <span className={`text-[13px] font-semibold font-mono shrink-0 tabular-nums ${isRevenue ? "text-emerald-600" : "text-rose-600"}`}>
@@ -1474,7 +1475,7 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
                         className="hover:bg-slate-50/80 cursor-pointer transition-colors border-l-[3px] border-l-transparent hover:border-l-[#0F2C59]"
                       >
                         <td className="p-3 pl-4 font-mono text-[#64748B]">
-                          {new Date(t.date + "T12:00:00").toLocaleDateString("pt-BR")}
+                          {formatOrderDateBR(t.date) || t.date}
                         </td>
                         <td className="p-3 text-[#1B2537] font-medium">
                           {t.description}
@@ -1537,8 +1538,8 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
         <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/70 pb-2.5">
             <div>
-              <h4 className="text-[14px] font-semibold text-[#0F2C59]">Trilha de Eventos ERP</h4>
-              <p className="text-[12px] text-[#64748B]">Últimos logs de auditoria e ações mapeadas pelo sistema</p>
+              <h4 className="text-[14px] font-semibold text-[#0F2C59]">Trilha de Eventos do ERP</h4>
+              <p className="text-[12px] text-[#64748B]">Últimos registros de auditoria e ações mapeadas pelo sistema</p>
             </div>
             <span className="px-2.5 py-1 bg-[#0F2C59]/10 border border-[#0F2C59]/20 text-[#0F2C59] rounded-[8px] text-[12px] font-medium">
               Seguro & Auditado
@@ -1557,8 +1558,8 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
                   <div className="flex-1 min-w-0">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
                       <span className="text-[13px] font-semibold text-[#1B2537]">{log.action}</span>
-                      <span className="text-[12px] text-[#64748B] font-mono">
-                        {log.timestamp?.toDate ? log.timestamp.toDate().toLocaleString("pt-BR") : log.date || ""}
+                      <span className="text-[12px] text-[#64748B] font-mono tabular-nums">
+                        {safeFormat(log.timestamp, "dd/MM/yyyy HH:mm") || formatOrderDateBR(log.date) || ""}
                       </span>
                     </div>
                     <p className="text-[12px] text-[#475569] mt-0.5">{log.details || log.resourceName}</p>
@@ -1657,7 +1658,7 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
                               Cliente: <span className="font-semibold text-[#1B2537]">{order.customerName}</span>
                             </p>
                             <p className="text-[#64748B]">
-                              Status: <span className="px-2 py-0.5 bg-slate-100 text-[#0F2C59] font-medium rounded-[6px] capitalize">{order.status}</span>
+                              Status: <span className="px-2 py-0.5 bg-slate-100 text-[#0F2C59] font-medium rounded-[6px]">{resolveOrderStatusLabelPT(order.status)}</span>
                             </p>
                             {(() => {
                               const orderFin = computeOrderFinancials(order);
@@ -1695,8 +1696,8 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
                   <div className="space-y-1.5 text-[13px]">
                     <p className="text-[#64748B]">
                       Meio de liquidação:{" "}
-                      <span className="font-semibold text-[#1B2537] uppercase block">
-                        {selectedItem.paymentMethod || "Não informado"}
+                      <span className="font-semibold text-[#1B2537] block">
+                        {resolvePaymentMethodLabelPT(selectedItem.paymentMethod, "Não informado")}
                       </span>
                     </p>
                     <p className="text-[#64748B]">
@@ -1758,7 +1759,7 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
                   <div className="space-y-1.5 text-[13px]">
                     <div className="flex justify-between py-1 border-b border-slate-100">
                       <span className="text-[#64748B]">Criação do lançamento</span>
-                      <span className="font-semibold text-[#1B2537] font-mono">{new Date(selectedItem.date + "T12:00:00").toLocaleDateString("pt-BR")}</span>
+                      <span className="font-semibold text-[#1B2537] font-mono">{formatOrderDateBR(selectedItem.date) || selectedItem.date}</span>
                     </div>
                     {selectedItem.orderId && (
                       <div className="flex justify-between py-1">
@@ -1773,7 +1774,7 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
                 <div className="p-3 sm:p-4 rounded-[10px] border border-slate-200/80 bg-white space-y-2 md:col-span-2">
                   <div className="flex items-center gap-1.5 text-[13px] font-semibold text-[#0F2C59]">
                     <User size={15} />
-                    Trilha de Auditoria (ERP Logs)
+                    Trilha de Auditoria do ERP
                   </div>
                   <div className="space-y-2 max-h-[150px] overflow-y-auto">
                     {(() => {
@@ -1799,7 +1800,7 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
                               })}
                             </span>
                             <span className="font-mono text-[#64748B]">
-                              {log.timestamp?.toDate ? log.timestamp.toDate().toLocaleDateString("pt-BR") : log.date || ""}
+                              {formatOrderDateBR(log.timestamp) || formatOrderDateBR(log.date) || ""}
                             </span>
                           </div>
                           <p className="text-[#475569]">{log.details || log.resourceName}</p>

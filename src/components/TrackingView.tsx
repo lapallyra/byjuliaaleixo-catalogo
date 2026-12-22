@@ -69,7 +69,7 @@ export const TrackingView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     "Personalização",
     "Pronto",
     "Aguardando Liberação de Entrega",
-    "À Caminho",
+    "A caminho",
     "Entregue"
   ];
 

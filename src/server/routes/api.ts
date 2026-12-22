@@ -147,12 +147,15 @@ apiRouter.post("/orders/:id/update", requireAdminAuth, orderController.updateOrd
 apiRouter.post("/orders/:id/version", orderController.addVersion);
 
 // Payment Routes
+apiRouter.get("/payment/status", requireAdminAuth, paymentController.getStatus);
 apiRouter.post("/payment/create-preference", paymentController.createPreference);
 apiRouter.post("/payment/order-pix", requireAdminAuth, paymentController.getOrCreateOrderPix);
 apiRouter.post("/payment/webhook", paymentController.webhook);
 apiRouter.post("/payment/verify-return", paymentController.verifyReturn);
 
 // Data Helper Routes
+apiRouter.get("/public/settings", dataController.getPublicSettings);
+apiRouter.get("/public/settings/:id", dataController.getPublicSettingsById);
 apiRouter.get("/data/pickup-slots", dataController.getPickupSlots);
 apiRouter.get("/data/prizes", dataController.getPrizes);
 apiRouter.get("/data/customer-by-cpf", requireAdminAuth, dataController.getCustomerByCPF);

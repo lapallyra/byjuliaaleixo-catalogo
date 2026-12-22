@@ -4,6 +4,7 @@ import { useProducts } from '../../hooks/useProducts';
 import { updateCustomer } from '../../services/firebaseService';
 import { Heart, Trash2, Package } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { formatCurrency } from '../../lib/currencyUtils';
 
 export const MeusFavoritosPage: React.FC = () => {
   const { customer } = useCustomer();
@@ -31,7 +32,7 @@ export const MeusFavoritosPage: React.FC = () => {
       <div className="flex items-center justify-between bg-white rounded-3xl p-5 border border-stone-200/80 shadow-2xs">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-[#2A2421] tracking-tight">Meus Favoritos</h1>
-          <p className="text-xs text-[#6E645E] mt-0.5">Seus itens e kits prediletos do Madrinha VIP salvos para consulta</p>
+          <p className="text-xs text-[#6E645E] mt-0.5">Seus itens e kits prediletos da Madrinha VIP salvos para consulta</p>
         </div>
         <span className="text-xs font-bold bg-[#F5F1EB] text-[#8C6D37] px-3.5 py-1.5 rounded-full border border-stone-200/80">
           {favoriteProducts.length} {favoriteProducts.length === 1 ? 'favorito' : 'favoritos'}
@@ -68,7 +69,7 @@ export const MeusFavoritosPage: React.FC = () => {
                 </div>
                 <div>
                   <h3 className="font-bold text-sm text-[#2A2421] truncate">{product.product_name}</h3>
-                  <p className="text-[#8C6D37] font-bold text-sm mt-1">R$ {product.current_price.toFixed(2).replace('.', ',')}</p>
+                  <p className="text-[#8C6D37] font-bold text-sm mt-1">{formatCurrency(product.current_price)}</p>
                 </div>
               </Link>
               <button 

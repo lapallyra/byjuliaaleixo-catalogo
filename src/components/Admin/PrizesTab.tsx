@@ -14,7 +14,7 @@ import {
   subscribeToPrizes,
   savePrize,
   deletePrize,
-  getSiteSettings,
+  getAdminSiteSettings,
   saveSiteSettings,
 } from "../../services/firebaseService";
 import { CompanyId } from "../../types";
@@ -64,7 +64,7 @@ export const PrizesTab: React.FC<{ companyId?: CompanyId }> = React.memo(() => {
   useEffect(() => {
     let cancelled = false;
     setLoadingCardBack(true);
-    getSiteSettings("madrinha")
+    getAdminSiteSettings("madrinha")
       .then((settings) => {
         if (!cancelled) {
           setCardBackImage(settings?.surprise_card_back_image || null);

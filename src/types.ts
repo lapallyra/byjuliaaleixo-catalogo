@@ -1053,9 +1053,21 @@ export interface SiteSettings {
   store_description?: string;
   about_us?: string;
   
-  // Mercado Pago Pix Automatic
-  mercadopago_token?: string;
+  // Mercado Pago Pix Automatic (credentials kept exclusively in server env vars)
   pix_automatico_active?: boolean;
+
+  // Static PIX QR Code for 58x210mm thermal non-fiscal receipt ONLY
+  pix_thermal_qr_url?: string;
+  pix_thermal_qr_storage_path?: string;
+  pix_thermal_qr_enabled?: boolean;
+  pix_thermal_qr_merchant_name?: string;
+  pix_thermal_qr_merchant_city?: string;
+  pix_thermal_qr_txid?: string;
+  pix_thermal_qr_payload_hash?: string;
+  pix_thermal_qr_verified_at?: string;
+  pix_thermal_qr_verified_by?: string;
+  pix_thermal_qr_updated_at?: string;
+  pix_thermal_qr_updated_by?: string;
   
   shipping_rules?: {
     id: string;

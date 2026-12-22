@@ -17,9 +17,12 @@ import {
   runTransaction,
   writeBatch,
   and,
-  or
+  or,
+  deleteField
 } from 'firebase/firestore';
 import { db, auth } from '../lib/firebase';
+import { formatCurrency } from '../lib/currencyUtils';
+import { formatOrderDateBR } from '../lib/dateUtils';
 import { sendTelegramNotification } from './telegramService';
 import { createAuditLog } from './auditService';
 import { getAdminAuthHeaders } from '../utils/adminAuthHeader';
@@ -29,6 +32,12 @@ import { normalizeCustomerAddresses, syncAddressesToLegacy } from '../lib/addres
 import { normalizePhone, isOrderFromCustomer } from '../utils/customerUtils';
 import { getCurrentAdminDisplayName, resolveActorDisplayName } from '../utils/actorDisplay';
 import { matchesAtelierScope } from './atelierScopePolicy';
+import {
+  isForbiddenSecretSettingKey,
+  pickPublicSiteSettings,
+  redactSettingsSecrets,
+  stripSecretSettings,
+} from '../utils/settingsSecurity';
 import {
   HISTORICAL_COMPANY_IDS,
   OFFICIAL_COMPANY_ID,
@@ -42,6 +51,8 @@ import {
   generateRemainingPaymentSlug,
   resolveOrderPaidAmount,
   resolveOrderRemainingAmount,
+  resolveOrderStatusLabelPT,
+  resolvePaymentMethodLabelPT,
   shouldInvalidatePendingMpPreference,
 } from '../utils/orderRules';
 import { evaluatePickupDate } from '../utils/pickupScheduling';
@@ -2095,12 +2106,12 @@ export const updateOrder = async (orderId: string, data: Partial<Order>) => {
         if (data.status === 'production' || data.status === 'paid' || data.status === 'fully_paid') {
           // Could be considered payment confirmed depending on previous state
           if (orderSnap.data().status === 'waiting_payment' || orderSnap.data().status === 'novo pedido') {
-            sendTelegramNotification('payment_confirmed', `💰 PAGAMENTO CONFIRMADO\n\nPedido: #${orderData.code || orderId}\n\nCliente:\n${orderData.customerName || 'N/D'}\n\nValor:\nR$ ${(orderData.total || 0).toFixed(2).replace('.', ',')}\n\nForma:\n${(orderData as any).paymentMethod || (orderData as any).payment_method || 'N/D'}\n\nAbrir Pedido:\n${baseUrl}/admin/pedidos/${orderId}`);
+            sendTelegramNotification('payment_confirmed', `💰 PAGAMENTO CONFIRMADO\n\nPedido: #${orderData.code || orderId}\n\nCliente:\n${orderData.customerName || 'Não informado'}\n\nValor:\n${formatCurrency(orderData.total || 0)}\n\nForma:\n${resolvePaymentMethodLabelPT((orderData as any).paymentMethod || (orderData as any).payment_method, 'Não informado')}\n\nAbrir Pedido:\n${baseUrl}/admin/pedidos/${orderId}`);
           }
         } else if (data.status === 'cancelled' || (data.status as any) === 'cancelado') {
-          sendTelegramNotification('order_canceled', `❌ PEDIDO CANCELADO\n\nPedido: #${orderData.code || orderId}\n\nCliente:\n${orderData.customerName || 'N/D'}\n\nAbrir Pedido:\n${baseUrl}/admin/pedidos/${orderId}`);
+          sendTelegramNotification('order_canceled', `❌ PEDIDO CANCELADO\n\nPedido: #${orderData.code || orderId}\n\nCliente:\n${orderData.customerName || 'Não informado'}\n\nAbrir Pedido:\n${baseUrl}/admin/pedidos/${orderId}`);
         } else if (data.status === 'delivered') {
-          sendTelegramNotification('order_completed', `📦 PEDIDO FINALIZADO\n\nPedido: #${orderData.code || orderId}\n\nCliente:\n${orderData.customerName || 'N/D'}\n\nAbrir Pedido:\n${baseUrl}/admin/pedidos/${orderId}`);
+          sendTelegramNotification('order_completed', `📦 PEDIDO FINALIZADO\n\nPedido: #${orderData.code || orderId}\n\nCliente:\n${orderData.customerName || 'Não informado'}\n\nAbrir Pedido:\n${baseUrl}/admin/pedidos/${orderId}`);
         }
       }
     } catch(e) {}
@@ -2351,7 +2362,7 @@ export const saveSale = async (data: any) => {
     // Telegram Notification
     try {
       const baseUrl = window.location.origin;
-      sendTelegramNotification('new_order', `🛒 NOVO PEDIDO\n\nPedido: #${saleData.code || docRef.id}\n\nCliente:\n${saleData.customerName || 'N/D'}\n\nValor:\nR$ ${(saleData.total || 0).toFixed(2).replace('.', ',')}\n\nPagamento:\n${saleData.paymentMethod || 'N/D'}\n\nEntrega:\n${saleData.deliveryDate || 'N/D'}\n\nStatus:\n${saleData.status || 'N/D'}\n\nAbrir Pedido:\n${baseUrl}/admin/pedidos/${docRef.id}`);
+      sendTelegramNotification('new_order', `🛒 NOVO PEDIDO\n\nPedido: #${saleData.code || docRef.id}\n\nCliente:\n${saleData.customerName || 'Não informado'}\n\nValor:\n${formatCurrency(saleData.total || 0)}\n\nPagamento:\n${resolvePaymentMethodLabelPT(saleData.paymentMethod, 'Não informado')}\n\nEntrega:\n${formatOrderDateBR(saleData.deliveryDate) || 'A combinar'}\n\nStatus:\n${resolveOrderStatusLabelPT(saleData.status)}\n\nAbrir Pedido:\n${baseUrl}/admin/pedidos/${docRef.id}`);
     } catch (e) {}
 
     return docRef.id;
@@ -2597,7 +2608,7 @@ export const syncCustomerIndicatorsForOrder = async (
         currentCustomerDoc = { ref: docRef, data: () => newCustomerData } as any;
 
         try {
-          sendTelegramNotification('new_client', `👤 NOVO CLIENTE\n\nNome:\n${orderData.customerName || 'Cliente sem nome'}\n\nContato:\n${orderData.contact || 'S/C'}`);
+          sendTelegramNotification('new_client', `👤 NOVO CLIENTE\n\nNome:\n${orderData.customerName || 'Cliente sem nome'}\n\nContato:\n${orderData.contact || 'Não informado'}`);
         } catch(e){}
       }
     }
@@ -2981,7 +2992,7 @@ export const addCustomer = async (data: Omit<Customer, 'id' | 'code' | 'createdA
     await createAuditLog('Clientes', 'Criação', docRef.id, data.name, { newData: data }, effectiveCompanyId);
 
     try {
-      sendTelegramNotification('new_client', `👤 NOVO CLIENTE\n\nNome:\n${data.name || 'Cliente sem nome'}\n\nContato:\n${data.contact || 'S/C'}`);
+      sendTelegramNotification('new_client', `👤 NOVO CLIENTE\n\nNome:\n${data.name || 'Cliente sem nome'}\n\nContato:\n${data.contact || 'Não informado'}`);
     } catch(e){}
 
     return docRef.id;
@@ -3210,21 +3221,146 @@ export const getOrderByCode = async (code: string): Promise<Order | null> => {
 
 const settingsCacheMap = new Map<string, { data: any; expiresAt: number }>();
 const settingsInflightMap = new Map<string, Promise<any>>();
+const publicSettingsCacheMap = new Map<string, { data: any; expiresAt: number }>();
+const publicSettingsInflightMap = new Map<string, Promise<any>>();
 let cachedAllSettings: Record<string, SiteSettings> | null = null;
+let cachedAllPublicSettings: Record<string, SiteSettings> | null = null;
 const allSettingsSubscribers = new Set<(settings: Record<string, SiteSettings>) => void>();
+const allPublicSettingsSubscribers = new Set<(settings: Record<string, SiteSettings>) => void>();
 let unsubAllSettings: (() => void) | null = null;
+let unsubAllPublicSettings: (() => void) | null = null;
+let serverPublicSettingsInflight: Promise<Record<string, SiteSettings>> | null = null;
 const SETTINGS_TTL_MS = 60_000;
+
+const fetchPublicSettingsFromServer = async (): Promise<Record<string, SiteSettings>> => {
+  if (serverPublicSettingsInflight) return serverPublicSettingsInflight;
+  serverPublicSettingsInflight = (async () => {
+    try {
+      const res = await fetch('/api/public/settings');
+      if (!res.ok) return {};
+      const json = await res.json();
+      if (!json?.success || !json?.settings || typeof json.settings !== 'object') return {};
+      const sanitizedMap: Record<string, SiteSettings> = {};
+      const expiresAt = Date.now() + SETTINGS_TTL_MS;
+      for (const [docId, rawVal] of Object.entries(json.settings)) {
+        if (!rawVal || typeof rawVal !== 'object') continue;
+        const clean = pickPublicSiteSettings(rawVal as Record<string, any>, docId) as SiteSettings;
+        sanitizedMap[docId] = clean;
+        publicSettingsCacheMap.set(`pub_${docId}`, { data: clean, expiresAt });
+      }
+      if (Object.keys(sanitizedMap).length > 0) {
+        cachedAllPublicSettings = { ...(cachedAllPublicSettings || {}), ...sanitizedMap };
+      }
+      return sanitizedMap;
+    } catch {
+      return {};
+    } finally {
+      serverPublicSettingsInflight = null;
+    }
+  })();
+  return serverPublicSettingsInflight;
+};
 
 export const hydrateAllSettingsCache = (settingsMap: Record<string, any>) => {
   if (!settingsMap || typeof settingsMap !== 'object') return;
-  cachedAllSettings = { ...(cachedAllSettings || {}), ...settingsMap };
+  const adminMap: Record<string, SiteSettings> = {};
+  const publicMap: Record<string, SiteSettings> = {};
   const expiresAt = Date.now() + SETTINGS_TTL_MS;
   Object.entries(settingsMap).forEach(([key, val]) => {
-    settingsCacheMap.set(`site_${key}`, { data: val, expiresAt });
+    const adminClean = stripSecretSettings(val) as SiteSettings;
+    const publicClean = pickPublicSiteSettings(val, key) as SiteSettings;
+    adminMap[key] = adminClean;
+    publicMap[key] = publicClean;
+    settingsCacheMap.set(`site_${key}`, { data: adminClean, expiresAt });
+    publicSettingsCacheMap.set(`pub_${key}`, { data: publicClean, expiresAt });
   });
+  cachedAllSettings = { ...(cachedAllSettings || {}), ...adminMap };
+  cachedAllPublicSettings = { ...(cachedAllPublicSettings || {}), ...publicMap };
 };
 
+/**
+ * Public-safe site settings loader for storefront, visual identity, and checkout.
+ * Reads strictly from `public_settings` or sanitized `/api/public/settings` — never exposes secrets or private admin data.
+ */
 export const getSiteSettings = async (companyId: CompanyId): Promise<SiteSettings | null> => {
+  if (cachedAllPublicSettings && cachedAllPublicSettings[companyId]) {
+    return cachedAllPublicSettings[companyId];
+  }
+  const cacheKey = `pub_${companyId}`;
+  const cached = publicSettingsCacheMap.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
+  const inflight = publicSettingsInflightMap.get(cacheKey);
+  if (inflight) return inflight;
+
+  const req = (async () => {
+    try {
+      const docSnap = await getDoc(doc(db, 'public_settings', companyId));
+      if (docSnap.exists()) {
+        const result = pickPublicSiteSettings({ id: docSnap.id, ...docSnap.data() }, docSnap.id) as SiteSettings;
+        publicSettingsCacheMap.set(cacheKey, { data: result, expiresAt: Date.now() + SETTINGS_TTL_MS });
+        return result;
+      }
+      const serverMap = await fetchPublicSettingsFromServer();
+      const serverResult = serverMap[companyId] || null;
+      publicSettingsCacheMap.set(cacheKey, { data: serverResult, expiresAt: Date.now() + SETTINGS_TTL_MS });
+      return serverResult;
+    } catch {
+      const serverMap = await fetchPublicSettingsFromServer();
+      return serverMap[companyId] || null;
+    } finally {
+      publicSettingsInflightMap.delete(cacheKey);
+    }
+  })();
+
+  publicSettingsInflightMap.set(cacheKey, req);
+  return req;
+};
+
+/**
+ * Public-safe global settings loader for storefront and checkout.
+ */
+export const getGlobalSettings = async (): Promise<any> => {
+  if (cachedAllPublicSettings && (cachedAllPublicSettings as any)['global']) {
+    return (cachedAllPublicSettings as any)['global'];
+  }
+  const cacheKey = 'pub_global';
+  const cached = publicSettingsCacheMap.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
+  const inflight = publicSettingsInflightMap.get(cacheKey);
+  if (inflight) return inflight;
+
+  const req = (async () => {
+    try {
+      const docSnap = await getDoc(doc(db, 'public_settings', 'global'));
+      if (docSnap.exists()) {
+        const result = pickPublicSiteSettings({ id: docSnap.id, ...docSnap.data() }, docSnap.id);
+        publicSettingsCacheMap.set(cacheKey, { data: result, expiresAt: Date.now() + SETTINGS_TTL_MS });
+        return result;
+      }
+      const serverMap = await fetchPublicSettingsFromServer();
+      const serverResult = serverMap['global'] || null;
+      publicSettingsCacheMap.set(cacheKey, { data: serverResult, expiresAt: Date.now() + SETTINGS_TTL_MS });
+      return serverResult;
+    } catch {
+      const serverMap = await fetchPublicSettingsFromServer();
+      return serverMap['global'] || null;
+    } finally {
+      publicSettingsInflightMap.delete(cacheKey);
+    }
+  })();
+
+  publicSettingsInflightMap.set(cacheKey, req);
+  return req;
+};
+
+/**
+ * Admin-only site settings loader (`settings/{companyId}`), stripped of any legacy secret keys.
+ */
+export const getAdminSiteSettings = async (companyId: CompanyId): Promise<SiteSettings | null> => {
   if (cachedAllSettings && cachedAllSettings[companyId]) {
     return cachedAllSettings[companyId];
   }
@@ -3239,7 +3375,9 @@ export const getSiteSettings = async (companyId: CompanyId): Promise<SiteSetting
   const req = (async () => {
     try {
       const docSnap = await getDoc(doc(db, 'settings', companyId));
-      const result = docSnap.exists() ? ({ id: docSnap.id, ...docSnap.data() } as SiteSettings) : null;
+      const result = docSnap.exists()
+        ? (stripSecretSettings({ id: docSnap.id, ...docSnap.data() }) as SiteSettings)
+        : null;
       settingsCacheMap.set(cacheKey, { data: result, expiresAt: Date.now() + SETTINGS_TTL_MS });
       return result;
     } catch (error) {
@@ -3254,7 +3392,10 @@ export const getSiteSettings = async (companyId: CompanyId): Promise<SiteSetting
   return req;
 };
 
-export const getGlobalSettings = async (): Promise<any> => {
+/**
+ * Admin-only global settings loader (`settings/global`), stripped of any legacy secret keys.
+ */
+export const getAdminGlobalSettings = async (): Promise<any> => {
   if (cachedAllSettings && (cachedAllSettings as any)['global']) {
     return (cachedAllSettings as any)['global'];
   }
@@ -3269,7 +3410,9 @@ export const getGlobalSettings = async (): Promise<any> => {
   const req = (async () => {
     try {
       const docSnap = await getDoc(doc(db, 'settings', 'global'));
-      const result = docSnap.exists() ? { id: docSnap.id, ...docSnap.data() } : null;
+      const result = docSnap.exists()
+        ? stripSecretSettings({ id: docSnap.id, ...docSnap.data() })
+        : null;
       settingsCacheMap.set(cacheKey, { data: result, expiresAt: Date.now() + SETTINGS_TTL_MS });
       return result;
     } catch (error) {
@@ -3284,19 +3427,132 @@ export const getGlobalSettings = async (): Promise<any> => {
   return req;
 };
 
+export const invalidateGlobalSettingsCache = () => {
+  settingsCacheMap.delete('site_global');
+  publicSettingsCacheMap.delete('pub_global');
+  if (cachedAllSettings && 'global' in (cachedAllSettings as any)) {
+    const next = { ...(cachedAllSettings as any) };
+    delete next.global;
+    cachedAllSettings = next;
+  }
+  if (cachedAllPublicSettings && 'global' in (cachedAllPublicSettings as any)) {
+    const nextPub = { ...(cachedAllPublicSettings as any) };
+    delete nextPub.global;
+    cachedAllPublicSettings = nextPub;
+  }
+};
+
+const syncPublicSettingsDoc = async (settingId: string, fullMergedSource: Record<string, any>) => {
+  try {
+    const publicPayload = sanitize(pickPublicSiteSettings(fullMergedSource, settingId));
+    await setDoc(doc(db, 'public_settings', settingId), publicPayload, { merge: true });
+    publicSettingsCacheMap.set(`pub_${settingId}`, {
+      data: publicPayload,
+      expiresAt: Date.now() + SETTINGS_TTL_MS,
+    });
+    if (cachedAllPublicSettings) {
+      cachedAllPublicSettings = { ...cachedAllPublicSettings, [settingId]: publicPayload as SiteSettings };
+    }
+  } catch (err) {
+    console.warn(`[settings] Falha não-crítica ao sincronizar public_settings/${settingId}:`, err);
+  }
+};
+
+const buildSecretPurgeFields = (existingData: Record<string, any>): Record<string, any> => {
+  const deletes: Record<string, any> = {};
+  for (const key of Object.keys(existingData || {})) {
+    if (isForbiddenSecretSettingKey(key)) {
+      deletes[key] = deleteField();
+    }
+  }
+  return deletes;
+};
+
 export const saveGlobalSettings = async (data: any) => {
   try {
     const settingsRef = doc(db, 'settings', 'global');
     const snap = await getDoc(settingsRef);
     const oldData = snap.exists() ? snap.data() : {};
-    
-    await setDoc(settingsRef, sanitize(data), { merge: true });
-    settingsCacheMap.delete('site_global');
-    
-    await createAuditLog('Configurações', 'Alteração', 'global', 'Configurações Globais', { oldData: oldData, newData: data });
+    const cleanIncoming = sanitize(stripSecretSettings(data));
+    const secretDeletes = buildSecretPurgeFields(oldData);
+
+    await setDoc(settingsRef, { ...cleanIncoming, ...secretDeletes }, { merge: true });
+    await syncPublicSettingsDoc('global', { ...stripSecretSettings(oldData), ...cleanIncoming });
+    invalidateGlobalSettingsCache();
+
+    await createAuditLog(
+      'Configurações',
+      'Alteração',
+      'global',
+      'Configurações Globais',
+      {
+        oldData: redactSettingsSecrets(oldData),
+        newData: redactSettingsSecrets(cleanIncoming),
+      }
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'settings/global', false);
   }
+};
+
+export const saveThermalPixQrConfig = async (
+  patch: Partial<Pick<
+    SiteSettings,
+    | 'pix_thermal_qr_url'
+    | 'pix_thermal_qr_storage_path'
+    | 'pix_thermal_qr_enabled'
+    | 'pix_thermal_qr_merchant_name'
+    | 'pix_thermal_qr_merchant_city'
+    | 'pix_thermal_qr_txid'
+    | 'pix_thermal_qr_payload_hash'
+    | 'pix_thermal_qr_verified_at'
+    | 'pix_thermal_qr_verified_by'
+    | 'pix_thermal_qr_updated_at'
+    | 'pix_thermal_qr_updated_by'
+  >>,
+  auditActionLabel: 'Alteração' | 'Exclusão' | 'Criação',
+  auditReason: string
+) => {
+  const settingsRef = doc(db, 'settings', 'global');
+  const snap = await getDoc(settingsRef);
+  const fullOld = snap.exists() ? snap.data() : {};
+
+  // Snapshot ONLY the thermal PIX QR fields (never tokens, keys, or bank secrets)
+  const trackedKeys = [
+    'pix_thermal_qr_url',
+    'pix_thermal_qr_storage_path',
+    'pix_thermal_qr_enabled',
+    'pix_thermal_qr_merchant_name',
+    'pix_thermal_qr_merchant_city',
+    'pix_thermal_qr_txid',
+    'pix_thermal_qr_payload_hash',
+    'pix_thermal_qr_verified_at',
+    'pix_thermal_qr_verified_by',
+    'pix_thermal_qr_updated_at',
+    'pix_thermal_qr_updated_by',
+  ] as const;
+
+  const oldSubset: Record<string, any> = {};
+  for (const k of trackedKeys) {
+    if (k in fullOld) oldSubset[k] = fullOld[k];
+  }
+
+  const sanitizedPatch = sanitize(patch);
+  const secretDeletes = buildSecretPurgeFields(fullOld);
+  await setDoc(settingsRef, { ...sanitizedPatch, ...secretDeletes }, { merge: true });
+  invalidateGlobalSettingsCache();
+
+  await createAuditLog(
+    'Configurações',
+    auditActionLabel,
+    'pix_thermal_qr',
+    'QR Code PIX — Impressão Térmica',
+    {
+      oldData: oldSubset,
+      newData: sanitizedPatch,
+      details: { action: auditReason },
+    }
+  );
 };
 
 export const getCrmSettings = async (companyId: CompanyId = OFFICIAL_COMPANY_ID): Promise<CrmSettings> => {
@@ -3364,11 +3620,24 @@ export const saveSiteSettings = async (companyId: CompanyId, data: Partial<SiteS
     const settingsRef = doc(db, 'settings', companyId);
     const snap = await getDoc(settingsRef);
     const oldData = snap.exists() ? snap.data() : {};
-    
-    await setDoc(settingsRef, sanitize(data), { merge: true });
+    const cleanIncoming = sanitize(stripSecretSettings(data));
+    const secretDeletes = buildSecretPurgeFields(oldData);
+
+    await setDoc(settingsRef, { ...cleanIncoming, ...secretDeletes }, { merge: true });
+    await syncPublicSettingsDoc(companyId, { ...stripSecretSettings(oldData), ...cleanIncoming });
     settingsCacheMap.delete(`site_${companyId}`);
-    
-    await createAuditLog('Configurações', 'Alteração', companyId, `Configurações ${companyId}`, { oldData: oldData, newData: data }, companyId);
+
+    await createAuditLog(
+      'Configurações',
+      'Alteração',
+      companyId,
+      `Configurações ${companyId}`,
+      {
+        oldData: redactSettingsSecrets(oldData),
+        newData: redactSettingsSecrets(cleanIncoming),
+      },
+      companyId
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `settings/${companyId}`);
   }
@@ -3437,7 +3706,82 @@ export const deleteCompanyLogo = async (companyId: CompanyId) => {
   return saveSiteSettings(companyId, { store_logo: null });
 };
 
+/**
+ * Public-safe real-time listener for storefront & checkout settings (`public_settings`).
+ * Falls back to sanitized `/api/public/settings` when `public_settings` has not yet been seeded.
+ */
 export const subscribeToAllSettings = (callback: (settings: Record<string, SiteSettings>) => void) => {
+  allPublicSettingsSubscribers.add(callback);
+  if (cachedAllPublicSettings !== null) {
+    callback(cachedAllPublicSettings);
+  }
+  if (!unsubAllPublicSettings) {
+    const path = 'public_settings';
+    void fetchPublicSettingsFromServer().then((serverMap) => {
+      if (Object.keys(serverMap).length > 0 && (!cachedAllPublicSettings || Object.keys(cachedAllPublicSettings).length === 0)) {
+        cachedAllPublicSettings = serverMap;
+        allPublicSettingsSubscribers.forEach((cb) => {
+          try {
+            cb(serverMap);
+          } catch (e) {
+            console.error('Error notifying public settings subscriber:', e);
+          }
+        });
+      }
+    });
+
+    unsubAllPublicSettings = onSnapshot(query(collection(db, path), limit(50)), (snapshot) => {
+      if (snapshot.empty) {
+        void fetchPublicSettingsFromServer().then((serverMap) => {
+          if (Object.keys(serverMap).length > 0) {
+            cachedAllPublicSettings = serverMap;
+            allPublicSettingsSubscribers.forEach((cb) => {
+              try {
+                cb(serverMap);
+              } catch (e) {
+                console.error('Error notifying public settings subscriber:', e);
+              }
+            });
+          }
+        });
+        return;
+      }
+      const results: Record<string, SiteSettings> = {};
+      snapshot.docs.forEach((d) => {
+        results[d.id] = pickPublicSiteSettings({ id: d.id, ...d.data() }, d.id) as SiteSettings;
+      });
+      cachedAllPublicSettings = results;
+      allPublicSettingsSubscribers.forEach((cb) => {
+        try {
+          cb(results);
+        } catch (e) {
+          console.error('Error notifying public settings subscriber:', e);
+        }
+      });
+    }, () => {
+      void fetchPublicSettingsFromServer().then((serverMap) => {
+        if (Object.keys(serverMap).length > 0) {
+          cachedAllPublicSettings = serverMap;
+          allPublicSettingsSubscribers.forEach((cb) => {
+            try {
+              cb(serverMap);
+            } catch (e) {
+              console.error('Error notifying public settings subscriber:', e);
+            }
+          });
+        }
+      });
+    });
+  }
+  return () => {
+    allPublicSettingsSubscribers.delete(callback);
+  };
+};
+
+/**
+ * Admin-only real-time listener (`settings`), stripped of any legacy secret fields.
+ */
+export const subscribeToAllAdminSettings = (callback: (settings: Record<string, SiteSettings>) => void) => {
   allSettingsSubscribers.add(callback);
   if (cachedAllSettings !== null) {
     callback(cachedAllSettings);
@@ -3446,15 +3790,15 @@ export const subscribeToAllSettings = (callback: (settings: Record<string, SiteS
     const path = 'settings';
     unsubAllSettings = onSnapshot(query(collection(db, path), limit(50)), (snapshot) => {
       const results: Record<string, SiteSettings> = {};
-      snapshot.docs.forEach(doc => {
-        results[doc.id] = { id: doc.id, ...doc.data() } as SiteSettings;
+      snapshot.docs.forEach((d) => {
+        results[d.id] = stripSecretSettings({ id: d.id, ...d.data() }) as SiteSettings;
       });
       cachedAllSettings = results;
-      allSettingsSubscribers.forEach(cb => {
+      allSettingsSubscribers.forEach((cb) => {
         try {
           cb(results);
         } catch (e) {
-          console.error('Error notifying settings subscriber:', e);
+          console.error('Error notifying admin settings subscriber:', e);
         }
       });
     }, (error) => handleFirestoreError(error, OperationType.LIST, path, false));
@@ -3467,7 +3811,8 @@ export const subscribeToAllSettings = (callback: (settings: Record<string, SiteS
 export const saveAppConfig = async (data: Partial<AppConfig>) => {
   const path = 'appConfig/main';
   try {
-    await setDoc(doc(db, 'appConfig', 'main'), sanitize(data), { merge: true });
+    const cleanData = sanitize(stripSecretSettings(data as Record<string, any>));
+    await setDoc(doc(db, 'appConfig', 'main'), cleanData, { merge: true });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
@@ -4129,6 +4474,7 @@ export const performSystemReset = async (
       ateliers.map(async (id) => {
         try {
           await setDoc(doc(db, 'settings', id), { test_mode: false }, { merge: true });
+          await setDoc(doc(db, 'public_settings', id), { id, test_mode: false }, { merge: true });
         } catch (err) {
           console.warn(`Could not update test_mode for ${id}:`, err);
         }

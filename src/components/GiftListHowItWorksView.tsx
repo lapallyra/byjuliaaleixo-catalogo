@@ -65,7 +65,7 @@ export const GiftListHowItWorksView: React.FC = () => {
     {
       number: '02',
       title: 'Escolha seus produtos favoritos',
-      description: 'Navegue por nossos madrinhas e adicione os mimos que mais combinam com você. De papelaria fina a itens de maternidade, a escolha é sua.',
+      description: 'Navegue por nossa vitrine e adicione os mimos que mais combinam com você. De papelaria fina a itens de maternidade, a escolha é sua.',
       icon: <ShoppingBag className="w-6 h-6" />
     },
     {
@@ -85,7 +85,7 @@ export const GiftListHowItWorksView: React.FC = () => {
   const faqs = [
     {
       question: "O que é a Lista de Presentes?",
-      answer: "É uma ferramenta exclusiva que permite selecionar produtos de nossos madrinhas e reuni-los em uma página personalizada para que seus convidados possam te presentear de forma organizada e segura."
+      answer: "É uma ferramenta exclusiva que permite selecionar produtos do nosso catálogo e reuni-los em uma página personalizada para que seus convidados possam te presentear de forma organizada e segura."
     },
     {
       question: "Como meus convidados acessam minha lista?",
@@ -93,7 +93,7 @@ export const GiftListHowItWorksView: React.FC = () => {
     },
     {
       question: "Posso escolher qualquer produto?",
-      answer: "Sim! Todos os produtos disponíveis em nossos madrinhas e na vitrine geral podem ser adicionados à sua lista de desejos."
+      answer: "Sim! Todos os produtos disponíveis em nossas coleções e na vitrine geral podem ser adicionados à sua lista de desejos."
     },
     {
       question: "Posso alterar minha lista depois de criada?",

@@ -51,6 +51,61 @@ service cloud.firestore {
     function incoming() { return request.resource.data; }
     function existing() { return resource.data; }
     function isValidId(id) { return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
+    function hasNoSecretSettingKeys(data) {
+      return !data.keys().hasAny([
+        'mercadopago_token',
+        'mp_access_token',
+        'access_token',
+        'accessToken',
+        'telegram_bot_token',
+        'telegram_chat_id',
+        'bot_token',
+        'secret',
+        'password',
+        'apiKey',
+        'api_key',
+        'webhook_secret',
+        'client_secret',
+        'private_key',
+        'privateKey'
+      ]);
+    }
+
+    function doesNotWriteSecretSettingKeysOnUpdate() {
+      return !incoming().diff(existing()).addedKeys().hasAny([
+        'mercadopago_token',
+        'mp_access_token',
+        'access_token',
+        'accessToken',
+        'telegram_bot_token',
+        'telegram_chat_id',
+        'bot_token',
+        'secret',
+        'password',
+        'apiKey',
+        'api_key',
+        'webhook_secret',
+        'client_secret',
+        'private_key',
+        'privateKey'
+      ]) && !incoming().diff(existing()).changedKeys().hasAny([
+        'mercadopago_token',
+        'mp_access_token',
+        'access_token',
+        'accessToken',
+        'telegram_bot_token',
+        'telegram_chat_id',
+        'bot_token',
+        'secret',
+        'password',
+        'apiKey',
+        'api_key',
+        'webhook_secret',
+        'client_secret',
+        'private_key',
+        'privateKey'
+      ]);
+    }
 
     match /admin_users/{userId} {
       allow read: if isStaff();
@@ -61,7 +116,10 @@ service cloud.firestore {
     // SYSTEM NOTIFICATIONS
     // ----------------------------------------------------
     match /system_notifications/{configId} {
-      allow read, write: if isStaff();
+      allow read: if isStaff();
+      allow create: if isStaff() && isValidId(configId) && hasNoSecretSettingKeys(incoming());
+      allow update: if isStaff() && isValidId(configId) && doesNotWriteSecretSettingKeysOnUpdate();
+      allow delete: if isAdmin() && isValidId(configId);
     }
 
     match /telegram_logs/{logId} {
@@ -168,13 +226,99 @@ service cloud.firestore {
     // SETTINGS / CONFIG
     // ----------------------------------------------------
     match /settings/{settingId} {
+      function isValidThermalPixQrFields(data) {
+        return (!('pix_thermal_qr_url' in data) || (data.pix_thermal_qr_url is string && data.pix_thermal_qr_url.size() <= 1024 && (data.pix_thermal_qr_url == '' || data.pix_thermal_qr_url.matches('^https://.*')))) &&
+               (!('pix_thermal_qr_storage_path' in data) || (data.pix_thermal_qr_storage_path is string && data.pix_thermal_qr_storage_path.size() <= 300 && (data.pix_thermal_qr_storage_path == '' || data.pix_thermal_qr_storage_path.matches('^pix/thermal/.*\\.png$')))) &&
+               (!('pix_thermal_qr_enabled' in data) || data.pix_thermal_qr_enabled is bool) &&
+               (!('pix_thermal_qr_merchant_name' in data) || (data.pix_thermal_qr_merchant_name is string && data.pix_thermal_qr_merchant_name.size() <= 120)) &&
+               (!('pix_thermal_qr_merchant_city' in data) || (data.pix_thermal_qr_merchant_city is string && data.pix_thermal_qr_merchant_city.size() <= 60)) &&
+               (!('pix_thermal_qr_txid' in data) || (data.pix_thermal_qr_txid is string && data.pix_thermal_qr_txid.size() <= 60)) &&
+               (!('pix_thermal_qr_payload_hash' in data) || (data.pix_thermal_qr_payload_hash is string && data.pix_thermal_qr_payload_hash.size() <= 128)) &&
+               (!('pix_thermal_qr_verified_at' in data) || (data.pix_thermal_qr_verified_at is string && data.pix_thermal_qr_verified_at.size() <= 64)) &&
+               (!('pix_thermal_qr_verified_by' in data) || (data.pix_thermal_qr_verified_by is string && data.pix_thermal_qr_verified_by.size() <= 120)) &&
+               (!('pix_thermal_qr_updated_at' in data) || (data.pix_thermal_qr_updated_at is string && data.pix_thermal_qr_updated_at.size() <= 64)) &&
+               (!('pix_thermal_qr_updated_by' in data) || (data.pix_thermal_qr_updated_by is string && data.pix_thermal_qr_updated_by.size() <= 120));
+      }
+
+      function touchesThermalPixQrOnCreate() {
+        return incoming().keys().hasAny([
+          'pix_thermal_qr_url',
+          'pix_thermal_qr_storage_path',
+          'pix_thermal_qr_enabled',
+          'pix_thermal_qr_merchant_name',
+          'pix_thermal_qr_merchant_city',
+          'pix_thermal_qr_txid',
+          'pix_thermal_qr_payload_hash',
+          'pix_thermal_qr_verified_at',
+          'pix_thermal_qr_verified_by',
+          'pix_thermal_qr_updated_at',
+          'pix_thermal_qr_updated_by'
+        ]);
+      }
+
+      function touchesThermalPixQrOnUpdate() {
+        return incoming().diff(existing()).affectedKeys().hasAny([
+          'pix_thermal_qr_url',
+          'pix_thermal_qr_storage_path',
+          'pix_thermal_qr_enabled',
+          'pix_thermal_qr_merchant_name',
+          'pix_thermal_qr_merchant_city',
+          'pix_thermal_qr_txid',
+          'pix_thermal_qr_payload_hash',
+          'pix_thermal_qr_verified_at',
+          'pix_thermal_qr_verified_by',
+          'pix_thermal_qr_updated_at',
+          'pix_thermal_qr_updated_by'
+        ]);
+      }
+
+      allow get, list: if isStaff();
+      allow create: if isValidId(settingId) && hasNoSecretSettingKeys(incoming()) && isValidThermalPixQrFields(incoming()) && (
+        touchesThermalPixQrOnCreate() ? isAdmin() : isStaff()
+      );
+      allow update: if isValidId(settingId) && doesNotWriteSecretSettingKeysOnUpdate() && isValidThermalPixQrFields(incoming()) && (
+        touchesThermalPixQrOnUpdate() ? isAdmin() : isStaff()
+      );
+      allow delete: if isAdmin() && isValidId(settingId);
+    }
+
+    match /public_settings/{settingId} {
+      function isValidPublicSettings(data) {
+        return hasNoSecretSettingKeys(data) &&
+               data.keys().hasOnly([
+                 'id', 'companyId', 'updatedAt',
+                 'store_name', 'store_legal_name', 'store_slogan',
+                 'store_logo', 'store_logo_mobile_height', 'store_logo_desktop_height',
+                 'store_logo_scale', 'store_logo_rotate', 'store_logo_x', 'store_logo_y',
+                 'store_isotipo', 'store_contact', 'store_address', 'store_city', 'store_state',
+                 'store_cnpj', 'store_description', 'about_us',
+                 'about_me_photo', 'about_me_title', 'about_me_bio', 'about_me_purpose',
+                 'instagram', 'facebook', 'whatsapp_main_message', 'whatsapp_product_message',
+                 'theme_primary_color', 'theme_accent_color', 'theme_text_color',
+                 'checkout_banner', 'surprise_card_back_image',
+                 'store_qrcode', 'store_pix_name',
+                 'roulette_prizes', 'customDates', 'shipping_rules',
+                 'pickup_available_days', 'pickup_available_hours',
+                 'urgency_price', 'urgency_description',
+                 'product_allow_upload', 'product_file_limit', 'product_require_custom',
+                 'product_exclusive', 'product_default_fields',
+                 'approval_flow', 'approval_allow_adjustments', 'approval_lock_after', 'approval_version_history',
+                 'payment_mercado_pago', 'payment_pix', 'payment_webhooks', 'payment_auto_update',
+                 'pix_automatico_active', 'test_mode', 'sound_notifications_active',
+                 'receipt_footer', 'quote_footer', 'receipt_message', 'coupon_message'
+               ]);
+      }
+
       allow get, list: if true;
-      allow write: if isStaff();
+      allow create, update: if isStaff() && isValidId(settingId) && isValidPublicSettings(incoming());
+      allow delete: if isAdmin() && isValidId(settingId);
     }
 
     match /appConfig/{configId} {
       allow get, list: if true;
-      allow write: if isStaff();
+      allow create: if isStaff() && isValidId(configId) && hasNoSecretSettingKeys(incoming());
+      allow update: if isStaff() && isValidId(configId) && doesNotWriteSecretSettingKeysOnUpdate();
+      allow delete: if isAdmin() && isValidId(configId);
     }
 
     match /crmSettings/{companyId} {

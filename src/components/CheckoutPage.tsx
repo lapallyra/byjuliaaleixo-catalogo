@@ -113,6 +113,8 @@ import {
 import { useAuth } from "./AuthProvider";
 import { LoadingScreen } from "./LoadingScreen";
 import { buildWhatsappUrl } from "../lib/whatsapp";
+import { formatCurrency } from "../lib/currencyUtils";
+import { resolveOrderStatusLabelPT } from "../utils/orderDocumentUtils";
 import { CheckoutProgressBar } from "./Checkout/CheckoutProgressBar";
 import { PrizeRouletteModal } from "./PrizeRouletteModal";
 import { getPublicAtelierImage } from "../utils/atelierImage";
@@ -857,8 +859,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
         if (data.balancesUpdated) {
           setPendingBalanceSyncNotice(
             nextPendingAmt > 0
-              ? `Os valores pendentes foram atualizados em tempo real para R$ ${nextPendingAmt.toFixed(2).replace(".", ",")} (novo total: R$ ${nextConsolidated.toFixed(2).replace(".", ",")}). Confira o resumo abaixo e clique novamente em Realizar pagamento.`
-              : `Suas pendências anteriores foram quitadas e o total foi atualizado para R$ ${nextConsolidated.toFixed(2).replace(".", ",")}. Confira o resumo abaixo e clique novamente em Realizar pagamento.`
+              ? `Os valores pendentes foram atualizados em tempo real para ${formatCurrency(nextPendingAmt)} (novo total: ${formatCurrency(nextConsolidated)}). Confira o resumo abaixo e clique novamente em Realizar pagamento.`
+              : `Suas pendências anteriores foram quitadas e o total foi atualizado para ${formatCurrency(nextConsolidated)}. Confira o resumo abaixo e clique novamente em Realizar pagamento.`
           );
           setIsPaying(false);
           return;
@@ -1457,7 +1459,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
   const buildWhatsappOrderSummary = () => {
     const orderCode = order?.code ? `#${order.code}` : "Novo Pedido";
     const lines: string[] = [
-      `Olá! Segue o resumo do meu pedido ${orderCode} no Madrinha:`,
+      `Olá! Segue o resumo do meu pedido ${orderCode} na Madrinha:`,
       "",
       `*Cliente:* ${customerForm.nome || order?.customerName || "Não informado"}`,
       `*WhatsApp:* ${customerForm.contato || order?.contact || "Não informado"}`,
@@ -1482,7 +1484,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
     lines.push("", "*Itens do Pedido:*");
     items.forEach((item, index) => {
       const unitPrice = item.current_price || item.retail_price || 0;
-      lines.push(`${index + 1}. ${item.quantity}x ${item.product_name} — R$ ${(unitPrice * item.quantity).toFixed(2).replace(".", ",")}`);
+      lines.push(`${index + 1}. ${item.quantity}x ${item.product_name} — ${formatCurrency(unitPrice * item.quantity)}`);
       if (item.selectedVariation) {
         lines.push(`   • Opções: ${item.selectedVariation}`);
       }
@@ -1510,37 +1512,37 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
     const remainingVal = resolveOrderRemainingAmount(order);
 
     lines.push("");
-    lines.push(`*Subtotal Produtos:* R$ ${subtotal.toFixed(2).replace(".", ",")}`);
-    if (discount > 0) lines.push(`*Desconto:* - R$ ${discount.toFixed(2).replace(".", ",")}`);
+    lines.push(`*Subtotal Produtos:* ${formatCurrency(subtotal)}`);
+    if (discount > 0) lines.push(`*Desconto:* - ${formatCurrency(discount)}`);
     if (isPickupSelected) {
       lines.push(
         `*Taxa de Retirada:* ${
           pickupFee > 0
-            ? `R$ ${pickupFee.toFixed(2).replace(".", ",")} (fim de semana/feriado${pickupEvaluation.holidayName ? ` · ${pickupEvaluation.holidayName}` : ""})`
+            ? `${formatCurrency(pickupFee)} (fim de semana/feriado${pickupEvaluation.holidayName ? ` · ${pickupEvaluation.holidayName}` : ""})`
             : "Retirada Grátis (Segunda a Sexta)"
         }`
       );
     } else {
-      lines.push(`*Entrega Local:* R$ ${effectiveFreight.toFixed(2).replace(".", ",")}`);
+      lines.push(`*Entrega Local:* ${formatCurrency(effectiveFreight)}`);
     }
-    lines.push(`*Valor da compra atual:* R$ ${total.toFixed(2).replace(".", ",")}`);
+    lines.push(`*Valor da compra atual:* ${formatCurrency(total)}`);
     if (effectivePendingAmount > 0 && effectivePendingOrders.length > 0) {
-      const codes = effectivePendingOrders.map((p) => `#${p.code} (R$ ${p.remainingAmount.toFixed(2).replace(".", ",")})`).join(", ");
-      lines.push(`*Valor pendente de compras anteriores:* + R$ ${effectivePendingAmount.toFixed(2).replace(".", ",")} [${codes}]`);
-      lines.push(`*Valor total a pagar:* R$ ${effectiveConsolidatedTotal.toFixed(2).replace(".", ",")}`);
+      const codes = effectivePendingOrders.map((p) => `#${p.code} (${formatCurrency(p.remainingAmount)})`).join(", ");
+      lines.push(`*Valor pendente de compras anteriores:* + ${formatCurrency(effectivePendingAmount)} [${codes}]`);
+      lines.push(`*Valor total a pagar:* ${formatCurrency(effectiveConsolidatedTotal)}`);
     } else if (settledPendingOrdersList.length > 0 && settledPendingTotalAmount > 0) {
-      const codes = settledPendingOrdersList.map((p) => `#${p.code} (R$ ${p.settledAmount.toFixed(2).replace(".", ",")})`).join(", ");
-      lines.push(`*Pendências anteriores quitadas:* + R$ ${settledPendingTotalAmount.toFixed(2).replace(".", ",")} [${codes}]`);
-      lines.push(`*Total pago consolidado:* R$ ${(total + settledPendingTotalAmount).toFixed(2).replace(".", ",")}`);
+      const codes = settledPendingOrdersList.map((p) => `#${p.code} (${formatCurrency(p.settledAmount)})`).join(", ");
+      lines.push(`*Pendências anteriores quitadas:* + ${formatCurrency(settledPendingTotalAmount)} [${codes}]`);
+      lines.push(`*Total pago consolidado:* ${formatCurrency(total + settledPendingTotalAmount)}`);
     } else {
-      lines.push(`*Total:* R$ ${total.toFixed(2).replace(".", ",")}`);
+      lines.push(`*Total:* ${formatCurrency(total)}`);
     }
 
     const statusLabel =
       order?.paymentStatus === "paid"
         ? "Pagamento integral confirmado"
         : isLegacySignalOrder(order) && order?.paymentStatus === "partial"
-          ? `Pago anteriormente (R$ ${paidVal.toFixed(2).replace(".", ",")}) · Saldo restante: R$ ${remainingVal.toFixed(2).replace(".", ",")}`
+          ? `Pago anteriormente (${formatCurrency(paidVal)}) · Saldo restante: ${formatCurrency(remainingVal)}`
           : paymentRedirectStatus === "pending"
             ? "Pagamento em análise"
             : paymentRedirectStatus === "failure"
@@ -2205,7 +2207,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
               </div>
 
               <div className="flex items-center justify-between md:justify-end gap-6 w-full md:w-auto">
-                <p className="text-sm font-bold text-[#0F2C59] tabular-nums">R$ {(item.current_price || item.retail_price || 0).toFixed(2).replace('.', ',')}</p>
+                <p className="text-sm font-bold text-[#0F2C59] tabular-nums">{formatCurrency(item.current_price || item.retail_price || 0)}</p>
                 {!readonly && (
                   <button 
                     onClick={() => handleRemoveItem(item.id)}
@@ -2247,7 +2249,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                 <img src={p.image} className="w-10 h-10 rounded-lg object-cover" />
                 <div className="min-w-0">
                   <p className="text-[10px] font-black uppercase text-slate-900 truncate">{p.product_name}</p>
-                  <p className="text-[9px] font-bold text-lilac">R$ {p.current_price.toFixed(2).replace('.', ',')}</p>
+                  <p className="text-[9px] font-bold text-lilac">{formatCurrency(p.current_price)}</p>
                 </div>
               </button>
             ))}
@@ -2298,7 +2300,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
           <div className="space-y-3 pb-6 border-b border-gray-50">
              <div className="flex justify-between text-[9px] font-black text-slate-400 uppercase tracking-widest">
               <span>Status</span>
-              <span className="text-lilac uppercase">{order?.status}</span>
+              <span className="text-lilac uppercase">{resolveOrderStatusLabelPT(order?.status)}</span>
             </div>
             <div className="flex justify-between text-[9px] font-black text-slate-400 uppercase tracking-widest">
               <span>{isPickupSelected ? "Retirada Agendada" : "Entrega Prevista"}</span>
@@ -2322,14 +2324,14 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
             <div className="space-y-1">
               <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Subtotal</label>
               <div className="text-[14px] font-black text-slate-900">
-                R$ {subtotal.toFixed(2).replace('.', ',')}
+                {formatCurrency(subtotal)}
               </div>
             </div>
             {discount > 0 && (
               <div className="space-y-1">
                 <label className="text-[10px] font-black text-rose-400 uppercase tracking-widest leading-none">Desconto</label>
                 <div className="text-[14px] font-black text-rose-500">
-                  - R$ {discount.toFixed(2).replace('.', ',')}
+                  - {formatCurrency(discount)}
                 </div>
               </div>
             )}
@@ -2337,7 +2339,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
               <div className="space-y-1">
                 <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Frete</label>
                 <div className="text-[14px] font-black text-slate-900">
-                  + R$ {effectiveFreight.toFixed(2).replace('.', ',')}
+                  + {formatCurrency(effectiveFreight)}
                 </div>
               </div>
             )}
@@ -2347,7 +2349,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                   {pickupFee > 0 ? "Taxa de Retirada" : "Retirada"}
                 </label>
                 <div className={`text-[14px] font-black ${pickupFee > 0 ? "text-amber-700" : "text-emerald-700"}`}>
-                  {pickupFee > 0 ? `+ R$ ${pickupFee.toFixed(2).replace('.', ',')}` : "Grátis"}
+                  {pickupFee > 0 ? `+ ${formatCurrency(pickupFee)}` : "Grátis"}
                 </div>
               </div>
             )}
@@ -2359,13 +2361,13 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                 <div className="flex items-center justify-between text-xs text-[#1B2537]/80">
                   <span className="font-semibold">Valor da compra atual</span>
                   <span className="font-bold text-[#0F2C59] tabular-nums">
-                    R$ {total.toFixed(2).replace('.', ',')}
+                    {formatCurrency(total)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-xs text-[#D90429] bg-[#FFF5F6] border border-[#FF1E38]/60 rounded-xl px-3 py-2">
                   <span className="font-bold">Valor pendente anterior</span>
                   <span className="font-black tabular-nums">
-                    + R$ {effectivePendingAmount.toFixed(2).replace('.', ',')}
+                    + {formatCurrency(effectivePendingAmount)}
                   </span>
                 </div>
                 <div className="pt-1">
@@ -2373,7 +2375,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                     Valor Total a Pagar
                   </label>
                   <div className="text-3xl font-black text-[#0F2C59] tracking-tighter mt-1 tabular-nums">
-                    R$ {effectiveConsolidatedTotal.toFixed(2).replace('.', ',')}
+                    {formatCurrency(effectiveConsolidatedTotal)}
                   </div>
                 </div>
               </>
@@ -2383,7 +2385,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                   Valor Total a Pagar
                 </label>
                 <div className="text-3xl font-black text-slate-900 tracking-tighter mt-1 tabular-nums">
-                  R$ {total.toFixed(2).replace('.', ',')}
+                  {formatCurrency(total)}
                 </div>
               </>
             )}
@@ -2391,11 +2393,11 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
               <div className="mt-4 p-3.5 rounded-2xl bg-[#FAF8F5] border border-[#D4AF37]/25 space-y-1.5 text-xs">
                 <div className="flex justify-between font-bold text-[#0F2C59]">
                   <span>Pago anteriormente (pedido legado)</span>
-                  <span className="tabular-nums">R$ {resolveOrderPaidAmount(order).toFixed(2).replace('.', ',')}</span>
+                  <span className="tabular-nums">{formatCurrency(resolveOrderPaidAmount(order))}</span>
                 </div>
                 <div className="flex justify-between text-[#1B2537]/75">
                   <span>Saldo restante</span>
-                  <span className="tabular-nums">R$ {resolveOrderRemainingAmount(order).toFixed(2).replace('.', ',')}</span>
+                  <span className="tabular-nums">{formatCurrency(resolveOrderRemainingAmount(order))}</span>
                 </div>
               </div>
             )}
@@ -2443,7 +2445,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
             </button>
             <div className="flex items-center gap-2.5 min-w-0">
               {brandTheme.logo ? (
-                <img src={brandTheme.logo} alt="Logo do Madrinha" className="h-9 w-9 object-contain rounded-lg shrink-0" />
+                <img src={brandTheme.logo} alt="Logo da Madrinha" className="h-9 w-9 object-contain rounded-lg shrink-0" />
               ) : (
                 <div className="h-9 w-9 rounded-lg bg-[#F3ECDF] border border-[#D4AF37]/30 flex items-center justify-center text-[#0F2C59] shrink-0">
                   <Package size={18} />
@@ -2665,7 +2667,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                                           + {addon.quantity > 1 ? `${addon.quantity}x ` : ""}{addon.name} ({getAddonChargeModeLabel(addon.chargeMode, true)})
                                         </span>
                                         <span className="font-bold text-[#0F2C59] shrink-0">
-                                          R$ {addon.totalPrice.toFixed(2).replace(".", ",")}
+                                          {formatCurrency(addon.totalPrice)}
                                         </span>
                                       </p>
                                     ))}
@@ -2910,11 +2912,11 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                                         const itemTotals = computeOrderItemTotals(item);
                                         return (
                                           <>
-                                            Qtd: {itemTotals.itemQty} · R$ {itemTotals.baseUnitPrice.toFixed(2).replace(".", ",")} un.
+                                            Qtd: {itemTotals.itemQty} · {formatCurrency(itemTotals.baseUnitPrice)} un.
                                             {itemTotals.addonsTotal > 0 && (
-                                              <> · + R$ {itemTotals.addonsTotal.toFixed(2).replace(".", ",")} adicionais</>
+                                              <> · + {formatCurrency(itemTotals.addonsTotal)} adicionais</>
                                             )}
-                                            {" "}· Total: R$ {itemTotals.totalItem.toFixed(2).replace(".", ",")}
+                                            {" "}· Total: {formatCurrency(itemTotals.totalItem)}
                                           </>
                                         );
                                       })()}
@@ -4125,7 +4127,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                           </div>
                         </div>
                         <span className="text-base sm:text-lg font-black text-[#D90429] tabular-nums shrink-0">
-                          R$ {effectivePendingAmount.toFixed(2).replace(".", ",")}
+                          {formatCurrency(effectivePendingAmount)}
                         </span>
                       </div>
 
@@ -4141,8 +4143,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                               </p>
                               {pend.paidAmount > 0 ? (
                                 <p className="text-[11px] text-[#1B2537]/70 tabular-nums">
-                                  Total R$ {pend.originalTotal.toFixed(2).replace(".", ",")} · Já pago R${" "}
-                                  {pend.paidAmount.toFixed(2).replace(".", ",")}
+                                  Total {formatCurrency(pend.originalTotal)} · Já pago{" "}
+                                  {formatCurrency(pend.paidAmount)}
                                 </p>
                               ) : (
                                 <p className="text-[11px] text-[#1B2537]/70">
@@ -4151,7 +4153,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                               )}
                             </div>
                             <span className="font-black text-[#D90429] tabular-nums shrink-0">
-                              R$ {pend.remainingAmount.toFixed(2).replace(".", ",")}
+                              {formatCurrency(pend.remainingAmount)}
                             </span>
                           </div>
                         ))}
@@ -4180,7 +4182,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                     }`}
                   >
                     <p className="text-xs font-bold text-[#0F2C59] flex items-center gap-2">
-                      <Truck size={15} className="text-[#A88334]" /> Entrega — R$ {localDeliveryFee.toFixed(2).replace(".", ",")}
+                      <Truck size={15} className="text-[#A88334]" /> Entrega — {formatCurrency(localDeliveryFee)}
                     </p>
                     <p className="text-[11px] text-[#1B2537]/70 mt-1 tabular-nums">
                       Somente para {configuredCity}/{configuredState}
@@ -4460,7 +4462,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                         </div>
                       </div>
                       <span className="text-base sm:text-xl font-black text-[#D90429] tabular-nums shrink-0">
-                        + R$ {effectivePendingAmount.toFixed(2).replace(".", ",")}
+                        + {formatCurrency(effectivePendingAmount)}
                       </span>
                     </div>
 
@@ -4476,8 +4478,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                             </p>
                             {pend.paidAmount > 0 ? (
                               <p className="text-[11px] text-[#1B2537]/70 tabular-nums">
-                                Valor original R$ {pend.originalTotal.toFixed(2).replace(".", ",")} · Já pago R${" "}
-                                {pend.paidAmount.toFixed(2).replace(".", ",")}
+                                Valor original {formatCurrency(pend.originalTotal)} · Já pago{" "}
+                                {formatCurrency(pend.paidAmount)}
                               </p>
                             ) : (
                               <p className="text-[11px] text-[#1B2537]/70">
@@ -4486,7 +4488,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                             )}
                           </div>
                           <span className="font-black text-[#D90429] tabular-nums shrink-0">
-                            R$ {pend.remainingAmount.toFixed(2).replace(".", ",")}
+                            {formatCurrency(pend.remainingAmount)}
                           </span>
                         </div>
                       ))}
@@ -4523,7 +4525,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                               )}
                             </div>
                             <span className="font-bold text-[#0F2C59] tabular-nums shrink-0">
-                              R$ {(itemTotals.baseUnitPrice * itemTotals.itemQty).toFixed(2).replace(".", ",")}
+                              {formatCurrency(itemTotals.baseUnitPrice * itemTotals.itemQty)}
                             </span>
                           </div>
                         );
@@ -4536,7 +4538,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                     <div className="flex justify-between text-[#1B2537]/80">
                       <span>Subtotal dos produtos</span>
                       <span className="font-bold text-[#1B2537] tabular-nums">
-                        R$ {productsOnlySubtotal.toFixed(2).replace(".", ",")}
+                        {formatCurrency(productsOnlySubtotal)}
                       </span>
                     </div>
 
@@ -4544,7 +4546,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                       <div className="flex justify-between text-[#1B2537]/80">
                         <span>Adicionais selecionados</span>
                         <span className="font-bold text-[#1B2537] tabular-nums">
-                          + R$ {totalAddonsAmount.toFixed(2).replace(".", ",")}
+                          + {formatCurrency(totalAddonsAmount)}
                         </span>
                       </div>
                     )}
@@ -4553,7 +4555,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                       <div className="flex justify-between text-emerald-700 font-semibold">
                         <span>Descontos</span>
                         <span className="tabular-nums">
-                          - R$ {discount.toFixed(2).replace(".", ",")}
+                          - {formatCurrency(discount)}
                         </span>
                       </div>
                     )}
@@ -4566,14 +4568,14 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                             : "Retirada no ateliê (Seg a Sex)"}
                         </span>
                         <span className={`font-bold tabular-nums ${pickupFee > 0 ? "text-amber-700" : "text-emerald-700"}`}>
-                          {pickupFee > 0 ? `+ R$ ${pickupFee.toFixed(2).replace(".", ",")}` : "Grátis"}
+                          {pickupFee > 0 ? `+ ${formatCurrency(pickupFee)}` : "Grátis"}
                         </span>
                       </div>
                     ) : (
                       <div className="flex justify-between text-[#1B2537]/80">
                         <span>Frete / Entrega local</span>
                         <span className="font-bold text-[#1B2537] tabular-nums">
-                          {effectiveFreight > 0 ? `+ R$ ${effectiveFreight.toFixed(2).replace(".", ",")}` : "Grátis"}
+                          {effectiveFreight > 0 ? `+ ${formatCurrency(effectiveFreight)}` : "Grátis"}
                         </span>
                       </div>
                     )}
@@ -4581,7 +4583,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                     <div className="border-t border-[#D4AF37]/20 pt-2.5 flex items-center justify-between">
                       <span className="font-bold text-[#1B2537]">Valor da compra atual</span>
                       <span className="font-bold text-[#0F2C59] tabular-nums">
-                        R$ {total.toFixed(2).replace(".", ",")}
+                        {formatCurrency(total)}
                       </span>
                     </div>
 
@@ -4589,7 +4591,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                       <div className="flex items-center justify-between text-[#D90429] font-bold bg-[#FFF5F6] border border-[#FF1E38]/40 rounded-lg px-3 py-2">
                         <span>Valor pendente de compras anteriores</span>
                         <span className="tabular-nums">
-                          + R$ {effectivePendingAmount.toFixed(2).replace(".", ",")}
+                          + {formatCurrency(effectivePendingAmount)}
                         </span>
                       </div>
                     )}
@@ -4597,7 +4599,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                     <div className="border-t border-[#D4AF37]/25 pt-3 flex items-center justify-between">
                       <span className="text-sm font-bold text-[#0F2C59]">Valor total a pagar</span>
                       <span className="text-xl font-black text-[#0F2C59] tabular-nums">
-                        R$ {effectiveConsolidatedTotal.toFixed(2).replace(".", ",")}
+                        {formatCurrency(effectiveConsolidatedTotal)}
                       </span>
                     </div>
                   </div>
@@ -4612,7 +4614,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                     <span>
                       {isPaying
                         ? "Conectando ao Mercado Pago..."
-                        : `Realizar pagamento (R$ ${effectiveConsolidatedTotal.toFixed(2).replace(".", ",")})`}
+                        : `Realizar pagamento (${formatCurrency(effectiveConsolidatedTotal)})`}
                     </span>
                   </button>
 
@@ -4638,8 +4640,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                     <p className="text-[10px] font-bold text-[#A88334] uppercase tracking-wider">Entrega / Retirada</p>
                     <p className="font-bold text-[#1B2537]">
                       {isPickupSelected
-                        ? `Retirada no ateliê${retiradaDate && retiradaTime ? ` (${formatPickupDateBR(retiradaDate)} às ${retiradaTime})` : ""}${pickupFee > 0 ? ` · + R$ ${pickupFee.toFixed(2).replace(".", ",")}` : " · Grátis"}`
-                        : `Entrega Local — R$ ${effectiveFreight.toFixed(2).replace(".", ",")}`}
+                        ? `Retirada no ateliê${retiradaDate && retiradaTime ? ` (${formatPickupDateBR(retiradaDate)} às ${retiradaTime})` : ""}${pickupFee > 0 ? ` · + ${formatCurrency(pickupFee)}` : " · Grátis"}`
+                        : `Entrega Local — ${formatCurrency(effectiveFreight)}`}
                     </p>
                     {customerForm.entrega !== "pickup" && (
                       <p className="text-[#1B2537]/75">
@@ -4784,7 +4786,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                       Pendências anteriores quitadas automaticamente
                     </p>
                     <span className="text-sm font-black text-emerald-800 tabular-nums">
-                      R$ {settledPendingTotalAmount.toFixed(2).replace(".", ",")}
+                      {formatCurrency(settledPendingTotalAmount)}
                     </span>
                   </div>
                   <div className="bg-white rounded-xl border border-emerald-200/70 divide-y divide-emerald-100 px-3.5">
@@ -4792,7 +4794,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                       <div key={item.orderId} className="py-2 flex items-center justify-between text-xs">
                         <span className="font-bold text-[#1B2537] tabular-nums">Pedido #{item.code}</span>
                         <span className="font-bold text-emerald-700 tabular-nums">
-                          R$ {Number(item.settledAmount || 0).toFixed(2).replace(".", ",")} · Quitado
+                          {formatCurrency(Number(item.settledAmount || 0))} · Quitado
                         </span>
                       </div>
                     ))}
@@ -4815,31 +4817,31 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                     <p className="text-[10px] font-bold uppercase text-[#A88334]">Entrega / Retirada</p>
                     <p className="font-bold text-[#1B2537] mt-0.5 tabular-nums">
                       {isPickupSelected
-                        ? `Retirada ${retiradaDate ? `${formatPickupDateBR(retiradaDate)} às ${retiradaTime}` : "Agendada"}${pickupFee > 0 ? ` (+ R$ ${pickupFee.toFixed(2).replace(".", ",")})` : ""}`
-                        : `Entrega R$ ${effectiveFreight.toFixed(2).replace(".", ",")}`}
+                        ? `Retirada ${retiradaDate ? `${formatPickupDateBR(retiradaDate)} às ${retiradaTime}` : "Agendada"}${pickupFee > 0 ? ` (+ ${formatCurrency(pickupFee)})` : ""}`
+                        : `Entrega ${formatCurrency(effectiveFreight)}`}
                     </p>
                   </div>
                   <div>
                     <p className="text-[10px] font-bold uppercase text-[#A88334]">Total / Pago</p>
                     <p className="font-bold text-[#0F2C59] text-sm mt-0.5 tabular-nums">
-                      R$ {(order?.paymentStatus === "paid" && settledPendingTotalAmount > 0
+                      {formatCurrency(order?.paymentStatus === "paid" && settledPendingTotalAmount > 0
                         ? total + settledPendingTotalAmount
                         : effectiveConsolidatedTotal
-                      ).toFixed(2).replace(".", ",")}
+                      )}
                     </p>
                     {settledPendingTotalAmount > 0 && order?.paymentStatus === "paid" && (
                       <p className="text-[11px] font-semibold text-emerald-700 mt-0.5 tabular-nums">
-                        Compra atual R$ {total.toFixed(2).replace(".", ",")} + Pendências R$ {settledPendingTotalAmount.toFixed(2).replace(".", ",")}
+                        Compra atual {formatCurrency(total)} + Pendências {formatCurrency(settledPendingTotalAmount)}
                       </p>
                     )}
                     {effectivePendingAmount > 0 && order?.paymentStatus !== "paid" && (
                       <p className="text-[11px] font-semibold text-[#D90429] mt-0.5 tabular-nums">
-                        Compra atual R$ {total.toFixed(2).replace(".", ",")} + Pendências R$ {effectivePendingAmount.toFixed(2).replace(".", ",")}
+                        Compra atual {formatCurrency(total)} + Pendências {formatCurrency(effectivePendingAmount)}
                       </p>
                     )}
                     {resolveOrderPaidAmount(order) > 0 && resolveOrderRemainingAmount(order) > 0 && (
                       <p className="text-[11px] font-semibold text-[#A88334] mt-0.5 tabular-nums">
-                        Pago: R$ {resolveOrderPaidAmount(order).toFixed(2).replace(".", ",")} · Restante: R$ {resolveOrderRemainingAmount(order).toFixed(2).replace(".", ",")}
+                        Pago: {formatCurrency(resolveOrderPaidAmount(order))} · Restante: {formatCurrency(resolveOrderRemainingAmount(order))}
                       </p>
                     )}
                   </div>
@@ -4884,7 +4886,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                           )}
                         </div>
                         <span className="font-bold text-[#0F2C59] tabular-nums shrink-0">
-                          R$ {(((item.current_price || item.retail_price || 0) * item.quantity)).toFixed(2).replace(".", ",")}
+                          {formatCurrency((item.current_price || item.retail_price || 0) * item.quantity)}
                         </span>
                       </div>
                     )})}
@@ -4892,7 +4894,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                 </div>
               </div>
 
-              {/* Ações principais: WhatsApp do Madrinha + Copiar Resumo + Acompanhar */}
+              {/* Ações principais: WhatsApp da Madrinha + Copiar Resumo + Acompanhar */}
               <div className="flex flex-col sm:flex-row flex-wrap gap-3 justify-center pt-1">
                 <a
                   href={getAtelierWhatsappUrl()}
@@ -4901,7 +4903,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                   className="min-h-[48px] bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs uppercase tracking-wider py-3.5 px-7 rounded-xl transition-all shadow-md flex items-center justify-center gap-2.5"
                 >
                   <MessageCircle size={18} />
-                  <span>Enviar Resumo para o WhatsApp do Madrinha</span>
+                  <span>Enviar Resumo para o WhatsApp da Madrinha</span>
                 </a>
                 <button
                   type="button"

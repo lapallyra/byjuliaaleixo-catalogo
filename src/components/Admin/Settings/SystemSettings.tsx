@@ -2,7 +2,8 @@ import React, { useState, useEffect } from "react";
 import { Settings, Database, Server, Download, Key, ShieldCheck } from "lucide-react";
 import { collection, getDocs } from "firebase/firestore";
 import { db } from "../../../lib/firebase";
-import { getGlobalSettings, saveGlobalSettings } from "../../../services/firebaseService";
+import { getAdminGlobalSettings, saveGlobalSettings } from "../../../services/firebaseService";
+import { stripSecretSettings } from "../../../utils/settingsSecurity";
 import { appToast } from "../../AppDialogProvider";
 
 interface SystemSettingsProps {
@@ -14,7 +15,7 @@ export const SystemSettings: React.FC<SystemSettingsProps> = ({ onNavigateTab })
   const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
-    getGlobalSettings().then((data) => {
+    getAdminGlobalSettings().then((data) => {
       if (data && typeof data.system_auto_backup === "boolean") {
         setAutoBackup(data.system_auto_backup);
       }
@@ -35,7 +36,10 @@ export const SystemSettings: React.FC<SystemSettingsProps> = ({ onNavigateTab })
       const payload: Record<string, any> = {};
       for (const colName of cols) {
         const snap = await getDocs(collection(db, colName));
-        payload[colName] = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        payload[colName] = snap.docs.map((d) => {
+          const data = { id: d.id, ...d.data() };
+          return colName === "settings" ? stripSecretSettings(data) : data;
+        });
       }
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
@@ -85,7 +89,7 @@ export const SystemSettings: React.FC<SystemSettingsProps> = ({ onNavigateTab })
             <Server size={16} className="text-[#64748B] shrink-0" />
             <div className="min-w-0">
               <p className="text-[13px] font-medium text-[#1B2537]">Backup Manual</p>
-              <p className="text-[12px] text-[#64748B]">Forçar snapshot de dados agora.</p>
+              <p className="text-[12px] text-[#64748B]">Gerar cópia de segurança dos dados agora.</p>
             </div>
           </div>
           <button
@@ -119,7 +123,7 @@ export const SystemSettings: React.FC<SystemSettingsProps> = ({ onNavigateTab })
           <div className="flex items-center gap-3 min-w-0">
             <Key size={16} className="text-[#64748B] shrink-0" />
             <div className="min-w-0">
-              <p className="text-[13px] font-medium text-[#1B2537]">Histórico de Logs</p>
+              <p className="text-[13px] font-medium text-[#1B2537]">Histórico de Registros</p>
               <p className="text-[12px] text-[#64748B]">Acessar registros de atividade do sistema.</p>
             </div>
           </div>
@@ -128,7 +132,7 @@ export const SystemSettings: React.FC<SystemSettingsProps> = ({ onNavigateTab })
             onClick={() => onNavigateTab?.("activity-logs")}
             className="admin-btn-secondary admin-btn-compact px-3 rounded-[10px] text-[13px] shrink-0"
           >
-            Ver Logs
+            Ver Registros
           </button>
         </div>
 

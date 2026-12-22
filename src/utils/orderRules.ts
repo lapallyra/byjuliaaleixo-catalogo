@@ -443,3 +443,230 @@ export function sampleSurpriseCardPrizes(
 
   return selected;
 }
+
+const ORDER_STATUS_PT_MAP: Record<string, string> = {
+  quote: "Orçamento",
+  orcamento: "Orçamento",
+  "orçamento": "Orçamento",
+  "novo pedido": "Novo pedido",
+  new: "Novo pedido",
+  pending: "Aguardando pagamento",
+  pending_payment: "Aguardando pagamento",
+  waiting_payment: "Aguardando pagamento",
+  "aguardando pagamento": "Aguardando pagamento",
+  waiting_deposit: "Aguardando sinal",
+  "aguardando sinal": "Aguardando sinal",
+  approval: "Aguardando aprovação",
+  "aguardando aprovação": "Aguardando aprovação",
+  "aguardando aprovação cliente": "Aguardando aprovação",
+  adjustments_requested: "Ajuste de arte",
+  waiting_production: "Aguardando produção",
+  "aguardando produção": "Aguardando produção",
+  production: "Em produção",
+  in_production: "Em produção",
+  "em produção": "Em produção",
+  "em producao": "Em produção",
+  assembly: "Montagem",
+  montagem: "Montagem",
+  conferencing: "Conferência",
+  in_conference: "Conferência",
+  "conferência": "Conferência",
+  conferencia: "Conferência",
+  packaging: "Embalagem",
+  embalagem: "Embalagem",
+  ready: "Pronto para entrega",
+  ready_for_pickup: "Pronto para retirada",
+  "pronto para entregar": "Pronto para entrega",
+  "pronto para entrega": "Pronto para entrega",
+  waiting_delivery_release: "Aguardando liberação",
+  "aguardando liberação": "Aguardando liberação",
+  "aguardando liberação de entrega": "Aguardando liberação",
+  "aguardando o pagamento restante": "Pagamento restante",
+  delivery: "A caminho",
+  out_for_delivery: "A caminho",
+  shipped: "Enviado",
+  enviado: "Enviado",
+  "à caminho": "A caminho",
+  "a caminho": "A caminho",
+  delivered: "Entregue",
+  received: "Entregue",
+  recebido: "Entregue",
+  fully_paid: "Concluído",
+  partially_paid: "Pagamento parcial",
+  completed: "Concluído",
+  finalized: "Concluído",
+  "concluído (pagamento completo)": "Concluído",
+  "concluído": "Concluído",
+  cancelled: "Cancelado",
+  canceled: "Cancelado",
+  cancelado: "Cancelado",
+  refunded: "Estornado",
+  paid: "Pago",
+  pago: "Pago",
+  active: "Ativo",
+  inactive: "Inativo",
+  em_producao: "Em produção",
+  em_andamento: "Em andamento",
+  aguardando_pagamento: "Aguardando pagamento",
+  aguardando_aprovacao: "Aguardando aprovação",
+  pronto_entrega: "Pronto para entrega",
+  aguardando_producao: "Aguardando produção",
+  nao_iniciado: "Não iniciado",
+  separacao: "Separação",
+  arte: "Em arte",
+  impressao: "Impressão",
+  corte: "Corte",
+  acabamento: "Acabamento",
+  finalizado: "Finalizado",
+};
+
+export function resolveOrderStatusLabelPT(rawStatus?: string | null): string {
+  const clean = String(rawStatus || "").trim();
+  if (!clean) return "Em andamento";
+  const key = clean.toLowerCase();
+  if (ORDER_STATUS_PT_MAP[key]) return ORDER_STATUS_PT_MAP[key];
+  const underscored = key.replace(/\s+/g, "_");
+  if (ORDER_STATUS_PT_MAP[underscored]) return ORDER_STATUS_PT_MAP[underscored];
+  // Avoid leaking snake_case English identifiers if an unknown value arrives
+  if (/^[a-z0-9_]+$/.test(clean)) {
+    return "Em andamento";
+  }
+  return clean;
+}
+
+const PAYMENT_METHOD_PT_MAP: Record<string, string> = {
+  pix: "PIX",
+  mercadopago: "Mercado Pago",
+  mercado_pago: "Mercado Pago",
+  credit_card: "Cartão de crédito",
+  cartao_credito: "Cartão de crédito",
+  cartao_de_credito: "Cartão de crédito",
+  debit_card: "Cartão de débito",
+  cartao_debito: "Cartão de débito",
+  cartao_de_debito: "Cartão de débito",
+  boleto: "Boleto bancário",
+  cash: "Dinheiro",
+  dinheiro: "Dinheiro",
+  transferencia: "Transferência bancária",
+  bank_transfer: "Transferência bancária",
+  ted: "Transferência bancária",
+  investment: "Investimento",
+  permuta: "Permuta",
+  outro: "Outro",
+};
+
+export function resolvePaymentMethodLabelPT(
+  rawMethod?: string | null,
+  fallback = "Pagamento não informado"
+): string {
+  const clean = String(rawMethod || "").trim();
+  if (!clean) return fallback;
+  const key = clean.toLowerCase().replace(/\s+/g, "_");
+  if (PAYMENT_METHOD_PT_MAP[key]) return PAYMENT_METHOD_PT_MAP[key];
+  if (PAYMENT_METHOD_PT_MAP[clean.toLowerCase()]) return PAYMENT_METHOD_PT_MAP[clean.toLowerCase()];
+  if (/^[a-z0-9_]+$/.test(clean)) return fallback;
+  return clean;
+}
+
+const DELIVERY_TYPE_PT_MAP: Record<string, string> = {
+  retirada: "Retirada no ateliê",
+  pickup: "Retirada no ateliê",
+  delivery: "Entrega local",
+  local_delivery: "Entrega local",
+  entrega: "Entrega local",
+  shipping: "Envio (Correios / Transp.)",
+  correios: "Envio (Correios)",
+  transportadora: "Transportadora",
+  padrao: "Padrão",
+};
+
+export function resolveDeliveryTypeLabelPT(rawType?: string | null): string {
+  const clean = String(rawType || "").trim();
+  if (!clean) return "Não informado";
+  const key = clean.toLowerCase().replace(/\s+/g, "_");
+  if (DELIVERY_TYPE_PT_MAP[key]) return DELIVERY_TYPE_PT_MAP[key];
+  if (/^[a-z0-9_]+$/.test(clean)) return "Não informado";
+  return clean;
+}
+
+const ORDER_SOURCE_PT_MAP: Record<string, string> = {
+  admin: "Painel administrativo",
+  painel: "Painel administrativo",
+  site: "Loja virtual",
+  web: "Loja virtual",
+  storefront: "Loja virtual",
+  loja: "Loja virtual",
+  vitrine: "Vitrine",
+  checkout: "Loja virtual",
+  whatsapp: "WhatsApp",
+  instagram: "Instagram",
+  shopee: "Shopee",
+  mercado_livre: "Mercado Livre",
+  elo7: "Elo7",
+  shein: "Shein",
+  indicacao: "Indicação",
+  manual: "Manual",
+};
+
+export function resolveOrderSourceLabelPT(rawSource?: string | null): string {
+  const clean = String(rawSource || "").trim();
+  if (!clean) return "Painel administrativo";
+  const key = clean.toLowerCase().replace(/\s+/g, "_");
+  if (ORDER_SOURCE_PT_MAP[key]) return ORDER_SOURCE_PT_MAP[key];
+  if (/^[a-z0-9_]+$/.test(clean)) return "Painel administrativo";
+  return clean;
+}
+
+const ORDER_PRIORITY_PT_MAP: Record<string, string> = {
+  urgente: "Urgente",
+  urgent: "Urgente",
+  alta: "Alta",
+  high: "Alta",
+  normal: "Normal",
+  baixa: "Baixa",
+  low: "Baixa",
+};
+
+export function resolveOrderPriorityLabelPT(rawPriority?: string | null): string {
+  const clean = String(rawPriority || "").trim();
+  if (!clean) return "Normal";
+  const key = clean.toLowerCase().replace(/\s+/g, "_");
+  return ORDER_PRIORITY_PT_MAP[key] || clean.charAt(0).toUpperCase() + clean.slice(1);
+}
+
+const BATCH_STATUS_PT_MAP: Record<string, string> = {
+  aberto: "Aberto",
+  open: "Aberto",
+  em_producao: "Em produção",
+  in_production: "Em produção",
+  concluido: "Concluído",
+  completed: "Concluído",
+  cancelado: "Cancelado",
+  cancelled: "Cancelado",
+};
+
+export function resolveBatchStatusLabelPT(rawStatus?: string | null): string {
+  const clean = String(rawStatus || "").trim();
+  if (!clean) return "Aberto";
+  const key = clean.toLowerCase().replace(/\s+/g, "_");
+  return BATCH_STATUS_PT_MAP[key] || resolveOrderStatusLabelPT(clean);
+}
+
+const PURCHASE_STATUS_PT_MAP: Record<string, string> = {
+  pendente: "Pendente",
+  pending: "Pendente",
+  comprado: "Comprado",
+  purchased: "Comprado",
+  recebido: "Recebido",
+  received: "Recebido",
+  cancelado: "Cancelado",
+  cancelled: "Cancelado",
+};
+
+export function resolvePurchaseStatusLabelPT(rawStatus?: string | null): string {
+  const clean = String(rawStatus || "").trim();
+  if (!clean) return "Pendente";
+  const key = clean.toLowerCase().replace(/\s+/g, "_");
+  return PURCHASE_STATUS_PT_MAP[key] || resolveOrderStatusLabelPT(clean);
+}
+

@@ -37,6 +37,8 @@ import { db } from "../../lib/firebase";
 import { doc, setDoc, deleteDoc, updateDoc } from "firebase/firestore";
 import { Product } from "../../types";
 import { safeRandomUUID } from "../../lib/utils";
+import { formatCurrency } from "../../lib/currencyUtils";
+import { formatOrderDateBR, safeFormat } from "../../lib/dateUtils";
 import { appConfirm, appPrompt, appToast } from "../AppDialogProvider";
 
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
@@ -988,7 +990,7 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
                 {indicators.closestEvent ? indicators.closestEvent.listName : "Nenhum ativo"}
               </p>
               <span className="text-[12px] text-[#64748B] mt-0.5 block">
-                {indicators.closestEvent?.eventDate ? new Date(indicators.closestEvent.eventDate).toLocaleDateString("pt-BR") : "—"}
+                {indicators.closestEvent?.eventDate ? formatOrderDateBR(indicators.closestEvent.eventDate) || "—" : "—"}
               </span>
             </div>
           </div>
@@ -1201,7 +1203,7 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
                         <span className="text-[#64748B]">Data do evento:</span>
                         <span className="font-medium text-[#1B2537] flex items-center gap-1.5">
                           <Calendar size={14} className="text-[#64748B]" />
-                          {list.eventDate ? new Date(list.eventDate).toLocaleDateString("pt-BR") : "Não informada"}
+                          {list.eventDate ? formatOrderDateBR(list.eventDate) || "Não informada" : "Não informada"}
                         </span>
                       </div>
 
@@ -1423,7 +1425,7 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
                           <div>
                             <span className="text-[12px] text-[#64748B] block">Data do evento</span>
                             <span className="text-[13px] font-semibold text-[#1B2537] block">
-                              {activeSelectedList.eventDate ? new Date(activeSelectedList.eventDate).toLocaleDateString("pt-BR", { dateStyle: "long" }) : "Não agendado"}
+                              {activeSelectedList.eventDate ? formatOrderDateBR(activeSelectedList.eventDate) || "Não agendado" : "Não agendado"}
                             </span>
                           </div>
                           <div>
@@ -1552,7 +1554,7 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
                                   </div>
                                   <div className="min-w-0">
                                     <h4 className="text-[13px] font-medium text-[#1B2537] truncate">{prod.product_name}</h4>
-                                    <span className="text-[12px] text-[#A88334] font-medium">R$ {prod.retail_price.toFixed(2)}</span>
+                                    <span className="text-[12px] text-[#A88334] font-medium">{formatCurrency(prod.retail_price)}</span>
                                   </div>
                                 </div>
 
@@ -1634,7 +1636,7 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
                                       )}
                                     </h4>
                                     <span className="text-[12px] text-[#64748B] block">
-                                      R$ {item.retail_price.toFixed(2)}
+                                      {formatCurrency(item.retail_price)}
                                     </span>
                                   </div>
                                 </div>
@@ -1942,8 +1944,8 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
                                 <div className="space-y-1">
                                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
                                     <h4 className="text-[13px] font-semibold text-[#0F2C59]">{log.title}</h4>
-                                    <span className="text-[12px] text-[#64748B]">
-                                      {new Date(log.timestamp).toLocaleString("pt-BR")}
+                                    <span className="text-[12px] text-[#64748B] tabular-nums">
+                                      {safeFormat(log.timestamp, "dd/MM/yyyy HH:mm") || "—"}
                                     </span>
                                   </div>
                                   <p className="text-[12px] text-[#1B2537] leading-relaxed bg-slate-50/80 p-2.5 rounded-[10px] border border-slate-200/80">
@@ -1960,10 +1962,8 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
                               <div className="space-y-1">
                                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
                                   <h4 className="text-[13px] font-semibold text-[#0F2C59]">Lista criada</h4>
-                                  <span className="text-[12px] text-[#64748B]">
-                                    {activeSelectedList.createdAt?.toDate
-                                      ? activeSelectedList.createdAt.toDate().toLocaleString("pt-BR")
-                                      : "Data da criação original"}
+                                  <span className="text-[12px] text-[#64748B] tabular-nums">
+                                    {safeFormat(activeSelectedList.createdAt, "dd/MM/yyyy HH:mm") || "Data da criação original"}
                                   </span>
                                 </div>
                                 <p className="text-[12px] text-[#1B2537] leading-relaxed bg-slate-50/80 p-2.5 rounded-[10px] border border-slate-200/80">
@@ -1987,8 +1987,8 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
                   </div>
                   <div>
                     <span className="text-[12px] text-[#64748B] block">Valoração estimada</span>
-                    <span className="text-[14px] font-semibold text-[#0F2C59]">
-                      R$ {activeSelectedList.items.reduce((sum, item) => sum + (item.retail_price * (item.qtyAvailable + item.qtyReserved + item.qtyDelivered || 1)), 0).toFixed(2)}
+                    <span className="text-[14px] font-semibold text-[#0F2C59] tabular-nums">
+                      {formatCurrency(activeSelectedList.items.reduce((sum, item) => sum + (item.retail_price * (item.qtyAvailable + item.qtyReserved + item.qtyDelivered || 1)), 0))}
                     </span>
                   </div>
                 </div>

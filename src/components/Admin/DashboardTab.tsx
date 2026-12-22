@@ -32,6 +32,7 @@ import { handleFirestoreError, OperationType } from "../../services/firebaseServ
 import { OFFICIAL_COMPANY_ID, isOfficialOperationRecord } from "../../config/company";
 import { DashboardQuickActions } from "./DashboardQuickActions";
 import { computeOrderFinancials } from "../../utils/orderRules";
+import { resolveOrderStatusLabelPT } from "../../utils/orderDocumentUtils";
 
 interface DashboardTabProps {
   orders: Order[];
@@ -92,6 +93,7 @@ function formatDeadline(order: Order): { label: string; isOverdue: boolean } {
 
   const day = String(date.getDate()).padStart(2, "0");
   const month = String(date.getMonth() + 1).padStart(2, "0");
+  const year = String(date.getFullYear());
 
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -99,7 +101,7 @@ function formatDeadline(order: Order): { label: string; isOverdue: boolean } {
   target.setHours(0, 0, 0, 0);
 
   return {
-    label: `${day}/${month}`,
+    label: `${day}/${month}/${year}`,
     isOverdue: target.getTime() < today.getTime(),
   };
 }
@@ -147,18 +149,18 @@ function getOrderStatusPresentation(order: Order): {
   if (
     ["waiting_payment", "waiting_deposit", "aguardando sinal", "pending"].includes(status)
   ) {
-    return { label: "Aguard. pagto", dotColor: "bg-rose-400", textColor: "text-rose-700" };
+    return { label: "Aguardando pagamento", dotColor: "bg-rose-400", textColor: "text-rose-700" };
   }
   if (["paid", "pago", "waiting_production", "aguardando_producao"].includes(status)) {
-    return { label: "Aguard. produção", dotColor: "bg-pink-500", textColor: "text-pink-700" };
+    return { label: "Aguardando produção", dotColor: "bg-pink-500", textColor: "text-pink-700" };
   }
   if (["approval", "aprovacao", "aprovação"].includes(status)) {
-    return { label: "Aprovação", dotColor: "bg-purple-500", textColor: "text-purple-700" };
+    return { label: "Aguardando aprovação", dotColor: "bg-purple-500", textColor: "text-purple-700" };
   }
   if (["novo pedido", "new"].includes(status)) {
     return { label: "Novo pedido", dotColor: "bg-pink-500", textColor: "text-pink-700" };
   }
-  return { label: order.status || "Ativo", dotColor: "bg-slate-400", textColor: "text-slate-600" };
+  return { label: resolveOrderStatusLabelPT(order.status), dotColor: "bg-slate-400", textColor: "text-slate-600" };
 }
 
 function readConfiguredMonthlyGoal(): number {
@@ -685,7 +687,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                   <CheckCircle2 size={16} strokeWidth={1.6} />
                 </div>
                 <h2 className="whitespace-nowrap text-[16px] font-semibold text-[#1E293B] tracking-[-0.01em]">
-                  Checklist Today
+                  Checklist de Hoje
                 </h2>
               </div>
               {checklist.length > 0 && (
@@ -708,7 +710,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                   }
                 }}
                 placeholder="Nova tarefa..."
-                aria-label="Adicionar tarefa ao Checklist Today"
+                aria-label="Adicionar tarefa ao Checklist de Hoje"
                 className="flex-1 min-w-0 h-[42px] px-3 rounded-[10px] bg-white border border-slate-200/80 text-[13px] text-[#1E293B] placeholder:text-[#94A3B8] focus:outline-none focus:border-pink-300 focus:ring-2 focus:ring-pink-100/70 transition-all"
               />
               <button

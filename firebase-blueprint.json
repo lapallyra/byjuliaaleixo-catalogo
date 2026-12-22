@@ -264,7 +264,18 @@
         "store_contact": { "type": "string" },
         "about": { "type": "string" },
         "logoUrl": { "type": "string" },
-        "surprise_card_back_image": { "type": "string" }
+        "surprise_card_back_image": { "type": "string" },
+        "pix_thermal_qr_url": { "type": "string", "maxLength": 1024, "pattern": "^(|https://.*)$" },
+        "pix_thermal_qr_storage_path": { "type": "string", "maxLength": 300, "pattern": "^(|pix/thermal/.*\\.png)$" },
+        "pix_thermal_qr_enabled": { "type": "boolean" },
+        "pix_thermal_qr_merchant_name": { "type": "string", "maxLength": 120 },
+        "pix_thermal_qr_merchant_city": { "type": "string", "maxLength": 60 },
+        "pix_thermal_qr_txid": { "type": "string", "maxLength": 60 },
+        "pix_thermal_qr_payload_hash": { "type": "string", "maxLength": 128 },
+        "pix_thermal_qr_verified_at": { "type": "string", "maxLength": 64 },
+        "pix_thermal_qr_verified_by": { "type": "string", "maxLength": 120 },
+        "pix_thermal_qr_updated_at": { "type": "string", "maxLength": 64 },
+        "pix_thermal_qr_updated_by": { "type": "string", "maxLength": 120 }
       }
     },
     "CommemorativeDate": {
@@ -690,6 +701,29 @@
         "verifiedVia": { "type": "string", "enum": ["code", "link"] }
       },
       "required": ["cpfHash", "codeHash", "linkTokenHash", "pollSecretHash", "channel", "status", "createdAtMs", "expiresAtMs"]
+    },
+    "PublicSiteSettings": {
+      "title": "Public Site Settings",
+      "description": "Allowlisted non-secret storefront, branding, catalog, and checkout configuration safe for public anonymous reads",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "companyId": { "type": "string" },
+        "store_name": { "type": "string" },
+        "store_legal_name": { "type": "string" },
+        "store_slogan": { "type": "string" },
+        "store_logo": { "type": "string" },
+        "store_isotipo": { "type": "string" },
+        "store_contact": { "type": "string" },
+        "store_address": { "type": "string" },
+        "store_city": { "type": "string" },
+        "store_state": { "type": "string" },
+        "store_cnpj": { "type": "string" },
+        "theme_primary_color": { "type": "string" },
+        "theme_accent_color": { "type": "string" },
+        "theme_text_color": { "type": "string" },
+        "test_mode": { "type": "boolean" }
+      }
     }
   },
   "firestore": {
@@ -755,7 +789,11 @@
     },
     "/settings/{settingId}": {
       "schema": "SiteSettings",
-      "description": "Company specific settings"
+      "description": "Admin-only company and global settings (never contains secret API tokens)"
+    },
+    "/public_settings/{settingId}": {
+      "schema": "PublicSiteSettings",
+      "description": "Public allowlisted storefront, visual identity, catalog, and checkout settings"
     },
     "/crmSettings/{companyId}": {
       "schema": "CrmSettings",

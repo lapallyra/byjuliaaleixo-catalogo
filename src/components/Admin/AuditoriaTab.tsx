@@ -650,7 +650,7 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
     doc.setFont("Helvetica", "bold");
     doc.text(`LUCRO LÍQUIDO UNITÁRIO: ${formatCurrency(costDetails.profit)}`, 110, y + 12);
     doc.setTextColor(rank.margin >= 45 ? "#10b981" : "#ef4444");
-    doc.text(`MARGEM BRUTA ESTIMADA: ${costDetails.margin.toFixed(1)}%`, 110, y + 18);
+    doc.text(`MARGEM BRUTA ESTIMADA: ${costDetails.margin.toFixed(1).replace('.', ',')}%`, 110, y + 18);
     doc.setTextColor("#4a4444");
 
     y += 28;
@@ -676,7 +676,7 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
     costDetails.items.forEach(item => {
       doc.text(item.name.substring(0, 30), 18, y + 4.5);
       doc.text(item.unit.toUpperCase(), 78, y + 4.5);
-      doc.text(item.reqQty.toString(), 108, y + 4.5);
+      doc.text(Number(item.reqQty || 0).toLocaleString('pt-BR'), 108, y + 4.5);
       doc.text(formatCurrency(item.unitCost), 138, y + 4.5);
       doc.text(formatCurrency(item.totalCost), 168, y + 4.5);
       
@@ -725,8 +725,8 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
     // Prepare text auto-generated explanation
     const ratingText = rank.margin >= 65 ? "EXCEPCIONAL" : rank.margin >= 45 ? "EXCELENTE" : rank.margin >= 25 ? "CONVENIENTEMENTE VIÁVEL" : "CRÍTICO (BAIXA MARGEM)";
     const evaluationNote = rank.margin >= 45 
-      ? `A viabilidade comercial desta engenharia de produto está classificada como ${ratingText}. Apresenta excelente rentabilidade com uma margem líquida por unidade de ${costDetails.margin.toFixed(1)}%. Com os insumos atualmente disponíveis no estoque de materiais, o madrinha possui potencial produtivo imediato para transformar matérias-primas em faturamento excedente de até ${formatCurrency(maxPoss * prd.retail_price)}, gerando lucros de ${formatCurrency(maxPoss * costDetails.profit)}. Recomenda-se continuar as campanhas de marketing focadas e monitorar constantemente o limite crítico de reposição dos materiais.`
-      : `O produto está classificado com margem comercial de ${ratingText} (${costDetails.margin.toFixed(1)}%). Recomenda-se renegociar os preços de compra com fornecedores parceiros como Shopee ou Kalunga, ou reconfigurar a quantidade de consumo de insumos na ficha técnica, a fim de aumentar a margem líquida para próximo de 45-50%. Atualmente, há capacidade de produção para ${maxPoss} peças que podem render ${formatCurrency(maxPoss * prd.retail_price)} em receita bruta de saldos excedentes.`;
+      ? `A viabilidade comercial desta engenharia de produto está classificada como ${ratingText}. Apresenta excelente rentabilidade com uma margem líquida por unidade de ${costDetails.margin.toFixed(1).replace('.', ',')}%. Com os insumos atualmente disponíveis no estoque de materiais, a Madrinha possui potencial produtivo imediato para transformar matérias-primas em faturamento excedente de até ${formatCurrency(maxPoss * prd.retail_price)}, gerando lucros de ${formatCurrency(maxPoss * costDetails.profit)}. Recomenda-se continuar as campanhas de marketing focadas e monitorar constantemente o limite crítico de reposição dos materiais.`
+      : `O produto está classificado com margem comercial de ${ratingText} (${costDetails.margin.toFixed(1).replace('.', ',')}%). Recomenda-se renegociar os preços de compra com fornecedores parceiros como Shopee ou Kalunga, ou reconfigurar a quantidade de consumo de insumos na ficha técnica, a fim de aumentar a margem líquida para próximo de 45-50%. Atualmente, há capacidade de produção para ${maxPoss} peças que podem render ${formatCurrency(maxPoss * prd.retail_price)} em receita bruta de saldos excedentes.`;
 
     doc.setFont("Helvetica", "italic");
     doc.setFontSize(9.5);

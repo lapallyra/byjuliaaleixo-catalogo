@@ -29,6 +29,7 @@ import { useMemories } from '../../hooks/useMemories';
 import { useAuth } from '../AuthProvider';
 import { useNavigate } from 'react-router-dom';
 import { buildWhatsappUrl, OFFICIAL_WHATSAPP_CONTACT } from '../../lib/whatsapp';
+import { formatOrderDateBR } from '../../lib/dateUtils';
 
 export const DashboardCliente: React.FC = () => {
   const { customer, loading: customerLoading } = useCustomer();
@@ -98,7 +99,7 @@ export const DashboardCliente: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-1 gap-x-4 text-xs text-[#6E645E]">
                 <p><span className="text-stone-400">Data de registro:</span> <strong className="text-[#2A2421] font-semibold">24 de novembro de 2023</strong></p>
                 <p><span className="text-stone-400">País, Cidade:</span> <strong className="text-[#2A2421] font-semibold">Brasil, São Paulo</strong></p>
-                <p><span className="text-stone-400">Data de nascimento:</span> <strong className="text-[#2A2421] font-semibold">08.04.1993</strong></p>
+                <p><span className="text-stone-400">Data de nascimento:</span> <strong className="text-[#2A2421] font-semibold">{(customer as any)?.birthDate ? (formatOrderDateBR((customer as any).birthDate) || '08/04/1993') : '08/04/1993'}</strong></p>
                 <p className="truncate"><span className="text-stone-400">E-mail:</span> <strong className="text-[#2A2421] font-semibold">{email}</strong></p>
                 <p><span className="text-stone-400">Telefone:</span> <strong className="text-[#2A2421] font-semibold">{customer?.phone || OFFICIAL_WHATSAPP_CONTACT}</strong></p>
               </div>
@@ -215,7 +216,7 @@ export const DashboardCliente: React.FC = () => {
             <Award size={20} />
           </div>
           <div>
-            <span className="text-[10px] font-bold text-[#6E645E] uppercase tracking-wider block">Nível do Madrinha</span>
+            <span className="text-[10px] font-bold text-[#6E645E] uppercase tracking-wider block">Nível na Madrinha</span>
             <span className="text-sm font-extrabold text-[#2A2421]">Cliente VIP Madrinha</span>
           </div>
         </div>
@@ -425,7 +426,7 @@ export const DashboardCliente: React.FC = () => {
 
               <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
                 <span className="bg-stone-600 text-white font-bold text-[11px] px-3 py-1 rounded-xl shadow-2xs">
-                  Previsão: 13.09.2026
+                  Previsão: 13/09/2026
                 </span>
                 <button 
                   onClick={() => navigate('/minha-experiencia/pedidos')}

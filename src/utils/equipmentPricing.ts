@@ -180,7 +180,9 @@ export function calculateEquipmentMetrics(
         : `Manutenção preventiva atingida (${maintenanceInterval} ${unitMeta.shortLabel})`;
   } else if (isDateOverdue) {
     maintenanceAlertLevel = "overdue";
-    maintenanceAlertMessage = `Manutenção prevista em ${nextDateStr} vencida`;
+    const [y, m, d] = nextDateStr.split("-");
+    const formattedDateBR = y && m && d ? `${d}/${m}/${y}` : nextDateStr;
+    maintenanceAlertMessage = `Manutenção prevista em ${formattedDateBR} vencida`;
   } else if (
     remainingBeforeMaintenance !== null &&
     maintenanceInterval > 0 &&

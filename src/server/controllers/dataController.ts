@@ -9,6 +9,7 @@ import {
   LOCAL_DELIVERY_FEE,
 } from "../../utils/orderRules.js";
 import { OFFICIAL_COMPANY_ID, isOfficialOperationRecord } from "../../config/company.js";
+import { pickPublicSiteSettings } from "../../utils/settingsSecurity.js";
 
 const isQuotaError = (error: any): boolean => {
   const msg = String(error?.message || "");
@@ -20,8 +21,18 @@ const isQuotaError = (error: any): boolean => {
   );
 };
 
+const PUBLIC_SETTINGS_DOC_IDS = new Set([
+  "global",
+  "madrinha",
+  "pallyra",
+  "guennita",
+  "mimada",
+  "tuttymimo",
+]);
+
 const pickupSlotsCache = new Map<string, { expiresAt: number; payload: any }>();
 const prizesCache = new Map<string, { expiresAt: number; payload: any }>();
+const publicSettingsCache = new Map<string, { expiresAt: number; payload: any }>();
 const CACHE_TTL_MS = 60_000;
 
 export const dataController = {
@@ -168,6 +179,84 @@ export const dataController = {
     } catch (error: any) {
       console.error("[dataController.syncCustomer] Error:", error);
       res.status(500).json({ success: false, error: "Erro ao sincronizar cliente." });
+    }
+  },
+
+  getPublicSettings: async (_req: Request, res: Response): Promise<void> => {
+    const cacheKey = "__all_public_settings__";
+    const cached = publicSettingsCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      res.json(cached.payload);
+      return;
+    }
+    try {
+      const [publicSnap, settingsSnap] = await Promise.all([
+        dbAdmin.collection("public_settings").limit(20).get(),
+        dbAdmin.collection("settings").limit(20).get(),
+      ]);
+
+      const mergedByDoc: Record<string, Record<string, any>> = {};
+      for (const d of settingsSnap.docs) {
+        if (!PUBLIC_SETTINGS_DOC_IDS.has(d.id)) continue;
+        mergedByDoc[d.id] = pickPublicSiteSettings({ id: d.id, ...d.data() }, d.id);
+      }
+      for (const d of publicSnap.docs) {
+        if (!PUBLIC_SETTINGS_DOC_IDS.has(d.id)) continue;
+        mergedByDoc[d.id] = {
+          ...(mergedByDoc[d.id] || {}),
+          ...pickPublicSiteSettings({ id: d.id, ...d.data() }, d.id),
+        };
+      }
+
+      const payload = { success: true, settings: mergedByDoc };
+      publicSettingsCache.set(cacheKey, { expiresAt: Date.now() + CACHE_TTL_MS, payload });
+      res.json(payload);
+    } catch (error: any) {
+      if (isQuotaError(error)) {
+        res.status(200).json({ success: true, quotaExceeded: true, settings: {} });
+        return;
+      }
+      console.error("[dataController.getPublicSettings] Error:", error);
+      res.status(500).json({ success: false, error: "Erro ao carregar configurações públicas." });
+    }
+  },
+
+  getPublicSettingsById: async (req: Request, res: Response): Promise<void> => {
+    const rawId = typeof req.params.id === "string" ? req.params.id.trim() : "";
+    if (!rawId || !PUBLIC_SETTINGS_DOC_IDS.has(rawId)) {
+      res.status(400).json({ success: false, error: "Identificador de configuração inválido." });
+      return;
+    }
+    const cacheKey = `doc_${rawId}`;
+    const cached = publicSettingsCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      res.json(cached.payload);
+      return;
+    }
+    try {
+      const [publicDoc, settingsDoc] = await Promise.all([
+        dbAdmin.collection("public_settings").doc(rawId).get(),
+        dbAdmin.collection("settings").doc(rawId).get(),
+      ]);
+
+      const base = settingsDoc.exists
+        ? pickPublicSiteSettings({ id: rawId, ...settingsDoc.data() }, rawId)
+        : null;
+      const pub = publicDoc.exists
+        ? pickPublicSiteSettings({ id: rawId, ...publicDoc.data() }, rawId)
+        : null;
+
+      const resolved = base || pub ? { ...(base || {}), ...(pub || {}) } : null;
+      const payload = { success: true, setting: resolved };
+      publicSettingsCache.set(cacheKey, { expiresAt: Date.now() + CACHE_TTL_MS, payload });
+      res.json(payload);
+    } catch (error: any) {
+      if (isQuotaError(error)) {
+        res.status(200).json({ success: true, quotaExceeded: true, setting: null });
+        return;
+      }
+      console.error("[dataController.getPublicSettingsById] Error:", error);
+      res.status(500).json({ success: false, error: "Erro ao carregar configuração pública." });
     }
   },
 };

@@ -83,7 +83,7 @@ const BEFORE_AFTER_ITEMS: BeforeAfterItem[] = [
       'Impressão de foto em altíssima resolução',
       'Tratamento de imagem e diagramação afetiva',
       'Resistente a lava-louças e micro-ondas',
-      'Cheirinho exclusivo do madrinha na entrega'
+      'Cheirinho exclusivo da Madrinha na entrega'
     ]
   }
 ];
@@ -167,7 +167,7 @@ export const PersonalizePage: React.FC = () => {
             Arraste para Ver a Transformação
           </h2>
           <p className="text-xs sm:text-sm text-[#1B2537]/75 font-light max-w-md mx-auto mt-1">
-            Mova o marcador central para comparar a caneca branca lisa com o modelo personalizado do madrinha.
+            Mova o marcador central para comparar a caneca branca lisa com o modelo personalizado da Madrinha.
           </p>
         </div>
 

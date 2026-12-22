@@ -22,9 +22,10 @@ import { OrderFormModal } from "./OrderFormModal";
 import { OrderWizardModal } from "./OrderWizardModal";
 import { OrderReceiptModal } from "./OrderReceiptModal";
 import { OrderPrintA6Modal } from "./OrderPrintA6Modal";
-import { exportActiveOrdersVerificationPDF } from "../../utils/pdfGenerator";
 import { appConfirm, appToast } from "../AppDialogProvider";
 import { getAdminAuthHeaders } from "../../utils/adminAuthHeader";
+import { resolveOrderStatusLabelPT } from "../../utils/orderDocumentUtils";
+import { formatCurrency } from "../../lib/currencyUtils";
 
 interface OrdersTabProps {
   orders: Order[];
@@ -49,7 +50,7 @@ const ORDER_FILTER_TABS = [
   { id: "week", label: "Esta semana" },
   { id: "month", label: "Este mês" },
   { id: "production", label: "Produção" },
-  { id: "pending_payment", label: "Pgto pendente" },
+  { id: "pending_payment", label: "Pagamento pendente" },
   { id: "shipped", label: "Enviado" },
   { id: "completed", label: "Concluído" },
   { id: "cancelled", label: "Cancelados" },
@@ -100,6 +101,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
   const [receiptOrder, setReceiptOrder] = useState<Order | null>(null);
   const [receiptType, setReceiptType] = useState<"quote" | "coupon">("quote");
   const [labelOrder, setLabelOrder] = useState<Order | null>(null);
+  const [batchLabelOrders, setBatchLabelOrders] = useState<Order[] | null>(null);
 
   useEffect(() => {
     const handleNewOrder = () => {
@@ -111,6 +113,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
       setIsFormModalOpen(false);
       setReceiptOrder(null);
       setLabelOrder(null);
+      setBatchLabelOrders(null);
     };
     window.addEventListener("trigger-new-order", handleNewOrder);
     window.addEventListener("trigger-close-modals", handleClose);
@@ -458,7 +461,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
       "pronto para entregar": { label: "Pronto para entrega", tone: "sky", dotClass: "bg-sky-500" },
       ready: { label: "Pronto para entrega", tone: "sky", dotClass: "bg-sky-500" },
       "aguardando o pagamento restante": {
-        label: "Pgto restante",
+        label: "Pagamento restante",
         tone: "amber",
         dotClass: "bg-amber-500",
       },
@@ -468,7 +471,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
         dotClass: "bg-amber-500",
       },
       enviado: { label: "Enviado", tone: "sky", dotClass: "bg-sky-500" },
-      delivery: { label: "À caminho", tone: "sky", dotClass: "bg-sky-500" },
+      delivery: { label: "A caminho", tone: "sky", dotClass: "bg-sky-500" },
       recebido: { label: "Entregue", tone: "emerald", dotClass: "bg-emerald-500" },
       delivered: { label: "Entregue", tone: "emerald", dotClass: "bg-emerald-500" },
       fully_paid: { label: "Concluído", tone: "emerald", dotClass: "bg-emerald-500" },
@@ -481,7 +484,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
       cancelado: { label: "Cancelado", tone: "danger", dotClass: "bg-rose-500" },
     };
 
-    return map[s] || { label: status || "Em andamento", tone: "neutral", dotClass: "bg-slate-400" };
+    return map[s] || { label: resolveOrderStatusLabelPT(status), tone: "neutral", dotClass: "bg-slate-400" };
   };
 
   // Real KPI calculations (preserved)
@@ -522,19 +525,28 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
 
   const handleOpenOrderQuote = (order: Order) => {
     setLabelOrder(null);
+    setBatchLabelOrders(null);
     setReceiptType("quote");
     setReceiptOrder(order);
   };
 
   const handleOpenOrderCoupon = (order: Order) => {
     setLabelOrder(null);
+    setBatchLabelOrders(null);
     setReceiptType("coupon");
     setReceiptOrder(order);
   };
 
   const handleOpenOrderLabel = (order: Order) => {
     setReceiptOrder(null);
+    setBatchLabelOrders(null);
     setLabelOrder(order);
+  };
+
+  const handleOpenBatchLabels = (targetOrders: Order[]) => {
+    setReceiptOrder(null);
+    setLabelOrder(null);
+    setBatchLabelOrders(targetOrders);
   };
 
   const renderDocumentModals = () => (
@@ -550,9 +562,21 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
 
       {labelOrder && (
         <OrderPrintA6Modal
-          key={`label-${labelOrder.id || labelOrder.code || "doc"}`}
+          key={`label-a6-${labelOrder.id || labelOrder.code || "doc"}`}
+          mode="single"
           order={labelOrder}
+          companyId={companyId}
           onClose={() => setLabelOrder(null)}
+        />
+      )}
+
+      {batchLabelOrders && (
+        <OrderPrintA6Modal
+          key={`batch-a6-${batchLabelOrders.length}`}
+          mode="batch"
+          orders={batchLabelOrders}
+          companyId={companyId}
+          onClose={() => setBatchLabelOrders(null)}
         />
       )}
     </>
@@ -713,10 +737,10 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
                       "concluído (pagamento completo)",
                     ].includes((o.status || "").toLowerCase())
                 );
-                exportActiveOrdersVerificationPDF(active, companyId);
+                handleOpenBatchLabels(active);
               }}
               className="admin-filter-chip inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
-              title="Gerar PDF de Conferência de Pedidos Ativos"
+              title="Abrir Conferência de Pedidos Ativos em formato A6"
             >
               <Printer size={16} strokeWidth={1.65} />
               <span>Conferência de ativos</span>
@@ -941,7 +965,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
                       <strong>{alert.matchedCustomerName}</strong>
                       {alert.matchedCustomerPhone ? ` (${alert.matchedCustomerPhone})` : ""} —{" "}
                       <strong className="tabular-nums">
-                        R$ {Number(alert.pendingTotalAmount || 0).toFixed(2).replace(".", ",")}
+                        {formatCurrency(alert.pendingTotalAmount)}
                       </strong>{" "}
                       em aberto ({(alert.pendingOrders || []).map((p) => `#${p.code}`).join(", ")})
                     </p>
@@ -1137,10 +1161,10 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
             type="button"
             onClick={() => {
               const selectedOrders = orders.filter((o) => selectedOrderIds.includes(o.id!));
-              exportActiveOrdersVerificationPDF(selectedOrders, companyId);
+              handleOpenBatchLabels(selectedOrders);
             }}
             className="admin-btn-compact admin-batch-btn admin-batch-btn-ghost px-3.5 inline-flex items-center gap-2 cursor-pointer"
-            title="Gerar PDF de Conferência para os selecionados"
+            title="Abrir Conferência A6 para os pedidos selecionados"
           >
             <Printer size={16} strokeWidth={1.7} />
             <span>Conferência</span>

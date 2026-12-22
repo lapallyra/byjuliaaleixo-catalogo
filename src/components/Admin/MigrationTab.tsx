@@ -5,6 +5,7 @@ import { db } from "../../lib/firebase";
 import { createAuditLog } from "../../services/auditService";
 import { Customer, Order } from "../../types";
 import { normalizePhone, resolveOrderCustomer } from "../../utils/customerUtils";
+import { safeFormat } from "../../lib/dateUtils";
 import { appConfirm } from "../AppDialogProvider";
 
 export const MigrationTab: React.FC = () => {
@@ -14,11 +15,11 @@ export const MigrationTab: React.FC = () => {
   const [duplicates, setDuplicates] = useState<any[]>([]);
 
   const addLog = (msg: string) => {
-    setLogs(prev => [...prev, `${new Date().toLocaleTimeString()} - ${msg}`]);
+    setLogs(prev => [...prev, `${safeFormat(new Date(), "HH:mm")} - ${msg}`]);
   };
 
   const handleMigration = async () => {
-    if (!(await appConfirm({ title: "Iniciar migração", message: "Iniciar migração de pedidos sem customerId?", confirmText: "Iniciar" }))) return;
+    if (!(await appConfirm({ title: "Iniciar migração", message: "Iniciar migração de pedidos sem vínculo de cliente?", confirmText: "Iniciar" }))) return;
     setLoading(true);
     setLogs([]);
 
@@ -33,7 +34,7 @@ export const MigrationTab: React.FC = () => {
       const allOrders = ordersSnap.docs.map(d => ({ id: d.id, ...d.data() } as Order));
 
       const ordersWithoutId = allOrders.filter(o => !o.customerId);
-      addLog(`Encontrados ${ordersWithoutId.length} pedidos sem customerId.`);
+      addLog(`Encontrados ${ordersWithoutId.length} pedidos sem vínculo de cliente.`);
 
       let processed = 0;
       let updated = 0;
@@ -123,7 +124,7 @@ export const MigrationTab: React.FC = () => {
         }
       };
 
-      byEmail.forEach((group, val) => addDupe("Email", val, group));
+      byEmail.forEach((group, val) => addDupe("E-mail", val, group));
       byPhone.forEach((group, val) => addDupe("Telefone", val, group));
       byCpf.forEach((group, val) => addDupe("CPF/CNPJ", val, group));
 
@@ -161,7 +162,7 @@ export const MigrationTab: React.FC = () => {
               <h3 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59]">
                 Migração Progressiva
               </h3>
-              <p className="text-[12px] text-[#64748B]">Vincular pedidos legados ao customerId correto.</p>
+              <p className="text-[12px] text-[#64748B]">Vincular pedidos antigos ao cadastro de cliente correto.</p>
             </div>
           </div>
 

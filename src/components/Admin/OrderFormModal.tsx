@@ -1078,7 +1078,7 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                 className="admin-form-select"
               >
                 <option value="retirada">Retirada no ateliê</option>
-                <option value="delivery">Delivery local</option>
+                <option value="delivery">Entrega local</option>
                 <option value="shipping">Envio (Correios / Transp.)</option>
               </select>
             </div>
@@ -1138,14 +1138,14 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                   <option value="waiting_deposit">Sinal (legado)</option>
                 )}
                 <option value="waiting_payment">Aguardando pagamento</option>
-                <option value="approval">Aprovação</option>
+                <option value="approval">Aguardando aprovação</option>
                 <option value="production">Em produção</option>
                 <option value="assembly">Montagem</option>
                 <option value="conferencing">Conferência</option>
                 <option value="packaging">Embalagem</option>
-                <option value="ready">Pronto para entregar</option>
+                <option value="ready">Pronto para entrega</option>
                 <option value="waiting_delivery_release">Aguardando liberação</option>
-                <option value="delivery">À caminho</option>
+                <option value="delivery">A caminho</option>
                 <option value="delivered">Entregue / Recebido</option>
                 <option value="cancelled">Cancelado</option>
               </select>

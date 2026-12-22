@@ -19,6 +19,7 @@ import { getAdminAuthHeaders } from "../../utils/adminAuthHeader";
 import { formatDistanceToNow } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { calculateOrderPriority, getPriorityStyles, PriorityResult } from "../../utils/priorityUtils";
+import { formatCurrency } from "../../lib/currencyUtils";
 
 interface OrderControlCenterTabProps {
   companyId?: CompanyId;
@@ -233,7 +234,7 @@ export const OrderControlCenterTab: React.FC<OrderControlCenterTabProps> = React
                         const styles = getPriorityStyles(order.priorityInfo.priority);
                         const timeInStatus = order.updatedAt?.toDate
                           ? formatDistanceToNow(order.updatedAt.toDate(), { locale: ptBR })
-                          : "N/A";
+                          : "Não informado";
 
                         return (
                           <div
@@ -395,7 +396,7 @@ export const OrderControlCenterTab: React.FC<OrderControlCenterTabProps> = React
                         <div className="flex items-center justify-between mt-0.5 text-[12px] text-[#64748B] tabular-nums">
                           <span>{o.priorityInfo.remainingTime}</span>
                           <span className="font-medium text-[#1E293B]">
-                            R$ {o.total.toFixed(0)}
+                            {formatCurrency(o.total)}
                           </span>
                         </div>
                       </div>
@@ -428,10 +429,7 @@ export const OrderControlCenterTab: React.FC<OrderControlCenterTabProps> = React
                 <div className="flex items-center justify-between text-[13px]">
                   <span className="text-[#64748B]">Ticket médio ativo</span>
                   <span className="font-semibold text-[#1E293B] tabular-nums">
-                    R${" "}
-                    {(
-                      orders.reduce((acc, o) => acc + o.total, 0) / (orders.length || 1)
-                    ).toFixed(0)}
+                    {formatCurrency(orders.reduce((acc, o) => acc + o.total, 0) / (orders.length || 1))}
                   </span>
                 </div>
                 <div className="h-2 bg-slate-100 rounded-full overflow-hidden flex">

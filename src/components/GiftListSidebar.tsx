@@ -5,6 +5,7 @@ import { Product } from '../types';
 import { saveGiftList } from '../services/firebaseService';
 import { ImageWithFallback } from './ImageWithFallback';
 import { openExternalUrl } from '../lib/openExternal';
+import { formatCurrency } from '../lib/currencyUtils';
 
 export const GiftListSidebar: React.FC<{
   giftList: Product[];
@@ -127,7 +128,7 @@ export const GiftListSidebar: React.FC<{
                     {item.product_name}
                   </div>
                   <div className="text-[10px] font-bold opacity-70" style={{ color: theme.accentColor }}>
-                    R$ {item.retail_price?.toFixed(2)}
+                    {formatCurrency(item.retail_price || 0)}
                   </div>
                 </div>
                 <button 

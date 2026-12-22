@@ -118,7 +118,7 @@ export const EntryView: React.FC<EntryViewProps> = ({ allProducts = [] }) => {
             <div className="text-center max-w-3xl mx-auto mb-7 sm:mb-10">
               <div className="inline-flex items-center gap-2.5 text-[10px] font-semibold uppercase tracking-[0.25em] sm:tracking-[0.3em] text-[#0F2C59]/75 mb-2.5 sm:mb-3">
                 <span className="w-5 h-px bg-[#D4AF37]/70" />
-                <span>Seleção do Madrinha</span>
+                <span>Seleção da Madrinha</span>
                 <span className="w-5 h-px bg-[#D4AF37]/70" />
               </div>
               <h2 className="whitespace-nowrap overflow-visible text-[clamp(1.55rem,4.5vw,3rem)] font-mea-culpa text-[#0F2C59] tracking-tight leading-[1.42] py-1 px-1.5">

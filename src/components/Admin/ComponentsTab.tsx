@@ -38,6 +38,7 @@ import {
 } from "lucide-react";
 import { Componente, Product, ComponenteMovement, CompanyId, Equipment } from "../../types";
 import { formatCurrency } from "../../lib/currencyUtils";
+import { safeFormat } from "../../lib/dateUtils";
 import { InsumoFormModal } from "./InsumoFormModal";
 import { EquipmentFormModal } from "./EquipmentFormModal";
 import { EquipmentMaintenanceModal } from "./EquipmentMaintenanceModal";
@@ -954,7 +955,7 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-slate-50/60 border-b border-slate-200/70">
-                    <th className="px-3.5 py-2 text-[12px] font-medium text-[#64748B]">Equipamento / SKU</th>
+                    <th className="px-3.5 py-2 text-[12px] font-medium text-[#64748B]">Equipamento / Código</th>
                     <th className="px-3.5 py-2 text-[12px] font-medium text-[#64748B]">Categoria</th>
                     <th className="px-3.5 py-2 text-[12px] font-medium text-[#64748B]">Desgaste / Manut.</th>
                     <th className="px-3.5 py-2 text-[12px] font-medium text-[#64748B]">Vida útil & Uso</th>
@@ -1262,7 +1263,7 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-50/85 border-b border-slate-200/80">
-                <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B]">Item / SKU</th>
+                <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B]">Item / Código</th>
                 <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B]">Tipo</th>
                 <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B]">Categoria</th>
                 <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B]">Custo / Consumo</th>
@@ -1798,7 +1799,7 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                       {selectedItem.name}
                     </h3>
                     <div className="flex items-center gap-2 mt-0.5 text-[12px] text-[#64748B]">
-                      <span className="font-mono">SKU: {selectedItem.code || "N/A"}</span>
+                      <span className="font-mono">Código: {selectedItem.code || "Não informado"}</span>
                       <span>•</span>
                       <span className="font-medium text-[#0F2C59]">
                         {selectedItem.classification === "componente" ? "Componente" : "Insumo"}
@@ -2118,7 +2119,7 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                                   <Clock size={11} />
                                   {(() => {
                                     const d = safeToDate(move?.date);
-                                    return d ? d.toLocaleString("pt-BR") : "Agora";
+                                    return d ? safeFormat(d, "dd/MM/yyyy HH:mm") || "Agora" : "Agora";
                                   })()}
                                 </span>
                               </div>
@@ -2174,7 +2175,7 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                                   <span className="text-[12px] font-semibold text-[#1B2537] block truncate">
                                     {p.product_name}
                                   </span>
-                                  <span className="text-[11px] font-mono text-[#64748B] block">SKU: {p.code}</span>
+                                  <span className="text-[11px] font-mono text-[#64748B] block">Código: {p.code}</span>
                                 </div>
                               </div>
                               <div className="text-right shrink-0">

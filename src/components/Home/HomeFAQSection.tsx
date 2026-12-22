@@ -23,7 +23,7 @@ export const HomeFAQSection: React.FC = () => {
     {
       question: 'Vocês atendem pedidos com urgência para datas próximas?',
       answer:
-        'Sim! Para ocasiões em que você precisa do presente antes do prazo padrão, disponibilizamos a taxa de Atendimento de Urgência no checkout, que coloca seu pedido na fila prioritária de confecção do madrinha.',
+        'Sim! Para ocasiões em que você precisa do presente antes do prazo padrão, disponibilizamos a taxa de Atendimento de Urgência no checkout, que coloca seu pedido na fila prioritária de confecção da Madrinha.',
     },
     {
       question: 'Posso combinar produtos de categorias diferentes no mesmo pedido?',

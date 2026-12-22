@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from "react-router-dom";
 import { motion, AnimatePresence } from "motion/react";
 import { Product, CompanyId, Order, Componente, Insumo, Customer, AuditLog, Equipment } from "../types";
 import { checkIsAdminDomain } from "../lib/utils";
+import { formatOrderDateBR } from "../lib/dateUtils";
 import { LoadingScreen } from "./LoadingScreen";
 import {
   addProduct,
@@ -15,7 +16,7 @@ import {
   subscribeToSuggestions,
   subscribeToFeedbacks,
   markSuggestionAsRead,
-  subscribeToAllSettings,
+  subscribeToAllAdminSettings,
   addInsumo,
   updateInsumo,
   deleteInsumo,
@@ -548,7 +549,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
     const unsubSales = subscribeToSales((loaded) =>
       setSales(loaded as Order[]),
     );
-    const unsubSettings = subscribeToAllSettings(setSettings);
+    const unsubSettings = subscribeToAllAdminSettings(setSettings);
     const unsubCustomers = subscribeToCustomers(setCustomers);
 
     return () => {
@@ -1069,7 +1070,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                           onClick={() => window.location.reload()}
                           className="px-5 py-2.5 bg-white border border-[#E5E5EA] hover:border-[#1C1C1E] text-[#1C1C1E] rounded-xl text-xs font-medium shadow-sm transition-all cursor-pointer"
                         >
-                          Recarregar Dashboard
+                          Recarregar painel
                         </button>
                       </div>
                     </div>
@@ -1693,9 +1694,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                                 Madrinha dos Personalizados
                               </span>
                               <span className="tabular-nums">
-                                {s.createdAt?.toDate
-                                  ? s.createdAt.toDate().toLocaleDateString()
-                                  : "Recente"}
+                                {formatOrderDateBR(s.createdAt) || "Recente"}
                               </span>
                             </div>
                             <p className="text-[13px] text-[#1E293B] leading-relaxed whitespace-pre-wrap">
@@ -1743,9 +1742,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                                 {fb.name}
                               </span>
                               <span className="text-[12px] text-[#64748B] tabular-nums">
-                                {fb.createdAt?.toDate
-                                  ? fb.createdAt.toDate().toLocaleDateString()
-                                  : "Recente"}
+                                {formatOrderDateBR(fb.createdAt) || "Recente"}
                               </span>
                             </div>
 

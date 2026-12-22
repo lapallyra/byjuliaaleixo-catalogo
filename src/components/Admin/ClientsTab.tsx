@@ -88,6 +88,9 @@ import {
 } from "./AdminFormPageShell";
 import { CustomerInteraction } from "../../types";
 import { asArray, asDateMs, asNumber, asString } from "../../utils/safeData";
+import { formatCurrency } from "../../lib/currencyUtils";
+import { formatOrderDateBR, safeFormat } from "../../lib/dateUtils";
+import { resolveOrderStatusLabelPT } from "../../utils/orderDocumentUtils";
 
 const getStatusIndicatorMeta = (status: CustomerAutomaticStatus) => {
   switch (status) {
@@ -116,30 +119,7 @@ const getStatusIndicatorMeta = (status: CustomerAutomaticStatus) => {
 };
 
 const translateStatus = (status: string): string => {
-  const s = (status || "").toLowerCase();
-  const map: Record<string, string> = {
-    "novo pedido": "Novo Pedido",
-    "quote": "Orçamento",
-    "orçamento": "Orçamento",
-    "waiting_payment": "Aguardando Pagamento",
-    "waiting_deposit": "Aguardando Sinal",
-    "aguardando sinal": "Aguardando Sinal",
-    "approval": "Aprovação de Arte",
-    "aguardando aprovação cliente": "Aprovação de Arte",
-    "production": "Em Produção",
-    "em produção": "Em Produção",
-    "assembly": "Montagem",
-    "montagem": "Montagem",
-    "ready": "Pronto para Retirada",
-    "pronto para entregar": "Pronto para Retirada",
-    "delivery": "Enviado",
-    "enviado": "Enviado",
-    "delivered": "Entregue",
-    "fully_paid": "Pago",
-    "concluído (pagamento completo)": "Pago",
-    "cancelled": "Cancelado"
-  };
-  return map[s] || status;
+  return resolveOrderStatusLabelPT(status);
 };
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
 
@@ -757,7 +737,7 @@ export const ClientsTab: React.FC<ClientsTabProps> = React.memo(({
         date: orderDate,
         title: `Compra #${o.code || "Realizada"}`,
         desc: `Status: ${translateStatus(o.status).toUpperCase()}`,
-        valueLabel: `R$ ${(o.total || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`,
+        valueLabel: formatCurrency(o.total || 0),
         icon: ShoppingBag,
         statusColor: o.status === "paid" || o.status === "fully_paid" || o.status === "delivered" ? "emerald" : "amber",
       });
@@ -1138,7 +1118,7 @@ export const ClientsTab: React.FC<ClientsTabProps> = React.memo(({
     const statusInfo = customerStatusMap.get(customer.id);
     const computedStatus = statusInfo?.status || calculateCustomerStatus(customer, []).status;
     const lastPurchaseStr = statusInfo?.lastConfirmedPurchaseDate
-      ? statusInfo.lastConfirmedPurchaseDate.toLocaleDateString("pt-BR")
+      ? formatOrderDateBR(statusInfo.lastConfirmedPurchaseDate) || "Sem compra confirmada"
       : "Sem compra confirmada";
 
     const summaryText = `
@@ -1155,7 +1135,7 @@ Status: ${computedStatus}${statusInfo?.missingSummary ? ` (Pendências: ${status
 Histórico de Compras Confirmadas:
 - Total Pedidos: ${statusInfo?.confirmedOrdersCount ?? (customer.ordersCount || 0)} un.
 - Última Compra: ${lastPurchaseStr}
-- Valor Investido: R$ ${(statusInfo?.confirmedTotalSpent ?? (customer.totalSpent || 0)).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+- Valor Investido: ${formatCurrency(statusInfo?.confirmedTotalSpent ?? (customer.totalSpent || 0))}
 - Observações CRM: ${customer.notes || "Nenhuma anotação disponível"}
     `.trim();
 
@@ -1527,7 +1507,7 @@ Histórico de Compras Confirmadas:
               const rows = filteredCustomers.map((c) => {
                 const info = customerStatusMap.get(c.id);
                 const lastBuy = info?.lastConfirmedPurchaseDate
-                  ? info.lastConfirmedPurchaseDate.toLocaleDateString("pt-BR")
+                  ? formatOrderDateBR(info.lastConfirmedPurchaseDate) || "Sem compra"
                   : "Sem compra";
                 return [
                   c.name,
@@ -1535,15 +1515,35 @@ Histórico de Compras Confirmadas:
                   c.email || "---",
                   `${info?.confirmedOrdersCount ?? (c.ordersCount || 0)}`,
                   lastBuy,
-                  `R$ ${(info?.confirmedTotalSpent ?? (c.totalSpent || 0)).toFixed(2)}`,
+                  formatCurrency(info?.confirmedTotalSpent ?? (c.totalSpent || 0)),
                   info?.status || "Inativo",
                 ];
               });
+              const quickFilterLabels: Record<string, string> = {
+                Todos: "Todos",
+                Ativos: "Ativos",
+                Inativos: "Inativos",
+                Incompletos: "Incompletos",
+                PF: "Pessoa Física",
+                PJ: "Pessoa Jurídica",
+                ComPedidos: "Com pedidos",
+                SemPedidos: "Sem pedidos",
+                Recorrentes: "Recorrentes",
+                Aniversariantes: "Aniversariantes",
+                VIP: "VIP",
+                Novos: "Novos",
+                MaiorLTV: "Maior LTV",
+                MaiorFreq: "Maior frequência",
+                Oportunidade: "Oportunidade",
+                AltoValor: "Alto valor",
+                SemCompra: "Sem compra",
+                Prioritarios: "Prioritários",
+              };
               exportGenericReportPDF({
                 title: "Relatório CRM de Clientes",
                 columns: ["Nome", "Telefone", "E-mail", "Pedidos", "Última Compra", "Total Gasto", "Status"],
                 rows,
-                filters: `Busca: ${searchTerm || "Nenhuma"} | Filtro Rápido: ${quickFilter}`,
+                filters: `Busca: ${searchTerm || "Nenhuma"} | Filtro rápido: ${quickFilterLabels[quickFilter] || quickFilter}`,
               });
             }}
             className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
@@ -1876,10 +1876,10 @@ Histórico de Compras Confirmadas:
                               {confirmedOrdersCount}
                             </td>
                             <td className="py-2.5 px-1 2xl:px-2 text-[11px] xl:text-[11.5px] 2xl:text-[12px] text-[#475569] whitespace-nowrap tabular-nums">
-                              {lastPurchaseDate ? lastPurchaseDate.toLocaleDateString("pt-BR") : "Sem compra"}
+                              {lastPurchaseDate ? formatOrderDateBR(lastPurchaseDate) || "Sem compra" : "Sem compra"}
                             </td>
                             <td className="py-2.5 px-1 2xl:px-2 text-right font-mono font-semibold text-[#0F2C59] whitespace-nowrap tabular-nums">
-                              R$ {confirmedSpent.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                              {formatCurrency(confirmedSpent)}
                             </td>
                             <td className="py-2.5 pl-1 pr-2 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                               <div className="inline-flex items-center justify-end gap-0.5 2xl:gap-1">
@@ -1988,7 +1988,7 @@ Histórico de Compras Confirmadas:
                               </span>
                             )}
                             <span className="font-semibold text-[#0F2C59] tabular-nums">
-                              · {confirmedOrdersCount} {confirmedOrdersCount === 1 ? "compra" : "compras"} · R$ {confirmedSpent.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                              · {confirmedOrdersCount} {confirmedOrdersCount === 1 ? "compra" : "compras"} · {formatCurrency(confirmedSpent)}
                             </span>
                           </div>
                         </div>
@@ -2268,7 +2268,7 @@ Histórico de Compras Confirmadas:
                     <div className="p-3 border-r border-slate-200">
                       <span className="text-[12px] font-medium text-[#64748B] block">Total investido</span>
                       <span className="text-[15px] font-semibold text-emerald-700 mt-0.5 block tabular-nums">
-                        R$ {confirmedSpent.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                        {formatCurrency(confirmedSpent)}
                       </span>
                     </div>
                     <div className="p-3 border-r border-slate-200">
@@ -2280,7 +2280,7 @@ Histórico de Compras Confirmadas:
                     <div className="p-3">
                       <span className="text-[12px] font-medium text-[#64748B] block">Ticket médio</span>
                       <span className="text-[15px] font-semibold text-[#0F2C59] mt-0.5 block tabular-nums">
-                        R$ {avgTicket.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        {formatCurrency(avgTicket)}
                       </span>
                     </div>
                   </div>
@@ -2457,7 +2457,7 @@ Histórico de Compras Confirmadas:
                                 <span className="text-[12px] font-medium text-[#64748B] block">Última compra confirmada</span>
                                 <span className="text-[13px] font-semibold text-[#1B2537] tabular-nums">
                                   {activeCustomerStatus?.lastConfirmedPurchaseDate
-                                    ? activeCustomerStatus.lastConfirmedPurchaseDate.toLocaleDateString("pt-BR")
+                                    ? formatOrderDateBR(activeCustomerStatus.lastConfirmedPurchaseDate) || "Sem compra confirmada"
                                     : "Sem compra confirmada"}
                                 </span>
                               </div>
@@ -2522,19 +2522,19 @@ Histórico de Compras Confirmadas:
                       <div className="grid grid-cols-2 gap-3">
                         <div className="bg-slate-50/70 p-3 rounded-[10px] border border-slate-200/80">
                           <span className="text-[12px] font-medium text-[#64748B] block">Segmento</span>
-                          <span className="text-[14px] font-semibold text-[#1B2537] mt-0.5 block">{activeCustomerMetrics?.segment || "N/A"}</span>
+                          <span className="text-[14px] font-semibold text-[#1B2537] mt-0.5 block">{activeCustomerMetrics?.segment || "Não classificado"}</span>
                         </div>
                         <div className="bg-slate-50/70 p-3 rounded-[10px] border border-slate-200/80">
                           <span className="text-[12px] font-medium text-[#64748B] block">Valor acumulado (LTV)</span>
-                          <span className="text-[14px] font-semibold text-[#0F2C59] mt-0.5 block tabular-nums">R$ {(activeCustomerMetrics?.ltv || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</span>
+                          <span className="text-[14px] font-semibold text-[#0F2C59] mt-0.5 block tabular-nums">{formatCurrency(activeCustomerMetrics?.ltv || 0)}</span>
                         </div>
                         <div className="bg-slate-50/70 p-3 rounded-[10px] border border-slate-200/80">
                           <span className="text-[12px] font-medium text-[#64748B] block">Ticket médio</span>
-                          <span className="text-[14px] font-semibold text-[#1B2537] mt-0.5 block tabular-nums">R$ {(activeCustomerMetrics?.avgTicket || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</span>
+                          <span className="text-[14px] font-semibold text-[#1B2537] mt-0.5 block tabular-nums">{formatCurrency(activeCustomerMetrics?.avgTicket || 0)}</span>
                         </div>
                         <div className="bg-slate-50/70 p-3 rounded-[10px] border border-slate-200/80">
                           <span className="text-[12px] font-medium text-[#64748B] block">Frequência</span>
-                          <span className="text-[14px] font-semibold text-[#1B2537] mt-0.5 block">{activeCustomerMetrics?.frequency ? `A cada ${activeCustomerMetrics.frequency} dias` : "N/A"}</span>
+                          <span className="text-[14px] font-semibold text-[#1B2537] mt-0.5 block">{activeCustomerMetrics?.frequency ? `A cada ${activeCustomerMetrics.frequency} dias` : "Não informada"}</span>
                         </div>
                       </div>
                     </div>
@@ -2615,15 +2615,15 @@ Histórico de Compras Confirmadas:
                                 .map((o) => asDateMs(o?.createdAt, 0))
                                 .filter((ms) => ms > 0);
                               return validMs.length > 0
-                                ? new Date(Math.min(...validMs)).toLocaleDateString("pt-BR")
-                                : "N/A";
+                                ? formatOrderDateBR(new Date(Math.min(...validMs))) || "Não informada"
+                                : "Não informada";
                             })()}
                           </span>
                         </div>
                         <div className="p-3 bg-slate-50 rounded-[10px] border border-slate-200/70">
                           <span className="block text-[#64748B] mb-0.5">Última compra</span>
                           <span className="font-semibold text-[#1B2537] tabular-nums">
-                            {activeCustomerMetrics?.lastPurchaseDate ? activeCustomerMetrics.lastPurchaseDate.toLocaleDateString("pt-BR") : "N/A"}
+                            {activeCustomerMetrics?.lastPurchaseDate ? formatOrderDateBR(activeCustomerMetrics.lastPurchaseDate) || "Não informada" : "Não informada"}
                           </span>
                         </div>
                       </div>
@@ -2670,13 +2670,11 @@ Histórico de Compras Confirmadas:
                             </div>
 
                             <div className="flex items-center justify-between pt-2 border-t border-slate-100">
-                              <span className="text-[12px] text-[#64748B]">
-                                {order.createdAt?.toDate
-                                  ? order.createdAt.toDate().toLocaleString("pt-BR")
-                                  : new Date(order.createdAt || Date.now()).toLocaleString("pt-BR")}
+                              <span className="text-[12px] text-[#64748B] tabular-nums">
+                                {safeFormat(order.createdAt, "dd/MM/yyyy HH:mm") || "Não informado"}
                               </span>
                               <span className="text-[13px] font-semibold text-[#1B2537] tabular-nums">
-                                R$ {(order.total || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                                {formatCurrency(order.total || 0)}
                               </span>
                             </div>
                           </div>
@@ -2713,7 +2711,7 @@ Histórico de Compras Confirmadas:
                                   {p.qty} comprados
                                 </span>
                                 <span className="text-[13px] font-semibold text-[#1B2537] tabular-nums">
-                                  R$ {p.totalSpent.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                                  {formatCurrency(p.totalSpent)}
                                 </span>
                               </div>
                             </div>
@@ -2743,7 +2741,7 @@ Histórico de Compras Confirmadas:
                               <div className="flex items-center justify-between gap-2">
                                 <h4 className="text-[13px] font-semibold text-[#1B2537]">{ev.title}</h4>
                                 <span className="text-[12px] text-[#64748B] tabular-nums">
-                                  {ev.date.toLocaleDateString("pt-BR")}
+                                  {formatOrderDateBR(ev.date) || "—"}
                                 </span>
                               </div>
                               <p className="text-[12px] text-[#64748B] leading-relaxed">{ev.desc}</p>

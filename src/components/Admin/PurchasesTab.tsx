@@ -34,6 +34,8 @@ import {
   Equipment,
 } from "../../types";
 import { formatCurrency } from "../../lib/currencyUtils";
+import { formatOrderDateBR } from "../../lib/dateUtils";
+import { resolvePurchaseStatusLabelPT } from "../../utils/orderDocumentUtils";
 import { db, auth } from "../../lib/firebase";
 import { 
   collection, 
@@ -870,7 +872,7 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
                       order.status === 'cancelado' ? 'bg-rose-50 text-rose-700 border-rose-200' :
                       'bg-amber-50 text-amber-700 border-amber-200'
                     }`}>
-                      {order.status || "pendente"}
+                      {resolvePurchaseStatusLabelPT(order.status)}
                     </span>
                   </div>
                   <div className="flex justify-between text-[13px]">
@@ -925,14 +927,8 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
                         </div>
                       </td>
                       <td className="px-4 py-3 text-[13px] text-[#1B2537]">{order.supplierName}</td>
-                      <td className="px-4 py-3 text-[13px] text-[#64748B]">
-                        {order.createdAt?.toDate
-                          ? order.createdAt.toDate().toLocaleDateString("pt-BR")
-                          : (order.createdAt as any)?.seconds
-                          ? new Date((order.createdAt as any).seconds * 1000).toLocaleDateString("pt-BR")
-                          : order.createdAt
-                          ? new Date(order.createdAt).toLocaleDateString("pt-BR")
-                          : "N/A"}
+                      <td className="px-4 py-3 text-[13px] text-[#64748B] tabular-nums">
+                        {formatOrderDateBR(order.createdAt) || "Não informada"}
                       </td>
                       <td className="px-4 py-3 text-[13px] font-semibold text-[#0F2C59]">{formatCurrency(order.totalValue)}</td>
                       <td className="px-4 py-3 text-center">
@@ -942,7 +938,7 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
                           order.status === 'cancelado' ? 'bg-rose-50 text-rose-700 border-rose-200' :
                           'bg-amber-50 text-amber-700 border-amber-200'
                         }`}>
-                          {order.status || "pendente"}
+                          {resolvePurchaseStatusLabelPT(order.status)}
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right">
@@ -1082,12 +1078,12 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="admin-glass-surface p-3 rounded-[10px]">
                   <p className="text-[12px] font-medium text-[#64748B] mb-1">Status</p>
-                  <p className="text-[14px] font-semibold text-[#0F2C59] capitalize">{activePurchase.status}</p>
+                  <p className="text-[14px] font-semibold text-[#0F2C59]">{resolvePurchaseStatusLabelPT(activePurchase.status)}</p>
                 </div>
                 <div className="admin-glass-surface p-3 rounded-[10px]">
                   <p className="text-[12px] font-medium text-[#64748B] mb-1">Data do pedido</p>
-                  <p className="text-[14px] font-semibold text-[#0F2C59]">
-                    {activePurchase.orderDate?.toDate ? activePurchase.orderDate.toDate().toLocaleDateString('pt-BR') : 'N/A'}
+                  <p className="text-[14px] font-semibold text-[#0F2C59] tabular-nums">
+                    {formatOrderDateBR(activePurchase.orderDate) || 'Não informada'}
                   </p>
                 </div>
               </div>

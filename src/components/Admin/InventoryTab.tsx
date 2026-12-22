@@ -53,6 +53,8 @@ import { formatMeasureQuantity, formatUnitCost, roundDecimalPrecision } from "..
 import { asArray, asNumber } from "../../utils/safeData";
 import { startProductionAPI, cancelProductionAPI, recordOrderEquipmentUsageAPI } from "../../services/productionService";
 import { formatCurrency } from "../../lib/currencyUtils";
+import { formatOrderDateBR } from "../../lib/dateUtils";
+import { resolveBatchStatusLabelPT, resolveOrderStatusLabelPT } from "../../utils/orderDocumentUtils";
 import { db } from "../../lib/firebase";
 import { doc, updateDoc, serverTimestamp } from "firebase/firestore";
 
@@ -439,9 +441,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
 
   // Format Dates Helper
   const formatFriendlyDate = (dateValue: any) => {
-    if (!dateValue) return "Não def.";
-    const d = dateValue.toDate ? dateValue.toDate() : new Date(dateValue);
-    return d.toLocaleDateString("pt-BR");
+    return formatOrderDateBR(dateValue) || "Não def.";
   };
 
   // Drag and Drop implementation
@@ -1236,7 +1236,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
                           LOTE #{batch.code}
                         </span>
                         <span
-                          className={`px-2 py-0.5 rounded-[6px] text-[11px] font-medium capitalize ${
+                          className={`px-2 py-0.5 rounded-[6px] text-[11px] font-medium ${
                             batch.status === "concluido"
                               ? "bg-emerald-50 text-emerald-700"
                               : batch.status === "em_producao"
@@ -1244,7 +1244,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
                               : "bg-slate-100 text-[#475569]"
                           }`}
                         >
-                          {batch.status.replace("_", " ")}
+                          {resolveBatchStatusLabelPT(batch.status)}
                         </span>
                       </div>
                       <h3 className="text-[14px] font-semibold text-[#1B2537] line-clamp-1">
@@ -1444,14 +1444,14 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
                       </span>
                       <div className="space-y-2.5 max-h-[160px] overflow-y-auto pr-1 text-[12px]">
                         {!selectedItem.history || selectedItem.history.length === 0 ? (
-                          <div className="text-[#64748B] text-center py-4">Nenhum log de histórico.</div>
+                          <div className="text-[#64748B] text-center py-4">Nenhum registro de histórico.</div>
                         ) : (
                           selectedItem.history.map((log, lIdx) => (
                             <div key={lIdx} className="border-l-2 border-[#D4AF37]/60 pl-3 relative space-y-0.5 pb-1.5">
                               <span className="w-2 h-2 rounded-full bg-[#0F2C59] absolute -left-[5px] top-1.5" />
                               <div className="flex justify-between items-center gap-2">
-                                <span className="font-semibold text-[#1B2537] capitalize">
-                                  {log.status.replace("_", " ")}
+                                <span className="font-semibold text-[#1B2537]">
+                                  {resolveOrderStatusLabelPT(log.status)}
                                 </span>
                                 <span className="text-[11px] text-[#64748B]">
                                   {formatFriendlyDate(log.timestamp)}
@@ -1838,8 +1838,8 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
                     </div>
                     <div>
                       <span className="text-[#64748B] block">Status Operacional:</span>
-                      <span className="text-[#1B2537] font-semibold capitalize">
-                        {selectedBatch.status.replace("_", " ")}
+                      <span className="text-[#1B2537] font-semibold">
+                        {resolveBatchStatusLabelPT(selectedBatch.status)}
                       </span>
                     </div>
                   </div>

@@ -18,6 +18,8 @@ import {
 } from 'lucide-react';
 import { Order, CompanyId } from '../../types';
 import { safeFormat } from '../../lib/dateUtils';
+import { formatCurrency } from '../../lib/currencyUtils';
+import { resolveDeliveryTypeLabelPT, resolveOrderStatusLabelPT } from '../../utils/orderDocumentUtils';
 import { updateOrder } from '../../services/firebaseService';
 
 interface DeliveriesTabProps {
@@ -153,7 +155,7 @@ export const DeliveriesTab: React.FC<DeliveriesTabProps> = ({ orders }) => {
         {
           status: nextStatus,
           timestamp: new Date(),
-          notes: `Conferência final concluída e pedido avançado para ${nextStatus}.`,
+          notes: `Conferência final concluída e pedido avançado para ${resolveOrderStatusLabelPT(nextStatus)}.`,
         },
       ],
       updatedAt: new Date(),
@@ -296,8 +298,8 @@ export const DeliveriesTab: React.FC<DeliveriesTabProps> = ({ orders }) => {
                   ) : (
                     stageOrders.map((order) => {
                       const timeInStatus = order.updatedAt?.toDate
-                        ? safeFormat(order.updatedAt.toDate(), 'dd/MM HH:mm')
-                        : 'N/A';
+                        ? safeFormat(order.updatedAt.toDate(), 'dd/MM/yyyy HH:mm')
+                        : 'Não informado';
                       const isFinalized = order.status === 'finalized';
 
                       return (
@@ -315,7 +317,7 @@ export const DeliveriesTab: React.FC<DeliveriesTabProps> = ({ orders }) => {
                               </span>
                               {order.deliveryType && (
                                 <span className="text-[11px] text-[#64748B] bg-slate-100/90 px-1.5 py-0.5 rounded-[6px] truncate">
-                                  {order.deliveryType}
+                                  {resolveDeliveryTypeLabelPT(order.deliveryType)}
                                 </span>
                               )}
                             </div>
@@ -718,7 +720,7 @@ const DeliveryOrderDetailsModal = ({
                       </div>
                       <div className="text-right shrink-0">
                         <p className="text-[13px] font-semibold text-[#1E293B] tabular-nums">
-                          R$ {(item.current_price * item.quantity).toFixed(2)}
+                          {formatCurrency(item.current_price * item.quantity)}
                         </p>
                       </div>
                     </div>
@@ -737,7 +739,7 @@ const DeliveryOrderDetailsModal = ({
                       {order.address || 'Não informado'}
                     </p>
                     <p className="text-[12px] text-[#64748B] mt-0.5">
-                      Tipo: {order.deliveryType || 'Padrão'}
+                      Tipo: {order.deliveryType ? resolveDeliveryTypeLabelPT(order.deliveryType) : 'Padrão'}
                     </p>
                   </div>
                 </div>
@@ -788,15 +790,15 @@ const DeliveryOrderDetailsModal = ({
                 <div className="space-y-1.5">
                   <div className="flex justify-between text-[13px] text-[#64748B] tabular-nums">
                     <span>Subtotal</span>
-                    <span>R$ {(order.total - (order.shippingCost || 0)).toFixed(2)}</span>
+                    <span>{formatCurrency(order.total - (order.shippingCost || 0))}</span>
                   </div>
                   <div className="flex justify-between text-[13px] text-[#64748B] tabular-nums">
                     <span>Frete</span>
-                    <span>R$ {(order.shippingCost || 0).toFixed(2)}</span>
+                    <span>{formatCurrency(order.shippingCost || 0)}</span>
                   </div>
                   <div className="flex justify-between text-[14px] font-semibold text-[#1E293B] pt-2 border-t border-slate-100 tabular-nums">
                     <span>Total</span>
-                    <span>R$ {order.total.toFixed(2)}</span>
+                    <span>{formatCurrency(order.total)}</span>
                   </div>
                 </div>
               </div>

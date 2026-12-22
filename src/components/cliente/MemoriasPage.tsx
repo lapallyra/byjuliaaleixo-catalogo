@@ -5,6 +5,7 @@ import { addMemory, updateMemory, deleteMemory } from '../../services/firebaseSe
 import { Calendar, Heart, Gift, Trash2, Edit2, Plus, X, Save, Sparkles } from 'lucide-react';
 import { Memory } from '../../types';
 import { appConfirm, appToast } from '../AppDialogProvider';
+import { formatOrderDateBR } from '../../lib/dateUtils';
 
 export const MemoriasPage: React.FC = () => {
   const { customer } = useCustomer();
@@ -84,7 +85,7 @@ export const MemoriasPage: React.FC = () => {
             <div>
               <label className="block text-[11px] font-bold text-[#6E645E] uppercase tracking-wider mb-1">Pessoa Homenageada</label>
               <input 
-                placeholder="Ex: Maria, Mão, Sobrinha..." 
+                placeholder="Ex: Maria, Mãe, Sobrinha..." 
                 value={formData.personName || ''} 
                 onChange={(e) => setFormData({...formData, personName: e.target.value})} 
                 className="w-full bg-[#F5F1EB] p-2.5 rounded-xl border border-stone-200/80 text-xs text-[#2A2421] focus:outline-none focus:border-[#8C6D37]" 
@@ -174,7 +175,7 @@ export const MemoriasPage: React.FC = () => {
                 <h3 className="font-bold text-base text-[#2A2421] mt-2">{m.personName}</h3>
                 <div className="flex items-center gap-1.5 text-xs text-[#6E645E] mt-1">
                   <Calendar size={14} className="text-[#8C6D37]" />
-                  <span>{m.date ? new Date(m.date + 'T00:00:00').toLocaleDateString('pt-BR') : 'Data não informada'}</span>
+                  <span>{m.date ? (formatOrderDateBR(m.date) || 'Data não informada') : 'Data não informada'}</span>
                 </div>
               </div>
             </div>

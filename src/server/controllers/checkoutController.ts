@@ -7,7 +7,11 @@ import { buildTrackingPath } from "../../utils/orderTracking.js";
 import {
   isCityAllowedForDelivery,
   isOrderEligibleForSurpriseCards,
+  resolveOrderStatusLabelPT,
+  resolvePaymentMethodLabelPT,
 } from "../../utils/orderRules.js";
+import { formatCurrency } from "../../lib/currencyUtils.js";
+import { formatSafeISODate } from "../../utils/safeData.js";
 import { getStoreCheckoutConfig } from "../utils/orderPaymentRules.js";
 import { OFFICIAL_COMPANY_ID, isAuthorizedCompanyId } from "../../config/company.js";
 import {
@@ -1229,11 +1233,11 @@ export const checkoutController = {
           "🛒 NOVO PEDIDO",
           "",
           `Pedido: #${orderCode}`,
-          `Cliente: ${orderData.customerName || "N/D"}`,
-          `Valor: R$ ${Number(recalculated.total || 0).toFixed(2).replace(".", ",")}`,
-          `Pagamento: ${orderData.paymentMethod || "N/D"}`,
-          `Entrega: ${orderData.deliveryDate || "N/D"}`,
-          `Status: ${orderData.status || "N/D"}`,
+          `Cliente: ${orderData.customerName || "Não informado"}`,
+          `Valor: ${formatCurrency(recalculated.total || 0)}`,
+          `Pagamento: ${resolvePaymentMethodLabelPT(orderData.paymentMethod, "Não informado")}`,
+          `Entrega: ${formatSafeISODate(orderData.deliveryDate, "A combinar")}`,
+          `Status: ${resolveOrderStatusLabelPT(orderData.status)}`,
         ].join("\n"),
       }).catch((err) => {
         console.warn("[checkoutController.createOrder] Non-blocking Telegram notification error:", (err as any)?.message || err);

@@ -4,6 +4,7 @@ import { formatCurrency } from "../../lib/currencyUtils";
 import { formatOrderDateBR } from "../../lib/dateUtils";
 import { formatPhone } from "../../utils/masks";
 import { computeOrderFinancials } from "../../utils/orderRules";
+import { resolvePaymentMethodLabelPT } from "../../utils/orderDocumentUtils";
 import {
   Printer,
   Copy,
@@ -120,7 +121,7 @@ export const OrderCard: React.FC<OrderCardProps> = ({
     },
     {
       id: "label-58mm",
-      label: "Etiqueta 58 mm",
+      label: "Etiqueta A6",
       icon: <Tag size={14} strokeWidth={1.7} />,
       action: () => onGenerateLabel(order),
     },
@@ -269,7 +270,7 @@ export const OrderCard: React.FC<OrderCardProps> = ({
             )}
           </div>
           <span className="text-[12px] font-normal text-[#64748B] truncate max-w-[160px]">
-            {order.paymentMethod || "Pgto não informado"}
+            {resolvePaymentMethodLabelPT(order.paymentMethod)}
           </span>
         </div>
       </div>

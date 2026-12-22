@@ -31,7 +31,7 @@ const items: ExploringItem[] = [
   },
   {
     id: 'feedclientes',
-    title: 'Feedback dos Clientes',
+    title: 'Avaliações dos Clientes',
     description: 'Veja o que nossos clientes dizem sobre suas experiências e mimos recebidos.',
     path: '/feedclientes'
   }

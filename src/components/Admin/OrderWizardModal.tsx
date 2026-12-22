@@ -1050,7 +1050,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
     deliveryType === "retirada"
       ? "Retirada no ateliê"
       : deliveryType === "delivery"
-      ? "Delivery local"
+      ? "Entrega local"
       : "Envio (Correios / Transp.)";
 
   const wizardContent = (
@@ -2292,7 +2292,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                   },
                   {
                     id: "delivery",
-                    label: "Delivery local",
+                    label: "Entrega local",
                     icon: Truck,
                   },
                   {

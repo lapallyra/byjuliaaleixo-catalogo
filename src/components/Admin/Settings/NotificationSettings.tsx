@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { ShoppingBag, CheckCircle2, MessageSquare, CreditCard, UserX } from "lucide-react";
-import { getGlobalSettings, saveGlobalSettings } from "../../../services/firebaseService";
+import { getAdminGlobalSettings, saveGlobalSettings } from "../../../services/firebaseService";
 import { appToast } from "../../AppDialogProvider";
 
 export const NotificationSettings: React.FC = () => {
@@ -11,7 +11,7 @@ export const NotificationSettings: React.FC = () => {
   const [notifyIncompleteClient, setNotifyIncompleteClient] = useState(true);
 
   useEffect(() => {
-    getGlobalSettings().then((data) => {
+    getAdminGlobalSettings().then((data) => {
       if (!data) return;
       if (typeof data.notify_new_order === "boolean") setNotifyNewOrder(data.notify_new_order);
       if (typeof data.notify_approved === "boolean") setNotifyApproved(data.notify_approved);

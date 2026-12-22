@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { createPortal } from "react-dom";
-import QRCode from "qrcode";
 import {
   X,
   Printer,
@@ -16,8 +15,8 @@ import {
   Globe,
 } from "lucide-react";
 import { Order, SiteSettings } from "../../types";
-import { getGlobalSettings, getSiteSettings } from "../../services/firebaseService";
-import { safeFormat } from "../../lib/dateUtils";
+import { getAdminGlobalSettings, getAdminSiteSettings } from "../../services/firebaseService";
+import { formatOrderDateBR, safeFormat } from "../../lib/dateUtils";
 import { formatCurrency } from "../../lib/currencyUtils";
 import { ImageWithFallback } from "../ImageWithFallback";
 import { appToast } from "../AppDialogProvider";
@@ -40,7 +39,6 @@ import {
 } from "../../utils/thermalPrint";
 import { OFFICIAL_COMPANY_ID, OFFICIAL_COMPANY_NAME } from "../../config/company";
 import { computeOrderItemTotals } from "../../utils/addons";
-import { isOrderPixChargeValid, isValidPixEmvPayload } from "../../utils/orderRules";
 import {
   buildQuoteShareText,
   collectItemCustomizationLines,
@@ -49,6 +47,7 @@ import {
   resolveOrderDeliveryInfo,
   resolveOrderFinancials,
   resolveOrderPaymentStatusInfo,
+  shouldShowStaticPixOnThermalReceipt,
 } from "../../utils/orderDocumentUtils";
 
 interface OrderReceiptModalProps {
@@ -68,10 +67,8 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const viewMode: "quote" | "coupon" = initialView ?? (autoPrint ? "coupon" : "quote");
   const [copies, setCopies] = useState<1 | 2>(() => getThermalPrintConfig().copies);
-  const [pixQrCode, setPixQrCode] = useState<string | null>(null);
-  const [pixQrDataUrl, setPixQrDataUrl] = useState<string | null>(null);
-  const [pixAmount, setPixAmount] = useState<number | null>(null);
-  const [qrReady, setQrReady] = useState(false);
+  const [thermalLogoError, setThermalLogoError] = useState(false);
+  const [thermalPixError, setThermalPixError] = useState(false);
   const [pdfAction, setPdfAction] = useState<"idle" | "download" | "share">("idle");
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [hasPrintedOnce, setHasPrintedOnce] = useState(false);
@@ -149,23 +146,22 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
     return "";
   }, [settings]);
   const customizationAge = String((order as any)?.customizationAge || "").trim();
-  const canShowPixQr = useMemo(() => {
-    const isSample = String(order?.id || "").toUpperCase() === "TESTE58MM" || orderCode === "TESTE58MM";
-    const isCancelled =
-      String(order?.status || "").toLowerCase() === "cancelled" ||
-      String(order?.status || "").toLowerCase() === "cancelado";
-    const isInvestment =
-      Boolean((order as any)?.isInvestment) ||
-      String((order as any)?.orderType || "").toLowerCase() === "investment";
-    return (
-      viewMode === "coupon" &&
-      !isSample &&
-      !isCancelled &&
-      !isInvestment &&
-      paymentInfo.tone !== "paid" &&
-      financials.remainingAmount > 0.01
-    );
-  }, [viewMode, order, orderCode, paymentInfo.tone, financials.remainingAmount]);
+  const staticPixEligibility = useMemo(
+    () =>
+      viewMode === "coupon"
+        ? shouldShowStaticPixOnThermalReceipt(order, settings)
+        : { allowed: false, qrUrl: null, amountDue: 0 },
+    [viewMode, order, settings]
+  );
+  const canShowStaticPix = staticPixEligibility.allowed && Boolean(staticPixEligibility.qrUrl) && !thermalPixError;
+
+  useEffect(() => {
+    setThermalLogoError(false);
+  }, [storeLogo]);
+
+  useEffect(() => {
+    setThermalPixError(false);
+  }, [staticPixEligibility.qrUrl]);
 
   // Load company settings with timeout fallback so documents always open quickly
   useEffect(() => {
@@ -179,8 +175,8 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
     const load = async () => {
       try {
         const [data, globalData] = await Promise.all([
-          getSiteSettings(OFFICIAL_COMPANY_ID).catch(() => null),
-          getGlobalSettings().catch(() => null),
+          getAdminSiteSettings(OFFICIAL_COMPANY_ID).catch(() => null),
+          getAdminGlobalSettings().catch(() => null),
         ]);
         if (!active) return;
         if (data && globalData) {
@@ -204,63 +200,6 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
       clearTimeout(fallbackTimer);
     };
   }, [order?.companyId, order?.id, order?.code]);
-
-  // Render PIX QR Code strictly if a valid, unexpired charge ALREADY exists on the order.
-  // Never calls Mercado Pago or creates charges automatically when opening, viewing, downloading, or printing.
-  useEffect(() => {
-    if (!canShowPixQr || !isOrderPixChargeValid(order, financials.remainingAmount)) {
-      setPixQrCode(null);
-      setPixQrDataUrl(null);
-      setPixAmount(null);
-      setQrReady(true);
-      return;
-    }
-
-    let active = true;
-    const existingEmv = String(order.mpPixQrCode || "").trim();
-    if (!isValidPixEmvPayload(existingEmv)) {
-      setPixQrCode(null);
-      setPixQrDataUrl(null);
-      setPixAmount(null);
-      setQrReady(true);
-      return;
-    }
-
-    QRCode.toDataURL(existingEmv, {
-      width: 360,
-      margin: 2,
-      errorCorrectionLevel: "M",
-      color: { dark: "#000000", light: "#FFFFFF" },
-    })
-      .then((dataUrl) => {
-        if (!active) return;
-        setPixQrCode(existingEmv);
-        setPixQrDataUrl(dataUrl);
-        setPixAmount(financials.remainingAmount);
-      })
-      .catch(() => {
-        if (!active) return;
-        setPixQrCode(null);
-        setPixQrDataUrl(null);
-        setPixAmount(null);
-      })
-      .finally(() => {
-        if (active) setQrReady(true);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [
-    canShowPixQr,
-    order,
-    order?.mpPixQrCode,
-    order?.mpPixAmount,
-    order?.mpPixExpiresAt,
-    order?.mpPixStatus,
-    order?.mpPreferenceInvalidatedAt,
-    financials.remainingAmount,
-  ]);
 
   const triggerBrowserPrint = (isAuto = false) => {
     try {
@@ -287,7 +226,6 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
       !autoPrint ||
       viewMode !== "coupon" ||
       !settingsLoaded ||
-      !qrReady ||
       hasAutoPrintedRef.current
     ) {
       return;
@@ -315,7 +253,7 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
       clearTimeout(timer);
       window.removeEventListener("afterprint", handleAfterPrint);
     };
-  }, [autoPrint, viewMode, settingsLoaded, qrReady]);
+  }, [autoPrint, viewMode, settingsLoaded]);
 
   const handleDownloadPdf = async () => {
     setPdfError(null);
@@ -339,9 +277,6 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
     try {
       const { pageCount } = await exportOrderThermalReceiptPDF(order, settings, {
         copies,
-        pixQrCode,
-        pixQrDataUrl,
-        pixAmount,
       });
       appToast(
         `PDF térmico 58×210mm (#${orderCode}) gerado (${pageCount} ${
@@ -424,9 +359,6 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
     try {
       const { blob, filename } = await buildOrderThermalReceiptPDF(order, settings, {
         copies,
-        pixQrCode,
-        pixQrDataUrl,
-        pixAmount,
       });
       const shareText = buildQuoteShareText(order, settings).replace(
         "ORÇAMENTO — DOCUMENTO SEM VALOR FISCAL",
@@ -509,22 +441,36 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
     >
       {/* Header (atomic block) */}
       <div className="thermal-atomic-block text-center border-b border-dashed border-black pb-2 mb-2">
+        {storeLogo && !thermalLogoError && (
+          <img
+            src={storeLogo}
+            alt={storeName}
+            loading="eager"
+            decoding="sync"
+            referrerPolicy="no-referrer"
+            onError={() => setThermalLogoError(true)}
+            className="thermal-store-logo block mx-auto mb-1.5 max-w-[42mm] max-h-[14mm] w-auto h-auto object-contain"
+            style={{ filter: "grayscale(100%) contrast(175%)" }}
+          />
+        )}
         <p className="font-bold uppercase leading-tight break-words" style={{ fontSize: "12pt" }}>
           {storeName}
         </p>
+        {storeCnpj && (
+          <p className="mt-0.5 leading-tight break-words" style={{ fontSize: "9pt" }}>
+            CNPJ: {storeCnpj}
+          </p>
+        )}
         {storePhone && (
-          <p className="mt-1 leading-tight" style={{ fontSize: "9pt" }}>
+          <p className="mt-0.5 leading-tight break-words" style={{ fontSize: "9pt" }}>
             {storePhone}
           </p>
         )}
         <p
           className="font-bold uppercase mt-1.5 border border-black py-1 px-1 leading-tight"
-          style={{ fontSize: "12pt" }}
+          style={{ fontSize: "11pt" }}
         >
-          RESUMO DO PEDIDO
-        </p>
-        <p className="uppercase mt-1 leading-tight" style={{ fontSize: "9pt" }}>
-          Sem valor fiscal
+          CUPOM NÃO FISCAL
         </p>
         {copies === 2 && (
           <p className="font-bold mt-1 leading-tight" style={{ fontSize: "9pt" }}>
@@ -593,15 +539,6 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
                       </span>
                     </div>
                   </div>
-                  {details.variationLines.map((line, vIdx) => (
-                    <p
-                      key={`v-${vIdx}`}
-                      className="thermal-line-atomic break-words pl-1.5 leading-snug"
-                      style={{ fontSize: "9pt" }}
-                    >
-                      - {line}
-                    </p>
-                  ))}
                   {details.addonLines.length > 0 && (
                     <div className="pl-1.5 mt-1">
                       <p
@@ -621,25 +558,6 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
                             {formatCurrency(addon.value)}
                           </span>
                         </div>
-                      ))}
-                    </div>
-                  )}
-                  {details.personalizationList.length > 0 && (
-                    <div className="pl-1.5 mt-1">
-                      <p
-                        className="thermal-section-heading font-bold leading-tight"
-                        style={{ fontSize: "9pt" }}
-                      >
-                        Personalização ({details.personalizationList.length}):
-                      </p>
-                      {details.personalizationList.map((entry, pIdx) => (
-                        <p
-                          key={`p-${pIdx}`}
-                          className="thermal-line-atomic break-words leading-snug"
-                          style={{ fontSize: "9pt" }}
-                        >
-                          {pIdx + 1}. {entry}
-                        </p>
                       ))}
                     </div>
                   )}
@@ -676,7 +594,9 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
             <p className="thermal-line-atomic">Texto arte: {order.customizationArtText}</p>
           )}
           {order?.customizationEventDate && (
-            <p className="thermal-line-atomic">Evento: {order.customizationEventDate}</p>
+            <p className="thermal-line-atomic">
+              Evento: {formatOrderDateBR(order.customizationEventDate) || order.customizationEventDate}
+            </p>
           )}
           {order?.customizationNotes && (
             <p className="thermal-line-atomic">Notas: {order.customizationNotes}</p>
@@ -693,12 +613,12 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
           <span>SUBTOTAL:</span>
           <span className="whitespace-nowrap">{formatCurrency(financials.subtotal)}</span>
         </div>
-        {financials.discount > 0 && (
-          <div className="flex flex-wrap justify-between gap-x-1">
-            <span>DESCONTO:</span>
-            <span className="whitespace-nowrap">- {formatCurrency(financials.discount)}</span>
-          </div>
-        )}
+        <div className="flex flex-wrap justify-between gap-x-1">
+          <span>DESCONTO:</span>
+          <span className="whitespace-nowrap">
+            {financials.discount > 0 ? `- ${formatCurrency(financials.discount)}` : formatCurrency(0)}
+          </span>
+        </div>
         <div className="flex flex-wrap justify-between gap-x-1">
           <span>{financials.isPickup ? "RETIRADA:" : "FRETE:"}</span>
           <span className="whitespace-nowrap">
@@ -717,12 +637,9 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
             {formatCurrency(financials.total)}
           </span>
         </div>
-        <p className="font-bold pt-1 leading-snug" style={{ fontSize: "10pt" }}>
-          PAGAMENTO: {paymentInfo.label}
-        </p>
         {(paymentInfo.tone === "partial" || financials.paidAmount > 0.01) && (
-          <div className="flex flex-wrap justify-between gap-x-1" style={{ fontSize: "9pt" }}>
-            <span>QUITADO:</span>
+          <div className="flex flex-wrap justify-between gap-x-1 pt-0.5" style={{ fontSize: "9pt" }}>
+            <span>VALOR QUITADO:</span>
             <span className="whitespace-nowrap">{formatCurrency(financials.paidAmount)}</span>
           </div>
         )}
@@ -731,11 +648,53 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
             className="flex flex-wrap justify-between gap-x-1 font-bold"
             style={{ fontSize: "10pt" }}
           >
-            <span>A PAGAR:</span>
+            <span>SALDO PENDENTE:</span>
             <span className="whitespace-nowrap">{formatCurrency(financials.remainingAmount)}</span>
           </div>
         )}
+        <p className="font-bold pt-1 leading-snug" style={{ fontSize: "10pt" }}>
+          SITUAÇÃO: {paymentInfo.label}
+        </p>
       </div>
+
+      {/* Static PIX PNG QR Code — positioned immediately below financial summary */}
+      {canShowStaticPix && staticPixEligibility.qrUrl && (
+        <div className="thermal-atomic-block w-full flex flex-col items-center text-center border-b border-dashed border-black pb-2.5 mb-2">
+          <p className="font-bold uppercase leading-tight mb-1.5" style={{ fontSize: "12pt" }}>
+            PAGUE VIA PIX
+          </p>
+          <div
+            className="flex items-center justify-center bg-white"
+            style={{
+              width: `${THERMAL_PIX_QR_SIZE_MM}mm`,
+              height: `${THERMAL_PIX_QR_SIZE_MM}mm`,
+              backgroundColor: "#FFFFFF",
+            }}
+          >
+            <img
+              src={staticPixEligibility.qrUrl}
+              alt={`QR Code PIX estático do pedido ${orderCode}`}
+              loading="eager"
+              decoding="sync"
+              referrerPolicy="no-referrer"
+              onError={() => setThermalPixError(true)}
+              className="thermal-pix-qr-img block max-w-full max-h-full w-auto h-auto object-contain"
+              style={{
+                backgroundColor: "#FFFFFF",
+                imageRendering: "pixelated",
+                opacity: 1,
+                filter: "none",
+              }}
+            />
+          </div>
+          <p className="font-bold uppercase mt-1.5 leading-tight" style={{ fontSize: "10pt" }}>
+            VALOR A PAGAR
+          </p>
+          <p className="font-bold mt-0.5 leading-tight" style={{ fontSize: "14pt" }}>
+            {formatCurrency(staticPixEligibility.amountDue)}
+          </p>
+        </div>
+      )}
 
       {/* Delivery / Pickup Forecast */}
       <div
@@ -779,28 +738,8 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
         );
       })()}
 
-      {/* Valid Mercado Pago PIX Payment QR Code (NEVER tracking URL, NEVER fake fallback) & Footer */}
+      {/* Footer */}
       <div className="thermal-atomic-block text-center pt-1 flex flex-col items-center">
-        {pixQrDataUrl && canShowPixQr && (
-          <div className="w-full flex flex-col items-center border-b border-dashed border-black pb-2 mb-2">
-            <img
-              src={pixQrDataUrl}
-              alt={`QR Code PIX do pedido ${orderCode}`}
-              style={{
-                width: `${THERMAL_PIX_QR_SIZE_MM}mm`,
-                height: `${THERMAL_PIX_QR_SIZE_MM}mm`,
-                backgroundColor: "#FFFFFF",
-              }}
-              className="block mx-auto"
-            />
-            <p className="font-bold mt-1.5 leading-tight" style={{ fontSize: "11pt" }}>
-              PAGUE VIA PIX
-            </p>
-            <p className="font-bold mt-0.5 leading-tight" style={{ fontSize: "10pt" }}>
-              Valor: {formatCurrency(pixAmount ?? financials.remainingAmount)}
-            </p>
-          </div>
-        )}
         <p className="font-bold leading-tight" style={{ fontSize: "10pt" }}>
           #{orderCode}
         </p>
@@ -972,51 +911,51 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
           ) : (
             /* A4 EDITORIAL COMMERCIAL QUOTE SHEET (210 × 297 mm) */
             <div
-              className="a4-quote-sheet bg-white text-[#1B2537] border border-[#D8CEBC] print:border-none mx-auto w-full max-w-[210mm] min-h-[297mm] box-border flex flex-row items-stretch"
+              className="a4-quote-sheet bg-white text-[#1B2537] border border-[#D8CEBC] print:border-none mx-auto w-full max-w-[210mm] min-h-[297mm] print:min-h-0 box-border flex flex-row items-stretch"
               style={{ fontFamily: "'Poppins', sans-serif" }}
             >
               {/* Left Editorial Sidebar */}
-              <aside className="a4-quote-sidebar w-[52mm] shrink-0 flex flex-col items-center px-[4mm] pb-[16mm] box-border">
+              <aside className="a4-quote-sidebar w-[46mm] shrink-0 flex flex-col items-center px-[3mm] pb-[10mm] box-border">
                 {/* Top Royal Blue vertical block with rounded bottom corners */}
-                <div className="w-[38mm] h-[52mm] bg-[#0F2C59] rounded-b-[13mm] flex items-center justify-center px-[4mm] py-[6mm] shrink-0">
+                <div className="w-[34mm] h-[44mm] bg-[#0F2C59] rounded-b-[11mm] flex items-center justify-center px-[3.5mm] py-[5mm] shrink-0">
                   {storeIsotipo ? (
                     <ImageWithFallback
                       src={storeIsotipo}
                       alt={storeName}
-                      className="max-w-[24mm] max-h-[26mm] w-auto h-auto object-contain"
+                      className="max-w-[21mm] max-h-[22mm] w-auto h-auto object-contain"
                     />
                   ) : (
                     <div
                       aria-hidden="true"
-                      className="w-[10mm] h-[10mm] border border-[#D4AF37] rotate-45"
+                      className="w-[9mm] h-[9mm] border border-[#D4AF37] rotate-45"
                     />
                   )}
                 </div>
 
                 {/* Real Configured Contact Entries */}
                 {(storeEmail || storeCityState || storePhone || storeSite) && (
-                  <div className="w-full flex flex-col items-center gap-[5mm] mt-[9mm] text-center text-[#526075] text-[9pt] leading-[1.3]">
+                  <div className="w-full flex flex-col items-center gap-[4mm] mt-[7mm] text-center text-[#526075] text-[8.5pt] leading-[1.28]">
                     {storeEmail && (
-                      <div className="flex flex-col items-center gap-[1.5mm] w-full">
-                        <Mail className="w-[4.2mm] h-[4.2mm] text-[#A88334] shrink-0" strokeWidth={1.6} />
+                      <div className="flex flex-col items-center gap-[1.2mm] w-full">
+                        <Mail className="w-[3.8mm] h-[3.8mm] text-[#A88334] shrink-0" strokeWidth={1.6} />
                         <span className="break-words w-full [overflow-wrap:anywhere]">{storeEmail}</span>
                       </div>
                     )}
                     {storeCityState && (
-                      <div className="flex flex-col items-center gap-[1.5mm] w-full">
-                        <MapPin className="w-[4.2mm] h-[4.2mm] text-[#A88334] shrink-0" strokeWidth={1.6} />
+                      <div className="flex flex-col items-center gap-[1.2mm] w-full">
+                        <MapPin className="w-[3.8mm] h-[3.8mm] text-[#A88334] shrink-0" strokeWidth={1.6} />
                         <span className="break-words w-full">{storeCityState}</span>
                       </div>
                     )}
                     {storePhone && (
-                      <div className="flex flex-col items-center gap-[1.5mm] w-full">
-                        <Phone className="w-[4.2mm] h-[4.2mm] text-[#A88334] shrink-0" strokeWidth={1.6} />
+                      <div className="flex flex-col items-center gap-[1.2mm] w-full">
+                        <Phone className="w-[3.8mm] h-[3.8mm] text-[#A88334] shrink-0" strokeWidth={1.6} />
                         <span className="break-words w-full">{storePhone}</span>
                       </div>
                     )}
                     {storeSite && (
-                      <div className="flex flex-col items-center gap-[1.5mm] w-full">
-                        <Globe className="w-[4.2mm] h-[4.2mm] text-[#A88334] shrink-0" strokeWidth={1.6} />
+                      <div className="flex flex-col items-center gap-[1.2mm] w-full">
+                        <Globe className="w-[3.8mm] h-[3.8mm] text-[#A88334] shrink-0" strokeWidth={1.6} />
                         <span className="break-words w-full [overflow-wrap:anywhere]">{storeSite}</span>
                       </div>
                     )}
@@ -1024,38 +963,38 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
                 )}
 
                 {/* Decorative Vertical Gold Line */}
-                <div className="flex-1 min-h-[16mm] flex flex-col items-center mt-[8mm]" aria-hidden="true">
-                  <span className="w-[1.8mm] h-[1.8mm] rounded-full bg-[#D4AF37] shrink-0" />
+                <div className="flex-1 min-h-[12mm] flex flex-col items-center mt-[6mm]" aria-hidden="true">
+                  <span className="w-[1.6mm] h-[1.6mm] rounded-full bg-[#D4AF37] shrink-0" />
                   <span className="w-[0.4mm] flex-1 bg-[#D4AF37]" />
-                  <span className="w-[1.8mm] h-[1.8mm] rounded-full bg-[#D4AF37] shrink-0" />
+                  <span className="w-[1.6mm] h-[1.6mm] rounded-full bg-[#D4AF37] shrink-0" />
                 </div>
               </aside>
 
               {/* Main Editorial Content Area */}
-              <main className="flex-1 min-w-0 pt-[12mm] pr-[12mm] pb-[14mm] pl-[6mm] flex flex-col box-border">
+              <main className="a4-quote-main flex-1 min-w-0 pt-[9mm] pr-[9mm] pb-[10mm] pl-[5mm] flex flex-col box-border">
                 {/* Centered PNG Logo + CNPJ */}
-                <header className="flex flex-col items-center text-center pb-[4mm] border-b border-[#D4AF37]">
+                <header className="flex flex-col items-center text-center pb-[3mm] border-b border-[#D4AF37]">
                   {storeLogo ? (
                     <ImageWithFallback
                       src={storeLogo}
                       alt={storeName}
-                      className="max-h-[24mm] max-w-[86mm] w-auto h-auto object-contain"
+                      className="max-h-[19mm] max-w-[74mm] w-auto h-auto object-contain"
                     />
                   ) : (
-                    <h1 className="text-[16pt] font-bold text-[#0F2C59] leading-tight">
+                    <h1 className="text-[15pt] font-bold text-[#0F2C59] leading-tight">
                       {storeName}
                     </h1>
                   )}
                   {storeCnpj && (
-                    <p className="text-[9pt] text-[#526075] mt-[2mm]">
+                    <p className="text-[8.5pt] text-[#526075] mt-[1.5mm]">
                       CNPJ: {storeCnpj}
                     </p>
                   )}
                 </header>
 
                 {/* Order Details (clean editorial layout — no admin cards) */}
-                <section className="flex items-start justify-between gap-[6mm] mt-[6mm]">
-                  <div className="min-w-0 flex-1 space-y-[1.2mm] text-[9.5pt] leading-[1.35] text-[#1B2537]">
+                <section className="flex items-start justify-between gap-[5mm] mt-[4.5mm]">
+                  <div className="min-w-0 flex-1 space-y-[1mm] text-[9pt] leading-[1.32] text-[#1B2537]">
                     <p className="break-words">
                       <span className="font-bold text-[#0F2C59]">Cliente:</span>{" "}
                       {order?.customerName || "Cliente não informado"}
@@ -1075,14 +1014,14 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
                   </div>
 
                   <div className="shrink-0 text-right leading-tight">
-                    <p className="text-[9pt] font-bold uppercase tracking-wider text-[#A88334]">
+                    <p className="text-[8.5pt] font-bold uppercase tracking-wider text-[#A88334]">
                       Pedido
                     </p>
-                    <p className="text-[12pt] font-bold text-[#0F2C59] mt-[0.5mm]">
+                    <p className="text-[11.5pt] font-bold text-[#0F2C59] mt-[0.5mm]">
                       #{orderCode}
                     </p>
                     {deliveryInfo.forecastLabel && deliveryInfo.forecastLabel !== "A combinar" && (
-                      <p className="text-[9pt] text-[#526075] mt-[1.5mm]">
+                      <p className="text-[8.5pt] text-[#526075] mt-[1mm]">
                         {deliveryInfo.isPickup ? "Retirada" : "Prazo"}: {deliveryInfo.forecastLabel}
                       </p>
                     )}
@@ -1090,9 +1029,9 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
                 </section>
 
                 {/* Main Title "Orçamento" exclusively in Mea Culpa */}
-                <div className="my-[7mm] text-center">
+                <div className="my-[4.5mm] text-center">
                   <h2
-                    className="text-[46pt] font-normal text-[#0F2C59] leading-[1.05]"
+                    className="text-[40pt] font-normal text-[#0F2C59] leading-[1.02]"
                     style={{ fontFamily: "'Mea Culpa', cursive" }}
                   >
                     Orçamento
@@ -1100,8 +1039,8 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
                 </div>
 
                 {/* Royal Blue Banner — Produtos e Serviços */}
-                <div className="bg-[#0F2C59] rounded-[1.2mm] py-[2.2mm] px-[4mm] text-center mb-[1.5mm]">
-                  <h3 className="text-[12pt] font-bold text-[#D4AF37] leading-snug">
+                <div className="bg-[#0F2C59] rounded-[1.2mm] py-[1.8mm] px-[3.5mm] text-center mb-[1.2mm]">
+                  <h3 className="text-[11pt] font-bold text-[#D4AF37] leading-snug">
                     Produtos e Serviços
                   </h3>
                 </div>
@@ -1247,7 +1186,8 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
                       )}
                       {order?.customizationEventDate && (
                         <p>
-                          <strong>Data do evento:</strong> {order.customizationEventDate}
+                          <strong>Data do evento:</strong>{" "}
+                          {formatOrderDateBR(order.customizationEventDate) || order.customizationEventDate}
                         </p>
                       )}
                       {order?.customizationNotes && (
@@ -1322,9 +1262,11 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
           html, body {
             margin: 0 !important;
             padding: 0 !important;
+            height: auto !important;
+            min-height: 0 !important;
             background: #ffffff !important;
             color: ${viewMode === "coupon" ? "#000000" : "#1B2537"} !important;
-            ${viewMode === "coupon" ? `width: ${THERMAL_PAPER_WIDTH_MM}mm !important;` : ""}
+            width: ${viewMode === "coupon" ? `${THERMAL_PAPER_WIDTH_MM}mm` : "100%"} !important;
             -webkit-print-color-adjust: exact !important;
             print-color-adjust: exact !important;
             zoom: 1 !important;
@@ -1337,7 +1279,7 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
             inset: auto !important;
             display: block !important;
             width: ${viewMode === "coupon" ? `${THERMAL_PAPER_WIDTH_MM}mm` : "100%"} !important;
-            max-width: ${viewMode === "coupon" ? `${THERMAL_PAPER_WIDTH_MM}mm` : "none"} !important;
+            max-width: ${viewMode === "coupon" ? `${THERMAL_PAPER_WIDTH_MM}mm` : "100%"} !important;
             padding: 0 !important;
             margin: 0 !important;
             background: #ffffff !important;
@@ -1346,7 +1288,7 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
           .thermal-print-portal-root > div {
             position: static !important;
             width: ${viewMode === "coupon" ? `${THERMAL_PAPER_WIDTH_MM}mm` : "100%"} !important;
-            max-width: ${viewMode === "coupon" ? `${THERMAL_PAPER_WIDTH_MM}mm` : "none"} !important;
+            max-width: ${viewMode === "coupon" ? `${THERMAL_PAPER_WIDTH_MM}mm` : "100%"} !important;
             height: auto !important;
             max-height: none !important;
             margin: 0 !important;
@@ -1367,7 +1309,7 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
             margin: 0 !important;
             background: #ffffff !important;
             width: ${viewMode === "coupon" ? `${THERMAL_PAPER_WIDTH_MM}mm` : "100%"} !important;
-            max-width: ${viewMode === "coupon" ? `${THERMAL_PAPER_WIDTH_MM}mm` : "none"} !important;
+            max-width: ${viewMode === "coupon" ? `${THERMAL_PAPER_WIDTH_MM}mm` : "100%"} !important;
             overflow: visible !important;
           }
           .thermal-preview-frame {
@@ -1407,6 +1349,21 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
             text-shadow: none !important;
             opacity: 1 !important;
           }
+          .thermal-store-logo {
+            filter: grayscale(100%) contrast(175%) !important;
+          }
+          .thermal-pix-qr-img {
+            max-width: ${THERMAL_PIX_QR_SIZE_MM}mm !important;
+            max-height: ${THERMAL_PIX_QR_SIZE_MM}mm !important;
+            width: auto !important;
+            height: auto !important;
+            object-fit: contain !important;
+            background-color: #FFFFFF !important;
+            filter: none !important;
+            opacity: 1 !important;
+            image-rendering: pixelated !important;
+            image-rendering: crisp-edges !important;
+          }
           .thermal-atomic-block {
             break-inside: avoid !important;
             page-break-inside: avoid !important;
@@ -1427,17 +1384,38 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
             border-top: none !important;
           }
           .a4-quote-sheet {
-            width: 210mm !important;
-            max-width: 210mm !important;
-            min-height: 297mm !important;
+            width: 100% !important;
+            max-width: 100% !important;
+            min-height: 0 !important;
+            height: auto !important;
             padding: 0 !important;
             margin: 0 !important;
+            box-sizing: border-box !important;
             border: none !important;
             box-shadow: none !important;
+            background: #ffffff !important;
             display: flex !important;
             flex-direction: row !important;
+            align-items: stretch !important;
+            overflow: visible !important;
             -webkit-print-color-adjust: exact !important;
             print-color-adjust: exact !important;
+          }
+          .a4-quote-sidebar {
+            width: 44mm !important;
+            flex-shrink: 0 !important;
+            padding: 0 3mm 8mm 3mm !important;
+            box-sizing: border-box !important;
+          }
+          .a4-quote-main {
+            flex: 1 1 0% !important;
+            min-width: 0 !important;
+            padding: 8mm 8mm 8mm 4mm !important;
+            box-sizing: border-box !important;
+          }
+          .a4-quote-table {
+            width: 100% !important;
+            table-layout: fixed !important;
           }
           .a4-quote-table thead {
             display: table-header-group !important;

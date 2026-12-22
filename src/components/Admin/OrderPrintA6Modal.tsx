@@ -1,63 +1,95 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Download, Loader2, Printer, Tag, X } from "lucide-react";
-import { Order, SiteSettings } from "../../types";
-import { getGlobalSettings, getSiteSettings } from "../../services/firebaseService";
+import { Download, Loader2, Printer, Share2, Tag, X } from "lucide-react";
+import { CompanyId, Order, SiteSettings } from "../../types";
+import { getAdminGlobalSettings, getAdminSiteSettings } from "../../services/firebaseService";
 import { OFFICIAL_COMPANY_ID, OFFICIAL_COMPANY_NAME } from "../../config/company";
-import { resolveOrderCode } from "../../utils/orderDocumentUtils";
-import { exportOrderLabelPDF, OrderLabelUnit } from "../../utils/pdfGenerator";
-import { THERMAL_PAPER_WIDTH_MM } from "../../utils/thermalPrint";
+import {
+  A6_HEIGHT_MM,
+  A6_WIDTH_MM,
+  buildLabelShareText,
+  resolveOrderCode,
+} from "../../utils/orderDocumentUtils";
+import {
+  buildActiveOrdersVerificationPDF,
+  buildOrderLabelPDF,
+  exportActiveOrdersVerificationPDF,
+  exportOrderLabelPDF,
+} from "../../utils/pdfGenerator";
 import { appToast } from "../AppDialogProvider";
-import { OrderProductionLabel } from "./OrderProductionLabel";
+import { OrderProductionLabel, splitOrderIntoA6Pages } from "./OrderProductionLabel";
 
-interface OrderPrintA6ModalProps {
-  order: Order;
+export interface OrderPrintA6ModalProps {
+  order?: Order;
+  orders?: Order[];
+  mode?: "single" | "batch";
+  companyId?: string;
   onClose: () => void;
 }
 
-const ROLL_HEIGHT_PRESETS = [40, 60, 70, 80, 100];
-
 /**
- * Independent Portal-mounted preview/print/PDF window for 58mm order/packaging labels.
- * Contains strictly NO financial values and never overlaps or traps the admin panel.
+ * Centralized Portal-mounted preview/print/PDF/share modal for:
+ * - Single-order "Etiqueta A6" (105 × 148 mm)
+ * - Batch "Conferência de Ativos" (one A6 sheet per active/selected order)
  */
-export const OrderPrintA6Modal: React.FC<OrderPrintA6ModalProps> = ({ order, onClose }) => {
+export const OrderPrintA6Modal: React.FC<OrderPrintA6ModalProps> = ({
+  order,
+  orders,
+  mode,
+  companyId = OFFICIAL_COMPANY_ID,
+  onClose,
+}) => {
   const [settings, setSettings] = useState<Partial<SiteSettings>>({});
-  const [heightMm, setHeightMm] = useState<number>(70);
   const [isExporting, setIsExporting] = useState(false);
+  const [isSharing, setIsSharing] = useState(false);
 
-  const orderCode = useMemo(() => resolveOrderCode(order), [order]);
+  const isBatch = mode === "batch" || (!order && Array.isArray(orders));
+  const targetOrders = useMemo<Order[]>(() => {
+    if (isBatch) return Array.isArray(orders) ? orders : [];
+    return order ? [order] : [];
+  }, [isBatch, orders, order]);
 
-  const units = useMemo<OrderLabelUnit[]>(() => {
-    const rawItems = Array.isArray(order.items) ? order.items : [];
-    if (rawItems.length === 0) {
-      return [{ productName: "Pedido", quantity: 1 }];
-    }
-    return rawItems.map((it: any, idx: number) => {
-      const pList = Array.isArray(it?.personalizationList)
-        ? it.personalizationList.map((e: any) => String(e || "").trim()).filter(Boolean)
-        : [];
-      const unitLabel =
-        pList.length > 0
-          ? `Pers.: ${pList.slice(0, 2).join(", ")}`
-          : rawItems.length > 1
-          ? `Item ${idx + 1}/${rawItems.length}`
-          : undefined;
-      return {
-        productName: String(it?.product_name || it?.name || "Produto").trim(),
-        quantity: Math.max(1, Number(it?.quantity) || 1),
-        unitLabel,
-      };
+  const singleCode = useMemo(
+    () => (targetOrders[0] ? resolveOrderCode(targetOrders[0]) : "S/N"),
+    [targetOrders]
+  );
+
+  // Pre-paginate every order into identical A6 sheets matching the exported PDF page-for-page
+  const renderedPages = useMemo(() => {
+    const pages: Array<{
+      key: string;
+      order: Order;
+      rows: ReturnType<typeof splitOrderIntoA6Pages>[number];
+      pageIndex: number;
+      totalPages: number;
+      isContinuation: boolean;
+    }> = [];
+
+    targetOrders.forEach((ord, orderIdx) => {
+      const orderPages = splitOrderIntoA6Pages(ord);
+      const safeOrderKey = ord.id || ord.code || String(orderIdx);
+      orderPages.forEach((rows, pageIdx) => {
+        pages.push({
+          key: `${safeOrderKey}-p${pageIdx}`,
+          order: ord,
+          rows,
+          pageIndex: pageIdx,
+          totalPages: orderPages.length,
+          isContinuation: pageIdx > 0,
+        });
+      });
     });
-  }, [order.items]);
+
+    return pages;
+  }, [targetOrders]);
 
   useEffect(() => {
     let active = true;
     const load = async () => {
       try {
         const [site, global] = await Promise.all([
-          getSiteSettings(OFFICIAL_COMPANY_ID).catch(() => null),
-          getGlobalSettings().catch(() => null),
+          getAdminSiteSettings((companyId || OFFICIAL_COMPANY_ID) as CompanyId).catch(() => null),
+          getAdminGlobalSettings().catch(() => null),
         ]);
         if (!active) return;
         if (site && global) setSettings({ ...global, ...site });
@@ -71,7 +103,7 @@ export const OrderPrintA6Modal: React.FC<OrderPrintA6ModalProps> = ({ order, onC
     return () => {
       active = false;
     };
-  }, [order.id]);
+  }, [companyId, singleCode]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -85,7 +117,7 @@ export const OrderPrintA6Modal: React.FC<OrderPrintA6ModalProps> = ({ order, onC
     try {
       window.print();
     } catch (err) {
-      console.error("[OrderLabelModal] Erro ao imprimir etiqueta:", err);
+      console.error("[OrderPrintA6Modal] Erro ao imprimir:", err);
       appToast("Não foi possível abrir a impressão. Use Baixar PDF.", "error");
     }
   };
@@ -93,21 +125,94 @@ export const OrderPrintA6Modal: React.FC<OrderPrintA6ModalProps> = ({ order, onC
   const handleDownloadPdf = async () => {
     setIsExporting(true);
     try {
-      const { pageCount } = await exportOrderLabelPDF(order, settings, {
-        heightMm,
-        units,
-      });
-      appToast(
-        `Etiqueta 58mm (#${orderCode}) baixada (${pageCount} ${pageCount === 1 ? "etiqueta" : "etiquetas"}).`,
-        "success"
-      );
+      if (isBatch) {
+        const { pageCount } = await exportActiveOrdersVerificationPDF(
+          targetOrders,
+          companyId,
+          settings
+        );
+        appToast(
+          `Conferência de Ativos A6 baixada (${pageCount} ${pageCount === 1 ? "página" : "páginas"}).`,
+          "success"
+        );
+      } else if (targetOrders[0]) {
+        const { pageCount } = await exportOrderLabelPDF(targetOrders[0], settings);
+        appToast(
+          `Etiqueta A6 (#${singleCode}) baixada (${pageCount} ${pageCount === 1 ? "página" : "páginas"}).`,
+          "success"
+        );
+      }
     } catch (err) {
-      console.error("[OrderLabelModal] Erro ao baixar PDF da etiqueta:", err);
-      appToast("Erro ao gerar PDF da etiqueta.", "error");
+      console.error("[OrderPrintA6Modal] Erro ao baixar PDF A6:", err);
+      appToast("Erro ao gerar PDF A6.", "error");
     } finally {
       setIsExporting(false);
     }
   };
+
+  const handleShare = async () => {
+    setIsSharing(true);
+    try {
+      const built = isBatch
+        ? await buildActiveOrdersVerificationPDF(targetOrders, companyId, settings)
+        : targetOrders[0]
+          ? await buildOrderLabelPDF(targetOrders[0], settings)
+          : null;
+
+      if (!built) return;
+
+      const shareTitle = isBatch
+        ? `Conferência de Ativos A6 (${targetOrders.length} ${targetOrders.length === 1 ? "pedido" : "pedidos"})`
+        : `Etiqueta A6 — Pedido #${singleCode}`;
+
+      const shareText = isBatch
+        ? `${settings.store_name || OFFICIAL_COMPANY_NAME} — Conferência de Ativos A6 (${targetOrders.length} ${targetOrders.length === 1 ? "pedido" : "pedidos"}).`
+        : buildLabelShareText(targetOrders[0], settings);
+
+      if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+        const pdfFile =
+          typeof File !== "undefined"
+            ? new File([built.blob], built.filename, { type: "application/pdf" })
+            : null;
+        if (
+          pdfFile &&
+          typeof navigator.canShare === "function" &&
+          navigator.canShare({ files: [pdfFile] })
+        ) {
+          await navigator.share({
+            title: shareTitle,
+            text: shareText,
+            files: [pdfFile],
+          });
+          return;
+        }
+        await navigator.share({ title: shareTitle, text: shareText });
+        return;
+      }
+
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareText).catch(() => undefined);
+      }
+      built.doc.save(built.filename);
+      appToast(
+        "Resumo copiado e PDF A6 baixado para compartilhar.",
+        "success"
+      );
+    } catch (err: any) {
+      if (err?.name !== "AbortError") {
+        console.error("[OrderPrintA6Modal] Erro ao compartilhar:", err);
+        appToast("Não foi possível compartilhar. Use Baixar PDF.", "error");
+      }
+    } finally {
+      setIsSharing(false);
+    }
+  };
+
+  const titleText = isBatch
+    ? `Conferência de Ativos A6 (${targetOrders.length} ${targetOrders.length === 1 ? "pedido" : "pedidos"})`
+    : `Etiqueta A6 — Pedido #${singleCode}`;
+
+  const busy = isExporting || isSharing;
 
   const modalContent = (
     <div
@@ -116,37 +221,22 @@ export const OrderPrintA6Modal: React.FC<OrderPrintA6ModalProps> = ({ order, onC
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="bg-[#FAF8F5] w-full max-w-2xl max-h-[92vh] rounded-[16px] shadow-2xl border border-[#DFD2BA] flex flex-col overflow-hidden">
-        {/* Toolbar */}
+      <div className="bg-[#FAF8F5] w-full max-w-3xl max-h-[92vh] rounded-[16px] shadow-2xl border border-[#DFD2BA] flex flex-col overflow-hidden">
+        {/* Toolbar: strictly [Imprimir] [Baixar PDF] [Compartilhar] [Fechar] */}
         <div className="print:hidden px-3 sm:px-4 py-3 bg-white border-b border-[#E5DAC5] flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <Tag size={17} className="text-[#0F2C59] shrink-0" />
             <h2 className="text-[clamp(0.9rem,1.6vw,1.05rem)] font-bold text-[#0F2C59] whitespace-nowrap truncate">
-              Etiqueta 58 mm — Pedido #{orderCode}
+              {titleText}
             </h2>
           </div>
 
           <div className="flex items-center gap-1.5 flex-wrap justify-end">
-            <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#475569] mr-1">
-              <span>Bobina:</span>
-              <select
-                value={heightMm}
-                onChange={(e) => setHeightMm(Number(e.target.value) || 70)}
-                className="h-9 px-2 bg-[#FAF8F5] border border-[#E2D6C0] rounded-xl text-xs font-bold text-[#1B2537] outline-none"
-              >
-                {ROLL_HEIGHT_PRESETS.map((preset) => (
-                  <option key={preset} value={preset}>
-                    58 × {preset} mm
-                  </option>
-                ))}
-              </select>
-            </label>
-
             <button
               type="button"
               onClick={handlePrint}
-              disabled={isExporting}
-              className="inline-flex items-center gap-1.5 h-9 px-3 bg-[#0F2C59] hover:bg-[#163B74] text-white rounded-xl text-xs font-bold whitespace-nowrap disabled:opacity-60 transition-colors cursor-pointer"
+              disabled={busy || renderedPages.length === 0}
+              className="inline-flex items-center gap-1.5 h-9 px-3 bg-white hover:bg-[#F3ECDF] border border-[#DFD2BA] text-[#0F2C59] rounded-xl text-xs font-bold whitespace-nowrap disabled:opacity-60 transition-colors cursor-pointer"
             >
               <Printer size={14} />
               <span>Imprimir</span>
@@ -155,11 +245,21 @@ export const OrderPrintA6Modal: React.FC<OrderPrintA6ModalProps> = ({ order, onC
             <button
               type="button"
               onClick={handleDownloadPdf}
-              disabled={isExporting}
-              className="inline-flex items-center gap-1.5 h-9 px-3 bg-white hover:bg-[#F3ECDF] border border-[#DFD2BA] text-[#0F2C59] rounded-xl text-xs font-bold whitespace-nowrap disabled:opacity-60 transition-colors cursor-pointer"
+              disabled={busy}
+              className="inline-flex items-center gap-1.5 h-9 px-3 bg-[#0F2C59] hover:bg-[#163B74] text-white rounded-xl text-xs font-bold whitespace-nowrap disabled:opacity-60 transition-colors cursor-pointer"
             >
               {isExporting ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
               <span>Baixar PDF</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleShare}
+              disabled={busy || targetOrders.length === 0}
+              className="inline-flex items-center gap-1.5 h-9 px-3 bg-[#D4AF37] hover:bg-[#C39E2B] text-[#0F2C59] rounded-xl text-xs font-bold whitespace-nowrap disabled:opacity-60 transition-colors cursor-pointer"
+            >
+              {isSharing ? <Loader2 size={14} className="animate-spin" /> : <Share2 size={14} />}
+              <span>Compartilhar</span>
             </button>
 
             <button
@@ -176,26 +276,38 @@ export const OrderPrintA6Modal: React.FC<OrderPrintA6ModalProps> = ({ order, onC
         {/* Preview Area */}
         <div
           id="printable-label"
-          className="flex-1 overflow-y-auto p-4 sm:p-6 flex flex-col items-center gap-4 print:p-0 print:overflow-visible print:bg-white"
+          className="flex-1 overflow-y-auto p-4 sm:p-6 flex flex-col items-center gap-4 print:p-0 print:gap-0 print:overflow-visible print:bg-white"
         >
-          {units.map((unit, idx) => (
-            <div key={`lbl-${idx}`} className={idx > 0 ? "label-page-break" : ""}>
-              <OrderProductionLabel
-                order={order}
-                productName={unit.productName}
-                quantity={unit.quantity}
-                unitLabel={unit.unitLabel}
-                logoUrl={String(settings.store_logo || "").trim()}
-                storeName={String(settings.store_name || OFFICIAL_COMPANY_NAME).trim()}
-                heightMm={heightMm}
-              />
+          {renderedPages.length === 0 ? (
+            <div className="bg-white border border-[#D8CEBC] p-8 text-center text-sm text-[#475569] max-w-md">
+              Nenhum pedido ativo para conferência no momento.
             </div>
-          ))}
+          ) : (
+            renderedPages.map((pg, idx) => (
+              <div
+                key={pg.key}
+                className={idx > 0 ? "label-a6-page-break" : "label-a6-page"}
+              >
+                <OrderProductionLabel
+                  order={pg.order}
+                  settings={settings}
+                  rows={pg.rows}
+                  pageIndex={pg.pageIndex}
+                  totalPages={pg.totalPages}
+                  isContinuation={pg.isContinuation}
+                />
+              </div>
+            ))
+          )}
 
-          <p className="print:hidden text-[11px] text-[#1B2537]/65 text-center max-w-sm leading-relaxed">
-            Etiqueta de identificação <strong>{THERMAL_PAPER_WIDTH_MM} × {heightMm} mm</strong> (48 mm úteis, sem QR Code e sem valores financeiros).
-            {units.length > 1 ? ` ${units.length} etiquetas geradas (uma por item).` : ""}
-          </p>
+          {renderedPages.length > 0 && (
+            <p className="print:hidden text-[11px] text-[#1B2537]/65 text-center max-w-md leading-relaxed">
+              Formato oficial <strong>A6 ({A6_WIDTH_MM} × {A6_HEIGHT_MM} mm)</strong>, margens de 5 mm, sem QR Code.
+              {renderedPages.length > 1
+                ? ` Total de ${renderedPages.length} páginas.`
+                : ""}
+            </p>
+          )}
         </div>
       </div>
 
@@ -206,10 +318,13 @@ export const OrderPrintA6Modal: React.FC<OrderPrintA6ModalProps> = ({ order, onC
           html, body {
             margin: 0 !important;
             padding: 0 !important;
-            background: #ffffff !important;
-            width: 58mm !important;
+            width: ${A6_WIDTH_MM}mm !important;
+            height: auto !important;
+            min-height: 0 !important;
+            background: #FFFFFF !important;
             -webkit-print-color-adjust: exact !important;
             print-color-adjust: exact !important;
+            zoom: 1 !important;
           }
           body > *:not(.label-print-portal-root) {
             display: none !important;
@@ -220,50 +335,64 @@ export const OrderPrintA6Modal: React.FC<OrderPrintA6ModalProps> = ({ order, onC
             display: block !important;
             padding: 0 !important;
             margin: 0 !important;
-            background: #ffffff !important;
-            width: 58mm !important;
+            width: ${A6_WIDTH_MM}mm !important;
+            max-width: ${A6_WIDTH_MM}mm !important;
+            background: #FFFFFF !important;
+            overflow: visible !important;
           }
           .label-print-portal-root > div {
             position: static !important;
-            max-width: none !important;
+            width: ${A6_WIDTH_MM}mm !important;
+            max-width: ${A6_WIDTH_MM}mm !important;
+            height: auto !important;
             max-height: none !important;
+            margin: 0 !important;
+            padding: 0 !important;
             border: none !important;
             border-radius: 0 !important;
             box-shadow: none !important;
-            background: #ffffff !important;
+            background: #FFFFFF !important;
             overflow: visible !important;
+          }
+          .print\\:hidden {
+            display: none !important;
           }
           #printable-label {
             display: block !important;
             padding: 0 !important;
             margin: 0 !important;
             gap: 0 !important;
-          }
-          .label-58-sheet {
-            border: none !important;
-            margin: 0 !important;
-            box-shadow: none !important;
-            font-family: Arial, Helvetica, sans-serif !important;
-            color: #000000 !important;
+            width: ${A6_WIDTH_MM}mm !important;
             background: #FFFFFF !important;
-            zoom: 1 !important;
+            overflow: visible !important;
           }
-          .label-58-sheet,
-          .label-58-sheet * {
-            font-family: Arial, Helvetica, sans-serif !important;
-            color: #000000 !important;
-            background-color: #FFFFFF !important;
-            border-color: #000000 !important;
+          .label-a6-sheet {
+            width: ${A6_WIDTH_MM}mm !important;
+            height: ${A6_HEIGHT_MM}mm !important;
+            margin: 0 !important;
+            border: none !important;
             box-shadow: none !important;
-            text-shadow: none !important;
-            opacity: 1 !important;
+            background: #FFFFFF !important;
+            box-sizing: border-box !important;
+            break-inside: avoid !important;
+            page-break-inside: avoid !important;
+            overflow: hidden !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
           }
-          .label-page-break {
+          .label-a6-page-break {
             page-break-before: always !important;
             break-before: page !important;
           }
+          .label-a6-table thead {
+            display: table-header-group !important;
+          }
+          .label-a6-table tr {
+            break-inside: avoid !important;
+            page-break-inside: avoid !important;
+          }
           @page {
-            size: ${THERMAL_PAPER_WIDTH_MM}mm ${heightMm}mm;
+            size: ${A6_WIDTH_MM}mm ${A6_HEIGHT_MM}mm;
             margin: 0mm;
           }
         }

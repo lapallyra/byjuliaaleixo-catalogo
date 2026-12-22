@@ -133,7 +133,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({ cartCount = 0, onCartCli
             onClick={() => navigate('/')}
             className="flex flex-col items-center justify-center cursor-pointer group py-0.5 px-1 min-w-0"
             role="button"
-            aria-label="Ir para a LandingPage Madrinha"
+            aria-label="Ir para a página inicial da Madrinha"
           >
             {siteSettings?.store_logo ? (
               <div className="flex items-center justify-center py-1">

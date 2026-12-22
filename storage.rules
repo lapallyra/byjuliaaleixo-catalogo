@@ -103,10 +103,22 @@ service firebase.storage {
       allow write: if isValidAdminImageWrite();
     }
 
-    match /pix/{allPaths=**} {
+    match /pix/{fileName} {
       allow get: if isPublicImageResource() || isAdmin();
       allow list: if isAdmin();
       allow write: if isValidAdminImageWrite();
+    }
+
+    match /pix/thermal/{fileName} {
+      allow get: if (resource != null && resource.contentType == 'image/png') || isAdmin();
+      allow list: if isAdmin();
+      allow write: if isAdmin() && (
+        request.resource == null || (
+          request.resource.size > 0 &&
+          request.resource.size <= 2 * 1024 * 1024 &&
+          request.resource.contentType == 'image/png'
+        )
+      );
     }
 
     // Media Center: storefront images allowed by direct get; PDFs and non-image assets are admin-only

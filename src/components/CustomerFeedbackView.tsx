@@ -94,10 +94,10 @@ export const CustomerFeedbackView: React.FC = () => {
               Confiança & Experiência
             </span>
             <h1 className="text-white font-mea-culpa text-[clamp(1.65rem,5.5vw,5rem)] mb-5 sm:mb-6 tracking-tight drop-shadow-sm whitespace-nowrap overflow-visible leading-[1.42] py-1.5 px-2">
-              Feedback que Amamos
+              Avaliações que Amamos
             </h1>
             <p className="text-white/90 text-base md:text-xl font-light tracking-wide max-w-2xl mx-auto leading-relaxed mb-8 sm:mb-12">
-              Histórias de carinho e conexões reais transformadas em mimos artesanais. Veja o que nossos clientes sentem ao receber um pedacinho dos nossos madrinhas.
+              Histórias de carinho e conexões reais transformadas em mimos artesanais. Veja o que nossos clientes sentem ao receber um pedacinho da Madrinha.
             </p>
             <motion.button
               whileHover={{ scale: 1.05 }}
@@ -119,7 +119,7 @@ export const CustomerFeedbackView: React.FC = () => {
           transition={{ duration: 2, repeat: Infinity }}
           className="hidden sm:flex absolute bottom-10 left-1/2 -translate-x-1/2 text-white/50 flex-col items-center gap-2"
         >
-          <span className="text-[9px] uppercase tracking-[0.3em]">Scroll</span>
+          <span className="text-[9px] uppercase tracking-[0.3em]">Role</span>
           <div className="w-[1px] h-12 bg-gradient-to-b from-white/50 to-transparent" />
         </motion.div>
       </section>
@@ -188,7 +188,7 @@ export const CustomerFeedbackView: React.FC = () => {
             onClick={() => setIsModalOpen(true)}
             className="w-full sm:w-auto bg-[#0F2C59] text-white px-8 sm:px-12 py-4 sm:py-5 rounded-full text-xs uppercase tracking-[0.3em] font-bold shadow-2xl border border-[#D4AF37]/40 hover:bg-[#1B3F7A] transition-all cursor-pointer"
           >
-            Enviar feedback
+            Enviar avaliação
           </motion.button>
         </motion.div>
       </section>

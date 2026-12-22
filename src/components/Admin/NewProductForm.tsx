@@ -110,7 +110,7 @@ import {
   subscribeToProductTaxonomy,
 } from "../../services/productTaxonomyService";
 import { TaxonomyCombobox } from "./TaxonomyCombobox";
-import { getGlobalSettings, subscribeToAddons } from "../../services/firebaseService";
+import { getAdminGlobalSettings, subscribeToAddons } from "../../services/firebaseService";
 import {
   getAddonChargeModeLabel,
   normalizeAddonChargeMode,
@@ -487,7 +487,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
   useEffect(() => {
     if (globalLaborRatePerMinute !== undefined) return;
     let active = true;
-    getGlobalSettings()
+    getAdminGlobalSettings()
       .then((globalData) => {
         if (!active || !globalData) return;
         setFetchedLaborRatePerMinute(resolveGlobalLaborRatePerMinute(globalData));

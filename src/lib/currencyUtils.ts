@@ -1,4 +1,4 @@
-import { asNumber } from "../utils/safeData";
+import { asNumber } from "../utils/safeData.js";
 
 export const formatCurrency = (value: number | string | null | undefined): string => {
   const amount = asNumber(value, 0);
