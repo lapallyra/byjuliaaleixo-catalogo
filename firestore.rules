@@ -315,9 +315,23 @@ service cloud.firestore {
     }
 
     match /appConfig/{configId} {
+      function isValidPublicAppConfig(data) {
+        return hasNoSecretSettingKeys(data) &&
+               data.keys().hasOnly([
+                 'id',
+                 'company_1_name', 'company_1_slogan', 'company_1_logo',
+                 'company_2_name', 'company_2_slogan', 'company_2_logo',
+                 'company_3_name', 'company_3_slogan', 'company_3_logo',
+                 'company_4_name', 'company_4_slogan', 'company_4_logo',
+                 'company_5_name', 'company_5_slogan', 'company_5_logo',
+                 'whatsapp_number', 'background_color', 'text_color',
+                 'checkout_banner', 'store_cnpj', 'store_qrcode',
+                 'site_title', 'site_subtitle', 'site_name'
+               ]);
+      }
+
       allow get, list: if true;
-      allow create: if isStaff() && isValidId(configId) && hasNoSecretSettingKeys(incoming());
-      allow update: if isStaff() && isValidId(configId) && doesNotWriteSecretSettingKeysOnUpdate();
+      allow create, update: if isStaff() && isValidId(configId) && isValidPublicAppConfig(incoming());
       allow delete: if isAdmin() && isValidId(configId);
     }
 
