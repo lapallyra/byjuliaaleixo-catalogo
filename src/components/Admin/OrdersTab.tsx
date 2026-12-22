@@ -520,6 +520,23 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
     (o) => o.id === selectedOrderId || o.code === selectedOrderId
   );
 
+  const handleOpenOrderQuote = (order: Order) => {
+    setLabelOrder(null);
+    setReceiptType("quote");
+    setReceiptOrder(order);
+  };
+
+  const handleOpenOrderCoupon = (order: Order) => {
+    setLabelOrder(null);
+    setReceiptType("coupon");
+    setReceiptOrder(order);
+  };
+
+  const handleOpenOrderLabel = (order: Order) => {
+    setReceiptOrder(null);
+    setLabelOrder(order);
+  };
+
   const renderDocumentModals = () => (
     <>
       {receiptOrder && (
@@ -607,14 +624,9 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
           }}
           onSave={onSaveOrder}
           onUpdateStatus={onUpdateStatus}
-          onPrintQuote={(o) => {
-            setReceiptType("quote");
-            setReceiptOrder(o);
-          }}
-          onPrint={(o) => {
-            setReceiptType("coupon");
-            setReceiptOrder(o);
-          }}
+          onPrintQuote={handleOpenOrderQuote}
+          onPrint={handleOpenOrderCoupon}
+          onGenerateLabel={handleOpenOrderLabel}
           onDelete={(id) => {
             onDeleteOrder(id);
             setSelectedOrderId(null);
@@ -1040,17 +1052,9 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
                   }}
                   onUpdateStatus={onUpdateStatus}
                   onDuplicate={handleDuplicate}
-                  onPrintQuote={(o) => {
-                    setReceiptType("quote");
-                    setReceiptOrder(o);
-                  }}
-                  onPrint={(o) => {
-                    setReceiptType("coupon");
-                    setReceiptOrder(o);
-                  }}
-                  onGenerateLabel={(o) => {
-                    setLabelOrder(o);
-                  }}
+                  onPrintQuote={handleOpenOrderQuote}
+                  onPrint={handleOpenOrderCoupon}
+                  onGenerateLabel={handleOpenOrderLabel}
                   isSelected={selectedOrderIds.includes(order.id!)}
                   onToggleSelect={() => toggleOrder(order.id!)}
                   onDelete={(id) => {

@@ -5,7 +5,6 @@ import { formatOrderDateBR } from "../../lib/dateUtils";
 import { formatPhone } from "../../utils/masks";
 import { computeOrderFinancials } from "../../utils/orderRules";
 import {
-  MoreVertical,
   Printer,
   Copy,
   Tag,
@@ -22,6 +21,7 @@ import {
 } from "lucide-react";
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
 import { appConfirm, appToast } from "../AppDialogProvider";
+import { OrderActionMenu, OrderActionMenuItem } from "./OrderActionMenu";
 
 export type OrderStatusTone = "neutral" | "sky" | "amber" | "lilac" | "rose" | "emerald" | "danger";
 
@@ -81,62 +81,63 @@ export const OrderCard: React.FC<OrderCardProps> = ({
   const orchestrator = useAdminOrchestrator();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
 
-  const menuItems = [
+  const menuItems: OrderActionMenuItem[] = [
     {
+      id: "view-details",
       label: "Abrir resumo",
       icon: <Eye size={14} strokeWidth={1.7} />,
-      danger: false,
       action: () => onViewDetails(order.id),
     },
     {
+      id: "financial",
       label: "Financeiro / Link MP",
       icon: <CreditCard size={14} strokeWidth={1.7} />,
-      danger: false,
       action: () => {
         if (onRegisterPayment) onRegisterPayment(order.id);
       },
     },
     {
+      id: "change-status",
       label: "Alterar status",
       icon: <RefreshCw size={14} strokeWidth={1.7} />,
-      danger: false,
       action: () => onChangeStatusRequest(order),
     },
     ...(onPrintQuote
       ? [
           {
+            id: "quote-a4",
             label: "Orçamento A4",
             icon: <FileText size={14} strokeWidth={1.7} />,
-            danger: false,
             action: () => onPrintQuote(order),
           },
         ]
       : []),
     {
+      id: "coupon-58mm",
       label: "Cupom 58 mm",
       icon: <Printer size={14} strokeWidth={1.7} />,
-      danger: false,
       action: () => onPrint(order),
     },
     {
+      id: "label-58mm",
       label: "Etiqueta 58 mm",
       icon: <Tag size={14} strokeWidth={1.7} />,
-      danger: false,
       action: () => onGenerateLabel(order),
     },
     {
+      id: "duplicate",
       label: "Duplicar pedido",
       icon: <Copy size={14} strokeWidth={1.7} />,
-      danger: false,
       action: () => onDuplicate(order),
     },
     {
+      id: "edit",
       label: "Editar",
       icon: <Edit size={14} strokeWidth={1.7} />,
-      danger: false,
       action: () => onChangeStatusRequest(order),
     },
     {
+      id: "delete",
       label: "Excluir",
       icon: <Trash2 size={14} strokeWidth={1.7} />,
       danger: true,
@@ -237,50 +238,12 @@ export const OrderCard: React.FC<OrderCardProps> = ({
             {statusInfo.label}
           </span>
 
-          <div className="relative">
-            <button
-              type="button"
-              aria-label={`Ações do pedido #${order.code || order.id}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                setIsMenuOpen((prev) => !prev);
-              }}
-              className="admin-btn-compact admin-orders-menu-trigger inline-flex items-center justify-center cursor-pointer"
-            >
-              <MoreVertical size={16} strokeWidth={1.7} />
-            </button>
-
-            {isMenuOpen && (
-              <>
-                <div
-                  className="fixed inset-0 z-40"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setIsMenuOpen(false);
-                  }}
-                />
-                <div className="absolute right-0 top-full mt-1.5 w-52 bg-white/98 backdrop-blur-xl border border-slate-200/90 rounded-[12px] shadow-xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
-                  {menuItems.map((item, idx) => (
-                    <button
-                      type="button"
-                      key={idx}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setIsMenuOpen(false);
-                        void item.action();
-                      }}
-                      className={`admin-btn-compact admin-orders-menu-item w-full flex items-center gap-2.5 px-2.5 py-2 text-left cursor-pointer ${
-                        item.danger ? "admin-orders-menu-item-danger" : ""
-                      }`}
-                    >
-                      <span className="shrink-0 opacity-80">{item.icon}</span>
-                      <span className="truncate">{item.label}</span>
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
-          </div>
+          <OrderActionMenu
+            items={menuItems}
+            ariaLabel={`Ações do pedido #${order.code || order.id}`}
+            menuWidthPx={212}
+            onOpenChange={setIsMenuOpen}
+          />
         </div>
       </div>
 

@@ -22,12 +22,12 @@ import {
 } from "../../utils/orderNotes";
 import { formatPhone, formatCPFOrCNPJ } from "../../utils/masks";
 import { 
-  ArrowLeft, Edit, FileText, MoreVertical, MessageSquare, History, 
+  ArrowLeft, Edit, FileText, MessageSquare, History, 
   Plus, Trash2, Paperclip, Upload, File as FileIcon, CreditCard, 
   Package, Calendar, Check, X, Clock, MapPin, User, ChevronRight, Save, Eye, Download, Activity, FilePlus, Copy,
-  Link2, ExternalLink, Loader2, AlertTriangle, CheckCircle2, Printer
+  Link2, ExternalLink, Loader2, AlertTriangle, CheckCircle2, Printer, Tag
 } from "lucide-react";
-import { OrderPrintA6Modal } from "./OrderPrintA6Modal";
+import { OrderActionMenu, OrderActionMenuItem } from "./OrderActionMenu";
 
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
 import { useAuth } from "../AuthProvider";
@@ -62,6 +62,7 @@ interface OrderDetailsViewProps {
   onUpdateStatus?: (id: string, status: Order["status"]) => void;
   onPrintQuote?: (order: Order) => void;
   onPrint?: (order: Order) => void;
+  onGenerateLabel?: (order: Order) => void;
   onDelete?: (id: string) => void;
   onDuplicate?: (order: Order) => void;
   initialTab?: "geral" | "cliente" | "produtos" | "financeiro" | "producao" | "arquivos" | "historico";
@@ -69,7 +70,7 @@ interface OrderDetailsViewProps {
 }
 
 export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({ 
-  order, products, insumos, equipments = [], onBack, onEdit, onSave, onUpdateStatus, onPrintQuote, onPrint, onDelete, onDuplicate,
+  order, products, insumos, equipments = [], onBack, onEdit, onSave, onUpdateStatus, onPrintQuote, onPrint, onGenerateLabel, onDelete, onDuplicate,
   initialTab,
 }) => {
   const orchestrator = useAdminOrchestrator();
@@ -78,7 +79,6 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
   const [internalObservations, setInternalObservations] = useState(() => resolveInternalOrderObservations(order));
   const [isSaving, setIsSaving] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [isLabelModalOpen, setIsLabelModalOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"geral" | "cliente" | "produtos" | "financeiro" | "producao" | "arquivos" | "historico">(initialTab || "geral");
   const [livePatch, setLivePatch] = useState<Partial<Order>>({});
   const [allAddons, setAllAddons] = useState<CheckoutAddon[]>([]);
@@ -98,15 +98,19 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
   }, [initialTab, order.id]);
 
   useEffect(() => {
-    const handlePrintCoupon = () => { if(onPrint) onPrint(order); };
-    const handlePrintEtiqueta = () => setIsLabelModalOpen(true);
-    window.addEventListener('trigger-print-coupon', handlePrintCoupon);
-    window.addEventListener('trigger-print-etiqueta', handlePrintEtiqueta);
-    return () => {
-        window.removeEventListener('trigger-print-coupon', handlePrintCoupon);
-        window.removeEventListener('trigger-print-etiqueta', handlePrintEtiqueta);
+    const handlePrintCoupon = () => {
+      if (onPrint) onPrint(order);
     };
-  }, [order, onPrint]);
+    const handlePrintEtiqueta = () => {
+      if (onGenerateLabel) onGenerateLabel(order);
+    };
+    window.addEventListener("trigger-print-coupon", handlePrintCoupon);
+    window.addEventListener("trigger-print-etiqueta", handlePrintEtiqueta);
+    return () => {
+      window.removeEventListener("trigger-print-coupon", handlePrintCoupon);
+      window.removeEventListener("trigger-print-etiqueta", handlePrintEtiqueta);
+    };
+  }, [order, onPrint, onGenerateLabel]);
 
   const statusSequence: Order["status"][] = [
     'waiting_production',
@@ -590,10 +594,97 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
     return defaultEntries;
   }, [order, currentStatusInfo.label]);
 
+  const detailsMenuItems: OrderActionMenuItem[] = [
+    {
+      id: "financial",
+      label: "Ver financeiro / Link MP",
+      icon: <CreditCard size={15} className="text-emerald-600" />,
+      action: () => setActiveTab("financeiro"),
+    },
+    {
+      id: "edit",
+      label: "Editar pedido",
+      icon: <Edit size={15} className="text-blue-600" />,
+      action: () => onEdit(order),
+    },
+    ...(onPrintQuote
+      ? [
+          {
+            id: "quote-a4",
+            label: "Orçamento A4",
+            icon: <FileText size={15} className="text-[#0F2C59]" />,
+            action: () => onPrintQuote(order),
+          },
+        ]
+      : []),
+    ...(onPrint
+      ? [
+          {
+            id: "coupon-58mm",
+            label: "Cupom 58 mm",
+            icon: <Printer size={15} className="text-[#64748B]" />,
+            action: () => onPrint(order),
+          },
+        ]
+      : []),
+    ...(onGenerateLabel
+      ? [
+          {
+            id: "label-58mm",
+            label: "Etiqueta 58 mm",
+            icon: <Tag size={15} className="text-purple-600" />,
+            action: () => onGenerateLabel(order),
+          },
+        ]
+      : []),
+    ...(onDuplicate
+      ? [
+          {
+            id: "duplicate",
+            label: "Duplicar pedido",
+            icon: <FilePlus size={15} className="text-amber-600" />,
+            dividerBefore: true,
+            action: () => onDuplicate(order),
+          },
+        ]
+      : []),
+    ...(onDelete
+      ? [
+          {
+            id: "delete",
+            label: "Excluir pedido",
+            icon: <Trash2 size={15} />,
+            danger: true,
+            dividerBefore: true,
+            action: async () => {
+              const confirmed = await appConfirm({
+                title: "Excluir Pedido?",
+                message: "Deseja realmente excluir este pedido permanentemente?",
+                confirmLabel: "Sim, Excluir",
+                destructive: true,
+              });
+              if (confirmed) {
+                try {
+                  await onDelete(order.id);
+                  appToast("Pedido excluído com sucesso!", "success");
+                } catch {
+                  appToast("Erro ao excluir o pedido.", "error");
+                }
+              }
+            },
+          },
+        ]
+      : []),
+  ];
+
   return (
     <div className="flex flex-col w-full space-y-4 animate-in fade-in duration-200 relative z-0">
       {/* HEADER OPERACIONAL */}
-      <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+      <div
+        className={`admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3 relative ${
+          isMenuOpen ? "z-30" : "z-10"
+        }`}
+      >
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
@@ -679,121 +770,14 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={() => setIsMenuOpen(!isMenuOpen)}
-            className="h-[38px] w-[38px] bg-white border border-slate-200/85 hover:bg-slate-50 text-[#334155] rounded-[10px] inline-flex items-center justify-center transition-colors cursor-pointer"
+          <OrderActionMenu
+            items={detailsMenuItems}
+            ariaLabel={`Mais opções do pedido #${order.code || order.id}`}
             title="Mais opções"
-            aria-label="Mais opções"
-          >
-            <MoreVertical size={16} />
-          </button>
-
-          {isMenuOpen && (
-            <>
-              <div className="fixed inset-0 z-40" onClick={() => setIsMenuOpen(false)} />
-              <div className="absolute right-0 top-full mt-1.5 w-60 bg-white border border-slate-200/90 rounded-[12px] shadow-lg py-1.5 z-50 animate-in fade-in slide-in-from-top-1 duration-150">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsMenuOpen(false);
-                    setActiveTab("financeiro");
-                  }}
-                  className="w-full text-left px-3.5 py-2 text-[13px] font-medium text-[#334155] hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
-                >
-                  <CreditCard size={16} className="text-emerald-600" />
-                  <span>Ver financeiro / Link MP</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsMenuOpen(false);
-                    onEdit(order);
-                  }}
-                  className="w-full text-left px-3.5 py-2 text-[13px] font-medium text-[#334155] hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
-                >
-                  <Edit size={16} className="text-blue-600" />
-                  <span>Editar pedido</span>
-                </button>
-                {onPrintQuote && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsMenuOpen(false);
-                      onPrintQuote(order);
-                    }}
-                    className="w-full text-left px-3.5 py-2 text-[13px] font-medium text-[#334155] hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
-                  >
-                    <FileText size={16} className="text-[#0F2C59]" />
-                    <span>Orçamento A4</span>
-                  </button>
-                )}
-                {onPrint && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsMenuOpen(false);
-                      onPrint(order);
-                    }}
-                    className="w-full text-left px-3.5 py-2 text-[13px] font-medium text-[#334155] hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
-                  >
-                    <Printer size={16} className="text-[#64748B]" />
-                    <span>Cupom 58 mm</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsMenuOpen(false);
-                    setIsLabelModalOpen(true);
-                  }}
-                  className="w-full text-left px-3.5 py-2 text-[13px] font-medium text-[#334155] hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
-                >
-                  <Package size={16} className="text-purple-600" />
-                  <span>Etiqueta 58 mm</span>
-                </button>
-                {onDuplicate && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsMenuOpen(false);
-                      onDuplicate(order);
-                    }}
-                    className="w-full text-left px-3.5 py-2 text-[13px] font-medium text-[#334155] hover:bg-slate-50 flex items-center gap-2 border-t border-slate-100 mt-1 pt-2 cursor-pointer"
-                  >
-                    <FilePlus size={16} className="text-amber-600" />
-                    <span>Duplicar pedido</span>
-                  </button>
-                )}
-                {onDelete && (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      setIsMenuOpen(false);
-                      const confirmed = await appConfirm({
-                        title: "Excluir Pedido?",
-                        message: "Deseja realmente excluir este pedido permanentemente?",
-                        confirmLabel: "Sim, Excluir",
-                        destructive: true,
-                      });
-                      if (confirmed) {
-                        try {
-                          await onDelete(order.id);
-                          appToast("Pedido excluído com sucesso!", "success");
-                        } catch {
-                          appToast("Erro ao excluir o pedido.", "error");
-                        }
-                      }
-                    }}
-                    className="w-full text-left px-3.5 py-2 text-[13px] font-medium text-rose-600 hover:bg-rose-50 flex items-center gap-2 border-t border-slate-100 mt-1 pt-2 cursor-pointer"
-                  >
-                    <Trash2 size={16} />
-                    <span>Excluir pedido</span>
-                  </button>
-                )}
-              </div>
-            </>
-          )}
+            menuWidthPx={236}
+            onOpenChange={setIsMenuOpen}
+            triggerClassName="h-[38px] w-[38px] bg-white border border-slate-200/85 hover:bg-slate-50 text-[#334155] rounded-[10px] inline-flex items-center justify-center transition-colors cursor-pointer"
+          />
         </div>
       </div>
 
@@ -2048,12 +2032,14 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                     <p className="text-[12px] text-[#64748B] truncate">Proposta comercial sem valor fiscal</p>
                   </div>
                 </div>
-                {onPrintQuote || onPrint ? (
+                {onPrintQuote ? (
                   <button
                     type="button"
-                    onClick={() => (onPrintQuote ? onPrintQuote(order) : onPrint?.(order))}
+                    data-order-file-action="quote-a4"
+                    onClick={() => onPrintQuote(order)}
                     className="h-[36px] w-[36px] hover:bg-slate-100 rounded-[10px] text-[#0F2C59] inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer"
                     title="Abrir Orçamento A4"
+                    aria-label="Abrir Orçamento A4"
                   >
                     <Eye size={16} />
                   </button>
@@ -2075,9 +2061,11 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                 {onPrint ? (
                   <button
                     type="button"
+                    data-order-file-action="coupon-58mm"
                     onClick={() => onPrint(order)}
                     className="h-[36px] w-[36px] hover:bg-slate-100 rounded-[10px] text-[#334155] inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer"
                     title="Abrir Cupom 58 mm"
+                    aria-label="Abrir Cupom 58 mm"
                   >
                     <Eye size={16} />
                   </button>
@@ -2089,21 +2077,27 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
               <div className="p-3 border border-slate-200/80 rounded-[10px] bg-white flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div className="w-9 h-9 rounded-[10px] bg-slate-50 border border-slate-200/80 flex items-center justify-center text-[#64748B] shrink-0">
-                    <Package size={16} />
+                    <Tag size={16} />
                   </div>
                   <div className="min-w-0">
                     <p className="font-medium text-[#1E293B] truncate">Etiqueta 58 mm</p>
                     <p className="text-[12px] text-[#64748B] truncate">Identificação sem valores</p>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setIsLabelModalOpen(true)}
-                  className="h-[36px] w-[36px] hover:bg-slate-100 rounded-[10px] text-[#334155] inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer"
-                  title="Abrir Etiqueta 58 mm"
-                >
-                  <Eye size={16} />
-                </button>
+                {onGenerateLabel ? (
+                  <button
+                    type="button"
+                    data-order-file-action="label-58mm"
+                    onClick={() => onGenerateLabel(order)}
+                    className="h-[36px] w-[36px] hover:bg-slate-100 rounded-[10px] text-[#334155] inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                    title="Abrir Etiqueta 58 mm"
+                    aria-label="Abrir Etiqueta 58 mm"
+                  >
+                    <Eye size={16} />
+                  </button>
+                ) : (
+                  <span className="text-[12px] text-[#64748B]">Indisponível</span>
+                )}
               </div>
 
               <div className="p-3 border border-slate-200/80 rounded-[10px] bg-white flex items-center justify-between gap-3">
@@ -2396,12 +2390,6 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
           <span>{isSaving ? "Salvando..." : "Salvar alterações"}</span>
         </button>
       </div>
-
-
-      {/* MODAL DE ETIQUETA 58 MM */}
-      {isLabelModalOpen && (
-        <OrderPrintA6Modal order={order} onClose={() => setIsLabelModalOpen(false)} />
-      )}
     </div>
   );
 };
