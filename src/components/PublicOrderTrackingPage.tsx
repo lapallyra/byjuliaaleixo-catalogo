@@ -1,8 +1,10 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
-import { Calendar, Check, RefreshCw, AlertCircle, PackageCheck, Clock } from "lucide-react";
+import { Calendar, Check, RefreshCw, AlertCircle, PackageCheck, Clock, MessageCircle } from "lucide-react";
 import { orderTrackingService, OrderTrackingApiError } from "../services/orderTrackingService";
 import type { PublicOrderTrackingView, PublicTrackingStage } from "../utils/orderTracking";
+import { buildWhatsappUrl, OFFICIAL_WHATSAPP_CONTACT } from "../lib/whatsapp";
+import { openExternalUrl } from "../lib/openExternal";
 
 const RING_SIZE = 78;
 const RING_STROKE = 6;
@@ -70,18 +72,29 @@ export const PublicOrderTrackingPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorStatus, setErrorStatus] = useState<number | null>(null);
+  const [errorRetryable, setErrorRetryable] = useState<boolean>(true);
   const [logoFailed, setLogoFailed] = useState(false);
+  const activeRequestRef = useRef<AbortController | null>(null);
 
   const loadTracking = useCallback(
     async (isManualRefresh = false) => {
+      activeRequestRef.current?.abort();
+
       const cleanCode = code.trim();
       const cleanToken = token.trim();
       if (!cleanCode || !cleanToken) {
         setTracking(null);
+        setErrorStatus(404);
+        setErrorRetryable(false);
         setErrorMsg("Link de acompanhamento inválido ou incompleto. Solicite um novo link à loja.");
         setLoading(false);
+        setRefreshing(false);
         return;
       }
+
+      const controller = new AbortController();
+      activeRequestRef.current = controller;
 
       if (isManualRefresh) {
         setRefreshing(true);
@@ -89,23 +102,38 @@ export const PublicOrderTrackingPage: React.FC = () => {
         setLoading(true);
       }
       setErrorMsg(null);
+      setErrorStatus(null);
 
       try {
-        const data = await orderTrackingService.fetchPublicTracking(cleanCode, cleanToken);
+        const data = await orderTrackingService.fetchPublicTracking(cleanCode, cleanToken, {
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted || activeRequestRef.current !== controller) return;
         setTracking(data);
+        setErrorMsg(null);
+        setErrorStatus(null);
         setLogoFailed(false);
-      } catch (err) {
+      } catch (err: any) {
+        if (controller.signal.aborted || err?.name === "AbortError" || activeRequestRef.current !== controller) {
+          return;
+        }
         if (err instanceof OrderTrackingApiError) {
           setErrorMsg(err.message);
+          setErrorStatus(err.status);
+          setErrorRetryable(err.retryable);
         } else {
           setErrorMsg("Não foi possível carregar o acompanhamento agora. Tente novamente.");
+          setErrorStatus(0);
+          setErrorRetryable(true);
         }
         if (!isManualRefresh) {
           setTracking(null);
         }
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (activeRequestRef.current === controller) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
     [code, token]
@@ -113,7 +141,19 @@ export const PublicOrderTrackingPage: React.FC = () => {
 
   useEffect(() => {
     loadTracking(false);
+    return () => {
+      activeRequestRef.current?.abort();
+    };
   }, [loadTracking]);
+
+  const handleOpenSupportWhatsapp = () => {
+    const cleanCode = code.trim().toUpperCase();
+    const msg = cleanCode
+      ? `Olá! Estou tentando acompanhar o pedido ${cleanCode}, mas a página apresentou instabilidade.`
+      : "Olá! Preciso de ajuda com o link de acompanhamento do meu pedido.";
+    const url = buildWhatsappUrl(OFFICIAL_WHATSAPP_CONTACT, msg, { fallbackToOfficial: true });
+    if (url) openExternalUrl(url);
+  };
 
   useEffect(() => {
     const prevOverflowY = document.documentElement.style.overflowY;
@@ -182,22 +222,33 @@ export const PublicOrderTrackingPage: React.FC = () => {
             <div className="w-12 h-12 rounded-full bg-[#FAF8F5] border border-[#D4AF37]/30 flex items-center justify-center mx-auto mb-4">
               <AlertCircle size={22} className="text-[#A88334]" />
             </div>
-            <h1 className="whitespace-nowrap text-[clamp(1.25rem,4.5vw,1.6rem)] font-semibold text-[#0F2C59] tracking-tight">
-              Link indisponível
+            <h1 className="whitespace-nowrap text-[clamp(1.2rem,4.5vw,1.6rem)] font-semibold text-[#0F2C59] tracking-tight">
+              {errorStatus === 404 ? "Link indisponível" : "Não foi possível carregar agora"}
             </h1>
             <p className="mt-2.5 text-sm text-slate-600 max-w-md mx-auto leading-relaxed">
               {errorMsg || "Não foi possível localizar o acompanhamento deste pedido."}
             </p>
-            {code && token && (
+            <div className="mt-6 flex flex-col sm:flex-row items-center justify-center gap-2.5">
+              {code.trim() && token.trim() && (errorRetryable || errorStatus !== 404) && (
+                <button
+                  type="button"
+                  onClick={() => loadTracking(false)}
+                  disabled={loading || refreshing}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#0F2C59] text-white text-xs font-medium hover:bg-[#163B75] transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  <RefreshCw size={14} className={loading || refreshing ? "animate-spin" : ""} />
+                  Tentar novamente
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => loadTracking(false)}
-                className="mt-6 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0F2C59] text-white text-xs font-medium hover:bg-[#163B75] transition-colors cursor-pointer"
+                onClick={handleOpenSupportWhatsapp}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#FAF8F5] text-[#0F2C59] border border-[#D4AF37]/35 text-xs font-medium hover:bg-[#F3ECDF] transition-colors cursor-pointer"
               >
-                <RefreshCw size={14} />
-                Tentar novamente
+                <MessageCircle size={14} />
+                Falar no WhatsApp
               </button>
-            )}
+            </div>
           </section>
         ) : (
           <div className="space-y-6">

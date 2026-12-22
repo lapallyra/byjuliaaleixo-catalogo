@@ -16,6 +16,7 @@ import {
   Minus,
   Package,
   Plus,
+  RefreshCw,
   Save,
   ShieldCheck,
   Sparkles,
@@ -83,7 +84,10 @@ export const OrderReviewPage: React.FC = () => {
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadErrorStatus, setLoadErrorStatus] = useState<number | null>(null);
+  const [loadErrorRetryable, setLoadErrorRetryable] = useState<boolean>(true);
   const [data, setData] = useState<PublicOrderReviewData | null>(null);
+  const activeLoadRef = useRef<AbortController | null>(null);
 
   // Editable form state
   const [customerName, setCustomerName] = useState("");
@@ -158,39 +162,54 @@ export const OrderReviewPage: React.FC = () => {
     setItems(Array.isArray(o.items) ? o.items : []);
   }, []);
 
-  useEffect(() => {
-    let active = true;
+  const loadReview = useCallback(() => {
+    activeLoadRef.current?.abort();
     const cleanCode = String(code || "").trim();
     if (!cleanCode || !token) {
+      setLoadErrorStatus(404);
+      setLoadErrorRetryable(false);
       setLoadError("Link de conferência inválido ou incompleto. Solicite um novo link pelo WhatsApp.");
       setLoading(false);
       return;
     }
 
+    const controller = new AbortController();
+    activeLoadRef.current = controller;
+
     setLoading(true);
     setLoadError(null);
+    setLoadErrorStatus(null);
     orderReviewService
-      .fetchPublicReview(cleanCode, token)
+      .fetchPublicReview(cleanCode, token, { signal: controller.signal })
       .then((payload) => {
-        if (!active) return;
+        if (controller.signal.aborted || activeLoadRef.current !== controller) return;
         hydrateFromPayload(payload);
       })
-      .catch((err: unknown) => {
-        if (!active) return;
+      .catch((err: any) => {
+        if (controller.signal.aborted || err?.name === "AbortError" || activeLoadRef.current !== controller) {
+          return;
+        }
         if (err instanceof OrderReviewApiError) {
           setLoadError(err.message);
+          setLoadErrorStatus(err.status);
+          setLoadErrorRetryable(err.retryable);
         } else {
           setLoadError("Não foi possível carregar os dados do pedido agora.");
+          setLoadErrorStatus(0);
+          setLoadErrorRetryable(true);
         }
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (activeLoadRef.current === controller) setLoading(false);
       });
-
-    return () => {
-      active = false;
-    };
   }, [code, token, hydrateFromPayload]);
+
+  useEffect(() => {
+    loadReview();
+    return () => {
+      activeLoadRef.current?.abort();
+    };
+  }, [loadReview]);
 
   // Fetch occupied pickup slots whenever date changes
   useEffect(() => {
@@ -826,20 +845,32 @@ export const OrderReviewPage: React.FC = () => {
           <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
             <AlertCircle className="w-6 h-6" />
           </div>
-          <h1 className="text-[clamp(1.1rem,3vw,1.4rem)] font-semibold text-[#0F2C59] whitespace-nowrap">
-            Link de conferência indisponível
+          <h1 className="text-[clamp(1.05rem,3vw,1.35rem)] font-semibold text-[#0F2C59] whitespace-nowrap">
+            {loadErrorStatus === 404 ? "Link de conferência indisponível" : "Não foi possível carregar agora"}
           </h1>
           <p className="text-sm text-[#1B2537]/80 leading-relaxed">
             {loadError || "Não encontramos este pedido. Solicite o link atualizado à nossa equipe."}
           </p>
-          <button
-            type="button"
-            onClick={handleOpenSupportWhatsapp}
-            className="w-full h-11 px-4 rounded-xl bg-[#0F2C59] hover:bg-[#163B75] text-white text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-          >
-            <MessageCircle className="w-4 h-4" />
-            <span>Falar no WhatsApp</span>
-          </button>
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            {String(code || "").trim() && token && (loadErrorRetryable || loadErrorStatus !== 404) && (
+              <button
+                type="button"
+                onClick={loadReview}
+                className="w-full h-11 px-4 rounded-xl bg-[#0F2C59] hover:bg-[#163B75] text-white text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                <RefreshCw className="w-4 h-4" />
+                <span>Tentar novamente</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleOpenSupportWhatsapp}
+              className="w-full h-11 px-4 rounded-xl bg-[#FAF8F5] hover:bg-[#F3ECDF] text-[#0F2C59] border border-[#D4AF37]/35 text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            >
+              <MessageCircle className="w-4 h-4" />
+              <span>Falar no WhatsApp</span>
+            </button>
+          </div>
         </div>
       </div>
     );

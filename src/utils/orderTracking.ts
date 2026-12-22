@@ -68,8 +68,8 @@ export interface TrackingStoreInfo {
 export function isValidTrackingCodeFormat(code: string): boolean {
   const clean = String(code || "").trim().toUpperCase();
   if (!clean) return false;
-  // Support new MD + 7 digits and legacy MD + 5 digits (or existing alphanumeric codes) safely
-  return /^[A-Z]{2,4}[A-Z0-9]{4,10}$/.test(clean);
+  // Support new MD + 7 digits, legacy MD + 5 digits, and legacy alphanumeric/hyphen codes safely
+  return /^[A-Z0-9_-]{3,40}$/.test(clean);
 }
 
 export function isNewOrderCodeFormat(code: string): boolean {

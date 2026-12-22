@@ -1,6 +1,11 @@
 import crypto from "node:crypto";
 import type { Request, Response } from "express";
-import { dbAdmin } from "../config/firebaseAdmin.js";
+import {
+  classifyFirebaseAdminError,
+  dbAdmin,
+  getFirebaseAdminDiagnosticSummary,
+  isSafeFirestoreDocId,
+} from "../config/firebaseAdmin.js";
 import { isOfficialOperationRecord } from "../../config/company.js";
 import {
   buildTrackingPath,
@@ -90,10 +95,12 @@ async function findOrderDocByCodeOrId(
   if (!cleanId) return null;
 
   const upperCode = cleanId.toUpperCase();
-  const directUpper = await dbAdmin.collection(COLLECTION_ORDERS).doc(upperCode).get();
-  if (directUpper.exists) return directUpper;
+  if (isSafeFirestoreDocId(upperCode)) {
+    const directUpper = await dbAdmin.collection(COLLECTION_ORDERS).doc(upperCode).get();
+    if (directUpper.exists) return directUpper;
+  }
 
-  if (cleanId !== upperCode) {
+  if (cleanId !== upperCode && isSafeFirestoreDocId(cleanId)) {
     const directExact = await dbAdmin.collection(COLLECTION_ORDERS).doc(cleanId).get();
     if (directExact.exists) return directExact;
   }
@@ -172,10 +179,22 @@ export const trackingController = {
         tracking,
       });
     } catch (error) {
-      console.error("[trackingController.getPublicTracking] Error:", error);
-      res.status(500).json({
+      const classified = classifyFirebaseAdminError(
+        error,
+        "Não foi possível consultar o acompanhamento agora. Tente novamente em instantes."
+      );
+      console.error("[trackingController.getPublicTracking] Error:", {
+        diagnosticCode: classified.code,
+        httpStatus: classified.httpStatus,
+        errorName: (error as any)?.name,
+        errorCode: (error as any)?.code,
+        ...getFirebaseAdminDiagnosticSummary(),
+      });
+      res.status(classified.httpStatus).json({
         success: false,
-        error: "Não foi possível consultar o acompanhamento agora.",
+        code: classified.code,
+        retryable: classified.retryable,
+        error: classified.publicMessage,
       });
     }
   },
@@ -234,10 +253,22 @@ export const trackingController = {
         whatsappUrl,
       });
     } catch (error) {
-      console.error("[trackingController.getOrCreateAdminTrackingLink] Error:", error);
-      res.status(500).json({
+      const classified = classifyFirebaseAdminError(
+        error,
+        "Não foi possível gerar o link de acompanhamento."
+      );
+      console.error("[trackingController.getOrCreateAdminTrackingLink] Error:", {
+        diagnosticCode: classified.code,
+        httpStatus: classified.httpStatus,
+        errorName: (error as any)?.name,
+        errorCode: (error as any)?.code,
+        ...getFirebaseAdminDiagnosticSummary(),
+      });
+      res.status(classified.httpStatus).json({
         success: false,
-        error: "Não foi possível gerar o link de acompanhamento.",
+        code: classified.code,
+        retryable: classified.retryable,
+        error: classified.publicMessage,
       });
     }
   },

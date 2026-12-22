@@ -31,12 +31,21 @@ export interface StoreCheckoutConfig {
 }
 
 export async function getStoreCheckoutConfig(companyId?: string): Promise<StoreCheckoutConfig> {
+  const safeCompanyId = typeof companyId === "string" ? companyId.trim() : "";
+  const canQueryCompanyDoc =
+    safeCompanyId.length > 0 &&
+    safeCompanyId.length <= 64 &&
+    /^[A-Za-z0-9_-]+$/.test(safeCompanyId) &&
+    safeCompanyId !== "global" &&
+    safeCompanyId !== "madrinha" &&
+    safeCompanyId !== "pallyra";
+
   const [pallyraSnap, globalSnap, madrinhaSnap, companySnap] = await Promise.all([
     dbAdmin.collection("settings").doc("pallyra").get(),
     dbAdmin.collection("settings").doc("global").get(),
     dbAdmin.collection("settings").doc("madrinha").get(),
-    companyId && companyId !== "global" && companyId !== "madrinha" && companyId !== "pallyra"
-      ? dbAdmin.collection("settings").doc(companyId).get()
+    canQueryCompanyDoc
+      ? dbAdmin.collection("settings").doc(safeCompanyId).get()
       : Promise.resolve(null),
   ]);
 

@@ -124,20 +124,25 @@ export class OrderReviewApiError extends Error {
   status: number;
   code?: string;
   fieldErrors?: Record<string, string>;
+  retryable: boolean;
 
   constructor(
     message: string,
     status: number,
     code?: string,
-    fieldErrors?: Record<string, string>
+    fieldErrors?: Record<string, string>,
+    retryable = status >= 500 || status === 429 || status === 0 || status === 408
   ) {
     super(message);
     this.name = "OrderReviewApiError";
     this.status = status;
     this.code = code;
     this.fieldErrors = fieldErrors;
+    this.retryable = retryable;
   }
 }
+
+const PUBLIC_REVIEW_FETCH_TIMEOUT_MS = 15_000;
 
 async function resolveAdminBearerToken(
   adminToken?: string | null,
@@ -232,23 +237,83 @@ export const orderReviewService = {
     return { reviewPath, reviewUrl, whatsappMessage, whatsappUrl };
   },
 
-  async fetchPublicReview(code: string, token: string): Promise<PublicOrderReviewData> {
+  async fetchPublicReview(
+    code: string,
+    token: string,
+    options?: { signal?: AbortSignal; timeoutMs?: number }
+  ): Promise<PublicOrderReviewData> {
     const cleanCode = encodeURIComponent(String(code || "").trim().toUpperCase());
     const cleanToken = encodeURIComponent(String(token || "").trim().toLowerCase());
-    const res = await fetch(`/api/public/order-review/${cleanCode}?t=${cleanToken}`, {
-      method: "GET",
-      headers: { Accept: "application/json" },
-      cache: "no-store",
-    });
-    const payload = await res.json().catch(() => null);
-    if (!res.ok || !payload?.success || !payload?.order) {
-      throw new OrderReviewApiError(
-        payload?.error || "Link de conferência inválido ou indisponível.",
-        res.status,
-        payload?.code
-      );
+    const timeoutMs = options?.timeoutMs ?? PUBLIC_REVIEW_FETCH_TIMEOUT_MS;
+
+    const controller = new AbortController();
+    let timedOut = false;
+    const onExternalAbort = () => controller.abort();
+    if (options?.signal) {
+      if (options.signal.aborted) {
+        controller.abort();
+      } else {
+        options.signal.addEventListener("abort", onExternalAbort, { once: true });
+      }
     }
-    return payload as PublicOrderReviewData;
+    const timeoutId = globalThis.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+
+    try {
+      const res = await fetch(`/api/public/order-review/${cleanCode}?t=${cleanToken}`, {
+        method: "GET",
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      const payload = await res.json().catch(() => null);
+      if (!res.ok || !payload?.success || !payload?.order) {
+        const isRetryable =
+          typeof payload?.retryable === "boolean"
+            ? payload.retryable
+            : res.status >= 500 || res.status === 429 || res.status === 408;
+        const fallbackMsg =
+          res.status >= 500
+            ? "Não foi possível carregar o resumo do pedido agora. Tente novamente em instantes."
+            : "Link de conferência inválido ou indisponível.";
+        throw new OrderReviewApiError(
+          payload?.error || fallbackMsg,
+          res.status,
+          payload?.code,
+          undefined,
+          isRetryable
+        );
+      }
+      return payload as PublicOrderReviewData;
+    } catch (err: any) {
+      if (err instanceof OrderReviewApiError) throw err;
+      if (timedOut) {
+        throw new OrderReviewApiError(
+          "O carregamento demorou mais que o esperado. Verifique sua conexão e tente novamente.",
+          408,
+          "TIMEOUT",
+          undefined,
+          true
+        );
+      }
+      if (err?.name === "AbortError") {
+        throw err;
+      }
+      throw new OrderReviewApiError(
+        "Não foi possível conectar ao servidor agora. Verifique sua internet e tente novamente.",
+        0,
+        "NETWORK_ERROR",
+        undefined,
+        true
+      );
+    } finally {
+      globalThis.clearTimeout(timeoutId);
+      if (options?.signal) {
+        options.signal.removeEventListener("abort", onExternalAbort);
+      }
+    }
   },
 
   async savePublicReviewChanges(

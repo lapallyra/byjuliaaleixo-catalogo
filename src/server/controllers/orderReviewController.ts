@@ -1,6 +1,11 @@
 import crypto from "node:crypto";
 import type { Request, Response } from "express";
-import { dbAdmin } from "../config/firebaseAdmin.js";
+import {
+  classifyFirebaseAdminError,
+  dbAdmin,
+  getFirebaseAdminDiagnosticSummary,
+  isSafeFirestoreDocId,
+} from "../config/firebaseAdmin.js";
 import type { CheckoutAddon, Order, OrderChangeLogEntry, SelectedOrderAddon } from "../../types.js";
 import { OFFICIAL_COMPANY_ID, isOfficialOperationRecord } from "../../config/company.js";
 import { resolveServerPublicOrigin } from "../../utils/publicDomain.js";
@@ -122,10 +127,12 @@ async function findOrderDocByCodeOrId(
   if (!cleanId || cleanId.length > 120) return null;
 
   const upperCode = cleanId.toUpperCase();
-  const directUpper = await dbAdmin.collection(COLLECTION_ORDERS).doc(upperCode).get();
-  if (directUpper.exists) return directUpper;
+  if (isSafeFirestoreDocId(upperCode)) {
+    const directUpper = await dbAdmin.collection(COLLECTION_ORDERS).doc(upperCode).get();
+    if (directUpper.exists) return directUpper;
+  }
 
-  if (cleanId !== upperCode) {
+  if (cleanId !== upperCode && isSafeFirestoreDocId(cleanId)) {
     const directExact = await dbAdmin.collection(COLLECTION_ORDERS).doc(cleanId).get();
     if (directExact.exists) return directExact;
   }
@@ -267,7 +274,28 @@ export function detectFinancialChangeAttempt(
 }
 
 async function fetchStoreBrandingAndConfig(companyId?: string) {
-  const checkoutCfg = await getStoreCheckoutConfig(companyId);
+  let checkoutCfg = {
+    storeCity: "Querência do Norte",
+    storeState: "PR",
+    storeAddress: "Querência do Norte - PR",
+    storeWhatsapp: "44 97400 2857",
+    deliveryFee: 0,
+  };
+  try {
+    const loaded = await getStoreCheckoutConfig(companyId);
+    checkoutCfg = {
+      storeCity: loaded.storeCity,
+      storeState: loaded.storeState,
+      storeAddress: loaded.storeAddress,
+      storeWhatsapp: loaded.storeWhatsapp,
+      deliveryFee: loaded.deliveryFee,
+    };
+  } catch (err) {
+    console.warn("[orderReviewController] Non-fatal store checkout config warning:", {
+      errorName: (err as any)?.name,
+      errorCode: (err as any)?.code,
+    });
+  }
   let storeName = "Madrinha dos Personalizados";
   let storeLogo = "";
   try {
@@ -300,11 +328,24 @@ async function fetchStoreBrandingAndConfig(companyId?: string) {
  * so the customer review page can display live prices/tiers/personalizations/addons safely.
  */
 async function loadSanitizedOrderCatalogContext(items: any[]) {
+  const safeItems = (Array.isArray(items) ? items : []).filter(
+    (it) => it && typeof it === "object"
+  );
   const productIds = Array.from(
     new Set(
-      (Array.isArray(items) ? items : [])
-        .map((it) => String(it?.productId || (typeof it?.id === "string" ? it.id.split("_")[0] : it?.id) || "").trim())
-        .filter(Boolean)
+      safeItems
+        .map((it) =>
+          String(
+            it?.productId ||
+              (typeof it?.id === "string"
+                ? it.id.includes("__")
+                  ? it.id.split("__")[0]
+                  : it.id.split("_")[0]
+                : it?.id) ||
+              ""
+          ).trim()
+        )
+        .filter((pid) => isSafeFirestoreDocId(pid))
     )
   );
 
@@ -312,42 +353,52 @@ async function loadSanitizedOrderCatalogContext(items: any[]) {
   const addonIdSet = new Set<string>();
 
   for (const pid of productIds) {
-    const snap = await dbAdmin.collection(COLLECTION_PRODUCTS).doc(pid).get();
-    if (!snap.exists) continue;
-    const p = snap.data() as Record<string, any>;
-    const availAddons: string[] = Array.isArray(p.availableAddonIds)
-      ? p.availableAddonIds.map((x: any) => String(x || "").trim()).filter(Boolean)
-      : [];
-    availAddons.forEach((aid) => addonIdSet.add(aid));
+    try {
+      const snap = await dbAdmin.collection(COLLECTION_PRODUCTS).doc(pid).get();
+      if (!snap.exists) continue;
+      const p = snap.data() as Record<string, any>;
+      const availAddons: string[] = Array.isArray(p.availableAddonIds)
+        ? p.availableAddonIds
+            .map((x: any) => String(x || "").trim())
+            .filter((aid: string) => isSafeFirestoreDocId(aid))
+        : [];
+      availAddons.forEach((aid) => addonIdSet.add(aid));
 
-    catalogProducts[pid] = {
-      id: pid,
-      product_name: p.product_name || "Produto",
-      image: p.image || p.main_image || "",
-      retail_price: Number(p.retail_price ?? p.current_price ?? 0),
-      wholesale_price: Number(p.wholesale_price ?? 0),
-      wholesale_min_qty: Number(p.wholesale_min_qty ?? 0),
-      wholesaleTiers: Array.isArray(p.wholesaleTiers) ? p.wholesaleTiers : [],
-      minPurchaseQty: getProductMinPurchaseQty(p as any),
-      type: p.type || "fabricado",
-      productionTime: p.productionTime,
-      productionLeadTimeTiers: Array.isArray(p.productionLeadTimeTiers) ? p.productionLeadTimeTiers : [],
-      personalizationSettings: Array.isArray(p.personalizationSettings) ? p.personalizationSettings : [],
-      wholesalePersonalizationEnabled: Boolean(p.wholesalePersonalizationEnabled),
-      wholesalePersonalizationCharLimit: p.wholesalePersonalizationCharLimit,
-      variations: Array.isArray(p.variations) ? p.variations : [],
-      variationStockMode: p.variationStockMode === "per_combination" ? "per_combination" : "per_option",
-      variationCombinations: Array.isArray(p.variationCombinations) ? p.variationCombinations : [],
-      availableAddonIds: availAddons,
-    };
+      catalogProducts[pid] = {
+        id: pid,
+        product_name: p.product_name || "Produto",
+        image: p.image || p.main_image || "",
+        retail_price: Number(p.retail_price ?? p.current_price ?? 0),
+        wholesale_price: Number(p.wholesale_price ?? 0),
+        wholesale_min_qty: Number(p.wholesale_min_qty ?? 0),
+        wholesaleTiers: Array.isArray(p.wholesaleTiers) ? p.wholesaleTiers : [],
+        minPurchaseQty: getProductMinPurchaseQty(p as any),
+        type: p.type || "fabricado",
+        productionTime: p.productionTime,
+        productionLeadTimeTiers: Array.isArray(p.productionLeadTimeTiers) ? p.productionLeadTimeTiers : [],
+        personalizationSettings: Array.isArray(p.personalizationSettings) ? p.personalizationSettings : [],
+        wholesalePersonalizationEnabled: Boolean(p.wholesalePersonalizationEnabled),
+        wholesalePersonalizationCharLimit: p.wholesalePersonalizationCharLimit,
+        variations: Array.isArray(p.variations) ? p.variations : [],
+        variationStockMode: p.variationStockMode === "per_combination" ? "per_combination" : "per_option",
+        variationCombinations: Array.isArray(p.variationCombinations) ? p.variationCombinations : [],
+        availableAddonIds: availAddons,
+      };
+    } catch (err) {
+      console.warn("[orderReviewController] Non-fatal product catalog lookup warning:", {
+        errorName: (err as any)?.name,
+        errorCode: (err as any)?.code,
+      });
+    }
   }
 
   // Also include addons already selected on the order so they remain visible
-  for (const it of Array.isArray(items) ? items : []) {
+  for (const it of safeItems) {
     if (Array.isArray(it?.selectedAddons)) {
       for (const a of it.selectedAddons) {
+        if (!a || typeof a !== "object") continue;
         const aid = String(a?.addonId || a?.id || "").trim();
-        if (aid) addonIdSet.add(aid);
+        if (isSafeFirestoreDocId(aid)) addonIdSet.add(aid);
       }
     }
   }
@@ -361,17 +412,24 @@ async function loadSanitizedOrderCatalogContext(items: any[]) {
   }> = [];
 
   for (const aid of addonIdSet) {
-    const snap = await dbAdmin.collection(COLLECTION_ADDONS).doc(aid).get();
-    if (!snap.exists) continue;
-    const data = snap.data() as Record<string, any>;
-    if (data.active === false) continue;
-    availableAddons.push({
-      id: snap.id,
-      name: String(data.name || "Adicional").trim(),
-      description: String(data.description || "").trim(),
-      price: Number(data.price ?? data.salePrice ?? 0),
-      chargeMode: (data.chargeMode || "per_unit") as CheckoutAddon["chargeMode"],
-    });
+    try {
+      const snap = await dbAdmin.collection(COLLECTION_ADDONS).doc(aid).get();
+      if (!snap.exists) continue;
+      const data = snap.data() as Record<string, any>;
+      if (data.active === false) continue;
+      availableAddons.push({
+        id: snap.id,
+        name: String(data.name || "Adicional").trim(),
+        description: String(data.description || "").trim(),
+        price: Number(data.price ?? data.salePrice ?? 0),
+        chargeMode: (data.chargeMode || "per_unit") as CheckoutAddon["chargeMode"],
+      });
+    } catch (err) {
+      console.warn("[orderReviewController] Non-fatal addon lookup warning:", {
+        errorName: (err as any)?.name,
+        errorCode: (err as any)?.code,
+      });
+    }
   }
 
   return { catalogProducts, availableAddons };
@@ -821,7 +879,9 @@ export function buildSanitizedReviewPayload(
       customizationEventDate: orderData.customizationEventDate || "",
       customizationNotes: orderData.customizationNotes || "",
       items: Array.isArray(orderData.items)
-        ? orderData.items.map((it: any) => {
+        ? orderData.items
+            .filter((it: any) => it && typeof it === "object")
+            .map((it: any) => {
             const catProd = catalogContext.catalogProducts?.[it.productId || it.id];
             const isSvc = isServiceProduct(it, catProd);
             return {
@@ -1749,10 +1809,22 @@ async function handleCustomerMutation(
       res.status(error.statusCode).json({ success: false, error: error.message });
       return;
     }
-    console.error(`[orderReviewController.${mode}] Error:`, error);
-    res.status(500).json({
+    const classified = classifyFirebaseAdminError(
+      error,
+      "Não foi possível processar sua solicitação agora. Tente novamente."
+    );
+    console.error(`[orderReviewController.${mode}] Error:`, {
+      diagnosticCode: classified.code,
+      httpStatus: classified.httpStatus,
+      errorName: error?.name,
+      errorCode: error?.code,
+      ...getFirebaseAdminDiagnosticSummary(),
+    });
+    res.status(classified.httpStatus).json({
       success: false,
-      error: "Não foi possível processar sua solicitação agora. Tente novamente.",
+      code: classified.code,
+      retryable: classified.retryable,
+      error: classified.publicMessage,
     });
   }
 }
@@ -1808,10 +1880,22 @@ export const orderReviewController = {
         whatsappUrl,
       });
     } catch (error) {
-      console.error("[orderReviewController.getOrCreateAdminReviewLink] Error:", error);
-      res.status(500).json({
+      const classified = classifyFirebaseAdminError(
+        error,
+        "Não foi possível gerar o link de conferência do pedido."
+      );
+      console.error("[orderReviewController.getOrCreateAdminReviewLink] Error:", {
+        diagnosticCode: classified.code,
+        httpStatus: classified.httpStatus,
+        errorName: (error as any)?.name,
+        errorCode: (error as any)?.code,
+        ...getFirebaseAdminDiagnosticSummary(),
+      });
+      res.status(classified.httpStatus).json({
         success: false,
-        error: "Não foi possível gerar o link de conferência do pedido.",
+        code: classified.code,
+        retryable: classified.retryable,
+        error: classified.publicMessage,
       });
     }
   },
@@ -1918,10 +2002,22 @@ export const orderReviewController = {
         ...sanitized,
       });
     } catch (error) {
-      console.error("[orderReviewController.getPublicOrderReview] Error:", error);
-      res.status(500).json({
+      const classified = classifyFirebaseAdminError(
+        error,
+        "Não foi possível carregar o resumo do pedido no momento. Tente novamente em instantes."
+      );
+      console.error("[orderReviewController.getPublicOrderReview] Error:", {
+        diagnosticCode: classified.code,
+        httpStatus: classified.httpStatus,
+        errorName: (error as any)?.name,
+        errorCode: (error as any)?.code,
+        ...getFirebaseAdminDiagnosticSummary(),
+      });
+      res.status(classified.httpStatus).json({
         success: false,
-        error: "Não foi possível carregar o resumo do pedido no momento.",
+        code: classified.code,
+        retryable: classified.retryable,
+        error: classified.publicMessage,
       });
     }
   },
