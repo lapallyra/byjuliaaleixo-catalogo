@@ -24,7 +24,6 @@ import {
   resolveOrderDeliveryInfo,
   resolveOrderFinancials,
   resolveOrderPaymentStatusInfo,
-  resolveOrderProductCode,
 } from "./orderDocumentUtils";
 import { isValidPixEmvPayload } from "./orderRules";
 import { resolvePublicOrderObservations } from "./orderNotes";
@@ -46,15 +45,148 @@ interface LoadedLogoAsset {
   aspectRatio: number;
 }
 
+interface LoadImageOptions {
+  timeoutMs?: number;
+  preserveTransparency?: boolean;
+  maxDim?: number;
+}
+
+interface QuoteFontBundle {
+  bodyFamily: string;
+  titleFamily: string;
+}
+
+const FONT_FILE_CACHE = new Map<string, string | null>();
+
+function arrayBufferToBase64(buffer: ArrayBuffer | Uint8Array): string {
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  if (typeof Buffer !== "undefined") {
+    return Buffer.from(bytes).toString("base64");
+  }
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...chunk);
+  }
+  return btoa(binary);
+}
+
+async function fetchFontAsBase64(filename: string): Promise<string | null> {
+  if (FONT_FILE_CACHE.has(filename)) {
+    return FONT_FILE_CACHE.get(filename) ?? null;
+  }
+
+  let base64: string | null = null;
+
+  try {
+    if (typeof window !== "undefined" && typeof fetch === "function") {
+      const response = await fetch(`/fonts/${filename}`);
+      if (response.ok) {
+        const buffer = await response.arrayBuffer();
+        if (buffer.byteLength > 0) {
+          base64 = arrayBufferToBase64(buffer);
+        }
+      }
+    } else if (typeof process !== "undefined" && process.versions?.node) {
+      const fsMod = await import(/* @vite-ignore */ "node:fs/promises");
+      const pathMod = await import(/* @vite-ignore */ "node:path");
+      const fullPath = pathMod.join(process.cwd(), "public", "fonts", filename);
+      const data = await fsMod.readFile(fullPath);
+      if (data && data.byteLength > 0) {
+        base64 = data.toString("base64");
+      }
+    }
+  } catch {
+    base64 = null;
+  }
+
+  FONT_FILE_CACHE.set(filename, base64);
+  return base64;
+}
+
+/**
+ * Registers Poppins (Regular/Bold) and Mea Culpa TTFs into jsPDF for authentic vector typography.
+ * Falls back safely to built-in Helvetica / Times if font assets are unavailable.
+ */
+async function registerQuoteFonts(doc: jsPDF): Promise<QuoteFontBundle> {
+  const [poppinsRegular, poppinsBold, meaCulpaRegular] = await Promise.all([
+    fetchFontAsBase64("Poppins-Regular.ttf"),
+    fetchFontAsBase64("Poppins-Bold.ttf"),
+    fetchFontAsBase64("MeaCulpa-Regular.ttf"),
+  ]);
+
+  let bodyFamily = "Helvetica";
+  let titleFamily = "Times";
+
+  if (poppinsRegular) {
+    try {
+      doc.addFileToVFS("Poppins-Regular.ttf", poppinsRegular);
+      doc.addFont("Poppins-Regular.ttf", "Poppins", "normal");
+      if (poppinsBold) {
+        doc.addFileToVFS("Poppins-Bold.ttf", poppinsBold);
+        doc.addFont("Poppins-Bold.ttf", "Poppins", "bold");
+      } else {
+        doc.addFont("Poppins-Regular.ttf", "Poppins", "bold");
+      }
+      bodyFamily = "Poppins";
+    } catch {
+      bodyFamily = "Helvetica";
+    }
+  }
+
+  if (meaCulpaRegular) {
+    try {
+      doc.addFileToVFS("MeaCulpa-Regular.ttf", meaCulpaRegular);
+      doc.addFont("MeaCulpa-Regular.ttf", "MeaCulpa", "normal");
+      titleFamily = "MeaCulpa";
+    } catch {
+      titleFamily = "Times";
+    }
+  }
+
+  return { bodyFamily, titleFamily };
+}
+
+function parseDataUrlImageAsset(dataUrl: string): LoadedLogoAsset | null {
+  const match = dataUrl.match(/^data:image\/(png|jpe?g);base64,([A-Za-z0-9+/=\s]+)$/i);
+  if (!match || typeof Buffer === "undefined") return null;
+  try {
+    const format: "PNG" | "JPEG" = match[1].toLowerCase() === "png" ? "PNG" : "JPEG";
+    const buf = Buffer.from(match[2].replace(/\s+/g, ""), "base64");
+    if (format === "PNG" && buf.length >= 24 && buf.toString("ascii", 12, 16) === "IHDR") {
+      const w = buf.readUInt32BE(16);
+      const h = buf.readUInt32BE(20);
+      if (w > 0 && h > 0) {
+        return { dataUrl, format, aspectRatio: w / h };
+      }
+    }
+    return { dataUrl, format, aspectRatio: 1 };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Loads an image URL as a canvas PNG/JPEG DataURL safely (never throws, times out cleanly on CORS issues).
  */
 async function loadImageAsDataUrl(
   url?: string,
-  timeoutMs = 2500
+  options: number | LoadImageOptions = 2500
 ): Promise<LoadedLogoAsset | null> {
   const cleanUrl = String(url || "").trim();
-  if (!cleanUrl || typeof window === "undefined" || typeof document === "undefined") {
+  if (!cleanUrl) return null;
+
+  const opts: LoadImageOptions =
+    typeof options === "number" ? { timeoutMs: options } : options;
+  const timeoutMs = opts.timeoutMs ?? 2500;
+  const preserveTransparency = opts.preserveTransparency ?? false;
+  const maxDim = opts.maxDim ?? 360;
+
+  if (typeof window === "undefined" || typeof document === "undefined") {
+    if (cleanUrl.startsWith("data:image/")) {
+      return parseDataUrlImageAsset(cleanUrl);
+    }
     return null;
   }
 
@@ -69,8 +201,10 @@ async function loadImageAsDataUrl(
 
     const timer = setTimeout(() => done(null), timeoutMs);
     const img = new Image();
-    img.crossOrigin = "anonymous";
-    img.referrerPolicy = "no-referrer";
+    if (!cleanUrl.startsWith("data:")) {
+      img.crossOrigin = "anonymous";
+      img.referrerPolicy = "no-referrer";
+    }
 
     img.onload = () => {
       try {
@@ -80,7 +214,6 @@ async function loadImageAsDataUrl(
           done(null);
           return;
         }
-        const maxDim = 360;
         const scale = Math.min(1, maxDim / Math.max(w, h));
         const canvas = document.createElement("canvas");
         canvas.width = Math.max(1, Math.round(w * scale));
@@ -90,13 +223,17 @@ async function loadImageAsDataUrl(
           done(null);
           return;
         }
-        ctx.fillStyle = "#FFFFFF";
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        if (preserveTransparency) {
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+        } else {
+          ctx.fillStyle = "#FFFFFF";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+        }
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
         const dataUrl = canvas.toDataURL("image/png");
         done({ dataUrl, format: "PNG", aspectRatio: w / h });
       } catch {
-        // Canvas tainted by CORS — gracefully fall back to text monogram
+        // Canvas tainted by CORS — gracefully fall back without breaking PDF generation
         done(null);
       }
     };
@@ -199,10 +336,138 @@ export const exportGenericReportPDF = (
   setTimeout(() => URL.revokeObjectURL(pdfUrl), 60_000);
 };
 
+function drawSidebarVectorIcon(
+  doc: jsPDF,
+  kind: "email" | "location" | "whatsapp" | "site",
+  cx: number,
+  cy: number,
+  color: string
+) {
+  doc.setDrawColor(color);
+  doc.setFillColor(color);
+  doc.setLineWidth(0.32);
+
+  if (kind === "email") {
+    doc.roundedRect(cx - 2.2, cy - 1.5, 4.4, 3.0, 0.35, 0.35, "S");
+    doc.line(cx - 2.05, cy - 1.25, cx, cy + 0.25);
+    doc.line(cx + 2.05, cy - 1.25, cx, cy + 0.25);
+    return;
+  }
+
+  if (kind === "location") {
+    doc.circle(cx, cy - 0.55, 1.35, "S");
+    doc.circle(cx, cy - 0.55, 0.42, "F");
+    doc.line(cx - 1.05, cy + 0.25, cx, cy + 1.9);
+    doc.line(cx + 1.05, cy + 0.25, cx, cy + 1.9);
+    return;
+  }
+
+  if (kind === "whatsapp") {
+    // Classic clean phone handset silhouette inside subtle frame
+    doc.roundedRect(cx - 1.5, cy - 2.0, 3.0, 4.0, 0.55, 0.55, "S");
+    doc.line(cx - 0.5, cy - 1.35, cx + 0.5, cy - 1.35);
+    doc.circle(cx, cy + 1.35, 0.25, "F");
+    return;
+  }
+
+  // site (minimal globe)
+  doc.circle(cx, cy, 1.8, "S");
+  doc.ellipse(cx, cy, 0.85, 1.8, "S");
+  doc.line(cx - 1.75, cy, cx + 1.75, cy);
+}
+
+function wrapSidebarValue(doc: jsPDF, value: string, maxWidth: number): string[] {
+  const clean = value.trim();
+  if (!clean) return [];
+
+  // Prefer natural break after '@' for email addresses that exceed sidebar width
+  if (clean.includes("@") && doc.getTextWidth(clean) > maxWidth) {
+    const atIdx = clean.indexOf("@");
+    const left = clean.slice(0, atIdx + 1);
+    const right = clean.slice(atIdx + 1);
+    const leftLines = wrapSidebarValue(doc, left, maxWidth);
+    const rightLines = wrapSidebarValue(doc, right, maxWidth);
+    return [...leftLines, ...rightLines];
+  }
+
+  if (doc.getTextWidth(clean) <= maxWidth) {
+    return [clean];
+  }
+
+  const initial = doc.splitTextToSize(clean, maxWidth) as string[];
+  const result: string[] = [];
+
+  for (const part of initial) {
+    if (doc.getTextWidth(part) <= maxWidth) {
+      result.push(part);
+      continue;
+    }
+    const tokens = part.split(/(?<=[@./_-])/);
+    let current = "";
+    for (const token of tokens) {
+      if (!current) {
+        current = token;
+      } else if (doc.getTextWidth(current + token) <= maxWidth) {
+        current += token;
+      } else {
+        result.push(current);
+        current = token;
+      }
+    }
+    if (current) {
+      if (doc.getTextWidth(current) <= maxWidth) {
+        result.push(current);
+      } else {
+        let chunk = "";
+        for (const ch of current) {
+          if (doc.getTextWidth(chunk + ch) <= maxWidth) {
+            chunk += ch;
+          } else {
+            if (chunk) result.push(chunk);
+            chunk = ch;
+          }
+        }
+        if (chunk) result.push(chunk);
+      }
+    }
+  }
+
+  return result;
+}
+
+function resolveQuoteTermsAndValidity(settings: Partial<SiteSettings>): {
+  termsText: string;
+  validityLabel: string;
+} {
+  const s = settings as Record<string, any>;
+  const rawTerms =
+    s?.quote_footer ||
+    s?.templateQuote ||
+    s?.receipt_footer ||
+    "";
+  const termsText = String(rawTerms || "").trim();
+
+  let validityLabel = "";
+  const rawValidityDays = s?.quote_validity_days ?? s?.quoteValidityDays;
+  const rawValidity = s?.quote_validity ?? s?.quoteValidity;
+  if (rawValidity && String(rawValidity).trim()) {
+    const valStr = String(rawValidity).trim();
+    validityLabel = /validade/i.test(valStr) ? valStr : `Validade do orçamento: ${valStr}`;
+  } else if (rawValidityDays !== undefined && rawValidityDays !== null && String(rawValidityDays).trim() !== "") {
+    const num = Number(rawValidityDays);
+    if (Number.isFinite(num) && num > 0) {
+      validityLabel = `Validade do orçamento: ${Math.round(num)} ${Math.round(num) === 1 ? "dia" : "dias"}`;
+    }
+  }
+
+  return { termsText, validityLabel };
+}
+
 /**
- * Core commercial A4 quote PDF builder ("ORÇAMENTO — DOCUMENTO SEM VALOR FISCAL").
- * Invoice-like structured layout with white background, hairline borders, zero fictional fiscal fields,
- * automatic multi-page wrapping, safe legacy compatibility, and resilient logo loading.
+ * Core commercial A4 quote PDF builder ("Orçamento" — editorial layout, 210 × 297 mm, white background).
+ * Uses authentic Poppins (body) and Mea Culpa (title), Royal Blue #0F2C59 & Gold #D4AF37 palette,
+ * left editorial sidebar with transparent isotipo PNG + real configured contacts, centered PNG logo,
+ * 4-column table with automatic multi-page continuation, official persisted totals, and dynamic terms.
  */
 export const buildOrderQuotePDF = async (
   order: Order,
@@ -216,55 +481,169 @@ export const buildOrderQuotePDF = async (
 
   const pageWidth = doc.internal.pageSize.getWidth(); // 210mm
   const pageHeight = doc.internal.pageSize.getHeight(); // 297mm
-  const marginX = 12;
-  const contentWidth = pageWidth - marginX * 2; // 186mm
-  const rightX = pageWidth - marginX;
 
-  const storeName = String(settings.store_name || OFFICIAL_COMPANY_NAME).trim();
-  const orderCode = resolveOrderCode(order);
-  const emittedAt = safeFormat(new Date(), "dd/MM/yyyy HH:mm");
-  const orderCreatedAt = resolveOrderCreatedDateLabel(order, true);
-  const financials = resolveOrderFinancials(order);
-  const deliveryInfo = resolveOrderDeliveryInfo(order);
-  const paymentInfo = resolveOrderPaymentStatusInfo(order);
-  const safeItems = Array.isArray(order?.items) ? order.items : [];
+  // Editorial geometry
+  const railX = 6;
+  const railW = 38;
+  const railCenterX = railX + railW / 2; // 25mm
+  const sidebarTextMaxW = 44; // centered on x=25mm (x=3..47mm)
+  const mainLeft = 58;
+  const mainRight = pageWidth - 12; // 198mm
+  const mainWidth = mainRight - mainLeft; // 140mm
+  const mainCenterX = mainLeft + mainWidth / 2; // 128mm
 
-  const logoAsset = await loadImageAsDataUrl(settings.store_logo);
-
+  // Palette
   const navy = "#0F2C59";
-  const gold = "#A88334";
+  const gold = "#D4AF37";
+  const goldText = "#A88334";
+  const creamFill = "#F3ECDF";
   const textDark = "#1B2537";
   const textMuted = "#526075";
-  const borderHair = "#CBD5E1";
-  const softFill = "#F8FAFC";
+  const borderLight = "#E2D9C8";
+  const discountColor = "#9F1239";
 
+  // Load fonts + brand assets in parallel
+  const s = settings as Record<string, any>;
+  const logoUrl = String(settings.store_logo || settings.logoUrl || "").trim();
+  const isotipoUrl = String(settings.store_isotipo || "").trim();
+
+  const [fonts, logoAsset, isotipoAsset] = await Promise.all([
+    registerQuoteFonts(doc),
+    loadImageAsDataUrl(logoUrl, { preserveTransparency: true, maxDim: 720, timeoutMs: 3000 }),
+    loadImageAsDataUrl(isotipoUrl, { preserveTransparency: true, maxDim: 480, timeoutMs: 3000 }),
+  ]);
+
+  const bodyFont = fonts.bodyFamily;
+  const titleFont = fonts.titleFamily;
+
+  const storeName = String(settings.store_name || OFFICIAL_COMPANY_NAME).trim();
+  const storeCnpj = String(settings.store_cnpj || "").trim();
+  const storeEmail = String(s?.store_email || s?.email || "").trim();
+  const storeCityState = [settings.store_city, settings.store_state]
+    .map((v) => String(v || "").trim())
+    .filter(Boolean)
+    .join(" / ");
+  const storeWhatsapp = String(
+    s?.whatsapp_number || settings.store_contact || s?.store_whatsapp || s?.store_phone || ""
+  ).trim();
+  const storeSite = String(
+    s?.store_site || s?.store_website || s?.site_url || s?.website || ""
+  ).trim();
+
+  const orderCode = resolveOrderCode(order);
+  const now = new Date();
+  const emittedDateLabel = safeFormat(now, "dd/MM/yyyy");
+  const emittedTimeLabel = safeFormat(now, "HH:mm");
+  const financials = resolveOrderFinancials(order);
+  const deliveryInfo = resolveOrderDeliveryInfo(order);
+  const safeItems = Array.isArray(order?.items) ? order.items : [];
+  const { termsText, validityLabel } = resolveQuoteTermsAndValidity(settings);
+
+  // Helper: Draw Royal Blue top rounded block + isotipo (page 1)
+  const drawPage1Sidebar = () => {
+    const blockH = 52;
+    const radius = 13;
+    doc.setFillColor(navy);
+    doc.rect(railX, 0, railW, blockH - radius, "F");
+    doc.roundedRect(railX, blockH - radius * 2, railW, radius * 2, radius, radius, "F");
+
+    if (isotipoAsset) {
+      try {
+        const maxIsoW = 24;
+        const maxIsoH = 26;
+        let iw = maxIsoW;
+        let ih = iw / (isotipoAsset.aspectRatio || 1);
+        if (ih > maxIsoH) {
+          ih = maxIsoH;
+          iw = ih * (isotipoAsset.aspectRatio || 1);
+        }
+        doc.addImage(
+          isotipoAsset.dataUrl,
+          isotipoAsset.format,
+          railCenterX - iw / 2,
+          blockH / 2 - ih / 2 - 1,
+          iw,
+          ih
+        );
+      } catch {
+        // Silent fallback: keep clean Royal Blue block
+      }
+    } else {
+      // Minimal subtle gold geometric ornament when no isotipo PNG is registered
+      doc.setDrawColor(gold);
+      doc.setLineWidth(0.5);
+      const cy = blockH / 2 - 1;
+      doc.line(railCenterX, cy - 5, railCenterX + 5, cy);
+      doc.line(railCenterX + 5, cy, railCenterX, cy + 5);
+      doc.line(railCenterX, cy + 5, railCenterX - 5, cy);
+      doc.line(railCenterX - 5, cy, railCenterX, cy - 5);
+    }
+
+    // Contact entries below Royal Blue block (real configured values only)
+    const contacts: Array<{ kind: "email" | "location" | "whatsapp" | "site"; value: string }> = [];
+    if (storeEmail) contacts.push({ kind: "email", value: storeEmail });
+    if (storeCityState) contacts.push({ kind: "location", value: storeCityState });
+    if (storeWhatsapp) contacts.push({ kind: "whatsapp", value: storeWhatsapp });
+    if (storeSite) contacts.push({ kind: "site", value: storeSite });
+
+    let sy = blockH + 11;
+    doc.setFont(bodyFont, "normal");
+    doc.setFontSize(9);
+    doc.setTextColor(textMuted);
+
+    for (const entry of contacts) {
+      drawSidebarVectorIcon(doc, entry.kind, railCenterX, sy, goldText);
+      sy += 5.4;
+      const wrapped = wrapSidebarValue(doc, entry.value, sidebarTextMaxW);
+      for (const line of wrapped) {
+        doc.text(line, railCenterX, sy, { align: "center" });
+        sy += 3.9;
+      }
+      sy += 5.8;
+    }
+
+    // Decorative vertical gold line extending cleanly toward the bottom
+    const lineStartY = Math.max(sy + 2, blockH + 12);
+    const lineEndY = pageHeight - 16;
+    if (lineEndY - lineStartY > 10) {
+      doc.setDrawColor(gold);
+      doc.setFillColor(gold);
+      doc.setLineWidth(0.35);
+      doc.circle(railCenterX, lineStartY, 0.85, "F");
+      doc.line(railCenterX, lineStartY, railCenterX, lineEndY);
+      doc.circle(railCenterX, lineEndY, 0.85, "F");
+    }
+  };
+
+  // Helper: Draw slim matching sidebar rail on continuation pages
+  const drawContinuationSidebar = () => {
+    const stubH = 14;
+    const radius = 7;
+    doc.setFillColor(navy);
+    doc.rect(railX, 0, railW, stubH - radius, "F");
+    doc.roundedRect(railX, stubH - radius * 2, railW, radius * 2, radius, radius, "F");
+
+    const lineStartY = stubH + 8;
+    const lineEndY = pageHeight - 16;
+    doc.setDrawColor(gold);
+    doc.setFillColor(gold);
+    doc.setLineWidth(0.35);
+    doc.circle(railCenterX, lineStartY, 0.8, "F");
+    doc.line(railCenterX, lineStartY, railCenterX, lineEndY);
+    doc.circle(railCenterX, lineEndY, 0.8, "F");
+  };
+
+  // Paint page 1 sidebar
+  drawPage1Sidebar();
+
+  // =========================================================================
+  // 1. TOPO DA ÁREA PRINCIPAL: LOGOTIPO PNG + CNPJ
+  // =========================================================================
   let y = 12;
-
-  // =========================================================================
-  // 1. CABEÇALHO COMERCIAL (Moldura fina estilo nota comercial — SEM valor fiscal)
-  // =========================================================================
-  const headerBoxHeight = 31;
-  doc.setDrawColor(borderHair);
-  doc.setLineWidth(0.35);
-  doc.setFillColor("#FFFFFF");
-  doc.rect(marginX, y, contentWidth, headerBoxHeight, "FD");
-
-  // Top subtle accent line
-  doc.setFillColor(navy);
-  doc.rect(marginX, y, contentWidth, 1.4, "F");
-
-  // Right identification panel divider
-  const rightPanelW = 66;
-  const rightPanelX = rightX - rightPanelW;
-  doc.setDrawColor(borderHair);
-  doc.line(rightPanelX, y + 1.4, rightPanelX, y + headerBoxHeight);
-
-  // Left: Exclusively PNG logo from Settings (without duplicating brand name text)
-  let companyTextX = marginX + 4;
   if (logoAsset) {
     try {
-      const maxLogoH = 22;
-      const maxLogoW = 54;
+      const maxLogoW = 86;
+      const maxLogoH = 24;
       let lw = maxLogoW;
       let lh = lw / (logoAsset.aspectRatio || 1);
       if (lh > maxLogoH) {
@@ -274,421 +653,566 @@ export const buildOrderQuotePDF = async (
       doc.addImage(
         logoAsset.dataUrl,
         logoAsset.format,
-        marginX + 4,
-        y + (headerBoxHeight - lh) / 2 + 0.5,
+        mainCenterX - lw / 2,
+        y,
         lw,
         lh
       );
-      companyTextX = marginX + 4 + lw + 5;
+      y += lh + 4.5;
     } catch {
-      companyTextX = marginX + 4;
+      doc.setFont(bodyFont, "bold");
+      doc.setFontSize(14);
+      doc.setTextColor(navy);
+      doc.text(storeName, mainCenterX, y + 9, { align: "center" });
+      y += 14;
     }
-  }
-
-  const maxCompanyTextW = Math.max(20, rightPanelX - companyTextX - 3);
-  let compY = y + 9;
-  if (!logoAsset) {
-    doc.setFont("Helvetica", "bold");
-    doc.setFontSize(11);
+  } else {
+    doc.setFont(bodyFont, "bold");
+    doc.setFontSize(15);
     doc.setTextColor(navy);
-    const storeLines = doc.splitTextToSize(storeName.toUpperCase(), maxCompanyTextW);
-    doc.text(storeLines.slice(0, 2), companyTextX, y + 8.5);
-    compY = y + 8.5 + Math.min(storeLines.length, 2) * 4.2 + 0.8;
+    const storeLines = doc.splitTextToSize(storeName, mainWidth - 8);
+    doc.text(storeLines.slice(0, 2), mainCenterX, y + 8, { align: "center" });
+    y += Math.min(storeLines.length, 2) * 6.5 + 4;
   }
 
-  doc.setFont("Helvetica", "normal");
-  doc.setFontSize(7.4);
-  doc.setTextColor(textMuted);
-
-  const companyMetaLines: string[] = [];
-  if ((settings as any).store_cnpj) {
-    companyMetaLines.push(`CNPJ: ${String((settings as any).store_cnpj).trim()}`);
-  }
-  if (settings.store_address) {
-    companyMetaLines.push(String(settings.store_address).replace(/\s+/g, " ").trim());
-  }
-  if (settings.store_contact) {
-    companyMetaLines.push(`Contato: ${String(settings.store_contact).trim()}`);
-  }
-  if ((settings as any).store_email) {
-    companyMetaLines.push(String((settings as any).store_email).trim());
-  }
-  if (companyMetaLines.length > 0) {
-    const startMetaY = logoAsset
-      ? y + Math.max(8, (headerBoxHeight - Math.min(companyMetaLines.length, 4) * 3.8) / 2 + 2.5)
-      : compY;
-    let metaY = startMetaY;
-    for (const line of companyMetaLines.slice(0, 4)) {
-      const wrapped = doc.splitTextToSize(line, maxCompanyTextW);
-      for (const part of wrapped.slice(0, 1)) {
-        if (metaY < y + headerBoxHeight - 1.5) {
-          doc.text(part, companyTextX, metaY);
-          metaY += 3.8;
-        }
-      }
-    }
+  if (storeCnpj) {
+    doc.setFont(bodyFont, "normal");
+    doc.setFontSize(9);
+    doc.setTextColor(textMuted);
+    doc.text(`CNPJ: ${storeCnpj}`, mainCenterX, y, { align: "center" });
+    y += 4.5;
   }
 
-  // Right panel: ORÇAMENTO — DOCUMENTO SEM VALOR FISCAL
-  const rpCenterX = rightPanelX + rightPanelW / 2;
-  doc.setFont("Helvetica", "bold");
-  doc.setFontSize(11);
-  doc.setTextColor(navy);
-  doc.text("ORÇAMENTO", rpCenterX, y + 8, { align: "center" });
-
-  doc.setFont("Helvetica", "bold");
-  doc.setFontSize(6.6);
-  doc.setTextColor(gold);
-  doc.text("DOCUMENTO SEM VALOR FISCAL", rpCenterX, y + 12, { align: "center" });
-
-  doc.setDrawColor("#E2E8F0");
-  doc.line(rightPanelX + 4, y + 14, rightX - 4, y + 14);
-
-  doc.setFont("Helvetica", "bold");
-  doc.setFontSize(9.5);
-  doc.setTextColor(textDark);
-  doc.text(`PEDIDO: #${orderCode}`, rpCenterX, y + 19.5, { align: "center" });
-
-  doc.setFont("Helvetica", "normal");
-  doc.setFontSize(7.2);
-  doc.setTextColor(textMuted);
-  doc.text(`Data do pedido: ${orderCreatedAt}`, rpCenterX, y + 24, { align: "center" });
-  doc.text(`Emissão do PDF: ${emittedAt}`, rpCenterX, y + 27.6, { align: "center" });
-
-  y += headerBoxHeight + 4;
+  // Thin horizontal gold divider
+  y += 1.5;
+  doc.setDrawColor(gold);
+  doc.setLineWidth(0.35);
+  doc.line(mainLeft, y, mainRight, y);
+  y += 6.5;
 
   // =========================================================================
-  // 2. DADOS DO CLIENTE & CONDIÇÕES DO PEDIDO
+  // 2. DADOS DO PEDIDO (editorial limpo — sem cards do painel admin)
   // =========================================================================
-  const leftColW = contentWidth * 0.54;
-  const rightColW = contentWidth - leftColW;
-
   const clientName = String(order.customerName || "Cliente não informado").trim();
-  const clientDoc = String(order.customerCpfCnpj || "Não informado").trim();
-  const clientContact = String(order.contact || "Não informado").trim();
-  const clientEmail = String(order.customerEmail || "").trim();
-  const addressText = deliveryInfo.isPickup
+  const clientContact = String(order.contact || (order as any).customerPhone || "").trim();
+  const clientAddress = deliveryInfo.isPickup
     ? "Retirada no ateliê"
-    : deliveryInfo.addressLine || "Endereço não informado";
+    : String(deliveryInfo.addressLine || "").trim();
 
-  const leftInfoLines = [
-    `Cliente: ${clientName}`,
-    `CPF/CNPJ: ${clientDoc}   |   Contato: ${clientContact}`,
-    ...(clientEmail ? [`E-mail: ${clientEmail}`] : []),
-    `Endereço: ${addressText}`,
-  ];
-  const rightInfoLines = [
-    `Modalidade: ${deliveryInfo.typeLabel}`,
-    ...(deliveryInfo.productionLeadTimeLabel
-      ? [`Prazo de produção: ${deliveryInfo.productionLeadTimeLabel}`]
-      : []),
-    `${deliveryInfo.isPickup ? "Retirada agendada" : "Prazo / Entrega"}: ${deliveryInfo.forecastLabel}`,
-    `Situação do pagamento: ${paymentInfo.label}`,
-    ...(order.paymentMethod ? [`Forma de pagamento: ${String(order.paymentMethod).toUpperCase()}`] : []),
-  ];
+  const detailLeftMaxW = 94;
+  const drawLabeledRow = (label: string, value: string, startY: number): number => {
+    doc.setFont(bodyFont, "bold");
+    doc.setFontSize(9.5);
+    doc.setTextColor(navy);
+    const labelText = `${label}: `;
+    const labelW = doc.getTextWidth(labelText);
+    doc.text(labelText, mainLeft, startY);
 
-  doc.setFontSize(7.8);
-  const leftWrapped = leftInfoLines.flatMap((line) => doc.splitTextToSize(line, leftColW - 6));
-  const rightWrapped = rightInfoLines.flatMap((line) => doc.splitTextToSize(line, rightColW - 6));
-  const infoBodyLines = Math.max(leftWrapped.length, rightWrapped.length);
-  const infoBoxH = Math.max(22, 9 + infoBodyLines * 4.0);
+    doc.setFont(bodyFont, "normal");
+    doc.setFontSize(9.5);
+    doc.setTextColor(textDark);
+    const valueLines = doc.splitTextToSize(value, Math.max(24, detailLeftMaxW - labelW)) as string[];
+    valueLines.forEach((line, i) => {
+      doc.text(line, i === 0 ? mainLeft + labelW : mainLeft + labelW, startY + i * 4.4);
+    });
+    return startY + Math.max(1, valueLines.length) * 4.4 + 1.0;
+  };
 
-  doc.setDrawColor(borderHair);
-  doc.setLineWidth(0.3);
-  doc.rect(marginX, y, contentWidth, infoBoxH);
-  doc.line(marginX + leftColW, y, marginX + leftColW, y + infoBoxH);
-
-  // Sub-header bar
-  doc.setFillColor(softFill);
-  doc.rect(marginX, y, contentWidth, 6, "F");
-  doc.line(marginX, y + 6, rightX, y + 6);
-  doc.line(marginX + leftColW, y, marginX + leftColW, y + 6);
-
-  doc.setFont("Helvetica", "bold");
-  doc.setFontSize(7.2);
+  // Right-aligned Pedido badge (clean typography, no heavy box)
+  const metaStartY = y;
+  doc.setFont(bodyFont, "bold");
+  doc.setFontSize(9);
+  doc.setTextColor(goldText);
+  doc.text("PEDIDO", mainRight, metaStartY, { align: "right" });
+  doc.setFont(bodyFont, "bold");
+  doc.setFontSize(12);
   doc.setTextColor(navy);
-  doc.text("DADOS DO CLIENTE", marginX + 3, y + 4.1);
-  doc.text("ENTREGA E PAGAMENTO", marginX + leftColW + 3, y + 4.1);
+  doc.text(`#${orderCode}`, mainRight, metaStartY + 5.2, { align: "right" });
 
-  doc.setFont("Helvetica", "normal");
-  doc.setFontSize(7.8);
-  doc.setTextColor(textDark);
-  let ly = y + 10.2;
-  for (const line of leftWrapped) {
-    doc.text(line, marginX + 3, ly);
-    ly += 4.0;
+  if (deliveryInfo.forecastLabel && deliveryInfo.forecastLabel !== "A combinar") {
+    doc.setFont(bodyFont, "normal");
+    doc.setFontSize(9);
+    doc.setTextColor(textMuted);
+    doc.text(
+      `${deliveryInfo.isPickup ? "Retirada" : "Prazo"}: ${deliveryInfo.forecastLabel}`,
+      mainRight,
+      metaStartY + 10.2,
+      { align: "right" }
+    );
   }
 
-  let ry = y + 10.2;
-  for (const line of rightWrapped) {
-    doc.text(line, marginX + leftColW + 3, ry);
-    ry += 4.0;
+  // Left-aligned customer fields
+  y = drawLabeledRow("Cliente", clientName, y);
+  if (clientContact) {
+    y = drawLabeledRow("Contato", clientContact, y);
   }
-
-  y += infoBoxH + 4;
+  if (clientAddress) {
+    y = drawLabeledRow("Endereço", clientAddress, y);
+  }
+  const minMetaBottom =
+    deliveryInfo.forecastLabel && deliveryInfo.forecastLabel !== "A combinar"
+      ? metaStartY + 13
+      : metaStartY + 9;
+  y = Math.max(y, minMetaBottom);
 
   // =========================================================================
-  // 3. TABELA DE PRODUTOS (autoTable v5 — paginação segura e texto completo)
+  // 3. TÍTULO PRINCIPAL "Orçamento" EM MEA CULPA
   // =========================================================================
-  const tableRows: Array<[string, string, string, string, string]> = [];
+  y += 14.5;
+  doc.setFont(titleFont, "normal");
+  doc.setFontSize(titleFont === "MeaCulpa" ? 46 : 30);
+  doc.setTextColor(navy);
+  doc.text("Orçamento", mainCenterX, y, { align: "center" });
+  y += 8.5;
+
+  // =========================================================================
+  // 4. FAIXA "Produtos e Serviços" (#0F2C59 + #D4AF37)
+  // =========================================================================
+  const bandH = 9.5;
+  doc.setFillColor(navy);
+  doc.roundedRect(mainLeft, y, mainWidth, bandH, 1.2, 1.2, "F");
+  doc.setFont(bodyFont, "bold");
+  doc.setFontSize(12);
+  doc.setTextColor(gold);
+  doc.text("Produtos e Serviços", mainCenterX, y + 6.5, { align: "center" });
+  y += bandH + 1.5;
+
+  // =========================================================================
+  // 5. TABELA 4 COLUNAS (DESCRIÇÃO | QTD | VLR. UNIT. | SUBTOTAL)
+  // =========================================================================
+  type QuoteItemBlock = {
+    titleLines: string[];
+    detailLines: string[];
+    qty: string;
+    unitPrice: string;
+    subtotal: string;
+  };
+  const descColW = 78;
+  const qtyColW = 13;
+  const unitColW = 24;
+  const subtotalColW = 25; // sum = 140mm
+  const cellPadX = 2.2;
+  const itemTextW = descColW - cellPadX * 2;
+  const detailTextW = mainWidth - 7.2;
+
+  const itemBlocks: QuoteItemBlock[] = [];
+  let maxSingleItemLines = 0;
 
   if (safeItems.length === 0) {
-    tableRows.push(["—", "Nenhum item registrado neste pedido.", "0", formatCurrency(0), formatCurrency(0)]);
+    itemBlocks.push({
+      titleLines: ["Nenhum item registrado neste pedido."],
+      detailLines: [],
+      qty: "0",
+      unitPrice: formatCurrency(0),
+      subtotal: formatCurrency(0),
+    });
   } else {
-    safeItems.forEach((item: any, idx: number) => {
+    safeItems.forEach((item: any) => {
       const totals = computeOrderItemTotals(item);
-      const prodCode = resolveOrderProductCode(item, idx);
-      const prodName = String(item?.product_name || item?.title || "Produto personalizado").trim();
+      const prodName = String(
+        item?.product_name || item?.title || item?.name || "Produto personalizado"
+      ).trim();
       const details = collectItemCustomizationLines(item);
 
-      const descParts: string[] = [prodName];
+      const rawDetailLines: string[] = [];
       for (const vLine of details.variationLines) {
-        descParts.push(`• ${vLine}`);
+        rawDetailLines.push(`• ${vLine}`);
       }
       if (details.addonLines.length > 0) {
-        descParts.push("Adicionais:");
+        rawDetailLines.push("Adicionais:");
         for (const ad of details.addonLines) {
-          descParts.push(`  + ${ad.label} (${formatCurrency(ad.value)})`);
+          rawDetailLines.push(`  + ${ad.label} (${formatCurrency(ad.value)})`);
         }
       }
       if (details.personalizationList.length > 0) {
-        descParts.push(`Personalizações (${details.personalizationList.length}/${details.qty}):`);
+        rawDetailLines.push(`Personalizações (${details.personalizationList.length}):`);
         details.personalizationList.forEach((entry, pIdx) => {
-          descParts.push(`  ${pIdx + 1}. ${entry}`);
+          rawDetailLines.push(`  ${pIdx + 1}. ${entry}`);
         });
       }
 
-      tableRows.push([
-        prodCode,
-        descParts.join("\n"),
-        String(totals.itemQty),
-        formatCurrency(totals.baseUnitPrice),
-        formatCurrency(totals.totalItem),
-      ]);
+      doc.setFont(bodyFont, "bold");
+      doc.setFontSize(10);
+      const titleLines = doc.splitTextToSize(prodName, itemTextW) as string[];
+
+      doc.setFont(bodyFont, "normal");
+      doc.setFontSize(9);
+      const detailLines = rawDetailLines.flatMap(
+        (line) => doc.splitTextToSize(line, detailTextW) as string[]
+      );
+
+      maxSingleItemLines = Math.max(maxSingleItemLines, titleLines.length + detailLines.length);
+
+      itemBlocks.push({
+        titleLines,
+        detailLines,
+        qty: String(totals.itemQty),
+        unitPrice: formatCurrency(totals.baseUnitPrice),
+        subtotal: formatCurrency(totals.totalItem),
+      });
     });
   }
 
-  // Order-level customization row if present
-  const orderCustomParts: string[] = [];
-  if (order.customizationName) orderCustomParts.push(`Nome: ${order.customizationName}`);
-  if (order.customizationTheme) orderCustomParts.push(`Tema: ${order.customizationTheme}`);
-  if (order.customizationColors) orderCustomParts.push(`Cores: ${order.customizationColors}`);
-  if (order.customizationEventDate) {
-    orderCustomParts.push(`Data do evento: ${safeFormatISO(order.customizationEventDate, "dd/MM/yyyy")}`);
+  // Keep every item atomic on a page unless a single item has > 30 lines (prevents orphaned titles)
+  const useAtomicRows = maxSingleItemLines <= 30;
+  const bodyRows: any[] = [];
+  const rowMetas: Array<{ kind: "empty" | "atomic" | "title" | "details"; block?: QuoteItemBlock }> = [];
+
+  if (safeItems.length === 0) {
+    bodyRows.push(["Nenhum item registrado neste pedido.", "0", formatCurrency(0), formatCurrency(0)]);
+    rowMetas.push({ kind: "empty" });
+  } else if (useAtomicRows) {
+    // 1 table row per item — impossible to orphan title or split short personalizations!
+    for (const block of itemBlocks) {
+      const placeholderLines = [
+        ...block.titleLines.map(() => " "),
+        ...(block.detailLines.length > 0 ? [""] : []),
+        ...block.detailLines.map(() => " "),
+      ];
+      bodyRows.push([
+        placeholderLines.join("\n"),
+        block.qty,
+        block.unitPrice,
+        block.subtotal,
+      ]);
+      rowMetas.push({ kind: "atomic", block });
+    }
+  } else {
+    // Fallback for giant personalization lists (> 30 lines): split safely across pages
+    for (const block of itemBlocks) {
+      bodyRows.push([
+        block.titleLines.join("\n"),
+        block.qty,
+        block.unitPrice,
+        block.subtotal,
+      ]);
+      rowMetas.push({ kind: "title", block });
+      if (block.detailLines.length > 0) {
+        bodyRows.push([{ content: block.detailLines.join("\n"), colSpan: 4 }]);
+        rowMetas.push({ kind: "details", block });
+      }
+    }
   }
-  if (order.customizationArtText) orderCustomParts.push(`Texto/Arte: ${order.customizationArtText}`);
-  if (order.customizationNotes) orderCustomParts.push(`Notas: ${order.customizationNotes}`);
+
+  const titleLineStep = 4.2;
+  const detailLineStep = 3.85;
 
   autoTable(doc, {
     startY: y,
-    head: [["CÓDIGO", "DESCRIÇÃO / PERSONALIZAÇÕES / ADICIONAIS", "QTD", "VLR. UNIT.", "SUBTOTAL"]],
-    body: tableRows,
-    theme: "grid",
+    head: [["DESCRIÇÃO", "QTD", "VLR. UNIT.", "SUBTOTAL"]],
+    body: bodyRows,
+    theme: "plain",
     showHead: "everyPage",
-    rowPageBreak: "auto",
-    margin: { left: marginX, right: marginX, top: 14, bottom: 18 },
+    rowPageBreak: useAtomicRows ? "avoid" : "auto",
+    margin: { left: mainLeft, right: 12, top: 18, bottom: 20 },
     styles: {
-      font: "helvetica",
-      fontSize: 7.7,
-      cellPadding: 2.5,
+      font: bodyFont,
+      fontSize: 9.5,
       textColor: [27, 37, 55],
-      lineColor: [203, 213, 225],
-      lineWidth: 0.25,
+      cellPadding: { top: 2.8, right: cellPadX, bottom: 2.8, left: cellPadX },
       valign: "top",
       overflow: "linebreak",
     },
     headStyles: {
-      fillColor: [15, 44, 89],
-      textColor: [255, 255, 255],
+      font: bodyFont,
+      fillColor: [243, 236, 223],
+      textColor: [15, 44, 89],
       fontStyle: "bold",
-      fontSize: 7.3,
-      cellPadding: 2.6,
+      fontSize: 9,
+      cellPadding: { top: 2.8, right: cellPadX, bottom: 2.8, left: cellPadX },
       halign: "left",
+      lineColor: [212, 175, 55],
+      lineWidth: { bottom: 0.45, top: 0, left: 0, right: 0 },
     },
     columnStyles: {
-      0: { cellWidth: 22, halign: "center", fontStyle: "bold" },
-      1: { cellWidth: 102, halign: "left" },
-      2: { cellWidth: 14, halign: "center" },
-      3: { cellWidth: 24, halign: "right" },
-      4: { cellWidth: 24, halign: "right", fontStyle: "bold" },
-    },
-    alternateRowStyles: {
-      fillColor: [250, 251, 252],
+      0: { cellWidth: descColW, halign: "left" },
+      1: { cellWidth: qtyColW, halign: "center" },
+      2: { cellWidth: unitColW, halign: "right" },
+      3: { cellWidth: subtotalColW, halign: "right" },
     },
     didParseCell: (data) => {
       if (data.section === "head") {
-        if (data.column.index === 0 || data.column.index === 2) data.cell.styles.halign = "center";
-        if (data.column.index === 3 || data.column.index === 4) data.cell.styles.halign = "right";
+        if (data.column.index === 1) data.cell.styles.halign = "center";
+        if (data.column.index === 2 || data.column.index === 3) data.cell.styles.halign = "right";
+        return;
+      }
+
+      if (data.section === "body") {
+        const meta = rowMetas[data.row.index];
+        if (!meta) return;
+
+        if (meta.kind === "atomic" && meta.block) {
+          const totalH =
+            2.8 +
+            meta.block.titleLines.length * titleLineStep +
+            (meta.block.detailLines.length > 0
+              ? 1.4 + meta.block.detailLines.length * detailLineStep
+              : 0) +
+            3.0;
+          data.cell.styles.minCellHeight = totalH;
+          data.cell.styles.fontStyle = "bold";
+          data.cell.styles.fontSize = 10;
+          data.cell.styles.textColor =
+            data.column.index === 0 || data.column.index === 3 ? [15, 44, 89] : [27, 37, 55];
+          data.cell.styles.lineColor = [226, 217, 200];
+          data.cell.styles.lineWidth = { bottom: 0.3, top: 0, left: 0, right: 0 };
+        } else if (meta.kind === "title" && meta.block) {
+          data.cell.styles.fontStyle = "bold";
+          data.cell.styles.fontSize = 10;
+          data.cell.styles.textColor =
+            data.column.index === 0 || data.column.index === 3 ? [15, 44, 89] : [27, 37, 55];
+          data.cell.styles.cellPadding = {
+            top: 3.0,
+            right: cellPadX,
+            bottom: meta.block.detailLines.length > 0 ? 1.0 : 3.0,
+            left: cellPadX,
+          };
+          if (meta.block.detailLines.length === 0) {
+            data.cell.styles.lineColor = [226, 217, 200];
+            data.cell.styles.lineWidth = { bottom: 0.3, top: 0, left: 0, right: 0 };
+          }
+        } else if (meta.kind === "details") {
+          data.cell.styles.fontStyle = "normal";
+          data.cell.styles.fontSize = 9;
+          data.cell.styles.textColor = [71, 85, 105];
+          data.cell.styles.cellPadding = {
+            top: 0.4,
+            right: cellPadX,
+            bottom: 3.2,
+            left: 5.0,
+          };
+          data.cell.styles.lineColor = [226, 217, 200];
+          data.cell.styles.lineWidth = { bottom: 0.3, top: 0, left: 0, right: 0 };
+        } else if (meta.kind === "empty") {
+          data.cell.styles.textColor = [100, 116, 139];
+          data.cell.styles.fontSize = 9.5;
+          data.cell.styles.lineColor = [226, 217, 200];
+          data.cell.styles.lineWidth = { bottom: 0.3, top: 0, left: 0, right: 0 };
+        }
+      }
+    },
+    willDrawCell: (data) => {
+      if (data.section === "body") {
+        const meta = rowMetas[data.row.index];
+        if (meta?.kind === "atomic" && data.column.index === 0) {
+          // Suppress autoTable placeholder text so we draw crisp title + indented full-width details
+          data.cell.text = [];
+        }
+      }
+    },
+    didDrawCell: (data) => {
+      if (data.section === "body") {
+        const meta = rowMetas[data.row.index];
+        if (meta?.kind === "atomic" && meta.block && data.column.index === 0) {
+          let ty = data.cell.y + 6.1;
+          doc.setFont(bodyFont, "bold");
+          doc.setFontSize(10);
+          doc.setTextColor(navy);
+          for (const line of meta.block.titleLines) {
+            doc.text(line, data.cell.x + cellPadX, ty);
+            ty += titleLineStep;
+          }
+          if (meta.block.detailLines.length > 0) {
+            ty += 0.9;
+            doc.setFont(bodyFont, "normal");
+            doc.setFontSize(9);
+            doc.setTextColor("#475569");
+            for (const line of meta.block.detailLines) {
+              doc.text(line, data.cell.x + 5.0, ty);
+              ty += detailLineStep;
+            }
+          }
+        }
+      }
+    },
+    didDrawPage: (data) => {
+      if (data.pageNumber > 1) {
+        drawContinuationSidebar();
       }
     },
   });
 
   y = ((doc as any).lastAutoTable?.finalY || y + 20) + 4;
 
-  // Order-level customization box (if any)
+  // Order-level client-facing customization block (only if populated; NEVER internal notes)
+  const orderCustomParts: string[] = [];
+  if (order.customizationName) orderCustomParts.push(`Nome: ${String(order.customizationName).trim()}`);
+  if ((order as any).customizationAge) orderCustomParts.push(`Idade: ${String((order as any).customizationAge).trim()}`);
+  if (order.customizationTheme) orderCustomParts.push(`Tema: ${String(order.customizationTheme).trim()}`);
+  if (order.customizationColors) orderCustomParts.push(`Cores: ${String(order.customizationColors).trim()}`);
+  if (order.customizationEventDate) {
+    orderCustomParts.push(`Data do evento: ${safeFormatISO(order.customizationEventDate, "dd/MM/yyyy")}`);
+  }
+  if (order.customizationArtText) orderCustomParts.push(`Texto da arte: ${String(order.customizationArtText).trim()}`);
+  if (order.customizationNotes) orderCustomParts.push(`Detalhes: ${String(order.customizationNotes).trim()}`);
+
   if (orderCustomParts.length > 0) {
-    doc.setFont("Helvetica", "normal");
-    doc.setFontSize(7.6);
-    const customWrapped = doc.splitTextToSize(orderCustomParts.join("  |  "), contentWidth - 6);
-    const customH = Math.max(12, 8 + customWrapped.length * 3.8);
+    doc.setFont(bodyFont, "normal");
+    doc.setFontSize(9);
+    const customWrapped = doc.splitTextToSize(orderCustomParts.join("  •  "), mainWidth - 8) as string[];
+    const customH = 9.5 + customWrapped.length * 4.2;
     if (y + customH > pageHeight - 24) {
       doc.addPage();
-      y = 14;
+      drawContinuationSidebar();
+      y = 18;
     }
-    doc.setDrawColor(borderHair);
-    doc.setLineWidth(0.25);
-    doc.rect(marginX, y, contentWidth, customH);
-    doc.setFillColor(softFill);
-    doc.rect(marginX, y, contentWidth, 5.2, "F");
-    doc.line(marginX, y + 5.2, rightX, y + 5.2);
-    doc.setFont("Helvetica", "bold");
-    doc.setFontSize(7);
+    doc.setFillColor(252, 249, 243);
+    doc.setDrawColor(gold);
+    doc.setLineWidth(0.3);
+    doc.rect(mainLeft, y, mainWidth, customH, "FD");
+    doc.setFont(bodyFont, "bold");
+    doc.setFontSize(9);
     doc.setTextColor(navy);
-    doc.text("PERSONALIZAÇÃO GERAL DO PEDIDO", marginX + 3, y + 3.6);
-    doc.setFont("Helvetica", "normal");
-    doc.setFontSize(7.6);
+    doc.text("Personalização do Pedido", mainLeft + 4, y + 5.2);
+    doc.setFont(bodyFont, "normal");
+    doc.setFontSize(9);
     doc.setTextColor(textDark);
-    doc.text(customWrapped, marginX + 3, y + 9);
-    y += customH + 4;
+    doc.text(customWrapped, mainLeft + 4, y + 9.8);
+    y += customH + 5;
   }
 
   // =========================================================================
-  // 4. INFORMAÇÃO NÃO FISCAL + RESUMO FINANCEIRO (sem bloco de observações internas)
+  // 6. RESUMO FINANCEIRO (exclusivamente valores oficiais persistidos)
   // =========================================================================
-  const infoNoticeW = contentWidth - 82;
-  const totalsBoxW = 78;
-  const totalsBoxX = rightX - totalsBoxW;
-
-  const summaryRows: Array<{ label: string; value: string; color?: string; bold?: boolean }> = [
+  const summaryRows: Array<{ label: string; value: string; color?: string }> = [
     { label: "Subtotal", value: formatCurrency(financials.subtotal) },
   ];
   if (financials.discount > 0) {
     summaryRows.push({
       label: "Desconto",
       value: `-${formatCurrency(financials.discount)}`,
-      color: "#9F1239",
+      color: discountColor,
     });
   }
-  if (financials.isPickup) {
-    summaryRows.push({
-      label: "Taxa de retirada",
-      value: formatCurrency(financials.pickupFee),
-    });
-  } else {
-    summaryRows.push({
-      label: "Frete",
-      value: formatCurrency(financials.shipping),
-    });
-  }
-  if (financials.paidAmount > 0 && financials.remainingAmount > 0.01) {
-    summaryRows.push({
-      label: "Valor quitado (legado)",
-      value: formatCurrency(financials.paidAmount),
-      color: "#15803D",
-    });
-    summaryRows.push({
-      label: "Valor restante",
-      value: formatCurrency(financials.remainingAmount),
-      color: "#BE123C",
-      bold: true,
-    });
-  }
+  summaryRows.push({
+    label: financials.isPickup ? "Taxa de retirada" : "Frete / Entrega",
+    value: formatCurrency(financials.isPickup ? financials.pickupFee : financials.shipping),
+  });
 
-  const totalsHeight = Math.max(30, 12 + summaryRows.length * 5.2 + 10);
-  const bottomBlockH = totalsHeight;
+  const summaryRowH = 6.2;
+  const totalBarH = 10.5;
+  const summaryBlockH = summaryRows.length * summaryRowH + totalBarH + 3.5;
 
-  if (y + bottomBlockH + 16 > pageHeight - 16) {
+  // Measure Terms & Conditions height ahead so summary + terms stay balanced
+  doc.setFont(bodyFont, "normal");
+  doc.setFontSize(9);
+  const termsWrapped = termsText
+    ? (doc.splitTextToSize(termsText, mainWidth) as string[])
+    : [];
+  const metaTermsCount = 3 + (validityLabel ? 1 : 0);
+  const termsBlockH =
+    10 + // top rule + heading
+    (termsWrapped.length > 0 ? termsWrapped.length * 4.1 + 2.5 : 0) +
+    metaTermsCount * 4.4 +
+    4;
+
+  const usableBottomY = pageHeight - 16;
+
+  if (y + summaryBlockH + 8 > usableBottomY) {
     doc.addPage();
-    y = 14;
+    drawContinuationSidebar();
+    y = 20;
   }
 
-  // Left: Clean Non-Fiscal Commercial Notice (no internal notes)
-  doc.setDrawColor(borderHair);
+  const summaryW = 78;
+  const summaryX = mainRight - summaryW;
+
+  doc.setDrawColor(borderLight);
   doc.setLineWidth(0.3);
-  doc.rect(marginX, y, infoNoticeW, bottomBlockH);
-  doc.setFillColor(softFill);
-  doc.rect(marginX, y, infoNoticeW, 5.8, "F");
-  doc.line(marginX, y + 5.8, marginX + infoNoticeW, y + 5.8);
+  let sy = y + 2;
+  for (const row of summaryRows) {
+    doc.setFont(bodyFont, "normal");
+    doc.setFontSize(10);
+    doc.setTextColor(row.color || textMuted);
+    doc.text(row.label, summaryX + 2, sy + 3.5);
+    doc.setFont(bodyFont, "bold");
+    doc.setTextColor(row.color || textDark);
+    doc.text(row.value, mainRight - 2, sy + 3.5, { align: "right" });
+    sy += summaryRowH;
+  }
 
-  doc.setFont("Helvetica", "bold");
-  doc.setFontSize(7.1);
-  doc.setTextColor(navy);
-  doc.text("DOCUMENTO SEM VALOR FISCAL", marginX + 3, y + 4);
+  sy += 1.5;
+  doc.setFillColor(navy);
+  doc.roundedRect(summaryX, sy, summaryW, totalBarH, 1.2, 1.2, "F");
+  doc.setFont(bodyFont, "bold");
+  doc.setFontSize(10.5);
+  doc.setTextColor("#FFFFFF");
+  doc.text("VALOR TOTAL", summaryX + 4, sy + 6.9);
+  doc.setFontSize(12);
+  doc.setTextColor(gold);
+  doc.text(formatCurrency(financials.total), mainRight - 4, sy + 7.1, { align: "right" });
 
-  const legalNoticeLines = [
-    "Este orçamento é um documento comercial sem valor fiscal.",
-    "A produção é iniciada após confirmação do pagamento conforme o prazo informado.",
-    ...(settings.receipt_footer && String(settings.receipt_footer).trim()
-      ? [String(settings.receipt_footer).trim()]
-      : []),
-  ];
-  doc.setFont("Helvetica", "normal");
-  doc.setFontSize(7.4);
-  doc.setTextColor(textMuted);
-  const noticeWrapped = legalNoticeLines.flatMap((line) =>
-    doc.splitTextToSize(line, infoNoticeW - 6)
-  );
-  let ny = y + 10.2;
-  for (const line of noticeWrapped) {
-    if (ny < y + bottomBlockH - 2) {
-      doc.text(line, marginX + 3, ny);
-      ny += 3.9;
+  y = sy + totalBarH + 8;
+
+  // =========================================================================
+  // 7. RODAPÉ — TERMOS E CONDIÇÕES (dinâmico, sem inventar cláusulas)
+  // =========================================================================
+  if (y + termsBlockH > usableBottomY) {
+    doc.addPage();
+    drawContinuationSidebar();
+    y = 20;
+  } else {
+    // Anchor gently toward the bottom of the page for balanced editorial whitespace
+    const anchoredY = usableBottomY - termsBlockH;
+    if (anchoredY > y) {
+      y = anchoredY;
     }
   }
 
-  // Right: Totals summary
-  doc.setDrawColor(borderHair);
-  doc.setLineWidth(0.3);
-  doc.rect(totalsBoxX, y, totalsBoxW, bottomBlockH);
-  doc.setFillColor(softFill);
-  doc.rect(totalsBoxX, y, totalsBoxW, 5.8, "F");
-  doc.line(totalsBoxX, y + 5.8, rightX, y + 5.8);
+  doc.setDrawColor(gold);
+  doc.setLineWidth(0.35);
+  doc.line(mainLeft, y, mainRight, y);
+  y += 6;
 
-  doc.setFont("Helvetica", "bold");
-  doc.setFontSize(7.1);
+  doc.setFont(bodyFont, "bold");
+  doc.setFontSize(11);
   doc.setTextColor(navy);
-  doc.text("RESUMO FINANCEIRO", totalsBoxX + 3, y + 4);
+  doc.text("TERMOS E CONDIÇÕES", mainLeft, y);
+  y += 5;
 
-  let ty = y + 10.8;
-  for (const row of summaryRows) {
-    doc.setFont("Helvetica", row.bold ? "bold" : "normal");
-    doc.setFontSize(8);
-    doc.setTextColor(row.color || textDark);
-    doc.text(row.label, totalsBoxX + 3, ty);
-    doc.text(row.value, rightX - 3, ty, { align: "right" });
-    ty += 5.2;
+  doc.setFont(bodyFont, "normal");
+  doc.setFontSize(9);
+  doc.setTextColor(textMuted);
+
+  if (termsWrapped.length > 0) {
+    for (const line of termsWrapped) {
+      doc.text(line, mainLeft, y);
+      y += 4.1;
+    }
+    y += 2;
   }
 
-  // Total footer bar inside totals box
-  const totalBarY = y + bottomBlockH - 9.5;
-  doc.setFillColor(navy);
-  doc.rect(totalsBoxX, totalBarY, totalsBoxW, 9.5, "F");
-  doc.setFont("Helvetica", "bold");
-  doc.setFontSize(8.2);
-  doc.setTextColor("#FFFFFF");
-  doc.text("TOTAL FINAL", totalsBoxX + 3, totalBarY + 6);
-  doc.setFontSize(10);
-  doc.setTextColor("#D4AF37");
-  doc.text(formatCurrency(financials.total), rightX - 3, totalBarY + 6.1, { align: "right" });
+  if (validityLabel) {
+    doc.setFont(bodyFont, "normal");
+    doc.setFontSize(9);
+    doc.setTextColor(textDark);
+    doc.text(validityLabel, mainLeft, y);
+    y += 4.4;
+  }
+
+  doc.setFont(bodyFont, "normal");
+  doc.setFontSize(9);
+  doc.setTextColor(textMuted);
+  doc.text(`Data de emissão: ${emittedDateLabel}`, mainLeft, y);
+  y += 4.4;
+  doc.text(`Horário de emissão: ${emittedTimeLabel}`, mainLeft, y);
+  y += 4.4;
+
+  doc.setFont(bodyFont, "bold");
+  doc.setFontSize(9);
+  doc.setTextColor(navy);
+  doc.text("Documento sem valor fiscal.", mainLeft, y);
 
   // =========================================================================
-  // 5. RODAPÉ PAGINADO EM TODAS AS PÁGINAS
+  // 8. NUMERAÇÃO DE PÁGINAS EM TODAS AS PÁGINAS
   // =========================================================================
   const totalPages = doc.getNumberOfPages();
   for (let p = 1; p <= totalPages; p++) {
     doc.setPage(p);
-    doc.setDrawColor("#E2E8F0");
-    doc.setLineWidth(0.25);
-    doc.line(marginX, pageHeight - 12, rightX, pageHeight - 12);
-    doc.setFont("Helvetica", "normal");
-    doc.setFontSize(7.2);
+    doc.setFont(bodyFont, "normal");
+    doc.setFontSize(9);
     doc.setTextColor("#64748B");
-    doc.text(
-      `ORÇAMENTO — DOCUMENTO SEM VALOR FISCAL  ·  ${storeName}  ·  Pedido #${orderCode}`,
-      marginX,
-      pageHeight - 7.5
-    );
-    doc.text(`Página ${p} de ${totalPages}`, rightX, pageHeight - 7.5, { align: "right" });
+    doc.text(`Página ${p} de ${totalPages}`, mainRight, pageHeight - 8, { align: "right" });
   }
 
   const blob = doc.output("blob");

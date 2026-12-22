@@ -10,6 +10,10 @@ import {
   AlertCircle,
   FileText,
   Receipt,
+  Mail,
+  MapPin,
+  Phone,
+  Globe,
 } from "lucide-react";
 import { Order, SiteSettings } from "../../types";
 import { getGlobalSettings, getSiteSettings } from "../../services/firebaseService";
@@ -19,6 +23,7 @@ import { ImageWithFallback } from "../ImageWithFallback";
 import { appToast } from "../AppDialogProvider";
 import {
   buildOrderQuotePDF,
+  buildOrderThermalReceiptPDF,
   exportOrderReceiptPDF,
   exportOrderThermalReceiptPDF,
 } from "../../utils/pdfGenerator";
@@ -35,7 +40,6 @@ import {
 } from "../../utils/thermalPrint";
 import { OFFICIAL_COMPANY_ID, OFFICIAL_COMPANY_NAME } from "../../config/company";
 import { computeOrderItemTotals } from "../../utils/addons";
-import { getAdminAuthHeaders } from "../../utils/adminAuthHeader";
 import { isOrderPixChargeValid, isValidPixEmvPayload } from "../../utils/orderRules";
 import {
   buildQuoteShareText,
@@ -45,7 +49,6 @@ import {
   resolveOrderDeliveryInfo,
   resolveOrderFinancials,
   resolveOrderPaymentStatusInfo,
-  resolveOrderProductCode,
 } from "../../utils/orderDocumentUtils";
 
 interface OrderReceiptModalProps {
@@ -82,7 +85,10 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onCloseRef.current();
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        onCloseRef.current();
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -100,13 +106,48 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
   const storeCnpj = String(settings.store_cnpj || "").trim();
   const storePhone = String(
     (settings as any)?.whatsapp_number ||
+      settings.store_contact ||
       (settings as any)?.store_phone ||
       (settings as any)?.store_whatsapp ||
       ""
   ).trim();
-  const storeAddress = String(settings.store_address || "").trim();
-  const storeEmail = String((settings as any)?.store_email || "").trim();
-  const storeLogo = String(settings.store_logo || "").trim();
+  const storeEmail = String(
+    (settings as any)?.store_email || (settings as any)?.email || ""
+  ).trim();
+  const storeCityState = [settings.store_city, settings.store_state]
+    .map((v) => String(v || "").trim())
+    .filter(Boolean)
+    .join(" / ");
+  const storeSite = String(
+    (settings as any)?.store_site ||
+      (settings as any)?.store_website ||
+      (settings as any)?.site_url ||
+      (settings as any)?.website ||
+      ""
+  ).trim();
+  const storeLogo = String(settings.store_logo || settings.logoUrl || "").trim();
+  const storeIsotipo = String(settings.store_isotipo || "").trim();
+  const emittedDateOnlyLabel = useMemo(() => safeFormat(new Date(), "dd/MM/yyyy"), []);
+  const emittedTimeOnlyLabel = useMemo(() => safeFormat(new Date(), "HH:mm"), []);
+  const quoteTermsText = String(
+    settings.quote_footer || settings.templateQuote || settings.receipt_footer || ""
+  ).trim();
+  const quoteValidityLabel = useMemo(() => {
+    const s = settings as Record<string, any>;
+    const rawValidity = s?.quote_validity ?? s?.quoteValidity;
+    const rawDays = s?.quote_validity_days ?? s?.quoteValidityDays;
+    if (rawValidity && String(rawValidity).trim()) {
+      const str = String(rawValidity).trim();
+      return /validade/i.test(str) ? str : `Validade do orçamento: ${str}`;
+    }
+    if (rawDays !== undefined && rawDays !== null && String(rawDays).trim() !== "") {
+      const num = Number(rawDays);
+      if (Number.isFinite(num) && num > 0) {
+        return `Validade do orçamento: ${Math.round(num)} ${Math.round(num) === 1 ? "dia" : "dias"}`;
+      }
+    }
+    return "";
+  }, [settings]);
   const customizationAge = String((order as any)?.customizationAge || "").trim();
   const canShowPixQr = useMemo(() => {
     const isSample = String(order?.id || "").toUpperCase() === "TESTE58MM" || orderCode === "TESTE58MM";
@@ -164,9 +205,10 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
     };
   }, [order?.companyId, order?.id, order?.code]);
 
-  // Resolve real Mercado Pago PIX QR Code ONLY for open unpaid thermal coupons (never tracking URLs, never fake fallbacks)
+  // Render PIX QR Code strictly if a valid, unexpired charge ALREADY exists on the order.
+  // Never calls Mercado Pago or creates charges automatically when opening, viewing, downloading, or printing.
   useEffect(() => {
-    if (!canShowPixQr) {
+    if (!canShowPixQr || !isOrderPixChargeValid(order, financials.remainingAmount)) {
       setPixQrCode(null);
       setPixQrDataUrl(null);
       setPixAmount(null);
@@ -175,86 +217,43 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
     }
 
     let active = true;
-    setQrReady(false);
+    const existingEmv = String(order.mpPixQrCode || "").trim();
+    if (!isValidPixEmvPayload(existingEmv)) {
+      setPixQrCode(null);
+      setPixQrDataUrl(null);
+      setPixAmount(null);
+      setQrReady(true);
+      return;
+    }
 
-    const fallbackTimer = setTimeout(() => {
-      if (active) setQrReady(true);
-    }, 3500);
-
-    const renderEmvQr = async (emvPayload: string, amountValue: number) => {
-      if (!isValidPixEmvPayload(emvPayload)) return false;
-      const dataUrl = await QRCode.toDataURL(emvPayload.trim(), {
-        width: 360,
-        margin: 2,
-        errorCorrectionLevel: "M",
-        color: { dark: "#000000", light: "#FFFFFF" },
-      });
-      if (!active) return true;
-      setPixQrCode(emvPayload.trim());
-      setPixQrDataUrl(dataUrl);
-      setPixAmount(amountValue);
-      return true;
-    };
-
-    const resolvePix = async () => {
-      try {
-        // 1. Reuse already-loaded valid unexpired matching charge without calling backend
-        if (isOrderPixChargeValid(order, financials.remainingAmount)) {
-          await renderEmvQr(String(order.mpPixQrCode), financials.remainingAmount);
-          return;
-        }
-
-        // 2. Ask backend to reuse or create a real MP PIX charge (protected by per-order lock)
-        const orderRefId = String(order?.id || order?.code || "").trim();
-        if (!orderRefId) return;
-
-        const headers = await getAdminAuthHeaders(true);
-        const resp = await fetch("/api/payment/order-pix", {
-          method: "POST",
-          headers,
-          body: JSON.stringify({ orderId: orderRefId }),
-        });
-        if (!resp.ok) {
-          if (active) {
-            setPixQrCode(null);
-            setPixQrDataUrl(null);
-            setPixAmount(null);
-          }
-          return;
-        }
-        const data = await resp.json();
-        if (data?.available && typeof data?.qrCode === "string" && isValidPixEmvPayload(data.qrCode)) {
-          const amt =
-            typeof data.amount === "number" && Number.isFinite(data.amount) && data.amount > 0.01
-              ? data.amount
-              : financials.remainingAmount;
-          await renderEmvQr(data.qrCode, amt);
-        } else if (active) {
-          setPixQrCode(null);
-          setPixQrDataUrl(null);
-          setPixAmount(null);
-        }
-      } catch {
-        if (active) {
-          setPixQrCode(null);
-          setPixQrDataUrl(null);
-          setPixAmount(null);
-        }
-      } finally {
-        clearTimeout(fallbackTimer);
+    QRCode.toDataURL(existingEmv, {
+      width: 360,
+      margin: 2,
+      errorCorrectionLevel: "M",
+      color: { dark: "#000000", light: "#FFFFFF" },
+    })
+      .then((dataUrl) => {
+        if (!active) return;
+        setPixQrCode(existingEmv);
+        setPixQrDataUrl(dataUrl);
+        setPixAmount(financials.remainingAmount);
+      })
+      .catch(() => {
+        if (!active) return;
+        setPixQrCode(null);
+        setPixQrDataUrl(null);
+        setPixAmount(null);
+      })
+      .finally(() => {
         if (active) setQrReady(true);
-      }
-    };
+      });
 
-    void resolvePix();
     return () => {
       active = false;
-      clearTimeout(fallbackTimer);
     };
   }, [
     canShowPixQr,
-    order?.id,
-    order?.code,
+    order,
     order?.mpPixQrCode,
     order?.mpPixAmount,
     order?.mpPixExpiresAt,
@@ -412,6 +411,69 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
       }
       console.error("[OrderReceiptModal] Erro ao compartilhar PDF:", err);
       const message = err?.message || "Não foi possível compartilhar o orçamento.";
+      setPdfError(message);
+      appToast(message, "error");
+    } finally {
+      setPdfAction("idle");
+    }
+  };
+
+  const handleShareThermalPdf = async () => {
+    setPdfError(null);
+    setPdfAction("share");
+    try {
+      const { blob, filename } = await buildOrderThermalReceiptPDF(order, settings, {
+        copies,
+        pixQrCode,
+        pixQrDataUrl,
+        pixAmount,
+      });
+      const shareText = buildQuoteShareText(order, settings).replace(
+        "ORÇAMENTO — DOCUMENTO SEM VALOR FISCAL",
+        "CUPOM NÃO FISCAL — RESUMO DO PEDIDO"
+      );
+      const file =
+        typeof File !== "undefined"
+          ? new File([blob], filename, { type: "application/pdf" })
+          : null;
+
+      if (
+        typeof navigator !== "undefined" &&
+        typeof navigator.share === "function" &&
+        file &&
+        typeof navigator.canShare === "function" &&
+        navigator.canShare({ files: [file] })
+      ) {
+        await navigator.share({
+          title: `Cupom 58mm Pedido #${orderCode}`,
+          text: shareText,
+          files: [file],
+        });
+        return;
+      }
+
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareText).catch(() => {});
+        appToast(
+          "PDF térmico baixado e resumo copiado para a área de transferência.",
+          "success"
+        );
+      } else {
+        appToast("PDF térmico baixado para compartilhamento manual.", "info");
+      }
+    } catch (err: any) {
+      if (err?.name === "AbortError") return;
+      console.error("[OrderReceiptModal] Erro ao compartilhar PDF térmico:", err);
+      const message = err?.message || "Não foi possível compartilhar o cupom térmico.";
       setPdfError(message);
       appToast(message, "error");
     } finally {
@@ -788,6 +850,15 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
                 </select>
                 <button
                   type="button"
+                  onClick={() => triggerBrowserPrint(false)}
+                  disabled={pdfAction !== "idle"}
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 bg-[#0F2C59] hover:bg-[#163B74] text-white rounded-xl text-xs font-bold whitespace-nowrap disabled:opacity-60 transition-colors cursor-pointer"
+                >
+                  <Printer size={14} />
+                  <span>{hasPrintedOnce ? "Reimprimir 58mm" : "Imprimir"}</span>
+                </button>
+                <button
+                  type="button"
                   onClick={handleDownloadThermalPdf}
                   disabled={pdfAction !== "idle"}
                   className="inline-flex items-center gap-1.5 h-9 px-3 bg-white hover:bg-[#F3ECDF] border border-[#DFD2BA] text-[#0F2C59] rounded-xl text-xs font-bold whitespace-nowrap disabled:opacity-60 transition-colors cursor-pointer"
@@ -801,12 +872,16 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => triggerBrowserPrint(false)}
+                  onClick={handleShareThermalPdf}
                   disabled={pdfAction !== "idle"}
-                  className="inline-flex items-center gap-1.5 h-9 px-3.5 bg-[#0F2C59] hover:bg-[#163B74] text-white rounded-xl text-xs font-bold whitespace-nowrap disabled:opacity-60 transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 h-9 px-3 bg-[#D4AF37] hover:bg-[#C29E2D] text-[#0F2C59] rounded-xl text-xs font-bold whitespace-nowrap disabled:opacity-60 transition-colors cursor-pointer"
                 >
-                  <Printer size={14} />
-                  <span>{hasPrintedOnce ? "Reimprimir 58mm" : "Imprimir"}</span>
+                  {pdfAction === "share" ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    <Share2 size={14} />
+                  )}
+                  <span>Compartilhar</span>
                 </button>
               </>
             ) : (
@@ -895,320 +970,346 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
               </p>
             </div>
           ) : (
-            /* A4 COMMERCIAL QUOTE SHEET */
-            <div className="a4-quote-sheet bg-white text-[#1B2537] border border-[#D8CEBC] shadow-sm print:border-none print:shadow-none mx-auto w-full p-4 sm:p-7 box-border">
-              {/* Top Brand Accent Bar */}
-              <div className="h-[3px] w-full bg-[#0F2C59] mb-4" />
-
-              {/* Header */}
-              <div className="flex flex-col sm:flex-row justify-between items-start gap-4 pb-4 border-b border-[#D4AF37]">
-                <div className="flex flex-col sm:flex-row sm:items-center gap-3 min-w-0">
-                  {storeLogo ? (
-                    <div className="flex items-center shrink-0">
-                      <ImageWithFallback
-                        src={storeLogo}
-                        alt={storeName}
-                        className="h-14 sm:h-16 w-auto max-w-[220px] object-contain"
-                      />
-                    </div>
+            /* A4 EDITORIAL COMMERCIAL QUOTE SHEET (210 × 297 mm) */
+            <div
+              className="a4-quote-sheet bg-white text-[#1B2537] border border-[#D8CEBC] print:border-none mx-auto w-full max-w-[210mm] min-h-[297mm] box-border flex flex-row items-stretch"
+              style={{ fontFamily: "'Poppins', sans-serif" }}
+            >
+              {/* Left Editorial Sidebar */}
+              <aside className="a4-quote-sidebar w-[52mm] shrink-0 flex flex-col items-center px-[4mm] pb-[16mm] box-border">
+                {/* Top Royal Blue vertical block with rounded bottom corners */}
+                <div className="w-[38mm] h-[52mm] bg-[#0F2C59] rounded-b-[13mm] flex items-center justify-center px-[4mm] py-[6mm] shrink-0">
+                  {storeIsotipo ? (
+                    <ImageWithFallback
+                      src={storeIsotipo}
+                      alt={storeName}
+                      className="max-w-[24mm] max-h-[26mm] w-auto h-auto object-contain"
+                    />
                   ) : (
-                    <h1 className="text-[clamp(16px,2.2vw,22px)] font-bold text-[#0F2C59] whitespace-nowrap leading-tight">
+                    <div
+                      aria-hidden="true"
+                      className="w-[10mm] h-[10mm] border border-[#D4AF37] rotate-45"
+                    />
+                  )}
+                </div>
+
+                {/* Real Configured Contact Entries */}
+                {(storeEmail || storeCityState || storePhone || storeSite) && (
+                  <div className="w-full flex flex-col items-center gap-[5mm] mt-[9mm] text-center text-[#526075] text-[9pt] leading-[1.3]">
+                    {storeEmail && (
+                      <div className="flex flex-col items-center gap-[1.5mm] w-full">
+                        <Mail className="w-[4.2mm] h-[4.2mm] text-[#A88334] shrink-0" strokeWidth={1.6} />
+                        <span className="break-words w-full [overflow-wrap:anywhere]">{storeEmail}</span>
+                      </div>
+                    )}
+                    {storeCityState && (
+                      <div className="flex flex-col items-center gap-[1.5mm] w-full">
+                        <MapPin className="w-[4.2mm] h-[4.2mm] text-[#A88334] shrink-0" strokeWidth={1.6} />
+                        <span className="break-words w-full">{storeCityState}</span>
+                      </div>
+                    )}
+                    {storePhone && (
+                      <div className="flex flex-col items-center gap-[1.5mm] w-full">
+                        <Phone className="w-[4.2mm] h-[4.2mm] text-[#A88334] shrink-0" strokeWidth={1.6} />
+                        <span className="break-words w-full">{storePhone}</span>
+                      </div>
+                    )}
+                    {storeSite && (
+                      <div className="flex flex-col items-center gap-[1.5mm] w-full">
+                        <Globe className="w-[4.2mm] h-[4.2mm] text-[#A88334] shrink-0" strokeWidth={1.6} />
+                        <span className="break-words w-full [overflow-wrap:anywhere]">{storeSite}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Decorative Vertical Gold Line */}
+                <div className="flex-1 min-h-[16mm] flex flex-col items-center mt-[8mm]" aria-hidden="true">
+                  <span className="w-[1.8mm] h-[1.8mm] rounded-full bg-[#D4AF37] shrink-0" />
+                  <span className="w-[0.4mm] flex-1 bg-[#D4AF37]" />
+                  <span className="w-[1.8mm] h-[1.8mm] rounded-full bg-[#D4AF37] shrink-0" />
+                </div>
+              </aside>
+
+              {/* Main Editorial Content Area */}
+              <main className="flex-1 min-w-0 pt-[12mm] pr-[12mm] pb-[14mm] pl-[6mm] flex flex-col box-border">
+                {/* Centered PNG Logo + CNPJ */}
+                <header className="flex flex-col items-center text-center pb-[4mm] border-b border-[#D4AF37]">
+                  {storeLogo ? (
+                    <ImageWithFallback
+                      src={storeLogo}
+                      alt={storeName}
+                      className="max-h-[24mm] max-w-[86mm] w-auto h-auto object-contain"
+                    />
+                  ) : (
+                    <h1 className="text-[16pt] font-bold text-[#0F2C59] leading-tight">
                       {storeName}
                     </h1>
                   )}
-                  {(storeCnpj || storePhone || storeEmail || storeAddress) && (
-                    <div className="text-[11px] text-[#475569] space-y-0.5 leading-snug sm:border-l sm:border-[#E8DFCE] sm:pl-3 min-w-0">
-                      {storeCnpj && <p>CNPJ: {storeCnpj}</p>}
-                      {storePhone && <p>Contato: {storePhone}</p>}
-                      {storeEmail && <p>E-mail: {storeEmail}</p>}
-                      {storeAddress && <p>{storeAddress}</p>}
-                    </div>
+                  {storeCnpj && (
+                    <p className="text-[9pt] text-[#526075] mt-[2mm]">
+                      CNPJ: {storeCnpj}
+                    </p>
                   )}
+                </header>
+
+                {/* Order Details (clean editorial layout — no admin cards) */}
+                <section className="flex items-start justify-between gap-[6mm] mt-[6mm]">
+                  <div className="min-w-0 flex-1 space-y-[1.2mm] text-[9.5pt] leading-[1.35] text-[#1B2537]">
+                    <p className="break-words">
+                      <span className="font-bold text-[#0F2C59]">Cliente:</span>{" "}
+                      {order?.customerName || "Cliente não informado"}
+                    </p>
+                    {(order?.contact || (order as any)?.customerPhone) && (
+                      <p className="break-words">
+                        <span className="font-bold text-[#0F2C59]">Contato:</span>{" "}
+                        {order?.contact || (order as any)?.customerPhone}
+                      </p>
+                    )}
+                    {(deliveryInfo.isPickup || deliveryInfo.addressLine) && (
+                      <p className="break-words">
+                        <span className="font-bold text-[#0F2C59]">Endereço:</span>{" "}
+                        {deliveryInfo.isPickup ? "Retirada no ateliê" : deliveryInfo.addressLine}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="shrink-0 text-right leading-tight">
+                    <p className="text-[9pt] font-bold uppercase tracking-wider text-[#A88334]">
+                      Pedido
+                    </p>
+                    <p className="text-[12pt] font-bold text-[#0F2C59] mt-[0.5mm]">
+                      #{orderCode}
+                    </p>
+                    {deliveryInfo.forecastLabel && deliveryInfo.forecastLabel !== "A combinar" && (
+                      <p className="text-[9pt] text-[#526075] mt-[1.5mm]">
+                        {deliveryInfo.isPickup ? "Retirada" : "Prazo"}: {deliveryInfo.forecastLabel}
+                      </p>
+                    )}
+                  </div>
+                </section>
+
+                {/* Main Title "Orçamento" exclusively in Mea Culpa */}
+                <div className="my-[7mm] text-center">
+                  <h2
+                    className="text-[46pt] font-normal text-[#0F2C59] leading-[1.05]"
+                    style={{ fontFamily: "'Mea Culpa', cursive" }}
+                  >
+                    Orçamento
+                  </h2>
                 </div>
 
-                {/* Order Meta Box */}
-                <div className="w-full sm:w-auto sm:min-w-[210px] border border-[#0F2C59]/25 bg-[#FCF9F3] px-3.5 py-2.5 text-left sm:text-right shrink-0">
-                  <p className="text-[9.5px] font-bold uppercase tracking-widest text-[#A88334]">
-                    Identificação do Documento
-                  </p>
-                  <p className="text-lg font-bold text-[#0F2C59] leading-tight mt-0.5">
-                    #{orderCode}
-                  </p>
-                  <p className="text-[10.5px] text-[#475569] mt-1">
-                    Data do pedido: <strong className="text-[#1B2537]">{createdDateLabel}</strong>
-                  </p>
-                  <p className="text-[10px] text-[#64748B]">
-                    Emitido em: {emittedAtLabel}
-                  </p>
-                </div>
-              </div>
-
-              {/* Mandatory Non-Fiscal Commercial Banner */}
-              <div className="my-3.5 py-2 px-3 bg-[#F3ECDF] border-y border-[#D4AF37]/70 text-center">
-                <h2 className="text-[clamp(11px,1.5vw,13px)] font-bold uppercase tracking-widest text-[#0F2C59] whitespace-nowrap">
-                  ORÇAMENTO — DOCUMENTO SEM VALOR FISCAL
-                </h2>
-              </div>
-
-              {/* Customer, Delivery & Payment Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mb-4">
-                <div className="border border-[#E2D9C8] p-2.5 bg-white">
-                  <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#A88334] border-b border-[#EFE8DA] pb-1 mb-1.5">
-                    Dados do Cliente
-                  </p>
-                  <p className="text-xs font-bold text-[#0F2C59] break-words">
-                    {order?.customerName || "Cliente não informado"}
-                  </p>
-                  {(order?.contact || (order as any)?.customerPhone) && (
-                    <p className="text-[11px] text-[#334155] mt-0.5">
-                      Tel.: {order?.contact || (order as any)?.customerPhone}
-                    </p>
-                  )}
-                  {order?.customerCpfCnpj && (
-                    <p className="text-[11px] text-[#334155] mt-0.5">
-                      Doc.: {order.customerCpfCnpj}
-                    </p>
-                  )}
+                {/* Royal Blue Banner — Produtos e Serviços */}
+                <div className="bg-[#0F2C59] rounded-[1.2mm] py-[2.2mm] px-[4mm] text-center mb-[1.5mm]">
+                  <h3 className="text-[12pt] font-bold text-[#D4AF37] leading-snug">
+                    Produtos e Serviços
+                  </h3>
                 </div>
 
-                <div className="border border-[#E2D9C8] p-2.5 bg-white">
-                  <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#A88334] border-b border-[#EFE8DA] pb-1 mb-1.5">
-                    Prazo & Entrega
-                  </p>
-                  <p className="text-xs font-bold text-[#0F2C59]">{deliveryInfo.typeLabel}</p>
-                  {deliveryInfo.productionLeadTimeLabel && (
-                    <p className="text-[11px] text-[#334155] mt-0.5">
-                      Produção: <strong>{deliveryInfo.productionLeadTimeLabel}</strong>
-                    </p>
-                  )}
-                  <p className="text-[11px] text-[#334155] mt-0.5">
-                    Previsão: <strong>{deliveryInfo.forecastLabel}</strong>
-                  </p>
-                  {deliveryInfo.addressLine && (
-                    <p className="text-[10.5px] text-[#475569] mt-0.5 break-words">
-                      {deliveryInfo.addressLine}
-                    </p>
-                  )}
-                </div>
-
-                <div className="border border-[#E2D9C8] p-2.5 bg-white">
-                  <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#A88334] border-b border-[#EFE8DA] pb-1 mb-1.5">
-                    Situação do Pagamento
-                  </p>
-                  <p className="text-xs font-bold text-[#0F2C59]">{paymentInfo.label}</p>
-                  {order?.paymentMethod && (
-                    <p className="text-[11px] text-[#334155] mt-0.5 uppercase">
-                      Meio: {String(order.paymentMethod).replace(/_/g, " ")}
-                    </p>
-                  )}
-                  {order?.isWholesale && (
-                    <p className="text-[10.5px] font-semibold text-[#A88334] mt-0.5">
-                      Modalidade: Atacado
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              {/* Items Table */}
-              <div className="overflow-x-auto mb-4">
-                <table className="w-full border-collapse text-[11px]">
-                  <thead>
-                    <tr className="bg-[#0F2C59] text-white">
-                      <th className="py-2 px-2 text-left font-bold uppercase text-[9.5px] tracking-wider border border-[#0F2C59] w-[72px]">
-                        Código
-                      </th>
-                      <th className="py-2 px-2 text-left font-bold uppercase text-[9.5px] tracking-wider border border-[#0F2C59]">
-                        Descrição / Personalizações / Adicionais
-                      </th>
-                      <th className="py-2 px-2 text-center font-bold uppercase text-[9.5px] tracking-wider border border-[#0F2C59] w-[48px]">
-                        Qtd
-                      </th>
-                      <th className="py-2 px-2 text-right font-bold uppercase text-[9.5px] tracking-wider border border-[#0F2C59] w-[86px]">
-                        Vlr. Unit.
-                      </th>
-                      <th className="py-2 px-2 text-right font-bold uppercase text-[9.5px] tracking-wider border border-[#0F2C59] w-[92px]">
-                        Subtotal
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {safeItems.length === 0 ? (
-                      <tr>
-                        <td
-                          colSpan={5}
-                          className="py-5 px-3 text-center text-[#64748B] border border-[#E2D9C8]"
-                        >
-                          Nenhum item cadastrado neste pedido.
-                        </td>
+                {/* 4-Column Table (no CÓDIGO column) */}
+                <div className="w-full overflow-x-auto print:overflow-visible">
+                  <table className="a4-quote-table w-full border-collapse text-[9.5pt]">
+                    <thead>
+                      <tr className="bg-[#F3ECDF] text-[#0F2C59] border-b-[1.5px] border-[#D4AF37]">
+                        <th className="py-[2.5mm] px-[2.2mm] text-left font-bold uppercase text-[9pt] tracking-wide">
+                          DESCRIÇÃO
+                        </th>
+                        <th className="py-[2.5mm] px-[2.2mm] text-center font-bold uppercase text-[9pt] tracking-wide w-[16mm]">
+                          QTD
+                        </th>
+                        <th className="py-[2.5mm] px-[2.2mm] text-right font-bold uppercase text-[9pt] tracking-wide w-[28mm] whitespace-nowrap">
+                          VLR. UNIT.
+                        </th>
+                        <th className="py-[2.5mm] px-[2.2mm] text-right font-bold uppercase text-[9pt] tracking-wide w-[28mm] whitespace-nowrap">
+                          SUBTOTAL
+                        </th>
                       </tr>
+                    </thead>
+                    {safeItems.length === 0 ? (
+                      <tbody>
+                        <tr className="border-b border-[#E2D9C8]">
+                          <td colSpan={4} className="py-[5mm] px-[2.2mm] text-center text-[#64748B]">
+                            Nenhum item cadastrado neste pedido.
+                          </td>
+                        </tr>
+                      </tbody>
                     ) : (
                       safeItems.map((item: any, idx: number) => {
                         const totals = computeOrderItemTotals(item);
                         const details = collectItemCustomizationLines(item);
-                        const code = resolveOrderProductCode(item, idx);
-                        const title = String(item?.product_name || item?.name || "Produto").trim();
+                        const title = String(
+                          item?.product_name || item?.title || item?.name || "Produto personalizado"
+                        ).trim();
+                        const hasDetails =
+                          details.variationLines.length > 0 ||
+                          details.addonLines.length > 0 ||
+                          details.personalizationList.length > 0;
                         return (
-                          <tr
-                            key={`q-item-${idx}`}
-                            className={idx % 2 === 1 ? "bg-[#FCF9F3]/70" : "bg-white"}
-                          >
-                            <td className="py-2 px-2 align-top border border-[#E2D9C8] font-mono text-[10px] text-[#475569] break-all">
-                              {code}
-                            </td>
-                            <td className="py-2 px-2 align-top border border-[#E2D9C8] break-words">
-                              <p className="font-bold text-[#0F2C59] leading-snug">{title}</p>
-                              {details.variationLines.length > 0 && (
-                                <ul className="mt-1 space-y-0.5 text-[10px] text-[#334155]">
-                                  {details.variationLines.map((line, vIdx) => (
-                                    <li key={`qv-${vIdx}`}>• {line}</li>
-                                  ))}
-                                </ul>
-                              )}
-                              {details.addonLines.length > 0 && (
-                                <div className="mt-1 text-[10px] text-[#334155]">
-                                  <span className="font-semibold text-[#A88334]">Adicionais: </span>
-                                  {details.addonLines
-                                    .map((a) => `${a.label} (${formatCurrency(a.value)})`)
-                                    .join(" • ")}
-                                </div>
-                              )}
-                              {details.personalizationList.length > 0 && (
-                                <div className="mt-1 pt-1 border-t border-dotted border-[#DED3BF]">
-                                  <p className="text-[9.5px] font-bold uppercase text-[#0F2C59]">
-                                    Lista de personalização ({details.personalizationList.length}):
-                                  </p>
-                                  <p className="text-[9.5px] text-[#334155] leading-relaxed mt-0.5 break-words">
-                                    {details.personalizationList
-                                      .map((entry, pIdx) => `${pIdx + 1}. ${entry}`)
-                                      .join("  |  ")}
-                                  </p>
-                                </div>
-                              )}
-                            </td>
-                            <td className="py-2 px-2 align-top text-center border border-[#E2D9C8] font-semibold">
-                              {details.qty}
-                            </td>
-                            <td className="py-2 px-2 align-top text-right border border-[#E2D9C8] font-mono whitespace-nowrap">
-                              {formatCurrency(totals.baseUnitPrice)}
-                            </td>
-                            <td className="py-2 px-2 align-top text-right border border-[#E2D9C8] font-mono font-bold text-[#0F2C59] whitespace-nowrap">
-                              {formatCurrency(totals.totalItem)}
-                            </td>
-                          </tr>
+                          <tbody key={`q-item-${idx}`} className="a4-quote-item-group">
+                            <tr className={hasDetails ? "" : "border-b border-[#E2D9C8]"}>
+                              <td className="pt-[3mm] pb-[1mm] px-[2.2mm] align-top font-bold text-[10pt] text-[#0F2C59] break-words leading-snug">
+                                {title}
+                              </td>
+                              <td className="pt-[3mm] pb-[1mm] px-[2.2mm] align-top text-center font-bold text-[10pt] text-[#1B2537] whitespace-nowrap">
+                                {totals.itemQty}
+                              </td>
+                              <td className="pt-[3mm] pb-[1mm] px-[2.2mm] align-top text-right font-bold text-[10pt] text-[#1B2537] whitespace-nowrap">
+                                {formatCurrency(totals.baseUnitPrice)}
+                              </td>
+                              <td className="pt-[3mm] pb-[1mm] px-[2.2mm] align-top text-right font-bold text-[10pt] text-[#0F2C59] whitespace-nowrap">
+                                {formatCurrency(totals.totalItem)}
+                              </td>
+                            </tr>
+                            {hasDetails && (
+                              <tr className="border-b border-[#E2D9C8]">
+                                <td
+                                  colSpan={4}
+                                  className="pt-[0.5mm] pb-[3.2mm] pl-[5mm] pr-[2.2mm] text-[9pt] text-[#475569] leading-[1.4] break-words"
+                                >
+                                  {details.variationLines.length > 0 && (
+                                    <ul className="space-y-[0.6mm]">
+                                      {details.variationLines.map((line, vIdx) => (
+                                        <li key={`qv-${vIdx}`}>• {line}</li>
+                                      ))}
+                                    </ul>
+                                  )}
+                                  {details.addonLines.length > 0 && (
+                                    <div className={details.variationLines.length > 0 ? "mt-[1.2mm]" : ""}>
+                                      <p className="font-semibold text-[#1B2537]">Adicionais:</p>
+                                      <ul className="pl-[3mm] space-y-[0.4mm]">
+                                        {details.addonLines.map((a, aIdx) => (
+                                          <li key={`qa-${aIdx}`}>
+                                            + {a.label} ({formatCurrency(a.value)})
+                                          </li>
+                                        ))}
+                                      </ul>
+                                    </div>
+                                  )}
+                                  {details.personalizationList.length > 0 && (
+                                    <div
+                                      className={
+                                        details.variationLines.length > 0 || details.addonLines.length > 0
+                                          ? "mt-[1.4mm]"
+                                          : ""
+                                      }
+                                    >
+                                      <p className="font-semibold text-[#0F2C59]">
+                                        Personalizações ({details.personalizationList.length}):
+                                      </p>
+                                      <ol className="pl-[3mm] space-y-[0.4mm]">
+                                        {details.personalizationList.map((entry, pIdx) => (
+                                          <li key={`qp-${pIdx}`}>
+                                            {pIdx + 1}. {entry}
+                                          </li>
+                                        ))}
+                                      </ol>
+                                    </div>
+                                  )}
+                                </td>
+                              </tr>
+                            )}
+                          </tbody>
                         );
                       })
                     )}
-                  </tbody>
-                </table>
-              </div>
+                  </table>
+                </div>
 
-              {/* Order-level Personalizations Box */}
-              {hasOrderCustomizations && (
-                <div className="border border-[#D4AF37]/70 bg-[#FCF9F3] p-2.5 mb-4 text-[11px]">
-                  <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#A88334] mb-1">
-                    Personalizações Gerais do Pedido
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-0.5 text-[#1B2537]">
-                    {order?.customizationName && (
-                      <p>
-                        <strong>Nome:</strong> {order.customizationName}
-                      </p>
-                    )}
-                    {customizationAge && (
-                      <p>
-                        <strong>Idade:</strong> {customizationAge}
-                      </p>
-                    )}
-                    {order?.customizationTheme && (
-                      <p>
-                        <strong>Tema:</strong> {order.customizationTheme}
-                      </p>
-                    )}
-                    {order?.customizationColors && (
-                      <p>
-                        <strong>Cores:</strong> {order.customizationColors}
-                      </p>
-                    )}
-                    {order?.customizationArtText && (
-                      <p>
-                        <strong>Texto da arte:</strong> {order.customizationArtText}
-                      </p>
-                    )}
-                    {order?.customizationEventDate && (
-                      <p>
-                        <strong>Data do evento:</strong> {order.customizationEventDate}
-                      </p>
-                    )}
-                    {order?.customizationNotes && (
-                      <p className="sm:col-span-2 whitespace-pre-wrap">
-                        <strong>Detalhes:</strong> {order.customizationNotes}
-                      </p>
-                    )}
+                {/* Order-level Client-Facing Personalizations (never internal admin notes) */}
+                {hasOrderCustomizations && (
+                  <div className="mt-[4mm] border border-[#D4AF37] bg-[#FCF9F3] px-[4mm] py-[2.5mm] text-[9pt] text-[#1B2537] leading-[1.4]">
+                    <p className="font-bold text-[#0F2C59] mb-[1mm]">Personalização do Pedido</p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-[4mm] gap-y-[0.8mm]">
+                      {order?.customizationName && (
+                        <p>
+                          <strong>Nome:</strong> {order.customizationName}
+                        </p>
+                      )}
+                      {customizationAge && (
+                        <p>
+                          <strong>Idade:</strong> {customizationAge}
+                        </p>
+                      )}
+                      {order?.customizationTheme && (
+                        <p>
+                          <strong>Tema:</strong> {order.customizationTheme}
+                        </p>
+                      )}
+                      {order?.customizationColors && (
+                        <p>
+                          <strong>Cores:</strong> {order.customizationColors}
+                        </p>
+                      )}
+                      {order?.customizationArtText && (
+                        <p>
+                          <strong>Texto da arte:</strong> {order.customizationArtText}
+                        </p>
+                      )}
+                      {order?.customizationEventDate && (
+                        <p>
+                          <strong>Data do evento:</strong> {order.customizationEventDate}
+                        </p>
+                      )}
+                      {order?.customizationNotes && (
+                        <p className="sm:col-span-2 whitespace-pre-wrap">
+                          <strong>Detalhes:</strong> {order.customizationNotes}
+                        </p>
+                      )}
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
 
-              {/* Bottom Grid: Non-Fiscal Identification + Financial Summary (no internal/commercial notes block) */}
-              <div className="grid grid-cols-1 sm:grid-cols-5 gap-3 items-stretch">
-                <div className="sm:col-span-3 border border-[#E2D9C8] bg-[#FCF9F3]/60 p-3 text-[10.5px] leading-relaxed flex flex-col justify-center">
-                  <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#A88334] border-b border-[#EFE8DA] pb-1 mb-1.5">
-                    Documento sem valor fiscal
-                  </p>
-                  <p className="text-[#475569]">
-                    {settings.receipt_footer ||
-                      "Este orçamento é um documento comercial sem validade fiscal. Os prazos de produção iniciam após confirmação do pagamento conforme prazo informado."}
-                  </p>
-                </div>
-
-                <div className="sm:col-span-2 border border-[#0F2C59]/30 bg-[#FCF9F3] p-3 text-[11px] space-y-1.5">
-                  <div className="flex justify-between gap-2 text-[#475569]">
+                {/* Compact Financial Summary (persisted official values only; no partial/signal rows) */}
+                <section className="mt-[6mm] ml-auto w-full sm:w-[78mm] space-y-[1.6mm] text-[10pt]">
+                  <div className="flex justify-between gap-2 px-[2mm] text-[#526075]">
                     <span>Subtotal</span>
-                    <span className="font-mono font-semibold whitespace-nowrap">
+                    <span className="font-bold text-[#1B2537] whitespace-nowrap">
                       {formatCurrency(financials.subtotal)}
                     </span>
                   </div>
                   {financials.discount > 0 && (
-                    <div className="flex justify-between gap-2 text-[#9F1239]">
+                    <div className="flex justify-between gap-2 px-[2mm] text-[#9F1239]">
                       <span>Desconto</span>
-                      <span className="font-mono font-semibold whitespace-nowrap">
+                      <span className="font-bold whitespace-nowrap">
                         -{formatCurrency(financials.discount)}
                       </span>
                     </div>
                   )}
-                  <div className="flex justify-between gap-2 text-[#475569]">
-                    <span>{financials.isPickup ? "Taxa de retirada" : "Frete"}</span>
-                    <span className="font-mono font-semibold whitespace-nowrap">
+                  <div className="flex justify-between gap-2 px-[2mm] text-[#526075]">
+                    <span>{financials.isPickup ? "Taxa de retirada" : "Frete / Entrega"}</span>
+                    <span className="font-bold text-[#1B2537] whitespace-nowrap">
                       {formatCurrency(financials.isPickup ? financials.pickupFee : financials.shipping)}
                     </span>
                   </div>
-                  <div className="flex justify-between gap-2 pt-2 mt-1 border-t border-[#0F2C59] text-[#0F2C59]">
-                    <span className="font-bold uppercase tracking-wide text-xs">Total final</span>
-                    <span className="font-mono font-bold text-base whitespace-nowrap">
+                  <div className="flex items-center justify-between gap-2 mt-[2mm] bg-[#0F2C59] rounded-[1.2mm] px-[4mm] py-[2.8mm]">
+                    <span className="font-bold uppercase text-[10.5pt] text-white tracking-wide">
+                      VALOR TOTAL
+                    </span>
+                    <span className="font-bold text-[12pt] text-[#D4AF37] whitespace-nowrap">
                       {formatCurrency(financials.total)}
                     </span>
                   </div>
-                  {paymentInfo.tone === "partial" && (
-                    <div className="pt-1.5 border-t border-dotted border-[#D4AF37] text-[10px] space-y-0.5 text-[#475569]">
-                      <div className="flex justify-between">
-                        <span>Valor quitado (legado)</span>
-                        <span className="font-mono">{formatCurrency(financials.paidAmount)}</span>
-                      </div>
-                      <div className="flex justify-between font-bold text-[#0F2C59]">
-                        <span>Valor restante</span>
-                        <span className="font-mono">
-                          {formatCurrency(financials.remainingAmount)}
-                        </span>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
+                </section>
 
-              {/* Quiet Footer */}
-              <div className="mt-5 pt-2.5 border-t border-[#E8DFCE] flex justify-between items-center text-[9.5px] text-[#64748B]">
-                <span>{storeName} — Pedido #{orderCode}</span>
-                <span>Documento comercial sem valor fiscal</span>
-              </div>
+                {/* Spacer pushes Terms & Conditions cleanly to the bottom of the A4 page */}
+                <div className="flex-1 min-h-[10mm]" />
+
+                {/* Footer — TERMOS E CONDIÇÕES (dynamic, zero invented terms) */}
+                <footer className="a4-quote-footer pt-[4mm] border-t border-[#D4AF37] text-[9pt] leading-[1.45] text-[#526075]">
+                  <h4 className="text-[11pt] font-bold uppercase text-[#0F2C59] tracking-wide mb-[2mm]">
+                    TERMOS E CONDIÇÕES
+                  </h4>
+                  {quoteTermsText && (
+                    <p className="whitespace-pre-line mb-[2mm]">{quoteTermsText}</p>
+                  )}
+                  {quoteValidityLabel && (
+                    <p className="text-[#1B2537]">{quoteValidityLabel}</p>
+                  )}
+                  <p>Data de emissão: {emittedDateOnlyLabel}</p>
+                  <p>Horário de emissão: {emittedTimeOnlyLabel}</p>
+                  <p className="font-bold text-[#0F2C59]">Documento sem valor fiscal.</p>
+                </footer>
+              </main>
             </div>
           )}
         </div>
@@ -1326,14 +1427,35 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
             border-top: none !important;
           }
           .a4-quote-sheet {
-            width: 100% !important;
+            width: 210mm !important;
+            max-width: 210mm !important;
+            min-height: 297mm !important;
             padding: 0 !important;
             margin: 0 !important;
             border: none !important;
             box-shadow: none !important;
+            display: flex !important;
+            flex-direction: row !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+          }
+          .a4-quote-table thead {
+            display: table-header-group !important;
+          }
+          .a4-quote-item-group {
+            break-inside: avoid !important;
+            page-break-inside: avoid !important;
+          }
+          .a4-quote-table tr {
+            break-inside: avoid !important;
+            page-break-inside: avoid !important;
+          }
+          .a4-quote-footer {
+            break-inside: avoid !important;
+            page-break-inside: avoid !important;
           }
           @page {
-            margin: ${viewMode === "coupon" ? `${THERMAL_OUTER_MARGIN_MM}mm` : "10mm"};
+            margin: ${viewMode === "coupon" ? `${THERMAL_OUTER_MARGIN_MM}mm` : "0mm"};
             size: ${
               viewMode === "coupon"
                 ? `${THERMAL_PAPER_WIDTH_MM}mm ${THERMAL_PAPER_HEIGHT_MM}mm`

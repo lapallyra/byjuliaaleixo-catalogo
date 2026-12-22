@@ -520,43 +520,70 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
     (o) => o.id === selectedOrderId || o.code === selectedOrderId
   );
 
+  const renderDocumentModals = () => (
+    <>
+      {receiptOrder && (
+        <OrderReceiptModal
+          key={`${receiptType}-${receiptOrder.id || receiptOrder.code || "doc"}`}
+          order={receiptOrder}
+          initialView={receiptType}
+          onClose={() => setReceiptOrder(null)}
+        />
+      )}
+
+      {labelOrder && (
+        <OrderPrintA6Modal
+          key={`label-${labelOrder.id || labelOrder.code || "doc"}`}
+          order={labelOrder}
+          onClose={() => setLabelOrder(null)}
+        />
+      )}
+    </>
+  );
+
   if (isFormModalOpen) {
     return (
-      <OrderFormModal
-        isPage={true}
-        editingOrder={editingOrder}
-        products={products}
-        insumos={insumos}
-        customers={customers}
-        companyId={companyId}
-        onClose={() => {
-          setIsFormModalOpen(false);
-          setEditingOrder(null);
-        }}
-        onSave={async (data) => {
-          await onSaveOrder({ id: editingOrder?.id, ...data });
-          setIsFormModalOpen(false);
-          setEditingOrder(null);
-        }}
-      />
+      <>
+        <OrderFormModal
+          isPage={true}
+          editingOrder={editingOrder}
+          products={products}
+          insumos={insumos}
+          customers={customers}
+          companyId={companyId}
+          onClose={() => {
+            setIsFormModalOpen(false);
+            setEditingOrder(null);
+          }}
+          onSave={async (data) => {
+            await onSaveOrder({ id: editingOrder?.id, ...data });
+            setIsFormModalOpen(false);
+            setEditingOrder(null);
+          }}
+        />
+        {renderDocumentModals()}
+      </>
     );
   }
 
   if (isWizardOpen) {
     return (
-      <OrderWizardModal
-        isPage={true}
-        products={products}
-        insumos={insumos}
-        customers={customers}
-        companyId={companyId}
-        initialCustomerId={initialCustomerId}
-        onClose={() => setIsWizardOpen(false)}
-        onSave={async (data) => {
-          await onSaveOrder(data);
-          setIsWizardOpen(false);
-        }}
-      />
+      <>
+        <OrderWizardModal
+          isPage={true}
+          products={products}
+          insumos={insumos}
+          customers={customers}
+          companyId={companyId}
+          initialCustomerId={initialCustomerId}
+          onClose={() => setIsWizardOpen(false)}
+          onSave={async (data) => {
+            await onSaveOrder(data);
+            setIsWizardOpen(false);
+          }}
+        />
+        {renderDocumentModals()}
+      </>
     );
   }
 
@@ -601,6 +628,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
           initialTab={detailsTab}
           openPaymentModalOnMount={autoOpenPayment}
         />
+        {renderDocumentModals()}
       </div>
     );
   }
@@ -1135,20 +1163,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
         </div>
       )}
 
-      {receiptOrder && (
-        <OrderReceiptModal
-          order={receiptOrder}
-          initialView={receiptType}
-          onClose={() => setReceiptOrder(null)}
-        />
-      )}
-
-      {labelOrder && (
-        <OrderPrintA6Modal
-          order={labelOrder}
-          onClose={() => setLabelOrder(null)}
-        />
-      )}
+      {renderDocumentModals()}
     </div>
   );
 });
