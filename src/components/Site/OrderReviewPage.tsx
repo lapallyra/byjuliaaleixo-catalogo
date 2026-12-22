@@ -32,6 +32,7 @@ import {
 } from "../../services/orderReviewService";
 import { formatCPFOrCNPJ, formatPhone } from "../../utils/masks";
 import { fetchAddressByCep, formatCep } from "../../utils/address";
+import { resolvePublicOrderObservations } from "../../utils/orderNotes";
 import { validateCpfOrCnpj } from "../../utils/customerStatus";
 import {
   getProductMinPurchaseQty,
@@ -152,7 +153,7 @@ export const OrderReviewPage: React.FC = () => {
     setCustomerState((o.customerState || "").toUpperCase());
     setRetiradaDate(o.retiradaDate || "");
     setRetiradaTime(o.retiradaTime || "");
-    setObservations(o.observations || "");
+    setObservations(resolvePublicOrderObservations(o));
     setCustomizationName(o.customizationName || "");
     setCustomizationTheme(o.customizationTheme || "");
     setCustomizationColors(o.customizationColors || "");

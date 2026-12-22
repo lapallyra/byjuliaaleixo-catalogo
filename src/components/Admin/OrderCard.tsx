@@ -1,8 +1,9 @@
 import React, { useState } from "react";
 import { Order } from "../../types";
 import { formatCurrency } from "../../lib/currencyUtils";
-import { safeFormatISO } from "../../lib/dateUtils";
+import { formatOrderDateBR } from "../../lib/dateUtils";
 import { formatPhone } from "../../utils/masks";
+import { computeOrderFinancials } from "../../utils/orderRules";
 import {
   MoreVertical,
   Printer,
@@ -17,6 +18,7 @@ import {
   Trash2,
   CreditCard,
   Edit,
+  FileText,
 } from "lucide-react";
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
 import { appConfirm, appToast } from "../AppDialogProvider";
@@ -37,6 +39,7 @@ interface OrderCardProps {
   onChangeStatusRequest: (order: Order) => void;
   onUpdateStatus: (id: string, status: Order["status"]) => void;
   onDuplicate: (order: Order) => void;
+  onPrintQuote?: (order: Order) => void;
   onPrint: (order: Order) => void;
   onGenerateLabel: (order: Order) => void;
   isSelected: boolean;
@@ -67,6 +70,7 @@ export const OrderCard: React.FC<OrderCardProps> = ({
   onViewDetails,
   onChangeStatusRequest,
   onDuplicate,
+  onPrintQuote,
   onPrint,
   onGenerateLabel,
   isSelected,
@@ -85,7 +89,7 @@ export const OrderCard: React.FC<OrderCardProps> = ({
       action: () => onViewDetails(order.id),
     },
     {
-      label: "Registrar pagamento",
+      label: "Financeiro / Link MP",
       icon: <CreditCard size={14} strokeWidth={1.7} />,
       danger: false,
       action: () => {
@@ -98,17 +102,27 @@ export const OrderCard: React.FC<OrderCardProps> = ({
       danger: false,
       action: () => onChangeStatusRequest(order),
     },
+    ...(onPrintQuote
+      ? [
+          {
+            label: "Orçamento A4",
+            icon: <FileText size={14} strokeWidth={1.7} />,
+            danger: false,
+            action: () => onPrintQuote(order),
+          },
+        ]
+      : []),
     {
-      label: "Imprimir etiqueta",
-      icon: <Tag size={14} strokeWidth={1.7} />,
-      danger: false,
-      action: () => onGenerateLabel(order),
-    },
-    {
-      label: "Imprimir cupom",
+      label: "Cupom 58 mm",
       icon: <Printer size={14} strokeWidth={1.7} />,
       danger: false,
       action: () => onPrint(order),
+    },
+    {
+      label: "Etiqueta 58 mm",
+      icon: <Tag size={14} strokeWidth={1.7} />,
+      danger: false,
+      action: () => onGenerateLabel(order),
     },
     {
       label: "Duplicar pedido",
@@ -150,13 +164,8 @@ export const OrderCard: React.FC<OrderCardProps> = ({
       ? PRIORITY_BADGE_MAP[order.priority.toLowerCase()]
       : null;
 
-  const formattedCreatedAt = order.createdAt
-    ? safeFormatISO(order.createdAt, "dd/MM/yyyy")
-    : "--/--/--";
-
-  const formattedDeliveryDate = order.deliveryDate
-    ? safeFormatISO(order.deliveryDate, "dd/MM/yyyy")
-    : null;
+  const formattedCreatedAt = formatOrderDateBR(order.createdAt);
+  const formattedDeliveryDate = formatOrderDateBR(order.deliveryDate);
 
   return (
     <div
@@ -290,7 +299,7 @@ export const OrderCard: React.FC<OrderCardProps> = ({
         <div className="flex sm:flex-col items-baseline sm:items-end justify-between sm:justify-center gap-1 shrink-0">
           <div className="flex items-baseline gap-1.5">
             <span className="text-[15px] font-semibold text-[#1E293B] tabular-nums tracking-[-0.01em]">
-              {formatCurrency(Number(order.total) || 0)}
+              {formatCurrency(computeOrderFinancials(order).total)}
             </span>
             {order.operationType === "investment" && (
               <span className="text-[11px] font-medium text-violet-600">Ref.</span>
@@ -320,7 +329,7 @@ export const OrderCard: React.FC<OrderCardProps> = ({
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 shrink-0 tabular-nums">
           <span className="inline-flex items-center gap-1" title="Data do pedido">
             <Calendar size={12} strokeWidth={1.65} className="text-[#94A3B8] shrink-0" />
-            {formattedCreatedAt}
+            Pedido: {formattedCreatedAt || "Não informado"}
           </span>
           {formattedDeliveryDate && (
             <span

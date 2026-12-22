@@ -1,4 +1,5 @@
 import { isAuthorizedCompanyId } from "../config/company.js";
+import { computeOrderSubtotalFromItems } from "./addons.js";
 import {
   PICKUP_ALL_WEEKDAYS,
   PICKUP_TIME_SLOTS,
@@ -12,6 +13,56 @@ export const DEFAULT_PICKUP_DAYS = PICKUP_ALL_WEEKDAYS; // Todos os dias (seg-se
 export const DEFAULT_PICKUP_HOURS = PICKUP_TIME_SLOTS; // 18:00 às 21:00
 export const DEFAULT_PICKUP_EXTRA_FEE = PICKUP_EXTRA_FEE;
 export const SURPRISE_CARD_MIN_TOTAL = 500;
+
+export function roundCurrency2(value: number): number {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 0;
+  return Math.round((n + Number.EPSILON) * 100) / 100;
+}
+
+export interface OrderFinancials {
+  subtotal: number;
+  discount: number;
+  shippingCost: number;
+  pickupFee: number;
+  total: number;
+  paidAmount: number;
+  remainingValue: number;
+  remainingAmount: number;
+  paymentStatus: "pending" | "partial" | "paid";
+  isPickup: boolean;
+  isInvestment: boolean;
+  hasHistoricalPayments: boolean;
+}
+
+export const CLEARED_MP_PREFERENCE_FIELDS = {
+  mpPreferenceId: "",
+  mpInitPoint: "",
+  mpPreferenceAmount: 0,
+  mpPreferencePhase: "",
+  mpPreferenceCreatedAt: "",
+} as const;
+
+export function shouldInvalidatePendingMpPreference(
+  previousOrder: any,
+  nextTotal: number
+): boolean {
+  if (!previousOrder) return false;
+  const prevStatus = String(previousOrder.paymentStatus || "").toLowerCase().trim();
+  const prevOrderStatus = String(previousOrder.status || "").toLowerCase().trim();
+  if (prevStatus === "paid" || prevOrderStatus === "fully_paid") {
+    return false;
+  }
+  const hasPendingPreference = Boolean(
+    previousOrder.mpPreferenceId ||
+      previousOrder.mpInitPoint ||
+      Number(previousOrder.mpPreferenceAmount || 0) > 0
+  );
+  if (!hasPendingPreference) return false;
+  const prevTotal = roundCurrency2(Number(previousOrder.total) || 0);
+  const resolvedNext = roundCurrency2(Number(nextTotal) || 0);
+  return Math.abs(resolvedNext - prevTotal) >= 0.01;
+}
 
 export function normalizeCityName(value?: string | null): string {
   if (!value) return "";
@@ -92,17 +143,19 @@ export function buildRemainingPaymentUrl(slug: string): string {
 
 export function resolveOrderPaidAmount(order: any): number {
   if (!order) return 0;
-  if (typeof order.paidAmount === "number" && order.paidAmount >= 0) {
-    return Number(order.paidAmount);
-  }
   if (Array.isArray(order.payments) && order.payments.length > 0) {
-    return order.payments.reduce((sum: number, p: any) => sum + (Number(p?.amount) || 0), 0);
+    const sum = order.payments.reduce((acc: number, p: any) => acc + Math.max(0, Number(p?.amount) || 0), 0);
+    if (sum > 0) return roundCurrency2(sum);
+  }
+  if (typeof order.paidAmount === "number" && Number.isFinite(order.paidAmount) && order.paidAmount > 0) {
+    return roundCurrency2(order.paidAmount);
+  }
+  if (order.hasSignal && typeof order.signalValue === "number" && order.signalValue > 0) {
+    return roundCurrency2(order.signalValue);
   }
   if (order.paymentStatus === "paid" || order.status === "fully_paid") {
-    return Number(order.total || 0);
-  }
-  if (order.hasSignal && typeof order.signalValue === "number") {
-    return Number(order.signalValue);
+    if (order.operationType === "investment") return 0;
+    return Math.max(0, roundCurrency2(Number(order.total) || 0));
   }
   return 0;
 }
@@ -112,15 +165,135 @@ export function resolveOrderRemainingAmount(order: any): number {
   if (order.paymentStatus === "paid" || order.status === "fully_paid") {
     return 0;
   }
-  if (typeof order.remainingValue === "number") {
-    return Math.max(0, Number(order.remainingValue));
-  }
-  if (typeof order.remainingAmount === "number") {
-    return Math.max(0, Number(order.remainingAmount));
-  }
-  const total = Number(order.total || 0);
+  const hasStoredTotal =
+    order.total !== undefined &&
+    order.total !== null &&
+    Number.isFinite(Number(order.total)) &&
+    Number(order.total) >= 0;
+  const total = hasStoredTotal ? roundCurrency2(Number(order.total)) : 0;
   const paid = resolveOrderPaidAmount(order);
-  return Math.max(0, Number((total - paid).toFixed(2)));
+  if (hasStoredTotal && (total > 0 || paid > 0)) {
+    return Math.max(0, roundCurrency2(total - paid));
+  }
+  if (typeof order.remainingValue === "number" && Number.isFinite(order.remainingValue)) {
+    return Math.max(0, roundCurrency2(order.remainingValue));
+  }
+  if (typeof order.remainingAmount === "number" && Number.isFinite(order.remainingAmount)) {
+    return Math.max(0, roundCurrency2(order.remainingAmount));
+  }
+  return 0;
+}
+
+/**
+ * Single source of truth for order financial totals across Admin, Backend,
+ * Checkout, Financeiro, Dashboard, A4 Quote and 58mm Thermal Receipt.
+ *
+ * - Never creates new signals/deposits or splits.
+ * - Preserves historical payments strictly read-only.
+ * - Unpaid orders with no payments stay `paymentStatus: "pending"`.
+ * - Optionally preserves stored `total` for already-paid historical orders
+ *   so catalog price changes never rewrite closed orders.
+ */
+export function computeOrderFinancials(
+  orderLike: any,
+  options?: { preserveStoredTotalIfPaid?: boolean }
+): OrderFinancials {
+  const preserveStoredTotalIfPaid = options?.preserveStoredTotalIfPaid !== false;
+  const order = orderLike || {};
+  const isInvestment = order.operationType === "investment";
+  const deliveryRaw = String(order.deliveryType || "").toLowerCase().trim();
+  const isPickup = deliveryRaw === "retirada" || deliveryRaw === "pickup";
+
+  const safeItems = Array.isArray(order.items) ? order.items : [];
+  const itemsSubtotal = roundCurrency2(computeOrderSubtotalFromItems(safeItems));
+  const rawStoredSubtotal = Math.max(
+    0,
+    roundCurrency2(Number(order.productsTotal ?? order.subtotal ?? 0) || 0)
+  );
+  const subtotal = itemsSubtotal > 0 ? itemsSubtotal : rawStoredSubtotal;
+
+  const discount = Math.max(0, roundCurrency2(Number(order.discount) || 0));
+  const shippingCost = isPickup ? 0 : Math.max(0, roundCurrency2(Number(order.shippingCost) || 0));
+  const pickupFee = isPickup ? Math.max(0, roundCurrency2(Number(order.pickupFee) || 0)) : 0;
+
+  const computedTotal = Math.max(
+    0,
+    roundCurrency2(subtotal - discount + shippingCost + pickupFee)
+  );
+
+  const storedTotalRaw = Number(order.total);
+  const hasStoredTotal = Number.isFinite(storedTotalRaw) && storedTotalRaw >= 0;
+  const wasPaid =
+    String(order.paymentStatus || "").toLowerCase().trim() === "paid" ||
+    String(order.status || "").toLowerCase().trim() === "fully_paid";
+
+  const total =
+    preserveStoredTotalIfPaid && wasPaid && hasStoredTotal && storedTotalRaw > 0
+      ? roundCurrency2(storedTotalRaw)
+      : subtotal > 0 || discount > 0 || shippingCost > 0 || pickupFee > 0
+        ? computedTotal
+        : hasStoredTotal
+          ? roundCurrency2(storedTotalRaw)
+          : 0;
+
+  const rawPayments = Array.isArray(order.payments) ? order.payments : [];
+  const paymentsListSum = roundCurrency2(
+    rawPayments.reduce((sum: number, p: any) => sum + Math.max(0, Number(p?.amount) || 0), 0)
+  );
+  const legacySignalAmount =
+    order.hasSignal && Number(order.signalValue) > 0
+      ? roundCurrency2(Number(order.signalValue))
+      : 0;
+  const storedPaidAmount =
+    typeof order.paidAmount === "number" && Number.isFinite(order.paidAmount) && order.paidAmount > 0
+      ? roundCurrency2(order.paidAmount)
+      : 0;
+
+  const hasHistoricalPayments = paymentsListSum > 0 || legacySignalAmount > 0 || storedPaidAmount > 0;
+
+  let paidAmount = 0;
+  if (paymentsListSum > 0) {
+    paidAmount = paymentsListSum;
+  } else if (legacySignalAmount > 0) {
+    paidAmount = legacySignalAmount;
+  } else if (storedPaidAmount > 0) {
+    paidAmount = storedPaidAmount;
+  } else if (wasPaid && !isInvestment) {
+    paidAmount = total;
+  }
+
+  let paymentStatus: "pending" | "partial" | "paid";
+  if (isInvestment && !hasHistoricalPayments) {
+    paymentStatus = "paid";
+  } else if (total > 0 && paidAmount >= total - 0.01) {
+    paymentStatus = "paid";
+  } else if (paidAmount > 0.009) {
+    paymentStatus = "partial";
+  } else if (total === 0 && wasPaid) {
+    paymentStatus = "paid";
+  } else {
+    paymentStatus = "pending";
+  }
+
+  const remainingValue =
+    paymentStatus === "paid" || (isInvestment && !hasHistoricalPayments)
+      ? 0
+      : Math.max(0, roundCurrency2(total - paidAmount));
+
+  return {
+    subtotal,
+    discount,
+    shippingCost,
+    pickupFee,
+    total,
+    paidAmount,
+    remainingValue,
+    remainingAmount: remainingValue,
+    paymentStatus,
+    isPickup,
+    isInvestment,
+    hasHistoricalPayments,
+  };
 }
 
 export function isLegacySignalOrder(order: any): boolean {

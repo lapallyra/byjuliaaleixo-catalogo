@@ -22,6 +22,7 @@ import {
   normalizeReviewToken,
 } from "../../utils/orderChangeHistory.js";
 import { buildTrackingPath } from "../../utils/orderTracking.js";
+import { resolvePublicOrderObservations } from "../../utils/orderNotes.js";
 import { getStoreCheckoutConfig } from "../utils/orderPaymentRules.js";
 import {
   isCityAllowedForDelivery,
@@ -860,6 +861,7 @@ export function buildSanitizedReviewPayload(
       deliveryType: orderData.deliveryType || "delivery",
       address: orderData.address || "",
       customerCep: orderData.customerCep || "",
+      customerStreet: orderData.customerStreet || "",
       customerNumber: orderData.customerNumber || "",
       customerComplement: orderData.customerComplement || "",
       customerNeighborhood: orderData.customerNeighborhood || "",
@@ -871,7 +873,7 @@ export function buildSanitizedReviewPayload(
       estimatedProductionDays: orderData.estimatedProductionDays ?? null,
       productionLeadTimeLabel: orderData.productionLeadTimeLabel || "Prazo de produção a confirmar",
       productionLeadTimePending: Boolean(orderData.productionLeadTimePending),
-      observations: orderData.observations || "",
+      observations: resolvePublicOrderObservations(orderData),
       customizationName: orderData.customizationName || "",
       customizationTheme: orderData.customizationTheme || "",
       customizationColors: orderData.customizationColors || "",

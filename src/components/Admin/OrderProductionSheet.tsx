@@ -24,6 +24,12 @@ import type {
   Product,
 } from "../../types";
 import { asArray, asNumber, asString } from "../../utils/safeData";
+import { formatOrderDateBR } from "../../lib/dateUtils";
+import {
+  extractEmbeddedProductionDate,
+  resolveInternalOrderObservations,
+  resolvePublicOrderObservations,
+} from "../../utils/orderNotes";
 import {
   formatMeasureQuantity,
   formatUnitCost,
@@ -894,26 +900,59 @@ export const OrderProductionSheet: React.FC<OrderProductionSheetProps> = ({
           })}
         </div>
 
-        {(order.observations || order.customizationName || order.customizationTheme || order.customizationNotes) && (
-          <div className="bg-[#FCF9F3] border border-[#D4AF37]/30 rounded-xl p-2.5 text-xs space-y-1">
-            <span className="text-[10px] font-black uppercase tracking-wider text-[#A88334] block">
-              Observações de Produção e Personalização
-            </span>
-            {(order.customizationName || order.customizationTheme || order.customizationColors) && (
-              <p className="font-semibold text-[#0F2C59]">
-                {[
-                  order.customizationName ? `Nome: ${order.customizationName}` : "",
-                  order.customizationTheme ? `Tema: ${order.customizationTheme}` : "",
-                  order.customizationColors ? `Cores: ${order.customizationColors}` : "",
-                ]
-                  .filter(Boolean)
-                  .join(" • ")}
-              </p>
-            )}
-            {order.customizationNotes && <p>{order.customizationNotes}</p>}
-            {order.observations && <p>{order.observations}</p>}
-          </div>
-        )}
+        {(() => {
+          const publicObs = resolvePublicOrderObservations(order);
+          const internalObs = resolveInternalOrderObservations(order);
+          const prodDateLabel = formatOrderDateBR(
+            order.productionDate || extractEmbeddedProductionDate(order.observations)
+          );
+          if (
+            !publicObs &&
+            !internalObs &&
+            !prodDateLabel &&
+            !order.customizationName &&
+            !order.customizationTheme &&
+            !order.customizationNotes
+          ) {
+            return null;
+          }
+          return (
+            <div className="bg-[#FCF9F3] border border-[#D4AF37]/30 rounded-xl p-2.5 text-xs space-y-1.5">
+              <span className="text-[10px] font-black uppercase tracking-wider text-[#A88334] block">
+                Observações de Produção e Personalização
+              </span>
+              {(order.customizationName || order.customizationTheme || order.customizationColors) && (
+                <p className="font-semibold text-[#0F2C59]">
+                  {[
+                    order.customizationName ? `Nome: ${order.customizationName}` : "",
+                    order.customizationTheme ? `Tema: ${order.customizationTheme}` : "",
+                    order.customizationColors ? `Cores: ${order.customizationColors}` : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" • ")}
+                </p>
+              )}
+              {prodDateLabel && (
+                <p className="font-semibold text-[#0F2C59] tabular-nums">
+                  Previsão de produção: {prodDateLabel}
+                </p>
+              )}
+              {order.customizationNotes && (
+                <p className="whitespace-pre-wrap">{order.customizationNotes}</p>
+              )}
+              {publicObs && (
+                <p className="whitespace-pre-wrap">
+                  <strong className="text-[#0F2C59]">Obs. do cliente:</strong> {publicObs}
+                </p>
+              )}
+              {internalObs && (
+                <p className="whitespace-pre-wrap bg-[#0F2C59]/5 border border-[#0F2C59]/15 rounded-lg px-2 py-1 text-[#0F2C59]">
+                  <strong>Obs. interna (Admin):</strong> {internalObs}
+                </p>
+              )}
+            </div>
+          );
+        })()}
       </div>
 
       {/* NECESSIDADE DE MATERIAIS CALCULADA */}

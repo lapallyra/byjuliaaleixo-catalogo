@@ -1,72 +1,112 @@
-import React, { useEffect, useRef } from "react";
-import JsBarcode from "jsbarcode";
+import React from "react";
 import { Order } from "../../types";
+import { formatOrderDateBR } from "../../lib/dateUtils";
+import { resolveOrderCode } from "../../utils/orderDocumentUtils";
+import { OFFICIAL_COMPANY_NAME } from "../../config/company";
+import { ImageWithFallback } from "../ImageWithFallback";
 
-interface OrderProductionLabelProps {
+export interface OrderProductionLabelProps {
   order: Order;
+  productName?: string;
+  quantity?: number;
+  unitLabel?: string;
+  logoUrl?: string;
+  storeName?: string;
+  qrDataUrl?: string | null;
+  heightMm?: number;
 }
 
-export const OrderProductionLabel: React.FC<OrderProductionLabelProps> = ({ order }) => {
-  const barcodeRef = useRef<SVGSVGElement>(null);
-
-  useEffect(() => {
-    if (barcodeRef.current && order.code) {
-      JsBarcode(barcodeRef.current, order.code, {
-        format: "CODE128",
-        width: 2,
-        height: 40,
-        displayValue: false,
-        margin: 0,
-      });
-    }
-  }, [order.code]);
-
-  // Block 1: Get first product name + compact selected addons summary
-  const firstItem = order.items?.[0];
-  const productName = firstItem?.product_name || "Produto Sem Nome";
-  const allAddonLabels = (order.items || [])
-    .flatMap((it) => (Array.isArray(it?.selectedAddons) ? it.selectedAddons : []))
-    .filter((a: any) => a && typeof a === "object" && a.name)
-    .map((a: any) => `${a.quantity > 1 ? `${a.quantity}x ` : ""}${a.name}`);
-  const firstPersonalizationList = Array.isArray((firstItem as any)?.personalizationList)
-    ? ((firstItem as any).personalizationList as string[]).filter(Boolean)
-    : [];
+/**
+ * Independent 58mm identification label for orders and packaging.
+ * Strictly contains NO financial information.
+ */
+export const OrderProductionLabel: React.FC<OrderProductionLabelProps> = ({
+  order,
+  productName,
+  quantity,
+  unitLabel,
+  logoUrl,
+  storeName,
+  qrDataUrl,
+  heightMm = 70,
+}) => {
+  const orderCode = resolveOrderCode(order);
+  const firstItem = Array.isArray(order.items) ? order.items[0] : undefined;
+  const resolvedProductName =
+    productName || String(firstItem?.product_name || (firstItem as any)?.name || "Produto").trim();
+  const resolvedQty =
+    typeof quantity === "number" && quantity > 0
+      ? quantity
+      : Math.max(1, Number(firstItem?.quantity) || 1);
+  const dueDateLabel = formatOrderDateBR(order.deliveryDate) || "A combinar";
+  const resolvedStoreName = String(storeName || OFFICIAL_COMPANY_NAME).trim();
+  const hasQr = Boolean(qrDataUrl && String(order.trackingToken || "").trim());
 
   return (
-    <div className="w-[80mm] h-[40mm] p-[2mm] bg-white text-black font-sans flex flex-col justify-between box-border overflow-hidden print:m-0">
-      {/* HEADER */}
-      <div className="text-[10px] font-bold">
-        {order.code}
+    <div
+      className="label-58-sheet bg-white text-black font-sans flex flex-col items-center justify-between box-border overflow-hidden border border-slate-300 print:border-none"
+      style={{
+        width: "58mm",
+        minHeight: `${heightMm}mm`,
+        height: `${heightMm}mm`,
+        padding: "2.5mm",
+      }}
+    >
+      {/* 1. Logo */}
+      <div className="w-full flex flex-col items-center pb-1.5 border-b border-black">
+        {logoUrl ? (
+          <ImageWithFallback
+            src={logoUrl}
+            alt={resolvedStoreName}
+            className="w-auto max-w-[36mm] object-contain"
+            style={{ maxHeight: heightMm <= 45 ? "7mm" : "10mm" }}
+          />
+        ) : (
+          <span className="text-[8px] font-bold uppercase tracking-wide text-center leading-tight">
+            {resolvedStoreName}
+          </span>
+        )}
       </div>
 
-      {/* BLOCO 1: Product Name */}
-      <div className="min-w-0">
-        <div className="font-bold text-[13px] truncate" title={productName}>
-          {productName}
+      {/* 2. Code, Customer, Product, Quantity, Unit, Due Date */}
+      <div className="w-full flex-1 flex flex-col justify-center gap-1 py-1 text-left">
+        <p className="text-center text-[15px] font-black leading-none tracking-tight">
+          #{orderCode}
+        </p>
+
+        <p className="text-[9.5px] font-bold leading-snug break-words">
+          Cliente: <span className="font-semibold">{order.customerName || "Cliente"}</span>
+        </p>
+
+        <p className="text-[9px] leading-snug break-words">
+          <span className="font-black">{resolvedQty}x</span> {resolvedProductName}
+        </p>
+
+        {unitLabel && (
+          <p className="text-[8.5px] font-bold leading-tight break-words border-l-2 border-black pl-1">
+            {unitLabel}
+          </p>
+        )}
+
+        <p className="text-[9px] font-bold tabular-nums leading-tight">
+          Prazo: {dueDateLabel}
+        </p>
+      </div>
+
+      {/* 3. Optional Tracking QR Code */}
+      {hasQr && qrDataUrl && heightMm >= 55 && (
+        <div className="w-full flex flex-col items-center pt-1 border-t border-dashed border-black">
+          <img
+            src={qrDataUrl}
+            alt="QR Code de acompanhamento"
+            style={{ width: heightMm <= 65 ? "14mm" : "18mm", height: heightMm <= 65 ? "14mm" : "18mm" }}
+            className="block"
+          />
+          <span className="text-[6.5px] font-medium leading-tight mt-0.5">
+            Acompanhe seu pedido
+          </span>
         </div>
-        {allAddonLabels.length > 0 && (
-          <div className="text-[8px] font-semibold text-gray-700 truncate">
-            + {allAddonLabels.join(", ")}
-          </div>
-        )}
-        {firstPersonalizationList.length > 0 && (
-          <div className="text-[7.5px] font-medium text-gray-800 truncate">
-            Pers. ({firstPersonalizationList.length}): {firstPersonalizationList.map((t, i) => `${i + 1}.${t}`).join(" | ")}
-          </div>
-        )}
-      </div>
-
-      {/* BLOCO 2: PEDIDO & Number */}
-      <div className="flex flex-col">
-        <div className="text-[8px] font-bold text-gray-500 uppercase">PEDIDO</div>
-        <div className="text-[20px] font-black leading-none">{order.code}</div>
-      </div>
-
-      {/* RODAPÉ: Barcode */}
-      <div className="mt-auto">
-        <svg ref={barcodeRef} className="w-full h-[10mm]"></svg>
-        <div className="text-center text-[10px] font-bold mt-[-2px]">{order.code}</div>
-      </div>
+      )}
     </div>
   );
 };

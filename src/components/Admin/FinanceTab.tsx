@@ -56,7 +56,6 @@ import {
   createFinanceEntry,
   deleteFinanceEntry,
   updateFinanceEntry,
-  updateOrder,
   subscribeToAuditLogs,
 } from "../../services/firebaseService";
 import {
@@ -66,6 +65,7 @@ import {
   focusFirstFormError,
 } from "./AdminFormPageShell";
 import { OFFICIAL_COMPANY_ID, preserveOrDefaultCompanyId } from "../../config/company";
+import { computeOrderFinancials } from "../../utils/orderRules";
 
 interface FinanceTabProps {
   auditLogs: AuditLog[];
@@ -107,8 +107,6 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
   // Drawer / Details & Modals state
   const [selectedItem, setSelectedItem] = useState<(FinanceEntry & { customerName?: string; code?: string; user?: string }) | null>(null);
   const [isNewEntryOpen, setIsNewEntryOpen] = useState(false);
-  const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
-  const [paymentTargetOrder, setPaymentTargetOrder] = useState<Order | null>(null);
 
   // New entry form state
   const [newEntryType, setNewEntryType] = useState<"revenue" | "expense">("revenue");
@@ -118,18 +116,6 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
   const [newEntryDate, setNewEntryDate] = useState<string>(new Date().toISOString().split("T")[0]);
   const [newEntryStatus, setNewEntryStatus] = useState<"paid" | "pending">("paid");
   const [newEntryPaymentMethod, setNewEntryPaymentMethod] = useState<string>("pix");
-
-  // Payment modal state
-  const [paymentMethod, setPaymentMethod] = useState<string>("pix");
-  const [paymentValue, setPaymentValue] = useState<string>("");
-  const [paymentIsPartial, setPaymentIsPartial] = useState(false);
-  const [selectedInstallments, setSelectedInstallments] = useState<number[]>([]);
-
-  useEffect(() => {
-    if (isPaymentModalOpen) {
-      setSelectedInstallments([]);
-    }
-  }, [isPaymentModalOpen]);
 
   // Subscriptions
   useEffect(() => {
@@ -312,13 +298,7 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
     const pendingOrdersAmount = filteredOrders.reduce((sum, order) => {
       // Pedidos de investimento não geram contas a receber
       if (order.operationType === 'investment') return sum;
-      
-      const sub = order.items?.reduce((s, i) => s + ((i.retail_price || i.current_price || 0) * (i.quantity || 1)), 0) || 0;
-      const tot = order.total || sub;
-      const paid = order.hasSignal 
-        ? (typeof order.signalValue === 'number' ? order.signalValue : (sub * 0.5)) 
-        : (order.paymentStatus === "paid" || order.status === "fully_paid" ? tot : 0);
-      return sum + Math.max(0, tot - paid);
+      return sum + computeOrderFinancials(order).remainingAmount;
     }, 0);
 
     const totalPendingReceipts = pendingManualRevenues + pendingOrdersAmount;
@@ -594,63 +574,7 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
     }
   };
 
-  // Execute clearing outstanding balance
-  const handleClearInstallments = async () => {
-    if (!paymentTargetOrder) return;
-    const totalToPay = parseFloat(paymentValue.replace(",", "."));
-    if (isNaN(totalToPay)) return;
-
-    if (paymentTargetOrder.paymentMode === "planned" && paymentTargetOrder.remainingInstallments) {
-      const instVal = paymentTargetOrder.remainingInstallmentValue || 0;
-      if (selectedInstallments.length === 0) return;
-      if (totalToPay < (selectedInstallments.length * instVal)) return;
-    }
-
-    const sub = paymentTargetOrder.items?.reduce((s, i) => s + ((i.retail_price || i.current_price || 0) * (i.quantity || 1)), 0) || 0;
-    const orderTotal = paymentTargetOrder.total || sub;
-
-    // Calculate updated amounts
-    const currentPaid = paymentTargetOrder.hasSignal 
-      ? (typeof paymentTargetOrder.signalValue === 'number' ? paymentTargetOrder.signalValue : (orderTotal * 0.5)) 
-      : (paymentTargetOrder.paymentStatus === "paid" || paymentTargetOrder.status === "fully_paid" ? orderTotal : 0);
-    
-    const newPaidTotal = currentPaid + totalToPay;
-    const fullyCleared = newPaidTotal >= orderTotal;
-
-    const isInstallmentPayment = paymentTargetOrder.paymentMode === "planned" && paymentTargetOrder.remainingInstallments;
-    const newRemainingInstallments = isInstallmentPayment
-      ? Math.max(0, paymentTargetOrder.remainingInstallments - selectedInstallments.length)
-      : undefined;
-
-    const updateData: any = {
-      paymentStatus: fullyCleared ? "paid" : "partial",
-      status: fullyCleared ? "fully_paid" : paymentTargetOrder.status,
-      hasSignal: true,
-      signalValue: newPaidTotal,
-    };
-    if (newRemainingInstallments !== undefined) {
-      updateData.remainingInstallments = newRemainingInstallments;
-    }
-
-    await updateOrder(paymentTargetOrder.id, updateData);
-
-    // Automatically log revenue entry
-    await createFinanceEntry({
-      type: "revenue",
-      category: "Quitação de Parcela",
-      description: `Quitação ${fullyCleared ? "Integral" : "Parcial"} Pedido ${paymentTargetOrder.code} - ${paymentTargetOrder.customerName}`,
-      value: totalToPay,
-      date: new Date().toISOString().split("T")[0],
-      status: "paid",
-      paymentMethod: paymentMethod,
-      companyId: preserveOrDefaultCompanyId(paymentTargetOrder.companyId),
-      orderId: paymentTargetOrder.id,
-    });
-
-    setIsPaymentModalOpen(false);
-    setSelectedInstallments([]);
-    setSelectedItem(null);
-  };
+  // Manual partial/signal settlement removed: payments are settled in full via Mercado Pago.
 
   // Quick select date ranges
   const handleQuickFilter = (range: string) => {
@@ -1724,24 +1648,24 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
                             <p className="text-[#64748B]">
                               Status: <span className="px-2 py-0.5 bg-slate-100 text-[#0F2C59] font-medium rounded-[6px] capitalize">{order.status}</span>
                             </p>
-                            {order.paymentStatus !== "paid" && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setPaymentTargetOrder(order);
-                                  const sub = order.items?.reduce((s, i) => s + ((i.retail_price || i.current_price || 0) * (i.quantity || 1)), 0) || 0;
-                                  const orderTotal = order.total || sub;
-                                  const currentPaid = order.hasSignal
-                                    ? (typeof order.signalValue === 'number' ? order.signalValue : (orderTotal * 0.5))
-                                    : (order.paymentStatus === "paid" || order.status === "fully_paid" ? orderTotal : 0);
-                                  setPaymentValue(formatCurrency(orderTotal - currentPaid).replace("R$", "").trim());
-                                  setIsPaymentModalOpen(true);
-                                }}
-                                className="admin-btn-primary w-full mt-2"
-                              >
-                                Registrar Pagamento
-                              </button>
-                            )}
+                            {(() => {
+                              const orderFin = computeOrderFinancials(order);
+                              return (
+                                <div className="space-y-1 pt-1 border-t border-slate-100 text-[12px]">
+                                  <p className="text-[#64748B]">
+                                    Total final: <span className="font-semibold text-[#0F2C59] tabular-nums">{formatCurrency(orderFin.total)}</span>
+                                  </p>
+                                  <p className="text-[#64748B]">
+                                    Quitado: <span className="font-semibold text-emerald-700 tabular-nums">{formatCurrency(orderFin.paidAmount)}</span> · Restante: <span className="font-semibold text-amber-700 tabular-nums">{formatCurrency(orderFin.remainingAmount)}</span>
+                                  </p>
+                                  {orderFin.remainingAmount > 0.01 && (
+                                    <p className="text-[11px] text-[#0F2C59] bg-[#FAF8F5] border border-[#D4AF37]/30 rounded-[8px] px-2.5 py-1.5 mt-1.5">
+                                      Cobrança integral realizada exclusivamente via Mercado Pago nos detalhes do pedido.
+                                    </p>
+                                  )}
+                                </div>
+                              );
+                            })()}
                           </>
                         );
                       })()}
@@ -1870,159 +1794,6 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
         </div>
       )}
 
-      {/* MODAL: REGISTRAR PAGAMENTO DE PEDIDOS */}
-      {isPaymentModalOpen && paymentTargetOrder && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white w-full max-w-md rounded-[12px] p-4 shadow-2xl border border-slate-200 animate-in zoom-in-95 duration-200">
-            <div className="flex justify-between items-center mb-3 border-b border-slate-200/70 pb-2.5">
-              <h3 className="text-[16px] font-semibold text-[#0F2C59] whitespace-nowrap">Registrar Pagamento</h3>
-              <button
-                type="button"
-                onClick={() => setIsPaymentModalOpen(false)}
-                className="admin-btn-secondary admin-btn-compact w-9 h-9 p-0"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            <div className="space-y-3">
-              <div className="p-3 bg-slate-50/80 rounded-[10px] border border-slate-200/70 space-y-1">
-                <span className="text-[12px] text-[#64748B]">Pedido Associado</span>
-                <p className="text-[13px] font-semibold text-[#0F2C59]">
-                  #{paymentTargetOrder.code} - {paymentTargetOrder.customerName}
-                </p>
-                <p className="text-[12px] text-[#475569]">
-                  Total do Pedido: <span className="font-semibold text-[#0F2C59]">{formatCurrency(paymentTargetOrder.total)}</span>
-                </p>
-              </div>
-
-              <div>
-                <label className="admin-form-label">Forma de pagamento</label>
-                <select
-                  value={paymentMethod}
-                  onChange={(e) => setPaymentMethod(e.target.value)}
-                  className="admin-form-select"
-                >
-                  <option value="pix">PIX</option>
-                  <option value="dinheiro">Dinheiro</option>
-                  <option value="credito">Cartão de Crédito</option>
-                  <option value="debito">Cartão de Débito</option>
-                  <option value="transferencia">Transferência</option>
-                  <option value="boleto">Boleto</option>
-                </select>
-              </div>
-
-              <div>
-                <span className="admin-form-label">Tipo de Pagamento</span>
-                <div className="flex flex-wrap gap-3">
-                  <label className="flex items-center gap-2 cursor-pointer text-[13px] font-medium text-[#1B2537]">
-                    <input
-                      type="radio"
-                      checked={!paymentIsPartial}
-                      onChange={() => {
-                        setPaymentIsPartial(false);
-                        const sub = paymentTargetOrder.items?.reduce((s, i) => s + ((i.retail_price || i.current_price || 0) * (i.quantity || 1)), 0) || 0;
-                        const orderTotal = paymentTargetOrder.total || sub;
-                        const currentPaid = paymentTargetOrder.hasSignal
-                          ? (typeof paymentTargetOrder.signalValue === 'number' ? paymentTargetOrder.signalValue : (orderTotal * 0.5))
-                          : (paymentTargetOrder.paymentStatus === "paid" || paymentTargetOrder.status === "fully_paid" ? orderTotal : 0);
-                        const rem = Math.max(0, orderTotal - currentPaid);
-                        setPaymentValue(rem.toString());
-                      }}
-                      className="w-4 h-4 accent-[#0F2C59]"
-                    />
-                    Quitação Integral
-                  </label>
-                  <label className="flex items-center gap-2 cursor-pointer text-[13px] font-medium text-[#1B2537]">
-                    <input
-                      type="radio"
-                      checked={paymentIsPartial}
-                      onChange={() => setPaymentIsPartial(true)}
-                      className="w-4 h-4 accent-[#0F2C59]"
-                    />
-                    Pagamento Parcial (Sinal)
-                  </label>
-                </div>
-              </div>
-
-              <div>
-                <label className="admin-form-label">Valor a registrar (R$)</label>
-                <input
-                  type="text"
-                  placeholder="0,00"
-                  value={paymentValue}
-                  onChange={(e) => setPaymentValue(e.target.value)}
-                  className="admin-form-input"
-                />
-              </div>
-
-              {paymentTargetOrder.paymentMode === "planned" && paymentTargetOrder.remainingInstallments && (
-                <div className="space-y-2 p-3 bg-slate-50 rounded-[10px] border border-slate-200/70">
-                  <span className="admin-form-label">Parcelas do Pedido</span>
-                  <div className="space-y-1.5 max-h-[120px] overflow-y-auto pr-1">
-                    {Array.from({ length: paymentTargetOrder.remainingInstallments }).map((_, idx) => (
-                      <label
-                        key={idx}
-                        className="flex items-center gap-2 p-2 rounded-[8px] border border-slate-200 bg-white cursor-pointer hover:bg-slate-50 text-[12px] font-medium text-[#1B2537]"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={selectedInstallments.includes(idx)}
-                          onChange={(e) => {
-                            if (e.target.checked) {
-                              setSelectedInstallments([...selectedInstallments, idx]);
-                              const currentVal = parseFloat(paymentValue.replace(",", ".")) || 0;
-                              setPaymentValue((currentVal + (paymentTargetOrder.remainingInstallmentValue || 0)).toFixed(2));
-                            } else {
-                              setSelectedInstallments(selectedInstallments.filter((i) => i !== idx));
-                              const currentVal = parseFloat(paymentValue.replace(",", ".")) || 0;
-                              setPaymentValue(Math.max(0, currentVal - (paymentTargetOrder.remainingInstallmentValue || 0)).toFixed(2));
-                            }
-                          }}
-                          className="w-4 h-4 accent-[#0F2C59]"
-                        />
-                        <span>
-                          Parcela {idx + 1} de {paymentTargetOrder.remainingInstallments} -{" "}
-                          {formatCurrency(paymentTargetOrder.remainingInstallmentValue || 0)}
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="mt-4 flex gap-2.5 border-t border-slate-200/70 pt-3">
-              <button
-                type="button"
-                onClick={() => setIsPaymentModalOpen(false)}
-                className="admin-btn-secondary flex-1"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={handleClearInstallments}
-                disabled={
-                  (() => {
-                    const valNum = parseFloat(paymentValue.replace(",", "."));
-                    if (isNaN(valNum) || valNum <= 0) return true;
-                    if (paymentTargetOrder.paymentMode === "planned" && paymentTargetOrder.remainingInstallments) {
-                      const instVal = paymentTargetOrder.remainingInstallmentValue || 0;
-                      if (selectedInstallments.length === 0) return true;
-                      if (valNum < (selectedInstallments.length * instVal)) return true;
-                    }
-                    return false;
-                  })()
-                }
-                className="admin-btn-primary flex-1 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                Confirmar Liquidação
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 });

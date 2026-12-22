@@ -8,29 +8,38 @@ export const safeParseDate = (value: any): Date | null => {
     if (value instanceof Date) {
       d = value;
     } else if (typeof value === 'number') {
-      if (!Number.isFinite(value)) return null;
-      d = new Date(value);
+      if (!Number.isFinite(value) || value <= 0) return null;
+      // Support both epoch seconds (10 digits) and epoch milliseconds (13 digits)
+      const ms = value < 1e11 ? value * 1000 : value;
+      d = new Date(ms);
     } else if (typeof value === 'object') {
       if (typeof value.toDate === 'function') {
         d = value.toDate();
       } else if (typeof value.toMillis === 'function') {
         d = new Date(value.toMillis());
-      } else if (typeof value.seconds === 'number') {
-        d = new Date(value.seconds * 1000);
-      } else if (typeof value._seconds === 'number') {
-        d = new Date(value._seconds * 1000);
+      } else if (value.seconds !== undefined && Number.isFinite(Number(value.seconds))) {
+        const nanos = Number(value.nanoseconds || 0);
+        d = new Date(Number(value.seconds) * 1000 + Math.floor(nanos / 1e6));
+      } else if (value._seconds !== undefined && Number.isFinite(Number(value._seconds))) {
+        const nanos = Number(value._nanoseconds || 0);
+        d = new Date(Number(value._seconds) * 1000 + Math.floor(nanos / 1e6));
       } else {
         return null;
       }
     } else {
       const str = String(value).trim();
-      if (!str) return null;
-      const brDateMatch = str.match(/^(\d{2})\/(\d{2})\/(\d{4})(?:[ T](\d{2}:\d{2}(?::\d{2})?))?/);
+      if (!str || /^[-–—/\s]+$/.test(str) || str.toLowerCase() === 'invalid date') return null;
+      const brDateMatch = str.match(/^(\d{2})[\/\-](\d{2})[\/\-](\d{4})(?:[ T](\d{2}:\d{2}(?::\d{2})?))?/);
       if (brDateMatch) {
         const [, day, month, year, timePart] = brDateMatch;
         d = new Date(`${year}-${month}-${day}T${timePart || '12:00:00'}`);
       } else if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
         d = new Date(`${str}T12:00:00`);
+      } else if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(?::\d{2})?/.test(str)) {
+        d = new Date(str.replace(' ', 'T'));
+      } else if (/^\d{10,13}$/.test(str)) {
+        const num = Number(str);
+        d = new Date(num < 1e11 ? num * 1000 : num);
       } else {
         d = new Date(str);
       }
@@ -40,6 +49,16 @@ export const safeParseDate = (value: any): Date | null => {
   } catch {
     return null;
   }
+};
+
+/**
+ * Formats an order date strictly as DD/MM/AAAA, returning null if absent/invalid.
+ * Never substitutes a fictional date.
+ */
+export const formatOrderDateBR = (value: any): string | null => {
+  const d = safeParseDate(value);
+  if (!d) return null;
+  return format(d, 'dd/MM/yyyy', { locale: ptBR });
 };
 
 export const safeToISODate = (value: any, fallback?: string): string => {

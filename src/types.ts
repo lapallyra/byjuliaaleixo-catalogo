@@ -586,7 +586,9 @@ export interface Order {
   contact: string;
   customerEmail?: string;
   customerCep?: string;
+  customerStreet?: string;
   customerNumber?: string;
+  customerComplement?: string;
   customerNeighborhood?: string;
   customerCity?: string;
   customerState?: string;
@@ -655,6 +657,8 @@ export interface Order {
   remainingValue?: number;
   isWholesale: boolean;
   observations: string;
+  customerObservations?: string;
+  internalObservations?: string;
   photos?: string[];
   hasSignal?: boolean;
   signalValue?: number;
@@ -911,6 +915,7 @@ export interface Customer {
   birthDate?: string;
   address?: string; // Legacy field
   number?: string; // Legacy field
+  complement?: string; // Legacy field
   neighborhood?: string; // Legacy field
   city?: string; // Legacy field
   state?: string; // Legacy field

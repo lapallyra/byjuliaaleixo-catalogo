@@ -31,6 +31,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { handleFirestoreError, OperationType } from "../../services/firebaseService";
 import { OFFICIAL_COMPANY_ID, isOfficialOperationRecord } from "../../config/company";
 import { DashboardQuickActions } from "./DashboardQuickActions";
+import { computeOrderFinancials } from "../../utils/orderRules";
 
 interface DashboardTabProps {
   orders: Order[];
@@ -298,7 +299,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       return isWithinInterval(refDate, { start, end });
     }).length;
 
-    const reached = monthOrders.reduce((sum, o) => sum + (Number(o.total) || 0), 0);
+    const reached = monthOrders.reduce((sum, o) => sum + computeOrderFinancials(o).total, 0);
     const goal = configuredGoal > 0 ? configuredGoal : DEFAULT_MONTHLY_GOAL;
     const percent = Math.min(100, (reached / goal) * 100);
     const remaining = Math.max(0, goal - reached);

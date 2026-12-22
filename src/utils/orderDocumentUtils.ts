@@ -1,10 +1,11 @@
 import type { Order, SiteSettings } from "../types";
 import { safeFormat, safeFormatISO } from "../lib/dateUtils";
+import { computeOrderItemTotals } from "./addons";
 import {
-  computeOrderItemTotals,
-  computeOrderSubtotalFromItems,
-} from "./addons";
-import { resolveOrderPaidAmount, resolveOrderRemainingAmount } from "./orderRules";
+  computeOrderFinancials,
+  resolveOrderPaidAmount,
+  resolveOrderRemainingAmount,
+} from "./orderRules";
 import { buildTrackingPath } from "./orderTracking";
 import { formatPersonalizationSummaryValue } from "./personalizationFiles";
 import { resolveOrderProductionLeadTimeLabel } from "./productionLeadTime";
@@ -63,8 +64,9 @@ export function resolveOrderPaymentStatusInfo(
   }
 
   const paid = resolveOrderPaidAmount(order);
-  const total = Math.max(0, Number(order?.total) || 0);
-  const remaining = resolveOrderRemainingAmount(order);
+  const financials = computeOrderFinancials(order);
+  const total = financials.total;
+  const remaining = resolveOrderRemainingAmount({ ...order, total, paidAmount: paid });
 
   if (
     paymentStatusNorm === "paid" ||
@@ -134,33 +136,16 @@ export function resolveOrderDeliveryInfo(
 export function resolveOrderFinancials(
   order: Partial<Order> | null | undefined
 ): OrderFinancialsSummary {
-  const safeItems = Array.isArray(order?.items) ? order.items : [];
-  const itemsSubtotal = computeOrderSubtotalFromItems(safeItems);
-  const rawSubtotal = Number((order as any)?.productsTotal ?? (order as any)?.subtotal ?? 0);
-  const subtotal = itemsSubtotal > 0 ? itemsSubtotal : Math.max(0, rawSubtotal);
-  const discount = Math.max(0, Number(order?.discount) || 0);
-  const isPickup =
-    String(order?.deliveryType || "").toLowerCase().trim() === "retirada" ||
-    String(order?.deliveryType || "").toLowerCase().trim() === "pickup";
-  const shipping = isPickup ? 0 : Math.max(0, Number(order?.shippingCost) || 0);
-  const pickupFee = isPickup ? Math.max(0, Number((order as any)?.pickupFee) || 0) : 0;
-
-  const computedTotal = Math.max(0, subtotal - discount + shipping + pickupFee);
-  const storedTotal = Number(order?.total);
-  const total = Number.isFinite(storedTotal) && storedTotal > 0 ? storedTotal : computedTotal;
-
-  const paidAmount = Math.max(0, resolveOrderPaidAmount({ ...order, total }));
-  const remainingAmount = Math.max(0, resolveOrderRemainingAmount({ ...order, total, paidAmount }));
-
+  const fin = computeOrderFinancials(order);
   return {
-    subtotal,
-    discount,
-    shipping,
-    pickupFee,
-    total,
-    paidAmount,
-    remainingAmount,
-    isPickup,
+    subtotal: fin.subtotal,
+    discount: fin.discount,
+    shipping: fin.shippingCost,
+    pickupFee: fin.pickupFee,
+    total: fin.total,
+    paidAmount: fin.paidAmount,
+    remainingAmount: fin.remainingAmount,
+    isPickup: fin.isPickup,
   };
 }
 

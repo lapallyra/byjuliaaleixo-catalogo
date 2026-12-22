@@ -14,13 +14,18 @@ import { collection, getDocs, orderBy, query } from "firebase/firestore";
 import { db } from "../../lib/firebase";
 import { formatCurrency } from "../../lib/currencyUtils";
 import { calculateProductCost } from "../../lib/finance";
-import { safeFormatISO, safeParseDate, safeToISODate } from "../../lib/dateUtils";
+import { formatOrderDateBR, safeFormatISO, safeParseDate, safeToISODate } from "../../lib/dateUtils";
+import {
+  extractEmbeddedProductionDate,
+  resolveInternalOrderObservations,
+  resolvePublicOrderObservations,
+} from "../../utils/orderNotes";
 import { formatPhone, formatCPFOrCNPJ } from "../../utils/masks";
 import { 
   ArrowLeft, Edit, FileText, MoreVertical, MessageSquare, History, 
   Plus, Trash2, Paperclip, Upload, File as FileIcon, CreditCard, 
   Package, Calendar, Check, X, Clock, MapPin, User, ChevronRight, Save, Eye, Download, Activity, FilePlus, Copy,
-  Link2, ExternalLink, Loader2, AlertTriangle, CheckCircle2
+  Link2, ExternalLink, Loader2, AlertTriangle, CheckCircle2, Printer
 } from "lucide-react";
 import { OrderPrintA6Modal } from "./OrderPrintA6Modal";
 
@@ -32,9 +37,9 @@ import { buildWhatsappUrl } from "../../lib/whatsapp";
 import { asArray, asNumber, asString, formatSafeISODate } from "../../utils/safeData";
 import {
   computeOrderItemTotals,
-  computeOrderSubtotalFromItems,
   getAddonChargeModeLabel,
 } from "../../utils/addons";
+import { computeOrderFinancials, isLegacySignalOrder } from "../../utils/orderRules";
 import { OrderProductionSheet } from "./OrderProductionSheet";
 import { OrderMaterialSummaryPanel } from "./OrderMaterialSummaryPanel";
 import { calculateOrderMaterialRequirements } from "../../utils/orderMaterials";
@@ -54,6 +59,7 @@ interface OrderDetailsViewProps {
   onEdit: (order: Order) => void;
   onSave?: (order: Partial<Order>) => void;
   onUpdateStatus?: (id: string, status: Order["status"]) => void;
+  onPrintQuote?: (order: Order) => void;
   onPrint?: (order: Order) => void;
   onDelete?: (id: string) => void;
   onDuplicate?: (order: Order) => void;
@@ -62,14 +68,14 @@ interface OrderDetailsViewProps {
 }
 
 export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({ 
-  order, products, insumos, equipments = [], onBack, onEdit, onSave, onUpdateStatus, onPrint, onDelete, onDuplicate,
-  initialTab, openPaymentModalOnMount
+  order, products, insumos, equipments = [], onBack, onEdit, onSave, onUpdateStatus, onPrintQuote, onPrint, onDelete, onDuplicate,
+  initialTab,
 }) => {
   const orchestrator = useAdminOrchestrator();
   const { user } = useAuth();
-  const [observations, setObservations] = useState(order.observations || "");
+  const [observations, setObservations] = useState(() => resolvePublicOrderObservations(order));
+  const [internalObservations, setInternalObservations] = useState(() => resolveInternalOrderObservations(order));
   const [isSaving, setIsSaving] = useState(false);
-  const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(openPaymentModalOnMount || false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isLabelModalOpen, setIsLabelModalOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"geral" | "cliente" | "produtos" | "financeiro" | "producao" | "arquivos" | "historico">(initialTab || "geral");
@@ -88,10 +94,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
     if (initialTab) {
       setActiveTab(initialTab);
     }
-    if (openPaymentModalOnMount !== undefined) {
-      setIsPaymentModalOpen(openPaymentModalOnMount);
-    }
-  }, [initialTab, openPaymentModalOnMount, order.id]);
+  }, [initialTab, order.id]);
 
   useEffect(() => {
     const handlePrintCoupon = () => { if(onPrint) onPrint(order); };
@@ -127,17 +130,20 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
   const items = asArray<any>(order?.items).filter(Boolean);
   const safeProducts = asArray<Product>(products);
   const safeInsumos = asArray<Insumo>(insumos);
-  const subtotal = computeOrderSubtotalFromItems(items);
-  const discount = asNumber(order?.discount, 0);
-  const shipping = asNumber(order?.shippingCost, 0);
-  const pickupFee = asNumber((order as any)?.pickupFee, 0);
-  const total =
-    order?.total !== undefined && order?.total !== null
-      ? asNumber(order.total, 0)
-      : Math.max(0, subtotal + (order?.deliveryType === "retirada" ? pickupFee : shipping) - discount);
+  const orderFinancials = useMemo(
+    () => computeOrderFinancials(effectiveOrder),
+    [effectiveOrder]
+  );
+  const subtotal = orderFinancials.subtotal;
+  const discount = orderFinancials.discount;
+  const shipping = orderFinancials.shippingCost;
+  const pickupFee = orderFinancials.pickupFee;
+  const total = orderFinancials.total;
+  const paid = orderFinancials.paidAmount;
+  const remaining = orderFinancials.remainingValue;
 
   const paymentsList = useMemo(() => {
-    const rawPayments = asArray<OrderPayment>(order?.payments).filter(Boolean);
+    const rawPayments = asArray<OrderPayment>(effectiveOrder?.payments).filter(Boolean);
     if (rawPayments.length > 0) {
       return rawPayments.map((p) => ({
         ...p,
@@ -146,60 +152,46 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
       }));
     }
     const list: OrderPayment[] = [];
-    const fallbackOrderDate = safeToISODate(order?.createdAt);
-    const signalVal = asNumber(order?.signalValue, 0);
-    const payAmt = asNumber(order?.payAmount, 0);
-    if (order?.hasSignal && signalVal > 0) {
+    const fallbackOrderDate = safeToISODate(effectiveOrder?.createdAt);
+    const signalVal = asNumber(effectiveOrder?.signalValue, 0);
+    const payAmt = asNumber(effectiveOrder?.payAmount, 0);
+    if (effectiveOrder?.hasSignal && signalVal > 0) {
       list.push({
         id: 'initial',
         date: fallbackOrderDate,
         amount: signalVal,
-        method: asString(order?.paymentMethod, 'Não informado'),
-        notes: 'Sinal Pago (Legado)'
+        method: asString(effectiveOrder?.paymentMethod, 'Não informado'),
+        notes: 'Pagamento anterior (legado)'
       });
-    } else if (order?.paymentStatus === "paid" || order?.status === "fully_paid") {
-      list.push({
-        id: 'initial',
-        date: fallbackOrderDate,
-        amount: total,
-        method: asString(order?.paymentMethod, 'Não informado'),
-        notes: 'Pagamento Integral (Legado)'
-      });
+    } else if (effectiveOrder?.paymentStatus === "paid" || effectiveOrder?.status === "fully_paid") {
+      if (effectiveOrder?.operationType !== "investment") {
+        list.push({
+          id: 'initial',
+          date: fallbackOrderDate,
+          amount: total,
+          method: asString(effectiveOrder?.paymentMethod, 'Não informado'),
+          notes: 'Pagamento Integral (Legado)'
+        });
+      }
     } else if (payAmt > 0) {
       list.push({
         id: 'initial',
         date: fallbackOrderDate,
         amount: payAmt,
-        method: asString(order?.paymentMethod, 'Não informado'),
+        method: asString(effectiveOrder?.paymentMethod, 'Não informado'),
         notes: 'Pagamento (Legado)'
       });
     }
     return list;
-  }, [order, total]);
+  }, [effectiveOrder, total]);
 
-  const paid = useMemo(() => {
-    const rawPayments = asArray<OrderPayment>(order?.payments).filter(Boolean);
-    if (rawPayments.length > 0) {
-      return rawPayments.reduce((sum, p) => sum + asNumber(p.amount, 0), 0);
-    }
-    const signalVal = asNumber(order?.signalValue, 0);
-    return order?.hasSignal
-      ? (signalVal > 0 ? signalVal : subtotal * 0.5)
-      : (order?.paymentStatus === "paid" || order?.status === "fully_paid" ? total : 0);
-  }, [order, subtotal, total]);
-
-  const remaining = Math.max(0, total - paid);
-
-  const [paymentMethod, setPaymentMethod] = useState("pix");
-  const [paymentValue, setPaymentValue] = useState("");
-  const [barterDescription, setBarterDescription] = useState("");
-  const [paymentDate, setPaymentDate] = useState(new Date().toISOString().split('T')[0]);
-  const [paymentNotes, setPaymentNotes] = useState("");
-  const [selectedInstallments, setSelectedInstallments] = useState<number[]>([]);
   const [isGeneratingMpLink, setIsGeneratingMpLink] = useState(false);
   const [generatedMpLink, setGeneratedMpLink] = useState<string>(
-    () => (order as any)?.mpInitPoint || ""
+    () => (effectiveOrder as any)?.mpInitPoint || ""
   );
+  useEffect(() => {
+    setGeneratedMpLink(String((effectiveOrder as any)?.mpInitPoint || ""));
+  }, [(effectiveOrder as any)?.mpInitPoint, effectiveOrder.id]);
   const [isGeneratingTrackingLink, setIsGeneratingTrackingLink] = useState(false);
   const [trackingLinkCopied, setTrackingLinkCopied] = useState(false);
   const [isGeneratingReviewLink, setIsGeneratingReviewLink] = useState(false);
@@ -376,17 +368,21 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
   };
 
   const handleGenerateFullMpLink = async () => {
-    if (!order?.id || isGeneratingMpLink) return;
+    if (!effectiveOrder?.id || isGeneratingMpLink) return;
     setIsGeneratingMpLink(true);
     try {
+      const isLegacyRemaining =
+        isLegacySignalOrder(effectiveOrder) &&
+        effectiveOrder.paymentStatus === "partial" &&
+        remaining > 0.01;
       const response = await fetch("/api/payment/create-preference", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          orderId: order.id,
-          paymentPhase: "initial",
+          orderId: effectiveOrder.id,
+          paymentPhase: isLegacyRemaining ? "remaining" : "initial",
           paymentModality: "full",
-          forceNewPreference: false,
+          forceNewPreference: !((effectiveOrder as any)?.mpInitPoint),
         }),
       });
       const data = await response.json().catch(() => null);
@@ -434,32 +430,6 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
       .filter((p) => p.method !== 'barter' && asString(p.method).toLowerCase() !== 'permuta')
       .reduce((sum, p) => sum + asNumber(p.amount, 0), 0);
   }, [paymentsList]);
-
-  useEffect(() => {
-    if (isPaymentModalOpen) {
-      setPaymentMethod("pix");
-      setPaymentValue(asNumber(remaining, 0).toFixed(2).replace(".", ","));
-      setBarterDescription("");
-      setSelectedInstallments([]);
-      setPaymentDate(new Date().toISOString().split('T')[0]);
-      setPaymentNotes("");
-    }
-  }, [isPaymentModalOpen, remaining]);
-
-  const handleToggleInstallment = (index: number) => {
-    const isSelected = selectedInstallments.includes(index);
-    let newSelected: number[];
-    if (isSelected) {
-      newSelected = selectedInstallments.filter(i => i !== index);
-    } else {
-      newSelected = [...selectedInstallments, index];
-    }
-    setSelectedInstallments(newSelected);
-    
-    const installmentValue = asNumber(order?.remainingInstallmentValue, 0);
-    const totalSelectedValue = newSelected.length * installmentValue;
-    setPaymentValue(totalSelectedValue.toFixed(2).replace(".", ","));
-  };
 
   const costTotal = useMemo(() => {
     return items.reduce((sum, item) => {
@@ -516,7 +486,15 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
     if (onSave) {
       setIsSaving(true);
       try {
-        await onSave({ ...order, observations, updatedBy: user?.email || user?.displayName || "Membro da Equipe" });
+        const cleanPublic = observations.trim();
+        const cleanInternal = internalObservations.trim();
+        await onSave({
+          ...order,
+          observations: cleanPublic,
+          customerObservations: cleanPublic,
+          internalObservations: cleanInternal,
+          updatedBy: user?.email || user?.displayName || "Membro da Equipe",
+        });
         onBack();
       } catch (err) {
         console.error(err);
@@ -660,9 +638,16 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
               </span>
               <span aria-hidden="true">·</span>
               <span>
-                Entrega:{" "}
+                Pedido:{" "}
                 <strong className="text-[#1E293B] tabular-nums">
-                  {order.deliveryDate ? safeFormatISO(order.deliveryDate, "dd/MM/yyyy") : "A combinar"}
+                  {formatOrderDateBR(order.createdAt) || "Não informado"}
+                </strong>
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                Prazo:{" "}
+                <strong className="text-[#1E293B] tabular-nums">
+                  {formatOrderDateBR(order.deliveryDate) || "A combinar"}
                 </strong>
               </span>
             </div>
@@ -707,12 +692,12 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                   type="button"
                   onClick={() => {
                     setIsMenuOpen(false);
-                    setIsPaymentModalOpen(true);
+                    setActiveTab("financeiro");
                   }}
                   className="w-full text-left px-3.5 py-2 text-[13px] font-medium text-[#334155] hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
                 >
                   <CreditCard size={16} className="text-emerald-600" />
-                  <span>Registrar pagamento</span>
+                  <span>Ver financeiro / Link MP</span>
                 </button>
                 <button
                   type="button"
@@ -725,6 +710,19 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                   <Edit size={16} className="text-blue-600" />
                   <span>Editar pedido</span>
                 </button>
+                {onPrintQuote && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMenuOpen(false);
+                      onPrintQuote(order);
+                    }}
+                    className="w-full text-left px-3.5 py-2 text-[13px] font-medium text-[#334155] hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                  >
+                    <FileText size={16} className="text-[#0F2C59]" />
+                    <span>Orçamento A4</span>
+                  </button>
+                )}
                 {onPrint && (
                   <button
                     type="button"
@@ -734,8 +732,8 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                     }}
                     className="w-full text-left px-3.5 py-2 text-[13px] font-medium text-[#334155] hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
                   >
-                    <FileText size={16} className="text-[#64748B]" />
-                    <span>Orçamento (A4) / Cupom 58mm</span>
+                    <Printer size={16} className="text-[#64748B]" />
+                    <span>Cupom 58 mm</span>
                   </button>
                 )}
                 <button
@@ -747,7 +745,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                   className="w-full text-left px-3.5 py-2 text-[13px] font-medium text-[#334155] hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
                 >
                   <Package size={16} className="text-purple-600" />
-                  <span>Imprimir etiqueta</span>
+                  <span>Etiqueta 58 mm</span>
                 </button>
                 {onDuplicate && (
                   <button
@@ -980,9 +978,9 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                     </div>
                   )}
                   <div>
-                    <span className="text-[12px] text-[#64748B] block">Criado em</span>
+                    <span className="text-[12px] text-[#64748B] block">Data do pedido</span>
                     <span className="font-medium text-[#1E293B] tabular-nums">
-                      {order.createdAt ? safeFormatISO(order.createdAt, "dd/MM/yyyy HH:mm") : "--"}
+                      {formatOrderDateBR(order.createdAt) || "Não informado"}
                     </span>
                   </div>
                   <div>
@@ -991,7 +989,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                       {order.deliveryType === "retirada"
                         ? `Retirada no ateliê${
                             order.retiradaDate && order.retiradaTime
-                              ? ` (${safeFormatISO(order.retiradaDate, "dd/MM/yyyy")} às ${order.retiradaTime})`
+                              ? ` (${formatOrderDateBR(order.retiradaDate) || order.retiradaDate} às ${order.retiradaTime})`
                               : ""
                           }${pickupFee > 0 ? ` · + ${formatCurrency(pickupFee)}` : ""}`
                         : order.deliveryType === "delivery"
@@ -1000,11 +998,25 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                     </span>
                   </div>
                   <div>
-                    <span className="text-[12px] text-[#64748B] block">Previsão</span>
+                    <span className="text-[12px] text-[#64748B] block">Prazo de entrega</span>
                     <span className="font-medium text-[#1E293B] tabular-nums">
-                      {order.deliveryDate ? safeFormatISO(order.deliveryDate, "dd/MM/yyyy") : "A combinar"}
+                      {formatOrderDateBR(order.deliveryDate) || "A combinar"}
                     </span>
                   </div>
+                  {(() => {
+                    const prodDateLabel = formatOrderDateBR(
+                      order.productionDate || extractEmbeddedProductionDate(order.observations)
+                    );
+                    if (!prodDateLabel) return null;
+                    return (
+                      <div>
+                        <span className="text-[12px] text-[#64748B] block">Previsão de produção</span>
+                        <span className="font-medium text-[#0F2C59] tabular-nums">
+                          {prodDateLabel}
+                        </span>
+                      </div>
+                    );
+                  })()}
                   <div>
                     <span className="text-[12px] text-[#64748B] block">Responsável</span>
                     <span className="font-medium text-[#1E293B]">
@@ -1247,18 +1259,34 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                 </div>
               </div>
 
-              {/* OBSERVAÇÃO */}
+              {/* OBSERVAÇÕES SEPARADAS */}
               <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col justify-between gap-3">
-                <div className="space-y-2.5">
+                <div className="space-y-3">
                   <h2 className="text-[16px] font-semibold text-[#1E293B] border-b border-slate-200/75 pb-2 whitespace-nowrap">
-                    Observações operacionais
+                    Observações do pedido
                   </h2>
-                  <textarea
-                    value={observations}
-                    onChange={(e) => setObservations(e.target.value)}
-                    placeholder="Instruções de produção, embalagem, cores específicas..."
-                    className="admin-form-textarea w-full min-h-[140px] text-[14px]"
-                  />
+                  <div>
+                    <label className="text-[12px] font-medium text-[#475569] block mb-1">
+                      Observações comerciais <span className="font-normal text-[#64748B]">(visíveis ao cliente)</span>
+                    </label>
+                    <textarea
+                      value={observations}
+                      onChange={(e) => setObservations(e.target.value)}
+                      placeholder="Condições combinadas ou recados destinados ao cliente..."
+                      className="admin-form-textarea w-full min-h-[78px] text-[13px]"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[12px] font-medium text-[#0F2C59] block mb-1">
+                      Observações internas <span className="font-normal text-[#64748B]">(apenas Admin / Produção)</span>
+                    </label>
+                    <textarea
+                      value={internalObservations}
+                      onChange={(e) => setInternalObservations(e.target.value)}
+                      placeholder="Instruções de produção, fornecedor, lote ou equipe..."
+                      className="admin-form-textarea w-full min-h-[78px] text-[13px]"
+                    />
+                  </div>
                 </div>
                 <div className="flex justify-end">
                   <button
@@ -1812,21 +1840,53 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                   </div>
                 </div>
 
-                <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
-                  <div className="text-[13px]">
-                    <span className="text-[12px] text-[#64748B] block">Método</span>
-                    <span className="font-medium text-[#1E293B] capitalize">
-                      {order.paymentMethod || "Não informado"}
-                    </span>
+                <div className="pt-3 border-t border-slate-100 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
+                    <div>
+                      <span className="text-[12px] text-[#64748B] block">Método oficial</span>
+                      <span className="font-medium text-[#1E293B]">
+                        {effectiveOrder.paymentStatus === "paid"
+                          ? effectiveOrder.paymentMethod || "Mercado Pago (Integral)"
+                          : "Mercado Pago (Pagamento integral)"}
+                      </span>
+                    </div>
+                    {remaining > 0.01 && effectiveOrder.paymentStatus !== "paid" && (
+                      <button
+                        type="button"
+                        onClick={handleGenerateFullMpLink}
+                        disabled={isGeneratingMpLink}
+                        className="h-[38px] px-3.5 bg-[#0F2C59] hover:bg-[#163B75] disabled:opacity-50 text-white rounded-[10px] text-[13px] font-medium inline-flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+                      >
+                        {isGeneratingMpLink ? <Loader2 size={15} className="animate-spin" /> : <CreditCard size={16} />}
+                        <span>
+                          {isGeneratingMpLink
+                            ? "Gerando..."
+                            : generatedMpLink
+                              ? "Atualizar link Mercado Pago"
+                              : paid > 0
+                                ? `Cobrar restante (${formatCurrency(remaining)})`
+                                : `Gerar link integral (${formatCurrency(remaining)})`}
+                        </span>
+                      </button>
+                    )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setIsPaymentModalOpen(true)}
-                    className="h-[38px] px-3.5 bg-[#0F2C59] hover:bg-[#163B75] text-white rounded-[10px] text-[13px] font-medium inline-flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
-                  >
-                    <CreditCard size={16} />
-                    <span>Registrar pagamento</span>
-                  </button>
+                  {generatedMpLink && remaining > 0.01 && effectiveOrder.paymentStatus !== "paid" && (
+                    <div className="flex items-center justify-between gap-2 bg-[#FAF8F5] border border-[#D4AF37]/35 rounded-[8px] px-2.5 py-1.5">
+                      <code className="text-[12px] font-mono text-[#1B2537] truncate">
+                        {generatedMpLink}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard.writeText(generatedMpLink);
+                          appToast("Link do Mercado Pago copiado!", "success");
+                        }}
+                        className="h-[30px] px-2.5 bg-white border border-[#D4AF37]/35 rounded-[7px] text-[12px] font-medium text-[#0F2C59] hover:bg-[#F3ECDF] shrink-0 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Copy size={13} /> Copiar
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -1972,15 +2032,39 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
               <span className="text-[12px] text-[#64748B]">Arquivos anexados</span>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
               <div className="p-3 border border-slate-200/80 rounded-[10px] bg-white flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-9 h-9 rounded-[10px] bg-slate-50 border border-slate-200/80 flex items-center justify-center text-[#64748B] shrink-0">
+                  <div className="w-9 h-9 rounded-[10px] bg-[#FAF8F5] border border-[#DFD2BA] flex items-center justify-center text-[#0F2C59] shrink-0">
                     <FileText size={16} />
                   </div>
                   <div className="min-w-0">
-                    <p className="font-medium text-[#1E293B] truncate">Orçamento (A4) / Cupom 58mm</p>
-                    <p className="text-[12px] text-[#64748B] truncate">Baixe em PDF ou imprima</p>
+                    <p className="font-medium text-[#1E293B] truncate">Orçamento A4</p>
+                    <p className="text-[12px] text-[#64748B] truncate">Proposta comercial sem valor fiscal</p>
+                  </div>
+                </div>
+                {onPrintQuote || onPrint ? (
+                  <button
+                    type="button"
+                    onClick={() => (onPrintQuote ? onPrintQuote(order) : onPrint?.(order))}
+                    className="h-[36px] w-[36px] hover:bg-slate-100 rounded-[10px] text-[#0F2C59] inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                    title="Abrir Orçamento A4"
+                  >
+                    <Eye size={16} />
+                  </button>
+                ) : (
+                  <span className="text-[12px] text-[#64748B]">Indisponível</span>
+                )}
+              </div>
+
+              <div className="p-3 border border-slate-200/80 rounded-[10px] bg-white flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-[10px] bg-slate-50 border border-slate-200/80 flex items-center justify-center text-[#64748B] shrink-0">
+                    <Printer size={16} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-medium text-[#1E293B] truncate">Cupom 58 mm</p>
+                    <p className="text-[12px] text-[#64748B] truncate">Resumo térmico 58 × 210 mm</p>
                   </div>
                 </div>
                 {onPrint ? (
@@ -1988,9 +2072,9 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                     type="button"
                     onClick={() => onPrint(order)}
                     className="h-[36px] w-[36px] hover:bg-slate-100 rounded-[10px] text-[#334155] inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer"
-                    title="Abrir Orçamento (A4) e Cupom 58mm"
+                    title="Abrir Cupom 58 mm"
                   >
-                    <Download size={16} />
+                    <Eye size={16} />
                   </button>
                 ) : (
                   <span className="text-[12px] text-[#64748B]">Indisponível</span>
@@ -2003,17 +2087,17 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                     <Package size={16} />
                   </div>
                   <div className="min-w-0">
-                    <p className="font-medium text-[#1E293B] truncate">Etiqueta de envio (A6)</p>
-                    <p className="text-[12px] text-[#64748B] truncate">Etiqueta de identificação</p>
+                    <p className="font-medium text-[#1E293B] truncate">Etiqueta 58 mm</p>
+                    <p className="text-[12px] text-[#64748B] truncate">Identificação sem valores</p>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setIsLabelModalOpen(true)}
                   className="h-[36px] w-[36px] hover:bg-slate-100 rounded-[10px] text-[#334155] inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer"
-                  title="Gerar / Imprimir"
+                  title="Abrir Etiqueta 58 mm"
                 >
-                  <Download size={16} />
+                  <Eye size={16} />
                 </button>
               </div>
 
@@ -2289,208 +2373,8 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
         </button>
       </div>
 
-      {/* MODAL DE REGISTRAR PAGAMENTO */}
-      {isPaymentModalOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-150">
-          <div className="bg-white/95 backdrop-blur-xl border border-slate-200/85 w-full max-w-md rounded-[12px] p-4 shadow-2xl animate-in zoom-in-95 duration-150 space-y-4">
-            <div className="flex justify-between items-center border-b border-slate-200/80 pb-2.5">
-              <h3 className="text-[16px] font-semibold text-[#1E293B] whitespace-nowrap">
-                Registrar pagamento
-              </h3>
-              <button
-                type="button"
-                onClick={() => setIsPaymentModalOpen(false)}
-                className="h-[34px] w-[34px] rounded-[8px] text-[#64748B] hover:text-[#1E293B] hover:bg-slate-100 inline-flex items-center justify-center transition-colors cursor-pointer"
-              >
-                <X size={16} />
-              </button>
-            </div>
 
-            <div className="space-y-3">
-              <div>
-                <label className="text-[13px] font-medium text-[#334155] block mb-1.5">
-                  Forma de pagamento
-                </label>
-                <select
-                  value={paymentMethod}
-                  onChange={(e) => setPaymentMethod(e.target.value)}
-                  className="admin-form-select"
-                >
-                  <option value="pix">PIX</option>
-                  <option value="dinheiro">Dinheiro</option>
-                  <option value="credito">Cartão de Crédito</option>
-                  <option value="debito">Cartão de Débito</option>
-                  <option value="transferencia">Transferência</option>
-                  <option value="boleto">Boleto</option>
-                  <option value="barter">Permuta</option>
-                  <option value="outro">Outro</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="text-[13px] font-medium text-[#334155] block mb-1.5">
-                  {paymentMethod === "barter" ? "Valor da permuta (R$)" : "Valor pago"}
-                </label>
-                <input
-                  type="text"
-                  placeholder="R$ 0,00"
-                  value={paymentValue}
-                  onChange={(e) => setPaymentValue(e.target.value)}
-                  className="admin-form-input tabular-nums"
-                />
-              </div>
-
-              {paymentMethod === "barter" && (
-                <div>
-                  <label className="text-[13px] font-medium text-amber-800 block mb-1.5">
-                    Descrição do que foi recebido <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Ex: Divulgação no Instagram, ensaio fotográfico..."
-                    value={barterDescription}
-                    onChange={(e) => setBarterDescription(e.target.value)}
-                    className="admin-form-input"
-                    required
-                  />
-                  <p className="text-[12px] text-amber-700 mt-1">
-                    Especifique o serviço ou produto recebido em troca.
-                  </p>
-                </div>
-              )}
-
-              <div>
-                <label className="text-[13px] font-medium text-[#334155] block mb-1.5">
-                  Data do pagamento
-                </label>
-                <input
-                  type="date"
-                  value={paymentDate}
-                  onChange={(e) => setPaymentDate(e.target.value)}
-                  className="admin-form-input"
-                />
-              </div>
-
-              <div>
-                <label className="text-[13px] font-medium text-[#334155] block mb-1.5">
-                  Observação (opcional)
-                </label>
-                <input
-                  type="text"
-                  placeholder="Ex: Pagamento integral via Pix..."
-                  value={paymentNotes}
-                  onChange={(e) => setPaymentNotes(e.target.value)}
-                  className="admin-form-input"
-                />
-              </div>
-
-              {order.paymentMode === "planned" && order.remainingInstallments && (
-                <div className="space-y-1.5">
-                  <label className="text-[13px] font-medium text-[#334155] block">Parcelas</label>
-                  <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
-                    {Array.from({ length: order.remainingInstallments }).map((_, idx) => {
-                      const isChecked = selectedInstallments.includes(idx);
-                      return (
-                        <label
-                          key={idx}
-                          className="flex items-center gap-2 p-2.5 rounded-[10px] bg-slate-50 border border-slate-200/80 cursor-pointer hover:bg-white transition-colors"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={isChecked}
-                            onChange={() => handleToggleInstallment(idx)}
-                            className="w-4 h-4 rounded text-[#0F2C59] border-slate-300"
-                          />
-                          <span className="text-[12px] font-medium text-[#334155]">
-                            Parcela {idx + 1} de {order.remainingInstallments} -{" "}
-                            {formatCurrency(order.remainingInstallmentValue || 0)}
-                          </span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="flex gap-2.5 pt-2 border-t border-slate-200/80">
-              <button
-                type="button"
-                onClick={() => setIsPaymentModalOpen(false)}
-                className="flex-1 h-[38px] bg-white border border-slate-200/85 text-[#334155] hover:bg-slate-50 rounded-[10px] font-medium text-[13px] transition-colors cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const parsedValue = parseFloat(paymentValue.replace(",", "."));
-                  if (isNaN(parsedValue) || parsedValue <= 0) return;
-                  if (paymentMethod === "barter" && !barterDescription.trim()) return;
-                  if (order.paymentMode === "planned" && order.remainingInstallments) {
-                    const instVal = order.remainingInstallmentValue || 0;
-                    if (selectedInstallments.length === 0) return;
-                    if (parsedValue < selectedInstallments.length * instVal) return;
-                  }
-                  if (onSave) {
-                    const isInstallmentPayment =
-                      order.paymentMode === "planned" && order.remainingInstallments;
-                    const newRemainingInstallments = isInstallmentPayment
-                      ? Math.max(0, order.remainingInstallments - selectedInstallments.length)
-                      : undefined;
-
-                    const preservedPayments = [...paymentsList];
-                    const basePayments =
-                      order.payments && order.payments.length > 0
-                        ? [...order.payments]
-                        : preservedPayments.length > 0
-                        ? [...preservedPayments]
-                        : [];
-
-                    const newPayment: OrderPayment = {
-                      id: Date.now().toString(),
-                      date: paymentDate || new Date().toISOString().split("T")[0],
-                      amount: parsedValue,
-                      method: paymentMethod,
-                      description: paymentMethod === "barter" ? barterDescription.trim() : undefined,
-                      notes: paymentNotes || "",
-                    };
-
-                    const updatedPayments = [...basePayments, newPayment];
-                    const totalPaid = updatedPayments.reduce((sum, p) => sum + p.amount, 0);
-                    const isFullyPaid = totalPaid >= total - 0.01;
-
-                    onSave({
-                      id: order.id,
-                      payments: updatedPayments,
-                      paymentStatus: isFullyPaid ? "paid" : "partial",
-                      remainingInstallments: newRemainingInstallments,
-                      updatedBy: user?.email || user?.displayName || "Membro da Equipe",
-                    });
-                  }
-                  setIsPaymentModalOpen(false);
-                }}
-                disabled={(() => {
-                  const valNum = parseFloat(paymentValue.replace(",", "."));
-                  if (isNaN(valNum) || valNum <= 0) return true;
-                  if (paymentMethod === "barter" && !barterDescription.trim()) return true;
-                  if (order.paymentMode === "planned" && order.remainingInstallments) {
-                    const instVal = order.remainingInstallmentValue || 0;
-                    if (selectedInstallments.length === 0) return true;
-                    if (valNum < selectedInstallments.length * instVal) return true;
-                  }
-                  return false;
-                })()}
-                className="flex-1 h-[38px] bg-[#0F2C59] hover:bg-[#163B75] text-white rounded-[10px] font-medium text-[13px] shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-              >
-                Confirmar pagamento
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL DE ETIQUETA A6 */}
+      {/* MODAL DE ETIQUETA 58 MM */}
       {isLabelModalOpen && (
         <OrderPrintA6Modal order={order} onClose={() => setIsLabelModalOpen(false)} />
       )}

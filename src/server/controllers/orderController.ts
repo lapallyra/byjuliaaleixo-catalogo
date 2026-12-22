@@ -3,7 +3,13 @@ import { dbAdmin, authAdmin } from "../config/firebaseAdmin.js";
 import { FieldValue } from "firebase-admin/firestore";
 import { isAuthorizedAdminEmail, verifyAdminToken } from "../middleware/adminSession.js";
 import { getStoreCheckoutConfig, resolveReadyStatusTransition } from "../utils/orderPaymentRules.js";
-import { resolveOrderPaidAmount, resolveOrderRemainingAmount } from "../../utils/orderRules.js";
+import {
+  CLEARED_MP_PREFERENCE_FIELDS,
+  computeOrderFinancials,
+  resolveOrderPaidAmount,
+  resolveOrderRemainingAmount,
+  shouldInvalidatePendingMpPreference,
+} from "../../utils/orderRules.js";
 import { OFFICIAL_COMPANY_ID, isOfficialOperationRecord } from "../../config/company.js";
 import {
   adjustOrderStockForEditTx,
@@ -309,6 +315,70 @@ export const orderController = {
             payload.history = payload.history;
           } else {
             payload.history = FieldValue.arrayUnion(payload.history);
+          }
+        }
+
+        // Preserve existing historical payments; reject arbitrary replacement that erases recorded payments
+        const existingPayments = Array.isArray(currentOrder.payments) ? currentOrder.payments : [];
+        if (existingPayments.length > 0 && Array.isArray(payload.payments)) {
+          const incomingIds = new Set(payload.payments.map((p: any) => p?.id).filter(Boolean));
+          const missingOld = existingPayments.filter((p: any) => p?.id && !incomingIds.has(p.id));
+          if (missingOld.length > 0) {
+            payload.payments = existingPayments;
+          }
+        }
+
+        // Recompute & persist unified financial summary when any financial field changes
+        const financialKeys = [
+          "items",
+          "discount",
+          "shippingCost",
+          "pickupFee",
+          "deliveryType",
+          "total",
+          "subtotal",
+          "productsTotal",
+          "operationType",
+        ];
+        const hasFinancialChange = financialKeys.some((k) => Object.prototype.hasOwnProperty.call(updateData, k));
+        const currentIsPaid =
+          String(currentOrder.paymentStatus || "").toLowerCase().trim() === "paid" ||
+          String(currentOrder.status || "").toLowerCase().trim() === "fully_paid";
+
+        if (hasFinancialChange) {
+          const mergedForFinancials = {
+            ...currentOrder,
+            ...payload,
+            payments: Array.isArray(payload.payments) ? payload.payments : existingPayments,
+          };
+          const financials = computeOrderFinancials(mergedForFinancials, {
+            preserveStoredTotalIfPaid: currentIsPaid && !Object.prototype.hasOwnProperty.call(updateData, "discount") && !Object.prototype.hasOwnProperty.call(updateData, "items") && !Object.prototype.hasOwnProperty.call(updateData, "shippingCost"),
+          });
+
+          payload.subtotal = financials.subtotal;
+          payload.productsTotal = financials.subtotal;
+          payload.discount = financials.discount;
+          payload.shippingCost = financials.shippingCost;
+          payload.pickupFee = financials.pickupFee;
+          payload.total = financials.total;
+          payload.paidAmount = financials.paidAmount;
+          payload.remainingValue = financials.remainingValue;
+          payload.remainingAmount = financials.remainingAmount;
+          payload.paymentStatus = financials.paymentStatus;
+
+          // Keep full-payment policy for orders without legacy partial payments
+          if (!currentOrder.hasSignal || currentOrder.paymentStatus !== "partial") {
+            payload.hasSignal = false;
+            payload.signalValue = 0;
+            payload.paymentModality = "full";
+            payload.paymentMode = "full";
+          }
+
+          // Safely invalidate stale pending Mercado Pago preferences when unpaid total changes
+          if (shouldInvalidatePendingMpPreference(currentOrder, financials.total)) {
+            Object.assign(payload, CLEARED_MP_PREFERENCE_FIELDS, {
+              mpPreferenceInvalidatedAt: new Date().toISOString(),
+            });
           }
         }
 

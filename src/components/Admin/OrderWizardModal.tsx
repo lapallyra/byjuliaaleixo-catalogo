@@ -72,6 +72,7 @@ import { safeFormatISO, safeToISOString, addBusinessDays } from "../../lib/dateU
 import { formatCurrency } from "../../lib/currencyUtils";
 import { formatPhone } from "../../utils/masks";
 import { OFFICIAL_COMPANY_ID } from "../../config/company";
+import { computeOrderFinancials } from "../../utils/orderRules";
 import { calculateCustomerStatus } from "../../utils/customerStatus";
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
 import { useAuth } from "../AuthProvider";
@@ -91,7 +92,11 @@ import {
   getMinPickupDateFromLeadTime,
 } from "../../utils/productionLeadTime";
 import { useCepAutofill } from "../../hooks/useCepAutofill";
-import { formatCep } from "../../utils/address";
+import {
+  composeFullAddress,
+  extractCustomerStructuredAddress,
+  formatCep,
+} from "../../utils/address";
 
 interface OrderWizardModalProps {
   products: Product[];
@@ -123,17 +128,6 @@ const DEFAULT_ORIGINS = [
   "Mercado Livre",
   "Loja Física",
   "Manual",
-];
-
-const PAYMENT_METHODS = [
-  { value: "Pix", label: "Pix" },
-  { value: "Dinheiro", label: "Dinheiro" },
-  { value: "Cartão de Débito", label: "Cartão de Débito" },
-  { value: "Cartão de Crédito", label: "Cartão de Crédito" },
-  { value: "Boleto", label: "Boleto" },
-  { value: "Transferência", label: "Transferência" },
-  { value: "barter", label: "Permuta" },
-  { value: "Outro", label: "Outro" },
 ];
 
 export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
@@ -179,6 +173,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
   const [customLeadTimeDays, setCustomLeadTimeDays] = useState<string>("");
 
   const [description, setDescription] = useState("");
+  const [internalObservations, setInternalObservations] = useState("");
   const [responsible, setResponsible] = useState("");
   const [priority] = useState<Order["priority"]>("normal");
 
@@ -214,14 +209,15 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
   );
   const [retiradaDate, setRetiradaDate] = useState("");
   const [retiradaTime, setRetiradaTime] = useState("");
-  const [deliveryAddress, setDeliveryAddress] = useState("");
   const [deliveryCep, setDeliveryCep] = useState("");
   const [deliveryStreet, setDeliveryStreet] = useState("");
   const [deliveryNumber, setDeliveryNumber] = useState("");
+  const [deliveryComplement, setDeliveryComplement] = useState("");
   const [deliveryNeighborhood, setDeliveryNeighborhood] = useState("");
   const [deliveryCity, setDeliveryCity] = useState("");
   const [deliveryState, setDeliveryState] = useState("");
   const deliveryNumberInputRef = useRef<HTMLInputElement>(null);
+  const deliveryStreetInputRef = useRef<HTMLInputElement>(null);
   const pickupDateInputRef = useRef<HTMLInputElement>(null);
   const pickupTimeSelectRef = useRef<HTMLSelectElement>(null);
 
@@ -236,11 +232,6 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
 
   const [shippingCost, setShippingCost] = useState(0);
   const [discount, setDiscount] = useState(0);
-  const [payments, setPayments] = useState<OrderPayment[]>([]);
-  const [currentPaymentMethod, setCurrentPaymentMethod] = useState("Pix");
-  const [currentPaymentAmount, setCurrentPaymentAmount] = useState<number | "">("");
-  const [currentBarterDescription, setCurrentBarterDescription] = useState("");
-  const [paymentError, setPaymentError] = useState<string | null>(null);
 
   const [productSearch, setProductSearch] = useState("");
   const [isProductDropdownOpen, setIsProductDropdownOpen] = useState(false);
@@ -322,44 +313,6 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
     return allCustomers.find((c) => c.id === selectedCustomerId) || null;
   }, [allCustomers, selectedCustomerId]);
 
-  const composeStructuredAddress = (parts: {
-    street?: string;
-    number?: string;
-    neighborhood?: string;
-    city?: string;
-    state?: string;
-    cep?: string;
-  }) => {
-    const base = [parts.street, parts.number, parts.neighborhood, parts.city]
-      .map((s) => String(s || "").trim())
-      .filter(Boolean)
-      .join(", ");
-    const uf = String(parts.state || "").trim().toUpperCase();
-    const cepFmt = parts.cep ? formatCep(parts.cep) : "";
-    let full = base;
-    if (uf) full = full ? `${full}/${uf}` : uf;
-    if (cepFmt && cepFmt.replace(/\D/g, "").length === 8) {
-      full = full ? `${full} | CEP ${cepFmt}` : `CEP ${cepFmt}`;
-    }
-    return full;
-  };
-
-  const syncStructuredToDeliveryAddress = (next: {
-    street: string;
-    number: string;
-    neighborhood: string;
-    city: string;
-    state: string;
-    cep: string;
-  }) => {
-    const composed = composeStructuredAddress(next);
-    if (composed) {
-      setDeliveryAddress(composed);
-      setFieldErrors((prev) => ({ ...prev, address: undefined }));
-      setFormError(null);
-    }
-  };
-
   const {
     cepLoading,
     cepFeedback,
@@ -370,42 +323,27 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
     numberInputRef: deliveryNumberInputRef,
     onCepChange: (formatted) => setDeliveryCep(formatted),
     onAddressFound: (result, formattedCep) => {
-      const nextStreet = result.address || deliveryStreet;
-      const nextNeighborhood = result.neighborhood || deliveryNeighborhood;
-      const nextCity = result.city || deliveryCity;
-      const nextState = (result.state || deliveryState).toUpperCase().slice(0, 2);
       setDeliveryCep(formattedCep);
-      setDeliveryStreet(nextStreet);
-      setDeliveryNeighborhood(nextNeighborhood);
-      setDeliveryCity(nextCity);
-      setDeliveryState(nextState);
-      syncStructuredToDeliveryAddress({
-        street: nextStreet,
-        number: deliveryNumber,
-        neighborhood: nextNeighborhood,
-        city: nextCity,
-        state: nextState,
-        cep: formattedCep,
-      });
+      setDeliveryStreet(result.address || deliveryStreet);
+      setDeliveryNeighborhood(result.neighborhood || deliveryNeighborhood);
+      setDeliveryCity(result.city || deliveryCity);
+      setDeliveryState((result.state || deliveryState).toUpperCase().slice(0, 2));
+      setFieldErrors((prev) => ({ ...prev, address: undefined }));
+      setFormError(null);
     },
   });
 
   const applyCustomerAddressToForm = (c?: Customer | null) => {
     if (!c) return;
-    const addr = formatCustomerAddress(c);
-    if (addr) {
-      setDeliveryAddress(addr);
-    }
-    if (c.zipCode) {
-      const fmt = formatCep(c.zipCode);
-      setDeliveryCep(fmt);
-      resetCepState(fmt);
-    }
-    if (c.address) setDeliveryStreet(c.address);
-    if (c.number) setDeliveryNumber(c.number);
-    if (c.neighborhood) setDeliveryNeighborhood(c.neighborhood);
-    if (c.city) setDeliveryCity(c.city);
-    if (c.state) setDeliveryState(c.state.toUpperCase().slice(0, 2));
+    const addr = extractCustomerStructuredAddress(c);
+    setDeliveryCep(addr.cep);
+    resetCepState(addr.cep);
+    setDeliveryStreet(addr.street);
+    setDeliveryNumber(addr.number);
+    setDeliveryComplement(addr.complement);
+    setDeliveryNeighborhood(addr.neighborhood);
+    setDeliveryCity(addr.city);
+    setDeliveryState(addr.state);
   };
 
   useEffect(() => {
@@ -413,7 +351,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
       if (!customerSearch) {
         setCustomerSearch(selectedCustomer.name || "");
       }
-      if (!deliveryAddress.trim()) {
+      if (!deliveryStreet.trim() && !deliveryCity.trim() && !deliveryCep.trim()) {
         applyCustomerAddressToForm(selectedCustomer);
       }
     }
@@ -807,63 +745,26 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
 
   const effectiveShippingCost = deliveryType === "retirada" ? 0 : shippingCost;
 
-  const finalOrderTotal = useMemo(() => {
-    return Math.max(0, subtotalItems - discount + effectiveShippingCost + pickupFee);
-  }, [subtotalItems, discount, effectiveShippingCost, pickupFee]);
+  const orderFinancials = useMemo(
+    () =>
+      computeOrderFinancials(
+        {
+          items,
+          discount,
+          shippingCost: effectiveShippingCost,
+          pickupFee,
+          deliveryType,
+          operationType,
+          payments: [],
+        },
+        { preserveStoredTotalIfPaid: false }
+      ),
+    [items, discount, effectiveShippingCost, pickupFee, deliveryType, operationType]
+  );
 
-  const totalPaidSum = useMemo(() => {
-    return payments.reduce((sum, p) => sum + (p.amount || 0), 0);
-  }, [payments]);
-
-  const barterPaidSum = useMemo(() => {
-    return payments
-      .filter((p) => p.method === "barter" || p.method?.toLowerCase() === "permuta")
-      .reduce((sum, p) => sum + (p.amount || 0), 0);
-  }, [payments]);
-
-  const cashPaidSum = useMemo(() => {
-    return Math.max(0, totalPaidSum - barterPaidSum);
-  }, [totalPaidSum, barterPaidSum]);
-
-  const remainingOrderBalance = useMemo(() => {
-    return Math.max(0, finalOrderTotal - totalPaidSum);
-  }, [finalOrderTotal, totalPaidSum]);
-
-  const handleAddPayment = () => {
-    setPaymentError(null);
-    const amountNum =
-      typeof currentPaymentAmount === "number"
-        ? currentPaymentAmount
-        : parseFloat(currentPaymentAmount || "0");
-    if (!amountNum || isNaN(amountNum) || amountNum <= 0) {
-      setPaymentError("Informe um valor de pagamento válido maior que zero.");
-      return;
-    }
-    if (currentPaymentMethod === "barter" && !currentBarterDescription.trim()) {
-      setPaymentError(
-        "A descrição do que foi recebido é obrigatória para pagamentos em Permuta."
-      );
-      return;
-    }
-
-    const newPay: OrderPayment = {
-      id: Date.now().toString(),
-      date: new Date().toISOString().split("T")[0],
-      amount: amountNum,
-      method: currentPaymentMethod,
-      description:
-        currentPaymentMethod === "barter" ? currentBarterDescription.trim() : undefined,
-      notes: "",
-    };
-
-    setPayments((prev) => [...prev, newPay]);
-    setCurrentPaymentAmount("");
-    setCurrentBarterDescription("");
-  };
-
-  const handleRemovePayment = (id: string) => {
-    setPayments((prev) => prev.filter((p) => p.id !== id));
-  };
+  const finalOrderTotal = orderFinancials.total;
+  const totalPaidSum = 0;
+  const remainingOrderBalance = orderFinancials.remainingValue;
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -871,7 +772,6 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
 
     setFormError(null);
     setFieldErrors({});
-    setPaymentError(null);
 
     if (!selectedCustomerId) {
       const msg = "Selecione ou cadastre um cliente para continuar.";
@@ -921,34 +821,22 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
         return;
       }
     } else {
-      const composedFromParts = composeStructuredAddress({
-        street: deliveryStreet,
-        number: deliveryNumber,
-        neighborhood: deliveryNeighborhood,
-        city: deliveryCity,
-        state: deliveryState,
-        cep: deliveryCep,
-      });
-      const addr = (deliveryAddress.trim() || composedFromParts).trim();
-      if (!addr) {
-        const msg = "O endereço é obrigatório para pedidos com entrega ou envio.";
+      const missingParts: string[] = [];
+      if (!deliveryStreet.trim()) missingParts.push("Logradouro");
+      if (!deliveryNumber.trim()) missingParts.push("Número");
+      if (!deliveryNeighborhood.trim()) missingParts.push("Bairro");
+      if (!deliveryCity.trim()) missingParts.push("Cidade");
+      if (missingParts.length > 0) {
+        const msg = `Complete o endereço de entrega (${missingParts.join(", ")}).`;
         setFieldErrors({ address: msg });
         setFormError(msg);
-        addressInputRef.current?.focus();
-        addressInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-        return;
-      }
-      const segments = addr
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
-      if (segments.length < 3 || addr.length < 15) {
-        const msg =
-          "Endereço incompleto. Informe Rua, Número, Bairro e Cidade (ou busque pelo CEP).";
-        setFieldErrors({ address: msg });
-        setFormError(msg);
-        addressInputRef.current?.focus();
-        addressInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+        if (!deliveryStreet.trim()) {
+          deliveryStreetInputRef.current?.focus();
+          deliveryStreetInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+        } else if (!deliveryNumber.trim()) {
+          deliveryNumberInputRef.current?.focus();
+          deliveryNumberInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
         return;
       }
     }
@@ -991,72 +879,40 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
 
     setIsSaving(true);
     try {
-      const subtotal = computeOrderSubtotalFromItems(items);
       const isPickup = deliveryType === "retirada";
-      const resolvedShipping = isPickup ? 0 : shippingCost;
+      const resolvedShipping = isPickup ? 0 : Math.max(0, shippingCost);
       const resolvedPickupFee = isPickup ? pickupEvaluation.fee : 0;
       const resolvedPickupHoliday = isPickup ? pickupEvaluation.holidayName || "" : "";
-      const total = Math.max(0, subtotal - discount + resolvedShipping + resolvedPickupFee);
-
-      const finalPayments = [...payments];
-      const pendingAmount =
-        typeof currentPaymentAmount === "number"
-          ? currentPaymentAmount
-          : parseFloat(currentPaymentAmount || "0");
-      if (pendingAmount && pendingAmount > 0) {
-        if (currentPaymentMethod === "barter" && !currentBarterDescription.trim()) {
-          setPaymentError(
-            "A descrição do que foi recebido é obrigatória para o pagamento em Permuta."
-          );
-          setIsSaving(false);
-          requestAnimationFrame(() => {
-            focusFirstFormError(document.getElementById("new-order-form"), "#wizard-barter-desc, [data-barter-desc]");
-          });
-          return;
-        }
-        finalPayments.push({
-          id: Date.now().toString(),
-          date: new Date().toISOString().split("T")[0],
-          amount: pendingAmount,
-          method: currentPaymentMethod,
-          description:
-            currentPaymentMethod === "barter"
-              ? currentBarterDescription.trim()
-              : undefined,
-          notes: "",
-        });
-      }
-
-      const calculatedTotalPaid = finalPayments.reduce((sum, p) => sum + (p.amount || 0), 0);
       const isInvestment = operationType === "investment";
-      const primaryMethod =
-        isInvestment && finalPayments.length === 0
-          ? "Investimento"
-          : finalPayments.length === 1
-          ? finalPayments[0].method === "barter"
-            ? "Permuta"
-            : finalPayments[0].method
-          : finalPayments.length > 1
-          ? "Múltiplos"
-          : "Não informado";
+      const financials = computeOrderFinancials(
+        {
+          items,
+          discount,
+          shippingCost: resolvedShipping,
+          pickupFee: resolvedPickupFee,
+          deliveryType,
+          operationType,
+          payments: [],
+        },
+        { preserveStoredTotalIfPaid: false }
+      );
+      const subtotal = financials.subtotal;
+      const total = financials.total;
+      const primaryMethod = isInvestment ? "Investimento" : "Mercado Pago (Integral)";
+      const calculatedPaymentStatus = financials.paymentStatus;
 
-      const calculatedPaymentStatus =
-        isInvestment && finalPayments.length === 0
-          ? "paid"
-          : calculatedTotalPaid >= total - 0.01
-          ? "paid"
-          : calculatedTotalPaid > 0
-          ? "partial"
-          : "pending";
-
-      const composedFromParts = composeStructuredAddress({
+      const composedFromParts = composeFullAddress({
         street: deliveryStreet,
         number: deliveryNumber,
+        complement: deliveryComplement,
         neighborhood: deliveryNeighborhood,
         city: deliveryCity,
         state: deliveryState,
         cep: deliveryCep,
       });
+
+      const cleanCustomerObs = description.trim();
+      const cleanInternalObs = internalObservations.trim();
 
       const orderData: Partial<Order> = {
         companyId: activeCompanyId,
@@ -1064,21 +920,25 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
         investmentPurpose: isInvestment
           ? investmentPurpose.trim() || "Divulgação / Parceria"
           : undefined,
+        customerId: selectedCustomer?.id || undefined,
         customerName: selectedCustomer?.name || customerSearch.trim() || "",
         customerCpfCnpj: selectedCustomer?.cpfCnpj || "",
-        contact: selectedCustomer?.contact || "",
+        contact: selectedCustomer?.contact || selectedCustomer?.phone || "",
         deliveryType,
         address: isPickup
           ? `Retirada no ateliê - ${formatPickupDateBR(retiradaDate)} às ${retiradaTime}`
-          : (deliveryAddress.trim() || composedFromParts).trim(),
+          : composedFromParts,
         customerCep: isPickup ? "" : formatCep(deliveryCep),
+        customerStreet: isPickup ? "" : deliveryStreet.trim(),
         customerNumber: isPickup ? "" : deliveryNumber.trim(),
+        customerComplement: isPickup ? "" : deliveryComplement.trim(),
         customerNeighborhood: isPickup ? "" : deliveryNeighborhood.trim(),
         customerCity: isPickup ? "" : deliveryCity.trim(),
         customerState: isPickup ? "" : deliveryState.trim().toUpperCase(),
         status,
         marketplace: origin,
         deliveryDate: isPickup ? retiradaDate : deliveryDate,
+        productionDate: productionDate || "",
         retiradaDate: isPickup ? retiradaDate : "",
         retiradaTime: isPickup ? retiradaTime : "",
         estimatedProductionDays: effectiveLeadTimePending ? null : effectiveLeadTimeDays,
@@ -1087,8 +947,9 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
         productionLeadTimeCustom: hasCustomLeadTime,
         pickupFee: resolvedPickupFee,
         pickupHolidayName: resolvedPickupHoliday,
-        observations:
-          description + (productionDate ? `\n[Previsão Produção]: ${productionDate}` : ""),
+        observations: cleanCustomerObs,
+        customerObservations: cleanCustomerObs,
+        internalObservations: cleanInternalObs,
         items: items.map((item) => {
           const catalogProd = products.find((p) => p.id === (item.productId || item.id)) || item;
           const isService = isServiceProduct(catalogProd, item);
@@ -1137,16 +998,21 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
             appliedWholesaleTierLabel: item.appliedWholesaleTierLabel || varCtx.wholesaleTierLabel || "",
           };
         }),
+        subtotal,
+        productsTotal: subtotal,
         shippingCost: resolvedShipping,
-        discount: discount,
-        payments: finalPayments,
+        discount: financials.discount,
+        payments: [],
         hasSignal: false,
         signalValue: 0,
         paymentModality: "full",
         paymentMode: "full",
         paymentMethod: primaryMethod,
         paymentStatus: calculatedPaymentStatus,
-        total: total,
+        paidAmount: 0,
+        remainingValue: financials.remainingValue,
+        remainingAmount: financials.remainingAmount,
+        total,
         createdAt: safeToISOString(orderDate),
         isWholesale: items.some((item) => {
           const catalogProd = products.find((p) => p.id === (item.productId || item.id)) || item;
@@ -1186,11 +1052,6 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
       : deliveryType === "delivery"
       ? "Delivery local"
       : "Envio (Correios / Transp.)";
-
-  const pendingPaymentNumeric =
-    typeof currentPaymentAmount === "number"
-      ? currentPaymentAmount
-      : parseFloat(currentPaymentAmount || "0");
 
   const wizardContent = (
     <div className="w-full flex flex-col gap-4">
@@ -2572,11 +2433,22 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
               </div>
             )}
 
-            {/* Conditional Delivery Address with CEP autofill + Number auto-focus */}
+            {/* Bloco único e estruturado de endereço de entrega */}
             {deliveryType !== "retirada" && (
-              <div className="pt-1 rounded-[12px] border border-slate-200/85 bg-slate-50/55 p-3.5 space-y-3">
+              <div className="pt-1 rounded-[12px] border border-slate-200/85 bg-[#FCF9F3] p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[13px] font-semibold text-[#0F2C59]">
+                    Endereço de entrega
+                  </span>
+                  {selectedCustomer && (
+                    <span className="text-[11px] text-[#64748B]">
+                      Carregado do cliente · editável somente para este pedido.
+                    </span>
+                  )}
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-                  <div className="sm:col-span-4">
+                  <div className="sm:col-span-3">
                     <label
                       htmlFor="wizard-delivery-cep"
                       className="text-[13px] font-medium text-[#334155] block mb-1.5"
@@ -2591,7 +2463,11 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                         maxLength={9}
                         placeholder="00000-000"
                         value={deliveryCep}
-                        onChange={(e) => handleCepInputChange(e.target.value)}
+                        onChange={(e) => {
+                          setFieldErrors((prev) => ({ ...prev, address: undefined }));
+                          setFormError(null);
+                          handleCepInputChange(e.target.value);
+                        }}
                         onBlur={() => {
                           const clean = deliveryCep.replace(/\D/g, "");
                           if (clean.length === 8) void lookupCep(clean);
@@ -2615,35 +2491,31 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                       htmlFor="wizard-delivery-street"
                       className="text-[13px] font-medium text-[#334155] block mb-1.5"
                     >
-                      Logradouro (Rua / Av.)
+                      Logradouro <span className="text-rose-500">*</span>
                     </label>
                     <input
                       id="wizard-delivery-street"
+                      ref={deliveryStreetInputRef}
                       type="text"
                       placeholder="Rua, Avenida..."
                       value={deliveryStreet}
                       onChange={(e) => {
-                        const val = e.target.value;
-                        setDeliveryStreet(val);
-                        syncStructuredToDeliveryAddress({
-                          street: val,
-                          number: deliveryNumber,
-                          neighborhood: deliveryNeighborhood,
-                          city: deliveryCity,
-                          state: deliveryState,
-                          cep: deliveryCep,
-                        });
+                        setDeliveryStreet(e.target.value);
+                        setFieldErrors((prev) => ({ ...prev, address: undefined }));
+                        setFormError(null);
                       }}
-                      className="admin-wizard-field w-full px-3 outline-none"
+                      className={`admin-wizard-field w-full px-3 outline-none ${
+                        fieldErrors.address && !deliveryStreet.trim() ? "admin-wizard-field-error" : ""
+                      }`}
                     />
                   </div>
 
-                  <div className="sm:col-span-2">
+                  <div className="sm:col-span-3">
                     <label
                       htmlFor="wizard-delivery-number"
                       className="text-[13px] font-medium text-[#334155] block mb-1.5"
                     >
-                      Número
+                      Número <span className="text-rose-500">*</span>
                     </label>
                     <input
                       id="wizard-delivery-number"
@@ -2652,27 +2524,42 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                       placeholder="Nº"
                       value={deliveryNumber}
                       onChange={(e) => {
-                        const val = e.target.value;
-                        setDeliveryNumber(val);
-                        syncStructuredToDeliveryAddress({
-                          street: deliveryStreet,
-                          number: val,
-                          neighborhood: deliveryNeighborhood,
-                          city: deliveryCity,
-                          state: deliveryState,
-                          cep: deliveryCep,
-                        });
+                        setDeliveryNumber(e.target.value);
+                        setFieldErrors((prev) => ({ ...prev, address: undefined }));
+                        setFormError(null);
+                      }}
+                      className={`admin-wizard-field w-full px-3 outline-none ${
+                        fieldErrors.address && !deliveryNumber.trim() ? "admin-wizard-field-error" : ""
+                      }`}
+                    />
+                  </div>
+
+                  <div className="sm:col-span-3">
+                    <label
+                      htmlFor="wizard-delivery-complement"
+                      className="text-[13px] font-medium text-[#334155] block mb-1.5"
+                    >
+                      Complemento
+                    </label>
+                    <input
+                      id="wizard-delivery-complement"
+                      type="text"
+                      placeholder="Apto, bloco, sala..."
+                      value={deliveryComplement}
+                      onChange={(e) => {
+                        setDeliveryComplement(e.target.value);
+                        setFieldErrors((prev) => ({ ...prev, address: undefined }));
                       }}
                       className="admin-wizard-field w-full px-3 outline-none"
                     />
                   </div>
 
-                  <div className="sm:col-span-5">
+                  <div className="sm:col-span-4">
                     <label
                       htmlFor="wizard-delivery-neighborhood"
                       className="text-[13px] font-medium text-[#334155] block mb-1.5"
                     >
-                      Bairro
+                      Bairro <span className="text-rose-500">*</span>
                     </label>
                     <input
                       id="wizard-delivery-neighborhood"
@@ -2680,27 +2567,22 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                       placeholder="Bairro"
                       value={deliveryNeighborhood}
                       onChange={(e) => {
-                        const val = e.target.value;
-                        setDeliveryNeighborhood(val);
-                        syncStructuredToDeliveryAddress({
-                          street: deliveryStreet,
-                          number: deliveryNumber,
-                          neighborhood: val,
-                          city: deliveryCity,
-                          state: deliveryState,
-                          cep: deliveryCep,
-                        });
+                        setDeliveryNeighborhood(e.target.value);
+                        setFieldErrors((prev) => ({ ...prev, address: undefined }));
+                        setFormError(null);
                       }}
-                      className="admin-wizard-field w-full px-3 outline-none"
+                      className={`admin-wizard-field w-full px-3 outline-none ${
+                        fieldErrors.address && !deliveryNeighborhood.trim() ? "admin-wizard-field-error" : ""
+                      }`}
                     />
                   </div>
 
-                  <div className="sm:col-span-5">
+                  <div className="sm:col-span-3">
                     <label
                       htmlFor="wizard-delivery-city"
                       className="text-[13px] font-medium text-[#334155] block mb-1.5"
                     >
-                      Cidade
+                      Cidade <span className="text-rose-500">*</span>
                     </label>
                     <input
                       id="wizard-delivery-city"
@@ -2708,18 +2590,13 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                       placeholder="Cidade"
                       value={deliveryCity}
                       onChange={(e) => {
-                        const val = e.target.value;
-                        setDeliveryCity(val);
-                        syncStructuredToDeliveryAddress({
-                          street: deliveryStreet,
-                          number: deliveryNumber,
-                          neighborhood: deliveryNeighborhood,
-                          city: val,
-                          state: deliveryState,
-                          cep: deliveryCep,
-                        });
+                        setDeliveryCity(e.target.value);
+                        setFieldErrors((prev) => ({ ...prev, address: undefined }));
+                        setFormError(null);
                       }}
-                      className="admin-wizard-field w-full px-3 outline-none"
+                      className={`admin-wizard-field w-full px-3 outline-none ${
+                        fieldErrors.address && !deliveryCity.trim() ? "admin-wizard-field-error" : ""
+                      }`}
                     />
                   </div>
 
@@ -2737,16 +2614,8 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                       placeholder="PR"
                       value={deliveryState}
                       onChange={(e) => {
-                        const val = e.target.value.toUpperCase().slice(0, 2);
-                        setDeliveryState(val);
-                        syncStructuredToDeliveryAddress({
-                          street: deliveryStreet,
-                          number: deliveryNumber,
-                          neighborhood: deliveryNeighborhood,
-                          city: deliveryCity,
-                          state: val,
-                          cep: deliveryCep,
-                        });
+                        setDeliveryState(e.target.value.toUpperCase().slice(0, 2));
+                        setFieldErrors((prev) => ({ ...prev, address: undefined }));
                       }}
                       className="admin-wizard-field w-full px-3 uppercase outline-none"
                     />
@@ -2755,7 +2624,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
 
                 {cepLoading && (
                   <p className="text-[12px] text-[#475569] flex items-center gap-1.5">
-                    <Loader2 size={13} className="animate-spin text-pink-600" /> Buscando endereço pelo CEP...
+                    <Loader2 size={13} className="animate-spin text-[#0F2C59]" /> Buscando endereço pelo CEP...
                   </p>
                 )}
                 {cepFeedback && !cepLoading && (
@@ -2763,66 +2632,50 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                     {cepFeedback.text}
                   </p>
                 )}
-
-                <div>
-                  <label
-                    htmlFor="wizard-delivery-address"
-                    className="text-[13px] font-medium text-[#334155] block mb-1.5"
-                  >
-                    Endereço completo <span className="text-pink-600">*</span>
-                  </label>
-                  <div className="relative">
-                    <MapPin
-                      size={16}
-                      strokeWidth={1.65}
-                      className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#94A3B8] pointer-events-none"
-                    />
-                    <input
-                      id="wizard-delivery-address"
-                      ref={addressInputRef}
-                      type="text"
-                      placeholder="Rua, Número, Bairro, Cidade"
-                      value={deliveryAddress}
-                      onChange={(e) => {
-                        setDeliveryAddress(e.target.value);
-                        setFormError(null);
-                        setFieldErrors((prev) => ({ ...prev, address: undefined }));
-                      }}
-                      className={`admin-wizard-field w-full pl-10 pr-4 outline-none ${
-                        fieldErrors.address ? "admin-wizard-field-error" : ""
-                      }`}
-                    />
-                  </div>
-                  {fieldErrors.address ? (
-                    <p className="mt-1.5 text-[12px] font-medium text-rose-600 flex items-center gap-1.5">
-                      <AlertCircle size={14} strokeWidth={1.75} className="shrink-0" />
-                      <span>{fieldErrors.address}</span>
-                    </p>
-                  ) : (
-                    <p className="text-[11px] text-[#64748B] mt-1">
-                      Preenchido automaticamente pelo CEP ou editável livremente.
-                    </p>
-                  )}
-                </div>
+                {fieldErrors.address && (
+                  <p className="text-[12px] font-medium text-rose-600 flex items-center gap-1.5">
+                    <AlertCircle size={14} strokeWidth={1.75} className="shrink-0" />
+                    <span>{fieldErrors.address}</span>
+                  </p>
+                )}
               </div>
             )}
 
-            {/* Order Notes / Description */}
-            <div className="pt-1">
-              <label
-                htmlFor="wizard-description"
-                className="text-[13px] font-medium text-[#334155] block mb-1.5"
-              >
-                Descrição e observações do pedido
-              </label>
-              <textarea
-                id="wizard-description"
-                rows={2}
-                placeholder="Detalhes adicionais de entrega, produção ou atendimento..."
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                className="admin-wizard-textarea w-full px-3.5 py-2.5 outline-none resize-y"
-              />
+            {/* Observações separadas: comerciais (cliente) vs internas (admin/produção) */}
+            <div className="pt-1 grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <label
+                  htmlFor="wizard-description"
+                  className="text-[13px] font-medium text-[#334155] block mb-1.5"
+                >
+                  Observações comerciais <span className="text-[#64748B] font-normal text-[11px]">(visíveis ao cliente)</span>
+                </label>
+                <textarea
+                  id="wizard-description"
+                  rows={2}
+                  placeholder="Condições combinadas ou recados destinados ao cliente..."
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  className="admin-wizard-textarea w-full px-3.5 py-2.5 outline-none resize-y"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="wizard-internal-notes"
+                  className="text-[13px] font-medium text-[#0F2C59] block mb-1.5"
+                >
+                  Observações internas <span className="text-[#64748B] font-normal text-[11px]">(apenas Admin / Produção)</span>
+                </label>
+                <textarea
+                  id="wizard-internal-notes"
+                  rows={2}
+                  placeholder="Notas de produção, fornecedor ou equipe interna..."
+                  value={internalObservations}
+                  onChange={(e) => setInternalObservations(e.target.value)}
+                  className="admin-wizard-textarea w-full px-3.5 py-2.5 outline-none resize-y"
+                />
+              </div>
             </div>
           </section>
 
@@ -2835,7 +2688,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                 04 — Pagamento
               </h2>
               <span className="text-[12px] text-[#64748B]">
-                Aceita pagamentos múltiplos (ex: Pix + Permuta)
+                Pagamento integral via Mercado Pago
               </span>
             </div>
 
@@ -2912,167 +2765,14 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
               )}
             </div>
 
-            {/* Multiple Payments Entry */}
-            <div className="pt-3 border-t border-slate-100 flex flex-col gap-3">
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-                <div className="sm:col-span-5">
-                  <label
-                    htmlFor="wizard-payment-method"
-                    className="text-[13px] font-medium text-[#334155] block mb-1.5"
-                  >
-                    Forma de pagamento
-                  </label>
-                  <div className="relative">
-                    <select
-                      id="wizard-payment-method"
-                      value={currentPaymentMethod}
-                      onChange={(e) => {
-                        setCurrentPaymentMethod(e.target.value);
-                        setPaymentError(null);
-                      }}
-                      className="admin-wizard-field w-full appearance-none pl-3.5 pr-9 outline-none cursor-pointer"
-                    >
-                      {PAYMENT_METHODS.map((pm) => (
-                        <option key={pm.value} value={pm.value}>
-                          {pm.label}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown
-                      size={16}
-                      strokeWidth={1.65}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[#64748B] pointer-events-none"
-                    />
-                  </div>
-                </div>
-
-                <div className="sm:col-span-4">
-                  <label
-                    htmlFor="wizard-payment-amount"
-                    className="text-[13px] font-medium text-[#334155] block mb-1.5"
-                  >
-                    {currentPaymentMethod === "barter"
-                      ? "Valor da permuta (R$)"
-                      : "Valor pago (R$)"}
-                  </label>
-                  <input
-                    id="wizard-payment-amount"
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={currentPaymentAmount}
-                    onChange={(e) => {
-                      setCurrentPaymentAmount(
-                        e.target.value === "" ? "" : parseFloat(e.target.value) || 0
-                      );
-                      setPaymentError(null);
-                    }}
-                    className="admin-wizard-field w-full px-3.5 tabular-nums outline-none"
-                    placeholder="0,00"
-                  />
-                </div>
-
-                <div className="sm:col-span-3">
-                  <button
-                    type="button"
-                    onClick={handleAddPayment}
-                    className="admin-wizard-btn-secondary w-full inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
-                  >
-                    <Plus size={16} strokeWidth={1.75} className="text-pink-600" />
-                    <span>Adicionar</span>
-                  </button>
-                </div>
+            {/* Full Payment Notice (Mercado Pago) */}
+            <div className="pt-3 border-t border-slate-100">
+              <div className="rounded-[12px] border border-[#D4AF37]/35 bg-[#FAF8F5] px-3.5 py-2.5 text-[12px] text-[#1B2537] leading-snug">
+                <span className="font-semibold text-[#0F2C59] block">
+                  Pagamento integral via Mercado Pago
+                </span>
+                Pedidos são criados com pagamento pendente (sem sinal ou divisão manual) e quitados integralmente pelo cliente no checkout ou link Mercado Pago.
               </div>
-
-              {currentPaymentMethod === "barter" && (
-                <div className="rounded-[12px] bg-amber-50/75 border border-amber-200/80 p-3 space-y-1.5">
-                  <label
-                    htmlFor="wizard-barter-desc"
-                    className="text-[13px] font-medium text-amber-900 block"
-                  >
-                    Descrição do que foi recebido <span className="text-pink-600">*</span>
-                  </label>
-                  <input
-                    id="wizard-barter-desc"
-                    type="text"
-                    placeholder="Ex: Divulgação no Instagram, ensaio fotográfico..."
-                    value={currentBarterDescription}
-                    onChange={(e) => {
-                      setCurrentBarterDescription(e.target.value);
-                      setPaymentError(null);
-                    }}
-                    className="admin-wizard-field w-full px-3.5 outline-none"
-                  />
-                  <p className="text-[11px] text-amber-800/90">
-                    Obrigatório para pagamentos em permuta.
-                  </p>
-                </div>
-              )}
-
-              {paymentError && (
-                <p className="text-[12px] font-medium text-rose-600 flex items-center gap-1.5">
-                  <AlertCircle size={14} strokeWidth={1.75} className="shrink-0" />
-                  <span>{paymentError}</span>
-                </p>
-              )}
-
-              {/* Registered Payments */}
-              {payments.length > 0 && (
-                <div className="space-y-2 pt-1">
-                  <p className="text-[12px] font-medium text-[#64748B]">
-                    Pagamentos registrados ({payments.length})
-                  </p>
-                  <div className="divide-y divide-slate-100 rounded-[12px] border border-slate-200/80 bg-white/80 overflow-hidden">
-                    {payments.map((p) => {
-                      const isBarter =
-                        p.method === "barter" || p.method?.toLowerCase() === "permuta";
-                      return (
-                        <div
-                          key={p.id}
-                          className="px-3.5 py-2.5 flex items-center justify-between gap-3"
-                        >
-                          <div className="min-w-0 flex items-center gap-2.5">
-                            <CreditCard
-                              size={16}
-                              strokeWidth={1.65}
-                              className={isBarter ? "text-amber-600 shrink-0" : "text-emerald-600 shrink-0"}
-                            />
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <span
-                                  className={`text-[12px] font-medium ${
-                                    isBarter ? "text-amber-800" : "text-[#1E293B]"
-                                  }`}
-                                >
-                                  {isBarter ? "Permuta" : p.method}
-                                </span>
-                                <span className="text-[13px] font-semibold text-[#1E293B] tabular-nums">
-                                  {formatCurrency(p.amount)}
-                                </span>
-                              </div>
-                              {p.description && (
-                                <p className="text-[12px] text-[#64748B] truncate">
-                                  {p.description}
-                                </p>
-                              )}
-                            </div>
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={() => handleRemovePayment(p.id)}
-                            aria-label="Remover pagamento"
-                            title="Remover pagamento"
-                            className="admin-btn-compact admin-orders-menu-trigger inline-flex items-center justify-center text-[#94A3B8] hover:text-rose-600 cursor-pointer shrink-0"
-                          >
-                            <Trash2 size={15} strokeWidth={1.65} />
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
             </div>
           </section>
         </div>
@@ -3177,27 +2877,11 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
 
             <div className="pt-2 border-t border-slate-100 space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[#64748B]">Valor pago</span>
-                <span
-                  className={`font-semibold ${
-                    totalPaidSum > 0 ? "text-emerald-700" : "text-[#64748B]"
-                  }`}
-                >
+                <span className="text-[#64748B]">Valor quitado</span>
+                <span className="font-semibold text-[#64748B]">
                   {formatCurrency(totalPaidSum)}
                 </span>
               </div>
-
-              {barterPaidSum > 0 && (
-                <p className="text-[11px] text-amber-800 text-right leading-snug">
-                  Caixa: {formatCurrency(cashPaidSum)} · Permuta: {formatCurrency(barterPaidSum)}
-                </p>
-              )}
-
-              {pendingPaymentNumeric > 0 && (
-                <p className="text-[11px] text-[#64748B] text-right leading-snug">
-                  + {formatCurrency(pendingPaymentNumeric)} preenchido será incluído ao salvar
-                </p>
-              )}
 
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[#64748B]">

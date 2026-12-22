@@ -118,6 +118,7 @@ import { PrizeRouletteModal } from "./PrizeRouletteModal";
 import { getPublicAtelierImage } from "../utils/atelierImage";
 import { validateCPF, validateCNPJ } from "../utils/validation";
 import { fetchAddressByCep, formatCep } from "../utils/address";
+import { resolvePublicOrderObservations } from "../utils/orderNotes";
 import { OFFICIAL_COMPANY_ID, preserveOrDefaultCompanyId } from "../config/company";
 import {
   DEFAULT_STORE_CITY,
@@ -2677,10 +2678,10 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                       </div>
                     </div>
 
-                    {order?.observations && (
+                    {resolvePublicOrderObservations(order) && (
                       <div className="p-6 bg-slate-50 border border-slate-100 rounded-2xl">
                         <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Instruções de Arte Adicionais:</h4>
-                        <p className="text-xs font-semibold text-slate-700 whitespace-pre-wrap">{order.observations}</p>
+                        <p className="text-xs font-semibold text-slate-700 whitespace-pre-wrap">{resolvePublicOrderObservations(order)}</p>
                       </div>
                     )}
 

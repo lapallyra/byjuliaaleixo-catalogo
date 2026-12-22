@@ -14,6 +14,11 @@ import type { Request, Response } from "express";
 import { FieldValue } from "firebase-admin/firestore";
 import { dbAdmin } from "../config/firebaseAdmin.js";
 import { type AdminSessionPayload, signAdminToken } from "./adminSession.js";
+import {
+  CLEARED_MP_PREFERENCE_FIELDS,
+  computeOrderFinancials,
+  shouldInvalidatePendingMpPreference,
+} from "../../utils/orderRules.js";
 
 const LOCAL_HOSTNAMES = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 
@@ -257,8 +262,24 @@ export async function createDevTestOrderHandler(req: Request, res: Response): Pr
     const data = req.body || {};
     const code = String(data.code || generateTempOrderCode(data.companyId)).trim();
     const now = new Date();
+    const financials = computeOrderFinancials({ ...data, payments: [] }, { preserveStoredTotalIfPaid: false });
     const orderPayload = {
       ...data,
+      subtotal: financials.subtotal,
+      productsTotal: financials.subtotal,
+      discount: financials.discount,
+      shippingCost: financials.shippingCost,
+      pickupFee: financials.pickupFee,
+      total: financials.total,
+      paidAmount: 0,
+      remainingValue: financials.remainingValue,
+      remainingAmount: financials.remainingAmount,
+      paymentStatus: financials.paymentStatus,
+      paymentModality: "full",
+      paymentMode: "full",
+      hasSignal: false,
+      signalValue: 0,
+      payments: [],
       code,
       companyId: data.companyId || "madrinha",
       status: data.status || "novo pedido",
@@ -303,11 +324,51 @@ export async function updateDevTestOrderHandler(req: Request, res: Response): Pr
       return;
     }
 
-    const updateData = { ...(req.body || {}) };
+    const docRef = dbAdmin.collection("orders").doc(id);
+    const existingSnap = await docRef.get();
+    const existingData = existingSnap.exists ? (existingSnap.data() as Record<string, any>) : {};
+
+    const updateData: Record<string, any> = { ...(req.body || {}) };
     delete updateData.id;
+
+    // Preserve historical payments if present
+    const existingPayments = Array.isArray(existingData.payments) ? existingData.payments : [];
+    if (existingPayments.length > 0 && Array.isArray(updateData.payments)) {
+      const incomingIds = new Set(updateData.payments.map((p: any) => p?.id).filter(Boolean));
+      const missingOld = existingPayments.filter((p: any) => p?.id && !incomingIds.has(p.id));
+      if (missingOld.length > 0) {
+        updateData.payments = existingPayments;
+      }
+    }
+
+    const financials = computeOrderFinancials(
+      { ...existingData, ...updateData, payments: updateData.payments ?? existingPayments },
+      { preserveStoredTotalIfPaid: false }
+    );
+    updateData.subtotal = financials.subtotal;
+    updateData.productsTotal = financials.subtotal;
+    updateData.discount = financials.discount;
+    updateData.shippingCost = financials.shippingCost;
+    updateData.pickupFee = financials.pickupFee;
+    updateData.total = financials.total;
+    updateData.paidAmount = financials.paidAmount;
+    updateData.remainingValue = financials.remainingValue;
+    updateData.remainingAmount = financials.remainingAmount;
+    updateData.paymentStatus = financials.paymentStatus;
+    if (!existingData.hasSignal || existingData.paymentStatus !== "partial") {
+      updateData.hasSignal = false;
+      updateData.signalValue = 0;
+      updateData.paymentModality = "full";
+      updateData.paymentMode = "full";
+    }
+    if (shouldInvalidatePendingMpPreference(existingData, financials.total)) {
+      Object.assign(updateData, CLEARED_MP_PREFERENCE_FIELDS, {
+        mpPreferenceInvalidatedAt: new Date().toISOString(),
+      });
+    }
     updateData.updatedAt = FieldValue.serverTimestamp();
 
-    await dbAdmin.collection("orders").doc(id).set(updateData, { merge: true });
+    await docRef.set(updateData, { merge: true });
     res.status(200).json({ success: true, orderId: id });
   } catch (error: any) {
     console.error("[TEMP TEST] Update order error:", error);

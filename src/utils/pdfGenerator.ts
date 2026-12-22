@@ -3,7 +3,7 @@ import autoTable from "jspdf-autotable";
 import QRCode from "qrcode";
 import { Order, SiteSettings } from "../types";
 import { formatCurrency } from "../lib/currencyUtils";
-import { safeFormat, safeFormatISO } from "../lib/dateUtils";
+import { formatOrderDateBR, safeFormat, safeFormatISO } from "../lib/dateUtils";
 import { openExternalUrl } from "../lib/openExternal";
 import { computeOrderItemTotals } from "./addons";
 import { OFFICIAL_COMPANY_NAME } from "../config/company";
@@ -24,6 +24,7 @@ import {
   resolveOrderPaymentStatusInfo,
   resolveOrderProductCode,
 } from "./orderDocumentUtils";
+import { resolvePublicOrderObservations } from "./orderNotes";
 
 /**
  * Interface para a configuração do relatório genérico
@@ -255,12 +256,12 @@ export const buildOrderQuotePDF = async (
   doc.setDrawColor(borderHair);
   doc.line(rightPanelX, y + 1.4, rightPanelX, y + headerBoxHeight);
 
-  // Left: logo + company data
+  // Left: Exclusively PNG logo from Settings (without duplicating brand name text)
   let companyTextX = marginX + 4;
   if (logoAsset) {
     try {
-      const maxLogoH = 20;
-      const maxLogoW = 24;
+      const maxLogoH = 22;
+      const maxLogoW = 54;
       let lw = maxLogoW;
       let lh = lw / (logoAsset.aspectRatio || 1);
       if (lh > maxLogoH) {
@@ -275,31 +276,25 @@ export const buildOrderQuotePDF = async (
         lw,
         lh
       );
-      companyTextX = marginX + 4 + lw + 4;
+      companyTextX = marginX + 4 + lw + 5;
     } catch {
       companyTextX = marginX + 4;
     }
-  } else {
-    // Clean monogram fallback
-    doc.setFillColor(navy);
-    doc.roundedRect(marginX + 4, y + 7, 15, 15, 2, 2, "F");
-    doc.setFont("Helvetica", "bold");
-    doc.setFontSize(10);
-    doc.setTextColor("#D4AF37");
-    doc.text("MP", marginX + 11.5, y + 15.8, { align: "center" });
-    companyTextX = marginX + 23;
   }
 
-  const maxCompanyTextW = rightPanelX - companyTextX - 3;
-  doc.setFont("Helvetica", "bold");
-  doc.setFontSize(11);
-  doc.setTextColor(navy);
-  const storeLines = doc.splitTextToSize(storeName.toUpperCase(), maxCompanyTextW);
-  doc.text(storeLines.slice(0, 2), companyTextX, y + 8);
+  const maxCompanyTextW = Math.max(20, rightPanelX - companyTextX - 3);
+  let compY = y + 9;
+  if (!logoAsset) {
+    doc.setFont("Helvetica", "bold");
+    doc.setFontSize(11);
+    doc.setTextColor(navy);
+    const storeLines = doc.splitTextToSize(storeName.toUpperCase(), maxCompanyTextW);
+    doc.text(storeLines.slice(0, 2), companyTextX, y + 8.5);
+    compY = y + 8.5 + Math.min(storeLines.length, 2) * 4.2 + 0.8;
+  }
 
-  let compY = y + 8 + Math.min(storeLines.length, 2) * 4.2 + 0.8;
   doc.setFont("Helvetica", "normal");
-  doc.setFontSize(7.5);
+  doc.setFontSize(7.4);
   doc.setTextColor(textMuted);
 
   const companyMetaLines: string[] = [];
@@ -315,15 +310,18 @@ export const buildOrderQuotePDF = async (
   if ((settings as any).store_email) {
     companyMetaLines.push(String((settings as any).store_email).trim());
   }
-  if (companyMetaLines.length === 0) {
-    companyMetaLines.push("Atendimento sob encomenda · Personalizados");
-  }
-  for (const line of companyMetaLines.slice(0, 4)) {
-    const wrapped = doc.splitTextToSize(line, maxCompanyTextW);
-    for (const part of wrapped.slice(0, 1)) {
-      if (compY < y + headerBoxHeight - 1.5) {
-        doc.text(part, companyTextX, compY);
-        compY += 3.5;
+  if (companyMetaLines.length > 0) {
+    const startMetaY = logoAsset
+      ? y + Math.max(8, (headerBoxHeight - Math.min(companyMetaLines.length, 4) * 3.8) / 2 + 2.5)
+      : compY;
+    let metaY = startMetaY;
+    for (const line of companyMetaLines.slice(0, 4)) {
+      const wrapped = doc.splitTextToSize(line, maxCompanyTextW);
+      for (const part of wrapped.slice(0, 1)) {
+        if (metaY < y + headerBoxHeight - 1.5) {
+          doc.text(part, companyTextX, metaY);
+          metaY += 3.8;
+        }
       }
     }
   }
@@ -552,95 +550,87 @@ export const buildOrderQuotePDF = async (
   }
 
   // =========================================================================
-  // 4. RESUMO FINANCEIRO + OBSERVAÇÕES COMERCIAIS (lado a lado, sem quebra feia)
+  // 4. INFORMAÇÃO NÃO FISCAL + RESUMO FINANCEIRO (sem bloco de observações internas)
   // =========================================================================
-  const obsBoxW = contentWidth - 74;
-  const totalsBoxW = 70;
+  const infoNoticeW = contentWidth - 82;
+  const totalsBoxW = 78;
   const totalsBoxX = rightX - totalsBoxW;
 
-  const commercialNotesLines: string[] = [];
-  if (order.observations && String(order.observations).trim()) {
-    commercialNotesLines.push(String(order.observations).trim());
-  } else {
-    commercialNotesLines.push("Sem observações adicionais registradas para este pedido.");
-  }
-  commercialNotesLines.push(
-    "Condições comerciais: orçamento sem valor fiscal. Produção iniciada após confirmação do pagamento conforme prazo informado."
-  );
-  if (settings.receipt_footer && String(settings.receipt_footer).trim()) {
-    commercialNotesLines.push(String(settings.receipt_footer).trim());
-  }
-
-  doc.setFont("Helvetica", "normal");
-  doc.setFontSize(7.4);
-  const obsWrapped = commercialNotesLines.flatMap((line) =>
-    doc.splitTextToSize(line, obsBoxW - 6)
-  );
-  const obsHeight = Math.max(30, 9 + obsWrapped.length * 3.7);
-
   const summaryRows: Array<{ label: string; value: string; color?: string; bold?: boolean }> = [
-    { label: "Subtotal produtos/adicionais", value: formatCurrency(financials.subtotal) },
+    { label: "Subtotal", value: formatCurrency(financials.subtotal) },
   ];
   if (financials.discount > 0) {
     summaryRows.push({
       label: "Desconto",
-      value: `- ${formatCurrency(financials.discount)}`,
-      color: "#B45309",
+      value: `-${formatCurrency(financials.discount)}`,
+      color: "#9F1239",
     });
   }
   if (financials.isPickup) {
     summaryRows.push({
       label: "Taxa de retirada",
-      value: financials.pickupFee > 0 ? formatCurrency(financials.pickupFee) : "Grátis",
+      value: formatCurrency(financials.pickupFee),
     });
   } else {
     summaryRows.push({
-      label: "Frete / Entrega",
-      value: financials.shipping > 0 ? formatCurrency(financials.shipping) : "Grátis",
+      label: "Frete",
+      value: formatCurrency(financials.shipping),
     });
   }
   if (financials.paidAmount > 0 && financials.remainingAmount > 0.01) {
     summaryRows.push({
-      label: "Valor pago (legado)",
-      value: `- ${formatCurrency(financials.paidAmount)}`,
+      label: "Valor quitado (legado)",
+      value: formatCurrency(financials.paidAmount),
       color: "#15803D",
     });
     summaryRows.push({
-      label: "Saldo restante",
+      label: "Valor restante",
       value: formatCurrency(financials.remainingAmount),
       color: "#BE123C",
       bold: true,
     });
   }
 
-  const totalsHeight = Math.max(30, 14 + summaryRows.length * 5.2 + 8);
-  const bottomBlockH = Math.max(obsHeight, totalsHeight);
+  const totalsHeight = Math.max(30, 12 + summaryRows.length * 5.2 + 10);
+  const bottomBlockH = totalsHeight;
 
   if (y + bottomBlockH + 16 > pageHeight - 16) {
     doc.addPage();
     y = 14;
   }
 
-  // Left: Commercial Observations
+  // Left: Clean Non-Fiscal Commercial Notice (no internal notes)
   doc.setDrawColor(borderHair);
   doc.setLineWidth(0.3);
-  doc.rect(marginX, y, obsBoxW, bottomBlockH);
+  doc.rect(marginX, y, infoNoticeW, bottomBlockH);
   doc.setFillColor(softFill);
-  doc.rect(marginX, y, obsBoxW, 5.8, "F");
-  doc.line(marginX, y + 5.8, marginX + obsBoxW, y + 5.8);
+  doc.rect(marginX, y, infoNoticeW, 5.8, "F");
+  doc.line(marginX, y + 5.8, marginX + infoNoticeW, y + 5.8);
 
   doc.setFont("Helvetica", "bold");
   doc.setFontSize(7.1);
   doc.setTextColor(navy);
-  doc.text("OBSERVAÇÕES COMERCIAIS", marginX + 3, y + 4);
+  doc.text("DOCUMENTO SEM VALOR FISCAL", marginX + 3, y + 4);
 
+  const legalNoticeLines = [
+    "Este orçamento é um documento comercial sem valor fiscal.",
+    "A produção é iniciada após confirmação do pagamento conforme o prazo informado.",
+    ...(settings.receipt_footer && String(settings.receipt_footer).trim()
+      ? [String(settings.receipt_footer).trim()]
+      : []),
+  ];
   doc.setFont("Helvetica", "normal");
   doc.setFontSize(7.4);
-  doc.setTextColor(textDark);
-  let oy = y + 9.6;
-  for (const line of obsWrapped) {
-    doc.text(line, marginX + 3, oy);
-    oy += 3.7;
+  doc.setTextColor(textMuted);
+  const noticeWrapped = legalNoticeLines.flatMap((line) =>
+    doc.splitTextToSize(line, infoNoticeW - 6)
+  );
+  let ny = y + 10.2;
+  for (const line of noticeWrapped) {
+    if (ny < y + bottomBlockH - 2) {
+      doc.text(line, marginX + 3, ny);
+      ny += 3.9;
+    }
   }
 
   // Right: Totals summary
@@ -656,10 +646,10 @@ export const buildOrderQuotePDF = async (
   doc.setTextColor(navy);
   doc.text("RESUMO FINANCEIRO", totalsBoxX + 3, y + 4);
 
-  let ty = y + 10.6;
+  let ty = y + 10.8;
   for (const row of summaryRows) {
     doc.setFont("Helvetica", row.bold ? "bold" : "normal");
-    doc.setFontSize(7.8);
+    doc.setFontSize(8);
     doc.setTextColor(row.color || textDark);
     doc.text(row.label, totalsBoxX + 3, ty);
     doc.text(row.value, rightX - 3, ty, { align: "right" });
@@ -673,7 +663,7 @@ export const buildOrderQuotePDF = async (
   doc.setFont("Helvetica", "bold");
   doc.setFontSize(8.2);
   doc.setTextColor("#FFFFFF");
-  doc.text("TOTAL DO PEDIDO", totalsBoxX + 3, totalBarY + 6);
+  doc.text("TOTAL FINAL", totalsBoxX + 3, totalBarY + 6);
   doc.setFontSize(10);
   doc.setTextColor("#D4AF37");
   doc.text(formatCurrency(financials.total), rightX - 3, totalBarY + 6.1, { align: "right" });
@@ -1190,9 +1180,11 @@ export const buildOrderThermalReceiptPDF = async (
       style: "bold",
       lineHeight: 2.6,
     });
-    if (paymentInfo.tone === "partial") {
-      writeKeyValue("PAGO (LEGADO):", money(financials.paidAmount), { size: 5.8, lineHeight: 2.4 });
-      writeKeyValue("SALDO:", money(financials.remainingAmount), { size: 5.8, lineHeight: 2.4 });
+    if (paymentInfo.tone === "partial" || financials.paidAmount > 0) {
+      writeKeyValue("QUITADO:", money(financials.paidAmount), { size: 5.8, lineHeight: 2.4 });
+    }
+    if (financials.remainingAmount > 0.01) {
+      writeKeyValue("RESTANTE:", money(financials.remainingAmount), { size: 5.8, lineHeight: 2.4 });
     }
     y += 0.8;
     drawDashedDivider(y);
@@ -1229,7 +1221,7 @@ export const buildOrderThermalReceiptPDF = async (
     // ------------------------------------------------------------------
     // OBSERVATIONS
     // ------------------------------------------------------------------
-    const obsText = String(order?.observations || "").trim();
+    const obsText = resolvePublicOrderObservations(order);
     if (obsText) {
       ensureSpace(6);
       writeWrapped("OBSERVACOES", { size: 6.2, style: "bold", lineHeight: 2.6 });
@@ -1454,3 +1446,182 @@ export const exportActiveOrdersVerificationPDF = (orders: Order[], companyId: st
   openExternalUrl(url, filename);
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 };
+
+export interface OrderLabelUnit {
+  productName: string;
+  quantity: number;
+  unitLabel?: string;
+}
+
+export interface OrderLabelPdfOptions {
+  heightMm?: number;
+  qrDataUrl?: string | null;
+  units?: OrderLabelUnit[];
+}
+
+export const buildOrderLabelPDF = async (
+  order: Partial<Order>,
+  settings: Partial<SiteSettings>,
+  options: OrderLabelPdfOptions = {}
+): Promise<{ doc: jsPDF; filename: string; pageCount: number }> => {
+  const widthMm = 58;
+  const heightMm = Math.min(180, Math.max(30, Math.round(Number(options.heightMm) || 70)));
+  const padX = 2.5;
+  const contentW = widthMm - padX * 2;
+  const centerX = widthMm / 2;
+
+  const orientation: "portrait" | "landscape" = widthMm > heightMm ? "landscape" : "portrait";
+
+  const doc = new jsPDF({
+    orientation,
+    unit: "mm",
+    format: [widthMm, heightMm],
+    compress: true,
+  });
+
+  const orderCode = resolveOrderCode(order);
+  const customerName = String(order.customerName || "Cliente").trim();
+  const dueDateLabel = formatOrderDateBR(order.deliveryDate) || "A combinar";
+  const hasTrackingQr = Boolean(String(order.trackingToken || "").trim());
+
+  const [logoAsset, qrDataUrl] = await Promise.all([
+    loadImageAsDataUrl(settings.store_logo),
+    options.qrDataUrl
+      ? Promise.resolve(options.qrDataUrl)
+      : hasTrackingQr
+      ? QRCode.toDataURL(buildOrderQrPayload(order), {
+          width: 180,
+          margin: 1,
+          errorCorrectionLevel: "M",
+          color: { dark: "#000000", light: "#FFFFFF" },
+        }).catch(() => null)
+      : Promise.resolve(null),
+  ]);
+
+  const rawItems = Array.isArray(order.items) ? order.items : [];
+  const labelUnits: OrderLabelUnit[] =
+    options.units && options.units.length > 0
+      ? options.units
+      : rawItems.length > 0
+      ? rawItems.map((it: any) => ({
+          productName: String(it?.product_name || it?.name || "Produto").trim(),
+          quantity: Math.max(1, Number(it?.quantity) || 1),
+          unitLabel:
+            Array.isArray(it?.personalizationList) && it.personalizationList.length > 0
+              ? `Pers.: ${it.personalizationList.filter(Boolean).slice(0, 2).join(", ")}`
+              : undefined,
+        }))
+      : [{ productName: "Pedido", quantity: 1 }];
+
+  // Render strictly NO financial values on labels
+  labelUnits.forEach((unit, idx) => {
+    if (idx > 0) doc.addPage([widthMm, heightMm], orientation);
+
+    let y = 2.5;
+
+    // 1. Logo (preserving aspect ratio)
+    if (logoAsset) {
+      try {
+        const maxH = heightMm <= 45 ? 7 : 10;
+        const maxW = 34;
+        let lw = maxW;
+        let lh = lw / (logoAsset.aspectRatio || 1);
+        if (lh > maxH) {
+          lh = maxH;
+          lw = lh * (logoAsset.aspectRatio || 1);
+        }
+        doc.addImage(logoAsset.dataUrl, logoAsset.format, centerX - lw / 2, y, lw, lh);
+        y += lh + 1.8;
+      } catch {
+        y += 1;
+      }
+    } else {
+      doc.setFont("Helvetica", "bold");
+      doc.setFontSize(7.5);
+      doc.setTextColor("#000000");
+      doc.text(String(settings.store_name || OFFICIAL_COMPANY_NAME), centerX, y + 3, {
+        align: "center",
+      });
+      y += 5;
+    }
+
+    // Divider
+    doc.setDrawColor("#000000");
+    doc.setLineWidth(0.25);
+    doc.line(padX, y, widthMm - padX, y);
+    y += 3.2;
+
+    // 2. Order Code
+    doc.setFont("Helvetica", "bold");
+    doc.setFontSize(12);
+    doc.setTextColor("#000000");
+    doc.text(`#${orderCode}`, centerX, y + 1.2, { align: "center" });
+    y += 4.6;
+
+    // 3. Customer Name
+    doc.setFont("Helvetica", "bold");
+    doc.setFontSize(7.5);
+    const custLines = doc.splitTextToSize(`Cliente: ${customerName}`, contentW);
+    doc.text(custLines.slice(0, 2), padX, y);
+    y += Math.min(custLines.length, 2) * 3.1 + 1.2;
+
+    // 4. Product & Quantity
+    doc.setFont("Helvetica", "normal");
+    doc.setFontSize(7.2);
+    const prodLines = doc.splitTextToSize(`${unit.quantity}x ${unit.productName}`, contentW);
+    doc.text(prodLines.slice(0, 2), padX, y);
+    y += Math.min(prodLines.length, 2) * 2.9 + 0.6;
+
+    // 5. Unit Identification (when applicable)
+    if (unit.unitLabel) {
+      doc.setFont("Helvetica", "bold");
+      doc.setFontSize(6.6);
+      const uLines = doc.splitTextToSize(unit.unitLabel, contentW);
+      doc.text(uLines.slice(0, 2), padX, y);
+      y += Math.min(uLines.length, 2) * 2.6 + 0.8;
+    } else if (labelUnits.length > 1) {
+      doc.setFont("Helvetica", "bold");
+      doc.setFontSize(6.6);
+      doc.text(`Unidade ${idx + 1}/${labelUnits.length}`, padX, y);
+      y += 3.2;
+    }
+
+    // 6. Due Date
+    doc.setFont("Helvetica", "bold");
+    doc.setFontSize(7.2);
+    doc.text(`Prazo: ${dueDateLabel}`, padX, y + 0.8);
+    y += 4;
+
+    // 7. Tracking QR Code (only when available and fits)
+    const remainingH = heightMm - y - 2.5;
+    if (qrDataUrl && remainingH >= 15) {
+      const qrSize = Math.min(20, remainingH - 3.5);
+      try {
+        doc.addImage(qrDataUrl, "PNG", centerX - qrSize / 2, y, qrSize, qrSize);
+        doc.setFont("Helvetica", "normal");
+        doc.setFontSize(5.5);
+        doc.text("Acompanhe seu pedido", centerX, y + qrSize + 2.4, { align: "center" });
+      } catch {
+        // Skip QR if rendering fails
+      }
+    }
+  });
+
+  const safeCode = orderCode.replace(/[^A-Z0-9_-]/g, "_");
+  return {
+    doc,
+    filename: `Etiqueta_58mm_Pedido_${safeCode}.pdf`,
+    pageCount: doc.getNumberOfPages(),
+  };
+};
+
+export const exportOrderLabelPDF = async (
+  order: Partial<Order>,
+  settings: Partial<SiteSettings>,
+  options: OrderLabelPdfOptions = {}
+): Promise<{ pageCount: number }> => {
+  const { doc, filename, pageCount } = await buildOrderLabelPDF(order, settings, options);
+  doc.save(filename);
+  return { pageCount };
+};
+

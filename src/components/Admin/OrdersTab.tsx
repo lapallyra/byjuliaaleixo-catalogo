@@ -21,6 +21,7 @@ import { OrderDetailsView } from "./OrderDetailsView";
 import { OrderFormModal } from "./OrderFormModal";
 import { OrderWizardModal } from "./OrderWizardModal";
 import { OrderReceiptModal } from "./OrderReceiptModal";
+import { OrderPrintA6Modal } from "./OrderPrintA6Modal";
 import { exportActiveOrdersVerificationPDF } from "../../utils/pdfGenerator";
 import { appConfirm, appToast } from "../AppDialogProvider";
 import { getAdminAuthHeaders } from "../../utils/adminAuthHeader";
@@ -97,7 +98,8 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
   const [editingOrder, setEditingOrder] = useState<Partial<Order> | null>(null);
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
   const [receiptOrder, setReceiptOrder] = useState<Order | null>(null);
-  const [, setReceiptType] = useState<"coupon" | "receipt">("coupon");
+  const [receiptType, setReceiptType] = useState<"quote" | "coupon">("quote");
+  const [labelOrder, setLabelOrder] = useState<Order | null>(null);
 
   useEffect(() => {
     const handleNewOrder = () => {
@@ -108,6 +110,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
       setIsWizardOpen(false);
       setIsFormModalOpen(false);
       setReceiptOrder(null);
+      setLabelOrder(null);
     };
     window.addEventListener("trigger-new-order", handleNewOrder);
     window.addEventListener("trigger-close-modals", handleClose);
@@ -524,13 +527,14 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
         editingOrder={editingOrder}
         products={products}
         insumos={insumos}
+        customers={customers}
         companyId={companyId}
         onClose={() => {
           setIsFormModalOpen(false);
           setEditingOrder(null);
         }}
-        onSave={(data) => {
-          onSaveOrder({ id: editingOrder?.id, ...data });
+        onSave={async (data) => {
+          await onSaveOrder({ id: editingOrder?.id, ...data });
           setIsFormModalOpen(false);
           setEditingOrder(null);
         }}
@@ -576,6 +580,10 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
           }}
           onSave={onSaveOrder}
           onUpdateStatus={onUpdateStatus}
+          onPrintQuote={(o) => {
+            setReceiptType("quote");
+            setReceiptOrder(o);
+          }}
           onPrint={(o) => {
             setReceiptType("coupon");
             setReceiptOrder(o);
@@ -1004,13 +1012,16 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
                   }}
                   onUpdateStatus={onUpdateStatus}
                   onDuplicate={handleDuplicate}
+                  onPrintQuote={(o) => {
+                    setReceiptType("quote");
+                    setReceiptOrder(o);
+                  }}
                   onPrint={(o) => {
                     setReceiptType("coupon");
                     setReceiptOrder(o);
                   }}
                   onGenerateLabel={(o) => {
-                    setReceiptType("receipt");
-                    setReceiptOrder(o);
+                    setLabelOrder(o);
                   }}
                   isSelected={selectedOrderIds.includes(order.id!)}
                   onToggleSelect={() => toggleOrder(order.id!)}
@@ -1020,7 +1031,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
                   onRegisterPayment={(id) => {
                     setSelectedOrderId(id);
                     setDetailsTab("financeiro");
-                    setAutoOpenPayment(true);
+                    setAutoOpenPayment(false);
                   }}
                 />
               ))}
@@ -1127,7 +1138,15 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
       {receiptOrder && (
         <OrderReceiptModal
           order={receiptOrder}
+          initialView={receiptType}
           onClose={() => setReceiptOrder(null)}
+        />
+      )}
+
+      {labelOrder && (
+        <OrderPrintA6Modal
+          order={labelOrder}
+          onClose={() => setLabelOrder(null)}
         />
       )}
     </div>

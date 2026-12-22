@@ -5,7 +5,6 @@ import {
   X,
   Printer,
   Download,
-  Eye,
   Share2,
   Loader2,
   AlertCircle,
@@ -22,9 +21,8 @@ import {
   buildOrderQuotePDF,
   exportOrderReceiptPDF,
   exportOrderThermalReceiptPDF,
-  previewOrderQuotePDF,
-  previewOrderThermalReceiptPDF,
 } from "../../utils/pdfGenerator";
+import { resolvePublicOrderObservations } from "../../utils/orderNotes";
 import {
   THERMAL_INNER_MARGIN_MM,
   THERMAL_OUTER_MARGIN_MM,
@@ -61,13 +59,11 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
 }) => {
   const [settings, setSettings] = useState<Partial<SiteSettings>>({});
   const [settingsLoaded, setSettingsLoaded] = useState(false);
-  const [viewMode, setViewMode] = useState<"quote" | "coupon">(
-    initialView ?? (autoPrint ? "coupon" : "quote")
-  );
+  const viewMode: "quote" | "coupon" = initialView ?? (autoPrint ? "coupon" : "quote");
   const [copies, setCopies] = useState<1 | 2>(() => getThermalPrintConfig().copies);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [qrReady, setQrReady] = useState(false);
-  const [pdfAction, setPdfAction] = useState<"idle" | "preview" | "download" | "share">("idle");
+  const [pdfAction, setPdfAction] = useState<"idle" | "download" | "share">("idle");
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [hasPrintedOnce, setHasPrintedOnce] = useState(false);
 
@@ -77,6 +73,14 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onCloseRef.current();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   // Derived canonical order info shared between A4 Quote and 58mm Thermal Receipt
   const orderCode = useMemo(() => resolveOrderCode(order), [order]);
@@ -226,21 +230,6 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
     };
   }, [autoPrint, viewMode, settingsLoaded, qrReady]);
 
-  const handlePreviewPdf = async () => {
-    setPdfError(null);
-    setPdfAction("preview");
-    try {
-      await previewOrderQuotePDF(order, settings);
-    } catch (err: any) {
-      console.error("[OrderReceiptModal] Erro ao visualizar PDF:", err);
-      const message = err?.message || "Erro ao gerar visualização do orçamento em PDF.";
-      setPdfError(message);
-      appToast(message, "error");
-    } finally {
-      setPdfAction("idle");
-    }
-  };
-
   const handleDownloadPdf = async () => {
     setPdfError(null);
     setPdfAction("download");
@@ -250,22 +239,6 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
     } catch (err: any) {
       console.error("[OrderReceiptModal] Erro ao baixar PDF:", err);
       const message = err?.message || "Erro ao gerar PDF do orçamento.";
-      setPdfError(message);
-      appToast(message, "error");
-    } finally {
-      setPdfAction("idle");
-    }
-  };
-
-  const handlePreviewThermalPdf = async () => {
-    setPdfError(null);
-    setPdfAction("preview");
-    try {
-      await previewOrderThermalReceiptPDF(order, settings, { copies, qrDataUrl });
-    } catch (err: any) {
-      console.error("[OrderReceiptModal] Erro ao visualizar PDF térmico:", err);
-      const message =
-        err?.message || "Erro ao gerar visualização do resumo térmico 58×210mm em PDF.";
       setPdfError(message);
       appToast(message, "error");
     } finally {
@@ -578,21 +551,24 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
       </div>
 
       {/* Observations (line-by-line pagination for long notes) */}
-      {order?.observations && String(order.observations).trim() && (
-        <div className="border-b border-dashed border-black pb-1 mb-1.5 break-words text-[8.5px] leading-[1.2]">
-          <p className="thermal-section-heading font-bold uppercase text-[8.5px] leading-tight">
-            OBSERVAÇÕES
-          </p>
-          {String(order.observations)
-            .trim()
-            .split(/\r?\n/)
-            .map((obsLine, oIdx) => (
-              <p key={`obs-${oIdx}`} className="thermal-line-atomic break-words">
-                {obsLine || "\u00A0"}
-              </p>
-            ))}
-        </div>
-      )}
+      {(() => {
+        const publicObs = resolvePublicOrderObservations(order);
+        if (!publicObs) return null;
+        return (
+          <div className="border-b border-dashed border-black pb-1 mb-1.5 break-words text-[8.5px] leading-[1.2]">
+            <p className="thermal-section-heading font-bold uppercase text-[8.5px] leading-tight">
+              OBSERVAÇÕES
+            </p>
+            {publicObs
+              .split(/\r?\n/)
+              .map((obsLine, oIdx) => (
+                <p key={`obs-${oIdx}`} className="thermal-line-atomic break-words">
+                  {obsLine || "\u00A0"}
+                </p>
+              ))}
+          </div>
+        );
+      })()}
 
       {/* QR Code Identification (strictly atomic — never cut across pages) */}
       <div className="thermal-atomic-block text-center pt-1 flex flex-col items-center">
@@ -619,42 +595,27 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
   );
 
   const modalContent = (
-    <div className="thermal-print-portal-root fixed inset-0 z-[200] flex items-center justify-center p-2 sm:p-4 bg-black/55 backdrop-blur-sm overflow-y-auto print:p-0 print:bg-white print:block">
+    <div
+      className="thermal-print-portal-root fixed inset-0 z-[1200] flex items-center justify-center p-2 sm:p-4 bg-black/55 backdrop-blur-sm overflow-y-auto print:p-0 print:bg-white print:block"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <div className="bg-[#FAF8F5] w-full max-w-4xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[94vh] print:max-h-none print:shadow-none print:w-full print:max-w-none print:rounded-none print:bg-white">
         {/* Toolbar (Never Printed) */}
         <div className="px-3 py-3 border-b border-[#E8DFCE] flex flex-wrap justify-between items-center gap-2 bg-white print:hidden sticky top-0 z-10">
-          {/* Document Switcher */}
-          <div className="admin-view-switch">
-            <button
-              type="button"
-              aria-pressed={viewMode === "quote"}
-              data-admin-selected={viewMode === "quote" ? "true" : undefined}
-              onClick={() => {
-                setViewMode("quote");
-                setPdfError(null);
-              }}
-              className={`admin-segmented-btn inline-flex items-center gap-1.5 cursor-pointer ${
-                viewMode === "quote" ? "admin-segmented-btn-active" : ""
-              }`}
-            >
-              <FileText size={14} />
-              <span>Orçamento (A4)</span>
-            </button>
-            <button
-              type="button"
-              aria-pressed={viewMode === "coupon"}
-              data-admin-selected={viewMode === "coupon" ? "true" : undefined}
-              onClick={() => {
-                setViewMode("coupon");
-                setPdfError(null);
-              }}
-              className={`admin-segmented-btn inline-flex items-center gap-1.5 cursor-pointer ${
-                viewMode === "coupon" ? "admin-segmented-btn-active" : ""
-              }`}
-            >
-              <Receipt size={14} />
-              <span>Cupom 58mm</span>
-            </button>
+          {/* Exclusive Document Title (no switcher between A4 Quote and 58mm Coupon) */}
+          <div className="flex items-center gap-2 min-w-0">
+            {viewMode === "coupon" ? (
+              <Receipt size={17} className="text-[#0F2C59] shrink-0" />
+            ) : (
+              <FileText size={17} className="text-[#0F2C59] shrink-0" />
+            )}
+            <h2 className="text-[clamp(0.9rem,1.6vw,1.05rem)] font-bold text-[#0F2C59] whitespace-nowrap truncate">
+              {viewMode === "coupon"
+                ? `Cupom 58 mm — Pedido #${orderCode}`
+                : `Orçamento A4 — Pedido #${orderCode}`}
+            </h2>
           </div>
 
           {/* Action Buttons */}
@@ -672,22 +633,9 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
                 </select>
                 <button
                   type="button"
-                  onClick={handlePreviewThermalPdf}
-                  disabled={pdfAction !== "idle"}
-                  className="inline-flex items-center gap-1.5 h-9 px-3 bg-white hover:bg-[#F3ECDF] border border-[#DFD2BA] text-[#0F2C59] rounded-xl text-xs font-bold whitespace-nowrap disabled:opacity-60 transition-colors"
-                >
-                  {pdfAction === "preview" ? (
-                    <Loader2 size={14} className="animate-spin" />
-                  ) : (
-                    <Eye size={14} />
-                  )}
-                  <span>PDF 58mm</span>
-                </button>
-                <button
-                  type="button"
                   onClick={handleDownloadThermalPdf}
                   disabled={pdfAction !== "idle"}
-                  className="inline-flex items-center gap-1.5 h-9 px-3 bg-white hover:bg-[#F3ECDF] border border-[#DFD2BA] text-[#0F2C59] rounded-xl text-xs font-bold whitespace-nowrap disabled:opacity-60 transition-colors"
+                  className="inline-flex items-center gap-1.5 h-9 px-3 bg-white hover:bg-[#F3ECDF] border border-[#DFD2BA] text-[#0F2C59] rounded-xl text-xs font-bold whitespace-nowrap disabled:opacity-60 transition-colors cursor-pointer"
                 >
                   {pdfAction === "download" ? (
                     <Loader2 size={14} className="animate-spin" />
@@ -700,32 +648,19 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
                   type="button"
                   onClick={() => triggerBrowserPrint(false)}
                   disabled={pdfAction !== "idle"}
-                  className="inline-flex items-center gap-1.5 h-9 px-3.5 bg-[#0F2C59] hover:bg-[#163B74] text-white rounded-xl text-xs font-bold whitespace-nowrap disabled:opacity-60 transition-colors"
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 bg-[#0F2C59] hover:bg-[#163B74] text-white rounded-xl text-xs font-bold whitespace-nowrap disabled:opacity-60 transition-colors cursor-pointer"
                 >
                   <Printer size={14} />
-                  <span>{hasPrintedOnce ? "Reimprimir 58mm" : "Imprimir 58mm"}</span>
+                  <span>{hasPrintedOnce ? "Reimprimir 58mm" : "Imprimir"}</span>
                 </button>
               </>
             ) : (
               <>
                 <button
                   type="button"
-                  onClick={handlePreviewPdf}
-                  disabled={pdfAction !== "idle"}
-                  className="inline-flex items-center gap-1.5 h-9 px-3 bg-white hover:bg-[#F3ECDF] border border-[#DFD2BA] text-[#0F2C59] rounded-xl text-xs font-bold whitespace-nowrap disabled:opacity-60 transition-colors"
-                >
-                  {pdfAction === "preview" ? (
-                    <Loader2 size={14} className="animate-spin" />
-                  ) : (
-                    <Eye size={14} />
-                  )}
-                  <span>Visualizar PDF</span>
-                </button>
-                <button
-                  type="button"
                   onClick={() => triggerBrowserPrint(false)}
                   disabled={pdfAction !== "idle"}
-                  className="inline-flex items-center gap-1.5 h-9 px-3 bg-white hover:bg-[#F3ECDF] border border-[#DFD2BA] text-[#0F2C59] rounded-xl text-xs font-bold whitespace-nowrap disabled:opacity-60 transition-colors"
+                  className="inline-flex items-center gap-1.5 h-9 px-3 bg-white hover:bg-[#F3ECDF] border border-[#DFD2BA] text-[#0F2C59] rounded-xl text-xs font-bold whitespace-nowrap disabled:opacity-60 transition-colors cursor-pointer"
                 >
                   <Printer size={14} />
                   <span>Imprimir</span>
@@ -734,7 +669,7 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
                   type="button"
                   onClick={handleDownloadPdf}
                   disabled={pdfAction !== "idle"}
-                  className="inline-flex items-center gap-1.5 h-9 px-3 bg-[#0F2C59] hover:bg-[#163B74] text-white rounded-xl text-xs font-bold whitespace-nowrap disabled:opacity-60 transition-colors"
+                  className="inline-flex items-center gap-1.5 h-9 px-3 bg-[#0F2C59] hover:bg-[#163B74] text-white rounded-xl text-xs font-bold whitespace-nowrap disabled:opacity-60 transition-colors cursor-pointer"
                 >
                   {pdfAction === "download" ? (
                     <Loader2 size={14} className="animate-spin" />
@@ -747,7 +682,7 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
                   type="button"
                   onClick={handleSharePdf}
                   disabled={pdfAction !== "idle"}
-                  className="inline-flex items-center gap-1.5 h-9 px-3 bg-[#D4AF37] hover:bg-[#C29E2D] text-[#0F2C59] rounded-xl text-xs font-bold whitespace-nowrap disabled:opacity-60 transition-colors"
+                  className="inline-flex items-center gap-1.5 h-9 px-3 bg-[#D4AF37] hover:bg-[#C29E2D] text-[#0F2C59] rounded-xl text-xs font-bold whitespace-nowrap disabled:opacity-60 transition-colors cursor-pointer"
                 >
                   {pdfAction === "share" ? (
                     <Loader2 size={14} className="animate-spin" />
@@ -813,31 +748,28 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
 
               {/* Header */}
               <div className="flex flex-col sm:flex-row justify-between items-start gap-4 pb-4 border-b border-[#D4AF37]">
-                <div className="flex items-start gap-3 min-w-0">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-3 min-w-0">
                   {storeLogo ? (
-                    <div className="w-14 h-14 border border-[#E5DAC5] bg-white flex items-center justify-center shrink-0 overflow-hidden">
+                    <div className="flex items-center shrink-0">
                       <ImageWithFallback
                         src={storeLogo}
                         alt={storeName}
-                        className="w-full h-full object-contain"
+                        className="h-14 sm:h-16 w-auto max-w-[220px] object-contain"
                       />
                     </div>
                   ) : (
-                    <div className="w-14 h-14 bg-[#0F2C59] text-[#D4AF37] border border-[#D4AF37] flex items-center justify-center shrink-0 font-serif text-lg font-bold tracking-wider">
-                      MP
-                    </div>
-                  )}
-                  <div className="min-w-0">
                     <h1 className="text-[clamp(16px,2.2vw,22px)] font-bold text-[#0F2C59] whitespace-nowrap leading-tight">
                       {storeName}
                     </h1>
-                    <div className="text-[11px] text-[#475569] mt-1 space-y-0.5 leading-snug">
+                  )}
+                  {(storeCnpj || storePhone || storeEmail || storeAddress) && (
+                    <div className="text-[11px] text-[#475569] space-y-0.5 leading-snug sm:border-l sm:border-[#E8DFCE] sm:pl-3 min-w-0">
                       {storeCnpj && <p>CNPJ: {storeCnpj}</p>}
                       {storePhone && <p>Contato: {storePhone}</p>}
                       {storeEmail && <p>E-mail: {storeEmail}</p>}
                       {storeAddress && <p>{storeAddress}</p>}
                     </div>
-                  </div>
+                  )}
                 </div>
 
                 {/* Order Meta Box */}
@@ -1062,26 +994,21 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
                 </div>
               )}
 
-              {/* Bottom Grid: Observations + Financial Summary */}
-              <div className="grid grid-cols-1 sm:grid-cols-5 gap-3 items-start">
-                <div className="sm:col-span-3 border border-[#E2D9C8] p-3 text-[10.5px] leading-relaxed">
+              {/* Bottom Grid: Non-Fiscal Identification + Financial Summary (no internal/commercial notes block) */}
+              <div className="grid grid-cols-1 sm:grid-cols-5 gap-3 items-stretch">
+                <div className="sm:col-span-3 border border-[#E2D9C8] bg-[#FCF9F3]/60 p-3 text-[10.5px] leading-relaxed flex flex-col justify-center">
                   <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#A88334] border-b border-[#EFE8DA] pb-1 mb-1.5">
-                    Observações Comerciais
+                    Documento sem valor fiscal
                   </p>
-                  <p className="whitespace-pre-wrap text-[#334155]">
-                    {order?.observations && String(order.observations).trim()
-                      ? String(order.observations).trim()
-                      : "Nenhuma observação adicional registrada."}
-                  </p>
-                  <p className="text-[9.5px] text-[#64748B] mt-2 pt-2 border-t border-dotted border-[#E2D9C8]">
+                  <p className="text-[#475569]">
                     {settings.receipt_footer ||
-                      "Documento comercial sem validade fiscal. Os prazos de produção iniciam após confirmação do pagamento integral e aprovação da arte quando aplicável."}
+                      "Este orçamento é um documento comercial sem validade fiscal. Os prazos de produção iniciam após confirmação do pagamento conforme prazo informado."}
                   </p>
                 </div>
 
                 <div className="sm:col-span-2 border border-[#0F2C59]/30 bg-[#FCF9F3] p-3 text-[11px] space-y-1.5">
                   <div className="flex justify-between gap-2 text-[#475569]">
-                    <span>Subtotal (produtos e adicionais)</span>
+                    <span>Subtotal</span>
                     <span className="font-mono font-semibold whitespace-nowrap">
                       {formatCurrency(financials.subtotal)}
                     </span>
@@ -1090,22 +1017,18 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
                     <div className="flex justify-between gap-2 text-[#9F1239]">
                       <span>Desconto</span>
                       <span className="font-mono font-semibold whitespace-nowrap">
-                        - {formatCurrency(financials.discount)}
+                        -{formatCurrency(financials.discount)}
                       </span>
                     </div>
                   )}
                   <div className="flex justify-between gap-2 text-[#475569]">
-                    <span>{financials.isPickup ? "Taxa de retirada" : "Frete / Entrega"}</span>
+                    <span>{financials.isPickup ? "Taxa de retirada" : "Frete"}</span>
                     <span className="font-mono font-semibold whitespace-nowrap">
-                      {financials.isPickup
-                        ? financials.pickupFee > 0
-                          ? formatCurrency(financials.pickupFee)
-                          : "Grátis"
-                        : formatCurrency(financials.shipping)}
+                      {formatCurrency(financials.isPickup ? financials.pickupFee : financials.shipping)}
                     </span>
                   </div>
                   <div className="flex justify-between gap-2 pt-2 mt-1 border-t border-[#0F2C59] text-[#0F2C59]">
-                    <span className="font-bold uppercase tracking-wide text-xs">Valor Total</span>
+                    <span className="font-bold uppercase tracking-wide text-xs">Total final</span>
                     <span className="font-mono font-bold text-base whitespace-nowrap">
                       {formatCurrency(financials.total)}
                     </span>
@@ -1113,11 +1036,11 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
                   {paymentInfo.tone === "partial" && (
                     <div className="pt-1.5 border-t border-dotted border-[#D4AF37] text-[10px] space-y-0.5 text-[#475569]">
                       <div className="flex justify-between">
-                        <span>Pago anteriormente (legado)</span>
+                        <span>Valor quitado (legado)</span>
                         <span className="font-mono">{formatCurrency(financials.paidAmount)}</span>
                       </div>
                       <div className="flex justify-between font-bold text-[#0F2C59]">
-                        <span>Saldo restante</span>
+                        <span>Valor restante</span>
                         <span className="font-mono">
                           {formatCurrency(financials.remainingAmount)}
                         </span>

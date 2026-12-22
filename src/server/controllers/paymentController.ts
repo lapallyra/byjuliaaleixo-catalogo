@@ -890,12 +890,12 @@ export const paymentController = {
         (requestedPhase === "remaining" ||
           (orderData.paymentStatus === "partial" && requestedPhase !== "initial"));
 
-      // Official rule: reject signal/deposit requests for ALL new orders
-      if (!isRemainingPhase && requestedModality === "signal") {
+      // Official rule: reject ALL new signal/deposit preference requests (legacy orders settle remaining balance in full)
+      if (requestedModality === "signal" || requestedPhase === "signal") {
         res.status(400).json({
           success: false,
           error:
-            "A opção de sinal não está mais disponível para novos pedidos. O pagamento corresponde a 100% do valor final.",
+            "A opção de sinal ou pagamento parcial não está disponível. O pagamento corresponde a 100% do valor pendente via Mercado Pago.",
         });
         return;
       }

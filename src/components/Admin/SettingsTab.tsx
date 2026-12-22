@@ -1527,6 +1527,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
               <OrderReceiptModal
                 order={createSampleThermalOrder(selectedAtelier)}
                 autoPrint={true}
+                initialView="coupon"
                 onClose={() => setIsTestingThermalPrint(false)}
               />
             )}

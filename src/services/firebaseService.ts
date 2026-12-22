@@ -36,9 +36,12 @@ import {
 } from '../config/company';
 import {
   buildRemainingPaymentUrl,
+  CLEARED_MP_PREFERENCE_FIELDS,
+  computeOrderFinancials,
   generateRemainingPaymentSlug,
   resolveOrderPaidAmount,
   resolveOrderRemainingAmount,
+  shouldInvalidatePendingMpPreference,
 } from '../utils/orderRules';
 import { evaluatePickupDate } from '../utils/pickupScheduling';
 import {
@@ -1662,83 +1665,92 @@ export const updateOrder = async (orderId: string, data: Partial<Order>) => {
       orderData.status = finalData.status;
     }
 
-    // Real-time payment processing (ERP-101)
-    if (typeof finalData.payAmount === 'number' && finalData.payAmount > 0) {
-      const payAmount = finalData.payAmount;
-      const paymentMethod = finalData.paymentMethod || 'Não informado';
-      
-      const items = orderData.items || [];
-      const subtotal = items.reduce((sum: number, item: any) => sum + ((item.retail_price || item.current_price || 0) * (item.quantity || 1)), 0);
-      const discount = orderData.discount || 0;
-      const shipping = orderData.shippingCost || 0;
-      const total = orderData.total || (subtotal + shipping - discount);
-      
-      const dbOrderData = orderSnap?.exists() ? (orderSnap.data() as Order) : null;
-      let currentPaid = 0;
-      if (dbOrderData) {
-        if (typeof dbOrderData.signalValue === 'number') {
-          currentPaid = dbOrderData.signalValue;
-        } else if (dbOrderData.hasSignal) {
-          // Histórico migrado: hasSignal é verdadeiro, mas signalValue não existe
-          currentPaid = subtotal * 0.5;
-        } else if (dbOrderData.paymentStatus === 'paid' || dbOrderData.status === 'fully_paid') {
-          currentPaid = total;
-        }
-      }
-      
-      const newPaidTotal = Number((currentPaid + payAmount).toFixed(2));
-      const fullyCleared = newPaidTotal >= total - 0.01;
-      const isLegacy = Boolean(dbOrderData?.hasSignal || dbOrderData?.paymentModality === 'signal');
-
-      finalData.hasSignal = isLegacy ? true : false;
-      finalData.signalValue = isLegacy ? newPaidTotal : 0;
-      finalData.paidAmount = newPaidTotal;
-      finalData.remainingValue = Math.max(0, Number((total - newPaidTotal).toFixed(2)));
-      finalData.remainingAmount = Math.max(0, Number((total - newPaidTotal).toFixed(2)));
-      if (!isLegacy) {
-        finalData.paymentModality = 'full';
-        finalData.paymentMode = 'full';
-      }
-      finalData.paymentStatus = fullyCleared ? "paid" : "partial";
-      finalData.paymentMethod = paymentMethod;
-
-      const oldStatus = dbOrderData ? normalizeStatus(dbOrderData.status) : 'novo pedido';
-      if (fullyCleared) {
-        finalData.status = oldStatus === 'waiting_payment' ? 'waiting_production' : 'fully_paid';
-      } else {
-        finalData.status = dbOrderData?.status || 'waiting_payment';
-      }
-
-      const isInvestment = orderData.operationType === 'investment' || dbOrderData?.operationType === 'investment';
-      if (!isInvestment && paymentMethod !== 'barter' && paymentMethod !== 'Permuta') {
-        try {
-          await addDoc(collection(db, 'finance'), sanitize({
-            type: 'revenue',
-            category: fullyCleared ? 'Venda de Produto' : 'Quitação de Parcela',
-            description: `Pagamento ${fullyCleared ? "Integral" : "Parcial"} Pedido ${orderData.code || orderId} - ${orderData.customerName || 'Cliente'}`,
-            value: payAmount,
-            date: new Date().toISOString().split('T')[0],
-            status: 'paid',
-            paymentMethod: paymentMethod,
-            companyId: orderData.companyId || dbOrderData?.companyId || '',
-            orderId: orderId,
-            createdAt: serverTimestamp()
-          }));
-          console.log(`✅ Lançamento financeiro registrado automaticamente para o pedido ${orderId}`);
-        } catch (e) {
-          console.warn('Non-blocking finance registration error in updateOrder:', e);
+    // Preserve historical payments and recompute unified financial summary when financial fields change
+    if (orderSnap?.exists?.()) {
+      const dbOrderData = orderSnap.data() as Order;
+      const existingPayments = Array.isArray(dbOrderData.payments) ? dbOrderData.payments : [];
+      if (existingPayments.length > 0 && Array.isArray(finalData.payments)) {
+        const incomingIds = new Set(finalData.payments.map((p: any) => p?.id).filter(Boolean));
+        const missingOld = existingPayments.filter((p: any) => p?.id && !incomingIds.has(p.id));
+        if (missingOld.length > 0) {
+          finalData.payments = existingPayments;
         }
       }
 
+      const financialKeys = [
+        'items',
+        'discount',
+        'shippingCost',
+        'pickupFee',
+        'deliveryType',
+        'total',
+        'subtotal',
+        'productsTotal',
+        'operationType',
+      ];
+      const hasFinancialChange = financialKeys.some((k) =>
+        Object.prototype.hasOwnProperty.call(finalData, k)
+      );
+      const explicitEdit =
+        Object.prototype.hasOwnProperty.call(finalData, 'discount') ||
+        Object.prototype.hasOwnProperty.call(finalData, 'items') ||
+        Object.prototype.hasOwnProperty.call(finalData, 'shippingCost');
+      const dbIsPaid =
+        String(dbOrderData.paymentStatus || '').toLowerCase().trim() === 'paid' ||
+        String(dbOrderData.status || '').toLowerCase().trim() === 'fully_paid';
+
+      if (hasFinancialChange && (!dbIsPaid || explicitEdit)) {
+        const mergedForFinancials = {
+          ...dbOrderData,
+          ...finalData,
+          payments: Array.isArray(finalData.payments) ? finalData.payments : existingPayments,
+        };
+        const financials = computeOrderFinancials(mergedForFinancials, {
+          preserveStoredTotalIfPaid: dbIsPaid && !explicitEdit,
+        });
+
+        finalData.subtotal = financials.subtotal;
+        finalData.productsTotal = financials.subtotal;
+        finalData.discount = financials.discount;
+        finalData.shippingCost = financials.shippingCost;
+        finalData.pickupFee = financials.pickupFee;
+        finalData.total = financials.total;
+        finalData.paidAmount = financials.paidAmount;
+        finalData.remainingValue = financials.remainingValue;
+        finalData.remainingAmount = financials.remainingAmount;
+        finalData.paymentStatus = financials.paymentStatus;
+
+        const isLegacyPartial =
+          Boolean(dbOrderData.hasSignal) && dbOrderData.paymentStatus === 'partial';
+        if (!isLegacyPartial) {
+          finalData.hasSignal = false;
+          finalData.signalValue = 0;
+          finalData.paymentModality = 'full';
+          finalData.paymentMode = 'full';
+        }
+
+        if (shouldInvalidatePendingMpPreference(dbOrderData, financials.total)) {
+          Object.assign(finalData, CLEARED_MP_PREFERENCE_FIELDS, {
+            mpPreferenceInvalidatedAt: new Date().toISOString(),
+          });
+        }
+
+        orderData.subtotal = finalData.subtotal;
+        orderData.productsTotal = finalData.productsTotal;
+        orderData.discount = finalData.discount;
+        orderData.shippingCost = finalData.shippingCost;
+        orderData.pickupFee = finalData.pickupFee;
+        orderData.total = finalData.total;
+        orderData.paidAmount = finalData.paidAmount;
+        orderData.remainingValue = finalData.remainingValue;
+        orderData.remainingAmount = finalData.remainingAmount;
+        orderData.paymentStatus = finalData.paymentStatus;
+      }
+    }
+
+    // Never create new partial/manual split payments via legacy payAmount property
+    if (finalData.payAmount !== undefined) {
       delete finalData.payAmount;
-
-      // Update orderData as well so subsequent stock/status checks use the updated status/paymentStatus
-      orderData.hasSignal = finalData.hasSignal;
-      orderData.signalValue = finalData.signalValue;
-      orderData.paidAmount = finalData.paidAmount;
-      orderData.remainingValue = finalData.remainingValue;
-      orderData.paymentStatus = finalData.paymentStatus;
-      orderData.status = finalData.status;
     }
 
     // Centralized stock lifecycle via backend API (prevents duplicate or conflicting deductions)
@@ -1860,16 +1872,6 @@ export const updateOrder = async (orderId: string, data: Partial<Order>) => {
           date: dateStr,
           time: timeStr,
           description: `Pagamento registrado${amountStr}${methodStr}`,
-          user: userStr,
-          timestamp: Date.now()
-        });
-        timelineAdded = true;
-      } else if (typeof data.payAmount === 'number' && data.payAmount > 0) {
-        existingTimeline.push({
-          id: 'payment_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
-          date: dateStr,
-          time: timeStr,
-          description: `Pagamento registrado no valor de R$ ${data.payAmount.toFixed(2).replace('.', ',')} via ${(data.paymentMethod || 'PIX').toUpperCase()}`,
           user: userStr,
           timestamp: Date.now()
         });
@@ -2021,12 +2023,22 @@ export const updateOrder = async (orderId: string, data: Partial<Order>) => {
               console.log(`✅ Sincronização Financeira: Registro ${fDocId} atualizado para status "paid" para o pedido ${orderId}`);
             }
           } else {
-            // If the order is unpaid/partially paid, "Venda de Produto" should be pending,
-            // but "Quitação de Parcela" should remain 'paid'.
+            // If the order is unpaid/partially paid, keep "Venda de Produto" pending and synced with new total,
+            // while historical "Quitação de Parcela" remains 'paid'.
             if (fData.category === 'Venda de Produto') {
+              const financePatch: Record<string, any> = {};
               if (fData.status !== 'pending') {
-                await updateDoc(doc(db, 'finance', fDocId), { status: 'pending' });
-                console.log(`✅ Sincronização Financeira: Venda de Produto ${fDocId} atualizada para "pending" (pedido não integralmente pago)`);
+                financePatch.status = 'pending';
+              }
+              if (
+                finalData.total !== undefined &&
+                Math.abs(Number(fData.value || 0) - Number(finalData.total)) >= 0.01
+              ) {
+                financePatch.value = Number(finalData.total);
+              }
+              if (Object.keys(financePatch).length > 0) {
+                await updateDoc(doc(db, 'finance', fDocId), financePatch);
+                console.log(`✅ Sincronização Financeira: Venda de Produto ${fDocId} atualizada para o pedido ${orderId}`, financePatch);
               }
             } else if (fData.category === 'Quitação de Parcela') {
               if (fData.status !== 'paid') {
@@ -2176,8 +2188,30 @@ export const saveSale = async (data: any) => {
       timestamp: Date.now()
     };
 
+    const financials = computeOrderFinancials(
+      { ...data, payments: [] },
+      { preserveStoredTotalIfPaid: false }
+    );
+    const isInvestmentOrder = (data.operationType || 'sale') === 'investment';
+
     const saleData = sanitize({
       ...data,
+      subtotal: financials.subtotal,
+      productsTotal: financials.subtotal,
+      discount: financials.discount,
+      shippingCost: financials.shippingCost,
+      pickupFee: financials.pickupFee,
+      total: financials.total,
+      paidAmount: 0,
+      remainingValue: isInvestmentOrder ? 0 : financials.total,
+      remainingAmount: isInvestmentOrder ? 0 : financials.total,
+      paymentStatus: isInvestmentOrder ? 'paid' : 'pending',
+      paymentModality: 'full',
+      paymentMode: 'full',
+      hasSignal: false,
+      signalValue: 0,
+      payments: [],
+      paymentMethod: data.paymentMethod || (isInvestmentOrder ? 'Investimento' : 'Mercado Pago (Integral)'),
       companyId: resolvedCompanyId,
       operationType: data.operationType || 'sale',
       timeline: [createdEvent],

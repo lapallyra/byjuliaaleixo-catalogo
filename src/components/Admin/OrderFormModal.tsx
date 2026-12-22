@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import { Order, Product, CompanyId, OrderOperationType, OrderPayment, CheckoutAddon, Insumo } from "../../types";
+import { Order, Product, CompanyId, OrderOperationType, OrderPayment, CheckoutAddon, Insumo, Customer } from "../../types";
 import { subscribeToAddons, subscribeToInsumos } from "../../services/firebaseService";
 import { OrderItemAddonsSelector } from "../OrderItemAddonsSelector";
 import {
@@ -37,7 +37,7 @@ import {
   resolveServiceItemPricing,
 } from "../../utils/serviceOrders";
 import { formatCurrency } from "../../lib/currencyUtils";
-import { addBusinessDays } from "../../lib/dateUtils";
+import { addBusinessDays, formatOrderDateBR } from "../../lib/dateUtils";
 import { formatPhone, formatCPFOrCNPJ } from "../../utils/masks";
 import {
   CheckCircle,
@@ -54,6 +54,7 @@ import {
   Loader2,
   AlertCircle,
   Clock,
+  Calendar,
 } from "lucide-react";
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
 import {
@@ -64,6 +65,11 @@ import {
 } from "./AdminFormPageShell";
 import { OFFICIAL_COMPANY_ID, preserveOrDefaultCompanyId } from "../../config/company";
 import { asArray, asNumber, asString } from "../../utils/safeData";
+import {
+  CLEARED_MP_PREFERENCE_FIELDS,
+  computeOrderFinancials,
+  shouldInvalidatePendingMpPreference,
+} from "../../utils/orderRules";
 import {
   PICKUP_EXTRA_FEE_NOTICE,
   PICKUP_TIME_SLOTS,
@@ -78,12 +84,24 @@ import {
   getMinPickupDateFromLeadTime,
 } from "../../utils/productionLeadTime";
 import { useCepAutofill } from "../../hooks/useCepAutofill";
-import { formatCep } from "../../utils/address";
+import {
+  composeFullAddress,
+  extractCustomerStructuredAddress,
+  extractOrderStructuredAddress,
+  formatCep,
+  isPickupAddressString,
+} from "../../utils/address";
+import {
+  extractEmbeddedProductionDate,
+  resolveInternalOrderObservations,
+  resolvePublicOrderObservations,
+} from "../../utils/orderNotes";
 
 export interface OrderFormModalProps {
   editingOrder: Partial<Order> | null;
   products: Product[];
   insumos?: Insumo[];
+  customers?: Customer[];
   companyId: string;
   onClose: () => void;
   onSave: (data: Partial<Order>) => void;
@@ -95,6 +113,7 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
   editingOrder,
   products,
   insumos: propInsumos,
+  customers: propCustomers = [],
   onClose,
   onSave,
 }) => {
@@ -127,13 +146,13 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
   const effectiveInsumos = propInsumos ?? subscribedInsumos;
   const [shipping, setShipping] = useState(() => asNumber(editingOrder?.shippingCost, 0));
   const [discount, setDiscount] = useState(() => asNumber(editingOrder?.discount, 0));
-  const [payments, setPayments] = useState<OrderPayment[]>(() => {
+  const [payments] = useState<OrderPayment[]>(() => {
     const existingPayments = asArray<OrderPayment>(editingOrder?.payments);
     if (existingPayments.length > 0) {
       return [...existingPayments];
     }
     const signalVal = asNumber(editingOrder?.signalValue, 0);
-    if (signalVal > 0) {
+    if (editingOrder?.hasSignal && signalVal > 0) {
       return [
         {
           id: "initial-signal",
@@ -146,12 +165,33 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
     }
     return [];
   });
-  const [currentPaymentMethod, setCurrentPaymentMethod] = useState("Pix");
-  const [currentPaymentAmount, setCurrentPaymentAmount] = useState<number | "">("");
-  const [currentBarterDescription, setCurrentBarterDescription] = useState("");
-  const [paymentError, setPaymentError] = useState<string | null>(null);
 
-  const [observations, setObservations] = useState(() => asString(editingOrder?.observations));
+  const initialStructuredAddress = React.useMemo(
+    () => extractOrderStructuredAddress(editingOrder),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [editingOrder?.id]
+  );
+
+  const [customerId, setCustomerId] = useState(() => asString(editingOrder?.customerId));
+  const [customerName, setCustomerName] = useState(() => asString(editingOrder?.customerName));
+  const [customerSearch, setCustomerSearch] = useState("");
+  const [isCustomerDropdownOpen, setIsCustomerDropdownOpen] = useState(false);
+  const customerDropdownRef = useRef<HTMLDivElement>(null);
+
+  const [observations, setObservations] = useState(() =>
+    resolvePublicOrderObservations(editingOrder)
+  );
+  const [internalObservations, setInternalObservations] = useState(() =>
+    resolveInternalOrderObservations(editingOrder)
+  );
+  const [productionDate, setProductionDate] = useState(
+    () =>
+      asString(editingOrder?.productionDate) ||
+      extractEmbeddedProductionDate(editingOrder?.observations)
+  );
+  const [deliveryDateValue, setDeliveryDateValue] = useState(() =>
+    asString(editingOrder?.deliveryDate)
+  );
   const [operationType, setOperationType] = useState<OrderOperationType>(
     (editingOrder?.operationType as OrderOperationType) || "sale"
   );
@@ -170,19 +210,22 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
   });
   const [retiradaDate, setRetiradaDate] = useState(() => asString(editingOrder?.retiradaDate));
   const [retiradaTime, setRetiradaTime] = useState(() => asString(editingOrder?.retiradaTime));
-  const [address, setAddress] = useState(() => asString(editingOrder?.address));
-  const [deliveryCep, setDeliveryCep] = useState(() =>
-    editingOrder?.customerCep ? formatCep(asString(editingOrder.customerCep)) : ""
+  const legacyRawAddress = React.useMemo(() => {
+    const raw = asString(editingOrder?.address);
+    return raw && !isPickupAddressString(raw) ? raw : "";
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editingOrder?.id]);
+  const [deliveryCep, setDeliveryCep] = useState(() => initialStructuredAddress.cep);
+  const [deliveryStreet, setDeliveryStreet] = useState(() => initialStructuredAddress.street);
+  const [deliveryNumber, setDeliveryNumber] = useState(() => initialStructuredAddress.number);
+  const [deliveryComplement, setDeliveryComplement] = useState(
+    () => initialStructuredAddress.complement
   );
-  const [deliveryStreet, setDeliveryStreet] = useState("");
-  const [deliveryNumber, setDeliveryNumber] = useState(() => asString(editingOrder?.customerNumber));
-  const [deliveryNeighborhood, setDeliveryNeighborhood] = useState(() =>
-    asString(editingOrder?.customerNeighborhood)
+  const [deliveryNeighborhood, setDeliveryNeighborhood] = useState(
+    () => initialStructuredAddress.neighborhood
   );
-  const [deliveryCity, setDeliveryCity] = useState(() => asString(editingOrder?.customerCity));
-  const [deliveryState, setDeliveryState] = useState(() =>
-    asString(editingOrder?.customerState).toUpperCase().slice(0, 2)
-  );
+  const [deliveryCity, setDeliveryCity] = useState(() => initialStructuredAddress.city);
+  const [deliveryState, setDeliveryState] = useState(() => initialStructuredAddress.state);
   const deliveryNumberRef = useRef<HTMLInputElement>(null);
 
   const [isWholesale, setIsWholesale] = useState(Boolean(editingOrder?.isWholesale));
@@ -260,112 +303,112 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
   const pickupFee = isPickup ? pickupEvaluation.fee : 0;
   const effectiveShipping = isPickup ? 0 : asNumber(shipping, 0);
 
-  const composeAddressFromParts = (parts: {
-    street?: string;
-    number?: string;
-    neighborhood?: string;
-    city?: string;
-    state?: string;
-    cep?: string;
-  }) => {
-    const base = [parts.street, parts.number, parts.neighborhood, parts.city]
-      .map((s) => String(s || "").trim())
-      .filter(Boolean)
-      .join(", ");
-    const uf = String(parts.state || "").trim().toUpperCase();
-    const cepFmt = parts.cep ? formatCep(parts.cep) : "";
-    let full = base;
-    if (uf) full = full ? `${full}/${uf}` : uf;
-    if (cepFmt && cepFmt.replace(/\D/g, "").length === 8) {
-      full = full ? `${full} | CEP ${cepFmt}` : `CEP ${cepFmt}`;
-    }
-    return full;
-  };
+  const currentComposedAddress = React.useMemo(
+    () =>
+      composeFullAddress({
+        cep: deliveryCep,
+        street: deliveryStreet,
+        number: deliveryNumber,
+        complement: deliveryComplement,
+        neighborhood: deliveryNeighborhood,
+        city: deliveryCity,
+        state: deliveryState,
+      }),
+    [
+      deliveryCep,
+      deliveryStreet,
+      deliveryNumber,
+      deliveryComplement,
+      deliveryNeighborhood,
+      deliveryCity,
+      deliveryState,
+    ]
+  );
 
-  const syncPartsToAddress = (next: {
-    street: string;
-    number: string;
-    neighborhood: string;
-    city: string;
-    state: string;
-    cep: string;
-  }) => {
-    const composed = composeAddressFromParts(next);
-    if (composed) {
-      setAddress(composed);
-      clearError("address");
-    }
-  };
+  const filteredRegisteredCustomers = React.useMemo(() => {
+    const list = asArray<Customer>(propCustomers);
+    if (!customerSearch.trim()) return list.slice(0, 6);
+    const q = customerSearch.toLowerCase().trim();
+    return list
+      .filter((c) => {
+        const name = String(c.name || c.legalName || c.tradeName || "").toLowerCase();
+        const doc = String(c.cpfCnpj || "").toLowerCase();
+        const phone = String(c.phone || c.contact || "").toLowerCase();
+        return name.includes(q) || doc.includes(q) || phone.includes(q);
+      })
+      .slice(0, 8);
+  }, [propCustomers, customerSearch]);
 
-  const { cepLoading, cepFeedback, lookupCep, handleCepInputChange } = useCepAutofill({
+  useEffect(() => {
+    const handleOutside = (event: MouseEvent) => {
+      if (
+        customerDropdownRef.current &&
+        !customerDropdownRef.current.contains(event.target as Node)
+      ) {
+        setIsCustomerDropdownOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, []);
+
+  const { cepLoading, cepFeedback, lookupCep, handleCepInputChange, resetCepState } = useCepAutofill({
     numberInputRef: deliveryNumberRef,
     onCepChange: (formatted) => setDeliveryCep(formatted),
     onAddressFound: (result, formattedCep) => {
-      const nextStreet = result.address || deliveryStreet;
-      const nextNeighborhood = result.neighborhood || deliveryNeighborhood;
-      const nextCity = result.city || deliveryCity;
-      const nextState = (result.state || deliveryState).toUpperCase().slice(0, 2);
       setDeliveryCep(formattedCep);
-      setDeliveryStreet(nextStreet);
-      setDeliveryNeighborhood(nextNeighborhood);
-      setDeliveryCity(nextCity);
-      setDeliveryState(nextState);
-      syncPartsToAddress({
-        street: nextStreet,
-        number: deliveryNumber,
-        neighborhood: nextNeighborhood,
-        city: nextCity,
-        state: nextState,
-        cep: formattedCep,
-      });
+      setDeliveryStreet(result.address || deliveryStreet);
+      setDeliveryNeighborhood(result.neighborhood || deliveryNeighborhood);
+      setDeliveryCity(result.city || deliveryCity);
+      setDeliveryState((result.state || deliveryState).toUpperCase().slice(0, 2));
+      clearError("address");
     },
   });
 
-  const subtotal = computeOrderSubtotalFromItems(items);
-  const totalWithShipping = Math.max(0, subtotal - asNumber(discount, 0) + effectiveShipping + pickupFee);
+  const handleSelectRegisteredCustomer = (c: Customer) => {
+    setCustomerId(c.id || "");
+    const resolvedName = asString(c.name || c.tradeName || c.legalName);
+    if (resolvedName) setCustomerName(resolvedName);
+    const resolvedPhone = asString(c.phone || c.contact);
+    if (resolvedPhone) setContact(formatPhone(resolvedPhone));
+    if (c.cpfCnpj) setCpfCnpj(formatCPFOrCNPJ(c.cpfCnpj));
+    const addr = extractCustomerStructuredAddress(c);
+    setDeliveryCep(addr.cep);
+    resetCepState(addr.cep);
+    setDeliveryStreet(addr.street);
+    setDeliveryNumber(addr.number);
+    setDeliveryComplement(addr.complement);
+    setDeliveryNeighborhood(addr.neighborhood);
+    setDeliveryCity(addr.city);
+    setDeliveryState(addr.state);
+    clearError("customerName");
+    clearError("contact");
+    clearError("address");
+    setCustomerSearch("");
+    setIsCustomerDropdownOpen(false);
+  };
 
-  const totalPaidSum = payments.reduce((sum, p) => sum + asNumber(p?.amount, 0), 0);
+  const orderFinancials = computeOrderFinancials(
+    {
+      ...editingOrder,
+      items,
+      discount,
+      shippingCost: effectiveShipping,
+      pickupFee,
+      deliveryType,
+      operationType,
+      payments,
+    },
+    { preserveStoredTotalIfPaid: false }
+  );
+  const subtotal = orderFinancials.subtotal;
+  const totalWithShipping = orderFinancials.total;
+  const totalPaidSum = orderFinancials.paidAmount;
   const barterPaidSum = payments
     .filter((p) => p?.method === "barter" || asString(p?.method).toLowerCase() === "permuta")
     .reduce((sum, p) => sum + asNumber(p?.amount, 0), 0);
   const cashPaidSum = Math.max(0, totalPaidSum - barterPaidSum);
-  const remainingValue = Math.max(0, totalWithShipping - totalPaidSum);
-
-  const handleAddPayment = () => {
-    setPaymentError(null);
-    const amountNum =
-      typeof currentPaymentAmount === "number"
-        ? currentPaymentAmount
-        : parseFloat(currentPaymentAmount || "0");
-    if (!amountNum || isNaN(amountNum) || amountNum <= 0) {
-      setPaymentError("Informe um valor de pagamento válido maior que zero.");
-      return;
-    }
-    if (currentPaymentMethod === "barter" && !currentBarterDescription.trim()) {
-      setPaymentError(
-        "A descrição do que foi recebido é obrigatória para pagamentos em Permuta."
-      );
-      return;
-    }
-
-    const newPay: OrderPayment = {
-      id: Date.now().toString(),
-      date: new Date().toISOString().split("T")[0],
-      amount: amountNum,
-      method: currentPaymentMethod,
-      description:
-        currentPaymentMethod === "barter" ? currentBarterDescription.trim() : undefined,
-      notes: "",
-    };
-
-    setPayments((prev) => [...prev, newPay]);
-    setCurrentPaymentAmount("");
-    setCurrentBarterDescription("");
-  };
-
-  const handleRemovePayment = (id: string) => {
-    setPayments((prev) => prev.filter((p) => p.id !== id));
-  };
+  const remainingValue = orderFinancials.remainingValue;
 
   const handleAddCatalogProduct = (p: Product, forceNewRow = false) => {
     const minQty = getProductMinPurchaseQty(p);
@@ -506,8 +549,8 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
     const formData = new FormData(e.currentTarget);
     const nextErrors: Record<string, string> = {};
 
-    const customerName = ((formData.get("customerName") as string) || "").trim();
-    if (!customerName) {
+    const resolvedCustomerName = customerName.trim();
+    if (!resolvedCustomerName) {
       nextErrors.customerName = "Informe o nome do cliente.";
     }
     if (!contact.trim()) {
@@ -531,36 +574,16 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
           "Selecione data e horário (entre 18h e 21h) para retirada no ateliê.";
       }
     } else {
-      const composed = composeAddressFromParts({
-        street: deliveryStreet,
-        number: deliveryNumber,
-        neighborhood: deliveryNeighborhood,
-        city: deliveryCity,
-        state: deliveryState,
-        cep: deliveryCep,
-      });
-      const addressVal = (address.trim() || composed).trim();
-      if (!addressVal) {
+      const missingParts: string[] = [];
+      if (!deliveryStreet.trim()) missingParts.push("Logradouro");
+      if (!deliveryNumber.trim()) missingParts.push("Número");
+      if (!deliveryNeighborhood.trim()) missingParts.push("Bairro");
+      if (!deliveryCity.trim()) missingParts.push("Cidade");
+      if (missingParts.length > 0 && !legacyRawAddress) {
+        nextErrors.address = `Complete o endereço de entrega (${missingParts.join(", ")}).`;
+      } else if (!currentComposedAddress && !legacyRawAddress) {
         nextErrors.address = "O endereço é obrigatório para pedidos que exigem entrega.";
-      } else {
-        const segments = addressVal
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean);
-        if (segments.length < 3 || addressVal.length < 15) {
-          nextErrors.address =
-            "Preencha o endereço completo (Rua, Número, Bairro e Cidade separados por vírgula).";
-        }
       }
-    }
-
-    const pendingAmount =
-      typeof currentPaymentAmount === "number"
-        ? currentPaymentAmount
-        : parseFloat(currentPaymentAmount || "0");
-    if (pendingAmount && pendingAmount > 0 && currentPaymentMethod === "barter" && !currentBarterDescription.trim()) {
-      nextErrors.barterDescription =
-        "A descrição do que foi recebido é obrigatória para o pagamento em Permuta.";
     }
 
     for (const item of items) {
@@ -612,52 +635,24 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
     isSavingRef.current = true;
     setLoading(true);
     try {
-      const finalPayments = [...payments];
-      if (pendingAmount && pendingAmount > 0) {
-        finalPayments.push({
-          id: Date.now().toString(),
-          date: new Date().toISOString().split("T")[0],
-          amount: pendingAmount,
-          method: currentPaymentMethod,
-          description:
-            currentPaymentMethod === "barter" ? currentBarterDescription.trim() : undefined,
-          notes: "",
-        });
-      }
-
-      const calculatedTotalPaid = finalPayments.reduce((sum, p) => sum + (p.amount || 0), 0);
       const isInvestment = operationType === "investment";
-      const primaryMethod =
-        isInvestment && finalPayments.length === 0
-          ? "Investimento"
-          : finalPayments.length === 1
-          ? finalPayments[0].method === "barter"
-            ? "Permuta"
-            : finalPayments[0].method
-          : finalPayments.length > 1
-          ? "Múltiplos"
-          : "Não informado";
+      const preservedPayments = [...payments];
+      const isLegacyPartial =
+        Boolean(editingOrder?.hasSignal) && editingOrder?.paymentStatus === "partial";
+      const primaryMethod = isInvestment
+        ? "Investimento"
+        : preservedPayments.length > 0
+          ? asString(editingOrder?.paymentMethod) || preservedPayments[0].method
+          : "Mercado Pago (Integral)";
 
-      const calculatedPaymentStatus =
-        isInvestment && finalPayments.length === 0
-          ? "paid"
-          : calculatedTotalPaid >= totalWithShipping - 0.01
-          ? "paid"
-          : calculatedTotalPaid > 0
-          ? "partial"
-          : "pending";
-
-      const composed = composeAddressFromParts({
-        street: deliveryStreet,
-        number: deliveryNumber,
-        neighborhood: deliveryNeighborhood,
-        city: deliveryCity,
-        state: deliveryState,
-        cep: deliveryCep,
-      });
+      const finalFullAddress = currentComposedAddress || legacyRawAddress;
+      const cleanCustomerObservations = observations.trim();
+      const cleanInternalObservations = internalObservations.trim();
+      const invalidateMp = shouldInvalidatePendingMpPreference(editingOrder, totalWithShipping);
 
       await onSave({
-        customerName,
+        customerId: customerId || editingOrder?.customerId || undefined,
+        customerName: resolvedCustomerName,
         operationType,
         investmentPurpose: isInvestment
           ? investmentPurpose.trim() || "Divulgação / Parceria"
@@ -666,15 +661,23 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
         customerCpfCnpj: cpfCnpj,
         address: isPickup
           ? `Retirada no ateliê - ${formatPickupDateBR(retiradaDate)} às ${retiradaTime}`
-          : (address.trim() || composed).trim(),
+          : finalFullAddress,
         customerCep: isPickup ? "" : formatCep(deliveryCep),
+        customerStreet: isPickup ? "" : deliveryStreet.trim(),
         customerNumber: isPickup ? "" : deliveryNumber.trim(),
+        customerComplement: isPickup ? "" : deliveryComplement.trim(),
         customerNeighborhood: isPickup ? "" : deliveryNeighborhood.trim(),
         customerCity: isPickup ? "" : deliveryCity.trim(),
         customerState: isPickup ? "" : deliveryState.trim().toUpperCase(),
+        subtotal,
+        productsTotal: subtotal,
         total: totalWithShipping,
+        paidAmount: orderFinancials.paidAmount,
+        remainingValue: orderFinancials.remainingValue,
+        remainingAmount: orderFinancials.remainingAmount,
         status: formData.get("status") as any,
-        deliveryDate: isPickup ? retiradaDate : (formData.get("deliveryDate") as string),
+        deliveryDate: isPickup ? retiradaDate : deliveryDateValue,
+        productionDate: productionDate || "",
         retiradaDate: isPickup ? retiradaDate : "",
         retiradaTime: isPickup ? retiradaTime : "",
         estimatedProductionDays: effectiveLeadTimePending ? null : effectiveLeadTimeDays,
@@ -685,15 +688,23 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
         pickupHolidayName: isPickup ? (pickupEvaluation.holidayName || "") : "",
         deliveryType: deliveryType as any,
         shippingCost: effectiveShipping,
-        discount,
-        observations,
-        payments: finalPayments,
-        hasSignal: editingOrder?.hasSignal ? Boolean(editingOrder.hasSignal) : false,
-        signalValue: editingOrder?.hasSignal ? asNumber(editingOrder.signalValue, 0) : 0,
-        paymentModality: editingOrder?.hasSignal ? (editingOrder.paymentModality || "signal") : "full",
-        paymentMode: editingOrder?.hasSignal ? (editingOrder.paymentMode || "planned") : "full",
+        discount: orderFinancials.discount,
+        observations: cleanCustomerObservations,
+        customerObservations: cleanCustomerObservations,
+        internalObservations: cleanInternalObservations,
+        payments: preservedPayments,
+        hasSignal: isLegacyPartial ? Boolean(editingOrder?.hasSignal) : false,
+        signalValue: isLegacyPartial ? asNumber(editingOrder?.signalValue, 0) : 0,
+        paymentModality: isLegacyPartial ? (editingOrder?.paymentModality || "signal") : "full",
+        paymentMode: isLegacyPartial ? (editingOrder?.paymentMode || "planned") : "full",
         paymentMethod: primaryMethod,
-        paymentStatus: calculatedPaymentStatus,
+        paymentStatus: orderFinancials.paymentStatus,
+        ...(invalidateMp
+          ? {
+              ...CLEARED_MP_PREFERENCE_FIELDS,
+              mpPreferenceInvalidatedAt: new Date().toISOString(),
+            }
+          : {}),
         items: items.map((item) => {
           const catalogProd = products.find((p) => p.id === (item.productId || item.id)) || item;
           const isService = isServiceProduct(catalogProd, item);
@@ -784,11 +795,33 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
       onBack={onClose}
       icon={<ShoppingBag size={18} strokeWidth={1.75} />}
       headerRight={
-        <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-[10px] border border-slate-200/80 bg-white/85">
-          <span className="text-[12px] text-[#64748B]">Total</span>
-          <span className="text-[14px] font-semibold text-[#1E293B] tabular-nums">
-            {formatCurrency(totalWithShipping)}
-          </span>
+        <div className="hidden sm:flex items-center gap-2.5">
+          {(() => {
+            const orderCreatedLabel = formatOrderDateBR(editingOrder?.createdAt);
+            const orderDueLabel = formatOrderDateBR(
+              isPickup ? retiradaDate : deliveryDateValue
+            );
+            return (
+              <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-[10px] border border-slate-200/80 bg-[#FAF8F5] text-[12px] text-[#1B2537] tabular-nums">
+                <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                  <Calendar size={13} className="text-[#0F2C59]" />
+                  <strong>Pedido:</strong> {orderCreatedLabel || "Não informado"}
+                </span>
+                {orderDueLabel && (
+                  <span className="inline-flex items-center gap-1 whitespace-nowrap border-l border-slate-300/80 pl-2.5">
+                    <Clock size={13} className="text-[#A88334]" />
+                    <strong>Prazo:</strong> {orderDueLabel}
+                  </span>
+                )}
+              </div>
+            );
+          })()}
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded-[10px] border border-slate-200/80 bg-white/85">
+            <span className="text-[12px] text-[#64748B]">Total</span>
+            <span className="text-[14px] font-semibold text-[#0F2C59] tabular-nums">
+              {formatCurrency(totalWithShipping)}
+            </span>
+          </div>
         </div>
       }
     >
@@ -888,6 +921,67 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
             )}
           </div>
 
+          {propCustomers.length > 0 && (
+            <div ref={customerDropdownRef} className="relative mb-3.5">
+              <label htmlFor="order-edit-customer-lookup" className="admin-form-label">
+                Carregar cliente cadastrado <span className="text-slate-400 font-normal">(opcional — preenche contato e endereço)</span>
+              </label>
+              <div className="relative">
+                <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#94A3B8] pointer-events-none" />
+                <input
+                  id="order-edit-customer-lookup"
+                  type="text"
+                  value={customerSearch}
+                  onFocus={() => setIsCustomerDropdownOpen(true)}
+                  onChange={(e) => {
+                    setCustomerSearch(e.target.value);
+                    setIsCustomerDropdownOpen(true);
+                  }}
+                  placeholder="Buscar por nome, CPF/CNPJ ou WhatsApp..."
+                  className="admin-form-input pl-10"
+                />
+              </div>
+              {isCustomerDropdownOpen && (
+                <div className="absolute left-0 right-0 top-full mt-1 z-40 rounded-[12px] border border-slate-200 bg-white shadow-lg max-h-56 overflow-y-auto">
+                  {filteredRegisteredCustomers.length === 0 ? (
+                    <p className="px-3.5 py-2.5 text-[12px] text-[#64748B]">
+                      Nenhum cliente encontrado.
+                    </p>
+                  ) : (
+                    filteredRegisteredCustomers.map((c) => {
+                      const label = asString(c.name || c.tradeName || c.legalName);
+                      const phone = asString(c.phone || c.contact);
+                      const addr = extractCustomerStructuredAddress(c);
+                      const addrShort = [addr.street, addr.number, addr.city].filter(Boolean).join(", ");
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => handleSelectRegisteredCustomer(c)}
+                          className="w-full text-left px-3.5 py-2.5 hover:bg-[#FAF8F5] border-b border-slate-100 last:border-b-0 transition-colors cursor-pointer"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[13px] font-semibold text-[#0F2C59] truncate">
+                              {label}
+                            </span>
+                            {phone && (
+                              <span className="text-[11px] text-[#64748B] tabular-nums shrink-0">
+                                {formatPhone(phone)}
+                              </span>
+                            )}
+                          </div>
+                          {addrShort && (
+                            <p className="text-[11px] text-[#64748B] truncate mt-0.5">{addrShort}</p>
+                          )}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5">
             <div className="md:col-span-2">
               <label htmlFor="order-edit-customer-name" className="admin-form-label">
@@ -896,10 +990,13 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
               <input
                 id="order-edit-customer-name"
                 name="customerName"
-                defaultValue={editingOrder?.customerName}
+                value={customerName}
                 required
                 aria-invalid={Boolean(fieldErrors.customerName)}
-                onChange={() => clearError("customerName")}
+                onChange={(e) => {
+                  setCustomerName(e.target.value);
+                  clearError("customerName");
+                }}
                 type="text"
                 className={`admin-form-input ${
                   fieldErrors.customerName ? "admin-form-input-error" : ""
@@ -986,33 +1083,6 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
               </select>
             </div>
 
-            {deliveryType !== "retirada" && (
-              <div className="md:col-span-2">
-                <label htmlFor="order-edit-address" className="admin-form-label">
-                  Endereço completo <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  id="order-edit-address"
-                  name="address"
-                  value={address}
-                  required
-                  aria-invalid={Boolean(fieldErrors.address)}
-                  onChange={(e) => {
-                    clearError("address");
-                    setAddress(e.target.value);
-                  }}
-                  type="text"
-                  placeholder="Rua, Número, Bairro, Cidade"
-                  className={`admin-form-input ${
-                    fieldErrors.address ? "admin-form-input-error" : ""
-                  }`}
-                />
-                {fieldErrors.address && (
-                  <p className="text-[12px] text-rose-600 mt-1">{fieldErrors.address}</p>
-                )}
-              </div>
-            )}
-
             <div>
               <label htmlFor="order-edit-delivery-date" className="admin-form-label">
                 Previsão de entrega
@@ -1020,13 +1090,16 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
               <input
                 id="order-edit-delivery-date"
                 name="deliveryDate"
-                defaultValue={
-                  editingOrder?.deliveryDate ||
-                  (effectiveLeadTimePending ? "" : addBusinessDays(new Date(), effectiveLeadTimeDays ?? 3))
+                value={
+                  deliveryDateValue ||
+                  (editingOrder?.id || effectiveLeadTimePending
+                    ? ""
+                    : addBusinessDays(new Date(), effectiveLeadTimeDays ?? 3))
                 }
+                onChange={(e) => setDeliveryDateValue(e.target.value)}
                 required={deliveryType !== "retirada" && !effectiveLeadTimePending}
                 type="date"
-                className="admin-form-input"
+                className="admin-form-input tabular-nums"
               />
               <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
                 <span className={`inline-flex items-center gap-1 font-medium ${effectiveLeadTimePending ? "text-amber-700" : "text-[#0F2C59]"}`}>
@@ -1221,13 +1294,24 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
             </div>
           )}
 
-          {/* Busca rápida por CEP com foco automático em Número */}
+          {/* Bloco único e estruturado de endereço de entrega */}
           {deliveryType !== "retirada" && (
-            <div className="mt-4 p-4 rounded-[12px] border border-slate-200/80 bg-slate-50/50 space-y-3">
+            <div className="mt-4 p-3.5 rounded-[12px] border border-slate-200/80 bg-[#FCF9F3] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[13px] font-semibold text-[#0F2C59]">
+                  Endereço de entrega
+                </span>
+                {propCustomers.length > 0 && customerId && (
+                  <span className="text-[11px] text-[#64748B]">
+                    Editável somente para este pedido sem alterar o cadastro do cliente.
+                  </span>
+                )}
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
                 <div className="sm:col-span-3">
                   <label htmlFor="order-edit-cep" className="admin-form-label">
-                    CEP (preenchimento automático)
+                    CEP
                   </label>
                   <div className="flex gap-1.5">
                     <input
@@ -1237,7 +1321,10 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                       maxLength={9}
                       placeholder="00000-000"
                       value={deliveryCep}
-                      onChange={(e) => handleCepInputChange(e.target.value)}
+                      onChange={(e) => {
+                        clearError("address");
+                        handleCepInputChange(e.target.value);
+                      }}
                       onBlur={() => {
                         const clean = deliveryCep.replace(/\D/g, "");
                         if (clean.length === 8) void lookupCep(clean);
@@ -1255,33 +1342,28 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                     </button>
                   </div>
                 </div>
-                <div className="sm:col-span-4">
+                <div className="sm:col-span-6">
                   <label htmlFor="order-edit-street" className="admin-form-label">
-                    Logradouro
+                    Logradouro <span className="text-rose-500">*</span>
                   </label>
                   <input
                     id="order-edit-street"
                     type="text"
                     placeholder="Rua, Avenida..."
                     value={deliveryStreet}
+                    aria-invalid={Boolean(fieldErrors.address && !deliveryStreet.trim())}
                     onChange={(e) => {
-                      const val = e.target.value;
-                      setDeliveryStreet(val);
-                      syncPartsToAddress({
-                        street: val,
-                        number: deliveryNumber,
-                        neighborhood: deliveryNeighborhood,
-                        city: deliveryCity,
-                        state: deliveryState,
-                        cep: deliveryCep,
-                      });
+                      clearError("address");
+                      setDeliveryStreet(e.target.value);
                     }}
-                    className="admin-form-input"
+                    className={`admin-form-input ${
+                      fieldErrors.address && !deliveryStreet.trim() ? "admin-form-input-error" : ""
+                    }`}
                   />
                 </div>
-                <div className="sm:col-span-2">
+                <div className="sm:col-span-3">
                   <label htmlFor="order-edit-number" className="admin-form-label">
-                    Número
+                    Número <span className="text-rose-500">*</span>
                   </label>
                   <input
                     id="order-edit-number"
@@ -1289,67 +1371,68 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                     type="text"
                     placeholder="Nº"
                     value={deliveryNumber}
+                    aria-invalid={Boolean(fieldErrors.address && !deliveryNumber.trim())}
                     onChange={(e) => {
-                      const val = e.target.value;
-                      setDeliveryNumber(val);
-                      syncPartsToAddress({
-                        street: deliveryStreet,
-                        number: val,
-                        neighborhood: deliveryNeighborhood,
-                        city: deliveryCity,
-                        state: deliveryState,
-                        cep: deliveryCep,
-                      });
+                      clearError("address");
+                      setDeliveryNumber(e.target.value);
+                    }}
+                    className={`admin-form-input ${
+                      fieldErrors.address && !deliveryNumber.trim() ? "admin-form-input-error" : ""
+                    }`}
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <label htmlFor="order-edit-complement" className="admin-form-label">
+                    Complemento
+                  </label>
+                  <input
+                    id="order-edit-complement"
+                    type="text"
+                    placeholder="Apto, bloco, sala..."
+                    value={deliveryComplement}
+                    onChange={(e) => {
+                      clearError("address");
+                      setDeliveryComplement(e.target.value);
                     }}
                     className="admin-form-input"
                   />
                 </div>
-                <div className="sm:col-span-3">
+                <div className="sm:col-span-4">
                   <label htmlFor="order-edit-neighborhood" className="admin-form-label">
-                    Bairro
+                    Bairro <span className="text-rose-500">*</span>
                   </label>
                   <input
                     id="order-edit-neighborhood"
                     type="text"
                     placeholder="Bairro"
                     value={deliveryNeighborhood}
+                    aria-invalid={Boolean(fieldErrors.address && !deliveryNeighborhood.trim())}
                     onChange={(e) => {
-                      const val = e.target.value;
-                      setDeliveryNeighborhood(val);
-                      syncPartsToAddress({
-                        street: deliveryStreet,
-                        number: deliveryNumber,
-                        neighborhood: val,
-                        city: deliveryCity,
-                        state: deliveryState,
-                        cep: deliveryCep,
-                      });
+                      clearError("address");
+                      setDeliveryNeighborhood(e.target.value);
                     }}
-                    className="admin-form-input"
+                    className={`admin-form-input ${
+                      fieldErrors.address && !deliveryNeighborhood.trim() ? "admin-form-input-error" : ""
+                    }`}
                   />
                 </div>
-                <div className="sm:col-span-4">
+                <div className="sm:col-span-3">
                   <label htmlFor="order-edit-city" className="admin-form-label">
-                    Cidade
+                    Cidade <span className="text-rose-500">*</span>
                   </label>
                   <input
                     id="order-edit-city"
                     type="text"
                     placeholder="Cidade"
                     value={deliveryCity}
+                    aria-invalid={Boolean(fieldErrors.address && !deliveryCity.trim())}
                     onChange={(e) => {
-                      const val = e.target.value;
-                      setDeliveryCity(val);
-                      syncPartsToAddress({
-                        street: deliveryStreet,
-                        number: deliveryNumber,
-                        neighborhood: deliveryNeighborhood,
-                        city: val,
-                        state: deliveryState,
-                        cep: deliveryCep,
-                      });
+                      clearError("address");
+                      setDeliveryCity(e.target.value);
                     }}
-                    className="admin-form-input"
+                    className={`admin-form-input ${
+                      fieldErrors.address && !deliveryCity.trim() ? "admin-form-input-error" : ""
+                    }`}
                   />
                 </div>
                 <div className="sm:col-span-2">
@@ -1363,29 +1446,30 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                     placeholder="PR"
                     value={deliveryState}
                     onChange={(e) => {
-                      const val = e.target.value.toUpperCase().slice(0, 2);
-                      setDeliveryState(val);
-                      syncPartsToAddress({
-                        street: deliveryStreet,
-                        number: deliveryNumber,
-                        neighborhood: deliveryNeighborhood,
-                        city: deliveryCity,
-                        state: val,
-                        cep: deliveryCep,
-                      });
+                      clearError("address");
+                      setDeliveryState(e.target.value.toUpperCase().slice(0, 2));
                     }}
                     className="admin-form-input uppercase"
                   />
                 </div>
               </div>
+
               {cepLoading && (
                 <p className="text-[12px] text-[#475569] flex items-center gap-1.5">
-                  <Loader2 size={13} className="animate-spin text-pink-600" /> Buscando CEP...
+                  <Loader2 size={13} className="animate-spin text-[#0F2C59]" /> Buscando CEP...
                 </p>
               )}
               {cepFeedback && !cepLoading && (
                 <p className={`text-[12px] font-medium ${cepFeedback.type === "success" ? "text-emerald-700" : "text-rose-600"}`}>
                   {cepFeedback.text}
+                </p>
+              )}
+              {fieldErrors.address && (
+                <p className="text-[12px] font-medium text-rose-600">{fieldErrors.address}</p>
+              )}
+              {!fieldErrors.address && !currentComposedAddress && legacyRawAddress && (
+                <p className="text-[11px] text-[#64748B]">
+                  Endereço legado preservado: <strong className="text-[#1B2537]">{legacyRawAddress}</strong>
                 </p>
               )}
             </div>
@@ -2071,14 +2155,14 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
           </div>
         </AdminFormSection>
 
-        {/* 5. Financeiro e Pagamentos */}
+        {/* 5. Financeiro */}
         <AdminFormSection
-          title="Financeiro e pagamentos"
+          title="Financeiro"
           icon={<CreditCard size={16} strokeWidth={1.75} />}
           tint="lilac"
         >
           <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 items-end mb-4">
-            <div className="md:col-span-3">
+            <div className="md:col-span-4">
               <label htmlFor="order-edit-discount" className="admin-form-label">
                 Desconto (R$)
               </label>
@@ -2088,142 +2172,59 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                 step="0.01"
                 min="0"
                 value={discount || ""}
-                onChange={(e) => setDiscount(parseFloat(e.target.value) || 0)}
+                onChange={(e) => setDiscount(Math.max(0, parseFloat(e.target.value) || 0))}
                 placeholder="0,00"
                 className="admin-form-input tabular-nums"
               />
             </div>
 
-            <div className="md:col-span-4">
-              <label htmlFor="order-edit-pay-method" className="admin-form-label">
-                Forma de pagamento
-              </label>
-              <select
-                id="order-edit-pay-method"
-                value={currentPaymentMethod}
-                onChange={(e) => setCurrentPaymentMethod(e.target.value)}
-                className="admin-form-select"
-              >
-                <option value="Pix">Pix</option>
-                <option value="Dinheiro">Dinheiro</option>
-                <option value="Cartão de Débito">Cartão de Débito</option>
-                <option value="Cartão de Crédito">Cartão de Crédito</option>
-                <option value="Boleto">Boleto</option>
-                <option value="Transferência">Transferência</option>
-                <option value="barter">Permuta</option>
-                <option value="Outro">Outro</option>
-              </select>
-            </div>
-
-            <div className="md:col-span-3">
-              <label htmlFor="order-edit-pay-amount" className="admin-form-label">
-                {currentPaymentMethod === "barter"
-                  ? "Valor da permuta (R$)"
-                  : "Valor pago (R$)"}
-              </label>
-              <input
-                id="order-edit-pay-amount"
-                type="number"
-                step="0.01"
-                min="0"
-                value={currentPaymentAmount}
-                onChange={(e) => {
-                  setCurrentPaymentAmount(
-                    e.target.value === "" ? "" : parseFloat(e.target.value) || 0
-                  );
-                  setPaymentError(null);
-                }}
-                placeholder="0,00"
-                className="admin-form-input tabular-nums"
-              />
-            </div>
-
-            <div className="md:col-span-2">
-              <button
-                type="button"
-                onClick={handleAddPayment}
-                className="admin-btn-secondary w-full h-[38px] rounded-[10px] text-[13px] font-medium flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Plus size={16} />
-                <span>Adicionar</span>
-              </button>
-            </div>
-
-            {currentPaymentMethod === "barter" && (
-              <div className="md:col-span-12">
-                <label htmlFor="order-edit-barter-desc" className="admin-form-label">
-                  Descrição do que foi recebido na permuta <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  id="order-edit-barter-desc"
-                  type="text"
-                  aria-invalid={Boolean(fieldErrors.barterDescription)}
-                  placeholder="Ex: Divulgação no Instagram, ensaio fotográfico, produto em troca..."
-                  value={currentBarterDescription}
-                  onChange={(e) => {
-                    clearError("barterDescription");
-                    setCurrentBarterDescription(e.target.value);
-                    setPaymentError(null);
-                  }}
-                  className={`admin-form-input ${
-                    fieldErrors.barterDescription ? "admin-form-input-error" : ""
-                  }`}
-                />
-                {fieldErrors.barterDescription && (
-                  <p className="text-[12px] text-rose-600 mt-1">
-                    {fieldErrors.barterDescription}
-                  </p>
-                )}
+            <div className="md:col-span-8">
+              <div className="rounded-[12px] border border-[#D4AF37]/35 bg-[#FAF8F5] px-3.5 py-2.5 text-[12px] text-[#1B2537] leading-snug">
+                <span className="font-semibold text-[#0F2C59] block">
+                  Pagamento integral via Mercado Pago
+                </span>
+                Alterações de desconto, produtos, quantidades ou frete podem ser salvas livremente sem registrar pagamento. Pedidos não pagos permanecem pendentes.
               </div>
-            )}
-
-            {paymentError && (
-              <div className="md:col-span-12 text-[12px] font-medium text-rose-600">
-                {paymentError}
-              </div>
-            )}
+            </div>
           </div>
 
           {payments.length > 0 && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 mb-4">
-              {payments.map((p, pIdx) => {
-                const isBarter =
-                  p?.method === "barter" || asString(p?.method).toLowerCase() === "permuta";
-                return (
-                  <div
-                    key={p?.id || `pay-${pIdx}`}
-                    className={`flex items-start justify-between p-3 rounded-[12px] border ${
-                      isBarter
-                        ? "bg-amber-50/75 border-amber-200 text-amber-950"
-                        : "bg-white border-slate-200/80 text-[#1E293B]"
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="text-[12px] font-medium text-[#64748B]">
-                          {isBarter ? "Permuta" : p.method}
-                        </span>
-                        <span className="text-[14px] font-semibold tabular-nums">
-                          {formatCurrency(p.amount)}
-                        </span>
-                      </div>
-                      {p.description && (
-                        <p className="text-[12px] text-amber-900 mt-0.5 leading-snug">
-                          {p.description}
-                        </p>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleRemovePayment(p.id)}
-                      aria-label="Remover pagamento"
-                      className="text-[#64748B] hover:text-rose-600 p-1 rounded-[8px] hover:bg-rose-50 transition-colors cursor-pointer"
+            <div className="mb-4 space-y-2">
+              <p className="text-[12px] font-medium text-[#64748B]">
+                Pagamentos históricos registrados (somente leitura)
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {payments.map((p, pIdx) => {
+                  const isBarter =
+                    p?.method === "barter" || asString(p?.method).toLowerCase() === "permuta";
+                  return (
+                    <div
+                      key={p?.id || `pay-${pIdx}`}
+                      className={`flex items-start justify-between p-3 rounded-[12px] border ${
+                        isBarter
+                          ? "bg-amber-50/75 border-amber-200 text-amber-950"
+                          : "bg-white border-slate-200/80 text-[#1E293B]"
+                      }`}
                     >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                );
-              })}
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[12px] font-medium text-[#64748B]">
+                            {isBarter ? "Permuta" : p.method}
+                          </span>
+                          <span className="text-[14px] font-semibold tabular-nums">
+                            {formatCurrency(p.amount)}
+                          </span>
+                        </div>
+                        {(p.description || p.notes) && (
+                          <p className="text-[12px] text-[#64748B] mt-0.5 leading-snug">
+                            {p.description || p.notes}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
 
@@ -2328,16 +2329,54 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
 
             <div className="md:col-span-2">
               <label htmlFor="order-edit-observations" className="admin-form-label">
-                Observações do pedido
+                Observações comerciais <span className="text-slate-400 font-normal">(visíveis ao cliente no orçamento, comprovante e link)</span>
               </label>
               <textarea
                 id="order-edit-observations"
-                rows={3}
+                rows={2}
                 value={observations}
                 onChange={(e) => setObservations(e.target.value)}
                 className="admin-form-textarea"
-                placeholder="Ex: Tamanho M, cor rosa, detalhes de acabamento..."
+                placeholder="Ex: Condições combinadas, recados ou orientações destinadas ao cliente..."
               />
+            </div>
+
+            <div className="md:col-span-2 pt-3 border-t border-slate-200/80 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[12px] font-semibold text-[#0F2C59] uppercase tracking-wide">
+                  Informações internas (uso exclusivo do Admin e Produção)
+                </span>
+                <span className="text-[11px] text-[#64748B]">
+                  Não aparecem em documentos públicos do cliente.
+                </span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5">
+                <div className="md:col-span-4">
+                  <label htmlFor="order-edit-production-date" className="admin-form-label">
+                    Previsão de produção
+                  </label>
+                  <input
+                    id="order-edit-production-date"
+                    type="date"
+                    value={productionDate}
+                    onChange={(e) => setProductionDate(e.target.value)}
+                    className="admin-form-input tabular-nums"
+                  />
+                </div>
+                <div className="md:col-span-8">
+                  <label htmlFor="order-edit-internal-observations" className="admin-form-label">
+                    Observações administrativas / internas
+                  </label>
+                  <textarea
+                    id="order-edit-internal-observations"
+                    rows={2}
+                    value={internalObservations}
+                    onChange={(e) => setInternalObservations(e.target.value)}
+                    className="admin-form-textarea"
+                    placeholder="Notas de produção, fornecedor, lote, acabamento interno ou recados da equipe..."
+                  />
+                </div>
+              </div>
             </div>
           </div>
         </AdminFormSection>
