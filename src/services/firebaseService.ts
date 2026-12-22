@@ -27,6 +27,7 @@ import { Product, SaleNotification, CheckoutData, CompanyId, Order, CartItem, In
 import { eventBus } from './eventBus';
 import { normalizeCustomerAddresses, syncAddressesToLegacy } from '../lib/addressUtils';
 import { normalizePhone, isOrderFromCustomer } from '../utils/customerUtils';
+import { getCurrentAdminDisplayName, resolveActorDisplayName } from '../utils/actorDisplay';
 import { matchesAtelierScope } from './atelierScopePolicy';
 import {
   HISTORICAL_COMPANY_IDS,
@@ -1760,7 +1761,9 @@ export const updateOrder = async (orderId: string, data: Partial<Order>) => {
       const newStatus = finalData.status || oldStatus;
       const wasDeducted = dbOrderData.insumosDeducted === true;
       const wasReserved = dbOrderData.stockControl?.state === 'reserved';
-      const actor = data.updatedBy || auth.currentUser?.email || auth.currentUser?.displayName || "Membro da Equipe";
+      const actor = data.updatedBy
+        ? resolveActorDisplayName(data.updatedBy, { actorType: 'admin', fallback: getCurrentAdminDisplayName(auth.currentUser) })
+        : getCurrentAdminDisplayName(auth.currentUser);
       const consumeStatuses = ['production', 'assembly', 'conferencing', 'packaging', 'ready', 'waiting_delivery_release', 'delivery', 'delivered'];
       const reserveStatuses = ['approved', 'paid', 'fully_paid', 'waiting_production'];
 
@@ -1811,7 +1814,9 @@ export const updateOrder = async (orderId: string, data: Partial<Order>) => {
       const now = new Date();
       const dateStr = now.toISOString().split('T')[0];
       const timeStr = now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-      const userStr = data.updatedBy || auth.currentUser?.email || auth.currentUser?.displayName || "Membro da Equipe";
+      const userStr = data.updatedBy
+        ? resolveActorDisplayName(data.updatedBy, { actorType: 'admin', fallback: getCurrentAdminDisplayName(auth.currentUser) })
+        : getCurrentAdminDisplayName(auth.currentUser);
 
       let timelineAdded = false;
 
@@ -1918,7 +1923,7 @@ export const updateOrder = async (orderId: string, data: Partial<Order>) => {
         const baseHistory =
           Array.isArray(dbOrderData.changeHistory) && dbOrderData.changeHistory.length > 0
             ? dbOrderData.changeHistory
-            : [createInitialOrderChangeEntry(dbOrderData, 'admin', 'Admin')];
+            : [createInitialOrderChangeEntry(dbOrderData, 'admin', 'Administrador')];
         finalData.changeHistory = appendOrderChangeHistory(baseHistory, adminDiffEntries);
         finalData.currentVersion = nextVersion;
       }
@@ -1936,7 +1941,9 @@ export const updateOrder = async (orderId: string, data: Partial<Order>) => {
             orderId,
             version: finalData.currentVersion,
             author: 'admin',
-            actorName: data.updatedBy || auth.currentUser?.displayName || auth.currentUser?.email || 'Admin',
+            actorName: data.updatedBy
+              ? resolveActorDisplayName(data.updatedBy, { actorType: 'admin', fallback: getCurrentAdminDisplayName(auth.currentUser) })
+              : getCurrentAdminDisplayName(auth.currentUser),
             comment: 'Alteração realizada pelo painel administrativo',
             total: Number(mergedOrder.total || 0),
             itemsCount: Array.isArray(mergedOrder.items) ? mergedOrder.items.length : 0,
@@ -2170,10 +2177,18 @@ export const saveSale = async (data: any) => {
       return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
     })();
     const reviewLinkCreatedAt = data.reviewLinkCreatedAt || new Date().toISOString();
+    const resolvedCreateActor =
+      data.source && data.source !== 'admin'
+        ? resolveActorDisplayName(data.customerName, { actorType: 'customer', customerName: data.customerName, fallback: 'Cliente' })
+        : data.updatedBy
+          ? resolveActorDisplayName(data.updatedBy, { actorType: 'admin', fallback: getCurrentAdminDisplayName(auth.currentUser) })
+          : auth.currentUser
+            ? getCurrentAdminDisplayName(auth.currentUser)
+            : 'Sistema';
     const initialChangeEntry = createInitialOrderChangeEntry(
       data,
-      'admin',
-      data.updatedBy || auth.currentUser?.displayName || auth.currentUser?.email || 'Admin'
+      data.source && data.source !== 'admin' ? 'customer' : 'admin',
+      resolvedCreateActor
     );
     
     const normalizedStatus = normalizeStatus(data.status || 'novo pedido');
@@ -2184,7 +2199,7 @@ export const saveSale = async (data: any) => {
       date: now.toISOString().split('T')[0],
       time: now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
       description: "Pedido criado",
-      user: data.updatedBy || data.customerName || "Sistema",
+      user: resolvedCreateActor,
       timestamp: Date.now()
     };
 
@@ -2243,7 +2258,7 @@ export const saveSale = async (data: any) => {
           orderId: docRef.id,
           version: 1,
           author: 'admin',
-          actorName: data.updatedBy || auth.currentUser?.displayName || auth.currentUser?.email || 'Admin',
+          actorName: resolvedCreateActor,
           comment: 'Cadastro inicial do pedido (versão original)',
           total: Number(saleData.total || 0),
           itemsCount: Array.isArray(saleData.items) ? saleData.items.length : 0,

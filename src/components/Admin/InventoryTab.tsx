@@ -120,7 +120,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
   onUpdateOrder,
 }) => {
   const orchestrator = useAdminOrchestrator();
-  const { user } = useAuth();
+  const { user, displayName } = useAuth();
   const [searchTerm, setSearchTerm] = useState("");
   const [activeFilter, setActiveFilter] = useState<"all" | "hoje" | "amanha" | "atrasados" | "alta_prioridade" | "meu_setor">("all");
   const [filterAtelier, setFilterAtelier] = useState<string>("all");
@@ -250,7 +250,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
         orderId: selectedItem.id,
         actualUsages,
         estimatedUsages: selectedEstimatedEquipments,
-        userId: user?.email || user?.displayName || "Madrinha Admin",
+        userId: displayName || "Administrador",
       });
 
       appToast(

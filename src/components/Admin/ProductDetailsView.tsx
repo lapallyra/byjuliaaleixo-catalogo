@@ -53,6 +53,8 @@ import {
   getUnitShortLabel,
   isManufacturedComponent,
 } from "../../utils/insumoPricing";
+import { useAuth } from "../AuthProvider";
+import { resolveActorDisplayName } from "../../utils/actorDisplay";
 import { getProductTotalCost, hydrateProductGallery } from "../../utils/productPricing";
 import { getProductVariationInconsistencies } from "../../utils/productVariations";
 
@@ -79,6 +81,7 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
   onDuplicate,
   onStatusToggle
 }) => {
+  const { adminUsers } = useAuth();
   const [activeTab, setActiveTab] = useState<"geral" | "producao" | "historico" | "vendas">("geral");
   const [allAddons, setAllAddons] = useState<CheckoutAddon[]>([]);
 
@@ -987,7 +990,15 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
 
                             <div className="text-right">
                               <span className="text-[11px] text-[#64748B] block">Responsável</span>
-                              <span className="text-[12px] font-semibold text-[#1E293B]">{log.user?.name || log.user?.email || "Sistema"}</span>
+                              <span className="text-[12px] font-semibold text-[#1E293B]">
+                                {resolveActorDisplayName(log.user?.name, {
+                                  actorType: log.user?.uid === "system" ? "system" : "admin",
+                                  uid: log.user?.uid,
+                                  email: log.user?.email,
+                                  adminDirectory: adminUsers,
+                                  fallback: log.user?.uid === "system" ? "Sistema" : "Administrador",
+                                })}
+                              </span>
                             </div>
                           </div>
 

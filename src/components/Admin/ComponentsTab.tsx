@@ -1,4 +1,5 @@
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
+import { useAuth } from "../AuthProvider";
 import React, { useState, useMemo, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
@@ -112,6 +113,7 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
   onNavigateNewItem,
 }) => {
   const orchestrator = useAdminOrchestrator();
+  const { displayName } = useAuth();
   const [searchTerm, setSearchTerm] = useState("");
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingComponente, setEditingComponente] = useState<Partial<Componente> | null>(null);
@@ -364,7 +366,7 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
           reason: quickReason || (type === "entrada" ? "Entrada Manual" : "Saída Manual"),
           origin: quickOrigin || "Madrinha Principal",
           cost: parseFloat(quickCost) || item.unitCost || 0,
-          user: "Madrinha Admin",
+          user: displayName || "Administrador",
           componenteName: item.name,
           companyId
         })

@@ -66,6 +66,8 @@ import {
 } from "./AdminFormPageShell";
 import { OFFICIAL_COMPANY_ID, preserveOrDefaultCompanyId } from "../../config/company";
 import { computeOrderFinancials } from "../../utils/orderRules";
+import { useAuth } from "../AuthProvider";
+import { resolveActorDisplayName } from "../../utils/actorDisplay";
 
 interface FinanceTabProps {
   auditLogs: AuditLog[];
@@ -82,6 +84,7 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
   componentes,
   companyId,
 }) => {
+  const { adminUsers } = useAuth();
   // Database subscriptions state
   const [financeEntries, setFinanceEntries] = useState<FinanceEntry[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>(initialAuditLogs);
@@ -1561,7 +1564,15 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
                     <p className="text-[12px] text-[#475569] mt-0.5">{log.details || log.resourceName}</p>
                     <div className="flex items-center gap-1.5 mt-1 text-[12px] text-[#64748B]">
                       <span>Operador:</span>
-                      <span className="font-medium text-[#0F2C59]">{log.user?.name || log.user?.email || "Sistema"}</span>
+                      <span className="font-medium text-[#0F2C59]">
+                        {resolveActorDisplayName(log.user?.name, {
+                          actorType: log.user?.uid === "system" ? "system" : "admin",
+                          uid: log.user?.uid,
+                          email: log.user?.email,
+                          adminDirectory: adminUsers,
+                          fallback: log.user?.uid === "system" ? "Sistema" : "Administrador",
+                        })}
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -1777,7 +1788,16 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
                       return entityLogs.map((log) => (
                         <div key={log.id} className="text-[12px] p-2.5 bg-slate-50 rounded-[10px] space-y-0.5">
                           <div className="flex justify-between font-semibold text-[#1B2537]">
-                            <span>{log.action} - {log.user?.name || log.user?.email || "Sistema"}</span>
+                            <span>
+                              {log.action} -{" "}
+                              {resolveActorDisplayName(log.user?.name, {
+                                actorType: log.user?.uid === "system" ? "system" : "admin",
+                                uid: log.user?.uid,
+                                email: log.user?.email,
+                                adminDirectory: adminUsers,
+                                fallback: log.user?.uid === "system" ? "Sistema" : "Administrador",
+                              })}
+                            </span>
                             <span className="font-mono text-[#64748B]">
                               {log.timestamp?.toDate ? log.timestamp.toDate().toLocaleDateString("pt-BR") : log.date || ""}
                             </span>

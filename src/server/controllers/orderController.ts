@@ -27,6 +27,7 @@ import {
   computeOrderChangeEntries,
   createInitialOrderChangeEntry,
 } from "../../utils/orderChangeHistory.js";
+import { resolveActorDisplayName } from "../../utils/actorDisplay.js";
 
 export const orderController = {
   /**
@@ -296,6 +297,27 @@ export const orderController = {
         return;
       }
 
+      let adminDirectory: Array<{ id?: string; uid?: string; name?: string; email?: string }> = [];
+      try {
+        const usersSnap = await dbAdmin.collection("admin_users").limit(100).get();
+        adminDirectory = usersSnap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as any),
+        }));
+      } catch {
+        // Non-blocking: falls back safely to "Administrador"
+      }
+
+      const sessionSub = String((req as any).adminSession?.sub || "").trim();
+      const sessionEmail = String((req as any).adminSession?.email || "").trim();
+      const resolvedAdminDisplayName = resolveActorDisplayName(updateData.updatedBy || sessionSub, {
+        actorType: "admin",
+        uid: sessionSub,
+        email: sessionEmail,
+        adminDirectory,
+        fallback: "Administrador",
+      });
+
       const orderRef = dbAdmin.collection("orders").doc(id);
       let updatedSnapshotData: any = null;
 
@@ -405,7 +427,7 @@ export const orderController = {
             date: now.toISOString().split("T")[0],
             time: now.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
             description: readyResolution.timelineDescription,
-            user: updateData.updatedBy || "Sistema",
+            user: resolvedAdminDisplayName,
             timestamp: Date.now(),
           });
           payload.timeline = existingTimeline;
@@ -417,7 +439,7 @@ export const orderController = {
           const now = new Date();
           const event = createProductionStatusEvent(
             derivedStage,
-            updateData.updatedBy || "Sistema",
+            resolvedAdminDisplayName,
             undefined,
             now
           );
@@ -448,8 +470,7 @@ export const orderController = {
 
         // Compute & append structured Admin field-level change history (never overwrite)
         const nextVersion = Math.max(1, Number(currentOrder.currentVersion || 1)) + 1;
-        const adminActorName =
-          String(updateData.updatedBy || (req as any).adminSession?.sub || "Admin").trim() || "Admin";
+        const adminActorName = resolvedAdminDisplayName;
         const adminDiffs = computeOrderChangeEntries(currentOrder, payload, {
           actor: "admin",
           actorName: adminActorName,
@@ -459,7 +480,7 @@ export const orderController = {
           const baseHistory =
             Array.isArray(currentOrder.changeHistory) && currentOrder.changeHistory.length > 0
               ? currentOrder.changeHistory
-              : [createInitialOrderChangeEntry(currentOrder, "admin", "Admin")];
+              : [createInitialOrderChangeEntry(currentOrder, "admin", "Administrador")];
           payload.changeHistory = appendOrderChangeHistory(baseHistory, adminDiffs);
           payload.currentVersion = nextVersion;
         }
@@ -478,7 +499,7 @@ export const orderController = {
       // Delegate ALL stock movements to centralized orderStockService (prevents duplicate or divergent deductions)
       const reserveStatuses = ["approved", "paid", "fully_paid", "waiting_production"];
       const consumeStatuses = ["production", "assembly", "conferencing", "packaging", "ready", "waiting_delivery_release", "delivery", "delivered"];
-      const actor = updateData.updatedBy || "Sistema";
+      const actor = resolvedAdminDisplayName;
 
       try {
         if (newStatus === "cancelled" && oldStatus !== "cancelled") {

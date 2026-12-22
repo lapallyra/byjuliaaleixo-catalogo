@@ -2,8 +2,9 @@ import React, { createContext, useContext, useEffect, useState, useMemo, useRef,
 import { User, onIdTokenChanged } from 'firebase/auth';
 import { auth, db } from '../lib/firebase';
 import { collection, query, where, getDocs, limit } from 'firebase/firestore';
-import { UserRole } from '../types';
+import { AdminUser, UserRole } from '../types';
 import { setInMemoryAdminToken } from '../utils/adminAuthHeader';
+import { getCurrentAdminDisplayName, setAdminDirectoryCache } from '../utils/actorDisplay';
 
 export const AUTHORIZED_ADMIN_EMAILS = ['juualleixo@gmail.com', 'lapallyra@gmail.com'] as const;
 
@@ -23,6 +24,8 @@ interface AuthContextType {
   isTempTestSession: boolean;
   clearAdminSession: () => void;
   role: UserRole | null;
+  adminUsers: AdminUser[];
+  displayName: string;
   logout: () => void;
 }
 
@@ -63,6 +66,8 @@ const AuthContext = createContext<AuthContextType>({
   isTempTestSession: false,
   clearAdminSession: () => {},
   role: null,
+  adminUsers: [],
+  displayName: 'Administrador',
   logout: () => {}
 });
 
@@ -293,6 +298,46 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const effectiveUser = user || tempTestUser;
   const effectiveRole: UserRole | null = user ? role : tempTestUser ? 'ADMINISTRADOR' : null;
   const isTempTestSession = Boolean(!user && tempTestUser && canUseTempAdminTestAccess());
+  const [adminUsers, setAdminUsers] = useState<AdminUser[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    const canReadDirectory = Boolean(
+      effectiveUser && (effectiveRole === 'ADMINISTRADOR' || effectiveRole === 'ATENDIMENTO' || effectiveRole === 'PRODUCAO' || effectiveRole === 'FINANCEIRO')
+    );
+    if (!canReadDirectory) {
+      setAdminUsers([]);
+      setAdminDirectoryCache([]);
+      return () => {
+        active = false;
+      };
+    }
+
+    const loadDirectory = async () => {
+      try {
+        const snap = await getDocs(query(collection(db, 'admin_users'), limit(100)));
+        if (!active) return;
+        const rows = snap.docs.map((docSnap) => ({
+          id: docSnap.id,
+          ...(docSnap.data() as Omit<AdminUser, 'id'>),
+        }));
+        setAdminUsers(rows);
+        setAdminDirectoryCache(rows);
+      } catch (err) {
+        console.warn('[Auth] Não foi possível carregar diretório de usuários admin:', err);
+      }
+    };
+
+    void loadDirectory();
+    return () => {
+      active = false;
+    };
+  }, [effectiveUser, effectiveRole]);
+
+  const displayName = useMemo(
+    () => getCurrentAdminDisplayName(effectiveUser, adminUsers),
+    [effectiveUser, adminUsers]
+  );
 
   const isFirebaseAdmin = useMemo(() => {
     if (isTempTestSession) return true;
@@ -333,8 +378,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     isTempTestSession,
     clearAdminSession,
     role: activeRole,
+    adminUsers,
+    displayName,
     logout
-  }), [activeUser, effectiveUser, loading, tempTestBootstrapping, isAdmin, isFirebaseAdmin, adminToken, isTempTestSession, clearAdminSession, activeRole, authInitialized, logout]);
+  }), [activeUser, effectiveUser, loading, tempTestBootstrapping, isAdmin, isFirebaseAdmin, adminToken, isTempTestSession, clearAdminSession, activeRole, adminUsers, displayName, authInitialized, logout]);
 
   return (
     <AuthContext.Provider value={contextValue}>

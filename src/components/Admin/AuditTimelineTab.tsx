@@ -24,9 +24,20 @@ import {
 import { AuditLog, AuditModule, AuditActionType, CompanyId } from '../../types';
 import { subscribeToAuditLogs } from '../../services/auditService';
 import { safeFormat } from '../../lib/dateUtils';
+import { useAuth } from '../AuthProvider';
+import { resolveActorDisplayName } from '../../utils/actorDisplay';
 
 export const AuditTimelineTab: React.FC<{ companyId?: CompanyId, auditLogs: AuditLog[] }> = React.memo(({ auditLogs }) => {
+  const { adminUsers } = useAuth();
   const [logs, setLogs] = useState<AuditLog[]>(auditLogs);
+  const resolveLogActor = (log: AuditLog) =>
+    resolveActorDisplayName(log.user?.name, {
+      actorType: log.user?.uid === 'system' ? 'system' : 'admin',
+      uid: log.user?.uid,
+      email: log.user?.email,
+      adminDirectory: adminUsers,
+      fallback: log.user?.uid === 'system' ? 'Sistema' : 'Administrador',
+    });
   const [loading, setLoading] = useState(false);
   const [selectedLog, setSelectedLog] = useState<AuditLog | null>(null);
 
@@ -57,12 +68,11 @@ export const AuditTimelineTab: React.FC<{ companyId?: CompanyId, auditLogs: Audi
     const term = searchTerm.toLowerCase();
     return logs.filter(log =>
       log.resourceName.toLowerCase().includes(term) ||
-      log.user.name?.toLowerCase().includes(term) ||
-      log.user.email.toLowerCase().includes(term) ||
+      resolveLogActor(log).toLowerCase().includes(term) ||
       log.resourceId.toLowerCase().includes(term) ||
-      log.details.observations?.toLowerCase().includes(term)
+      (log.details?.observations || '').toLowerCase().includes(term)
     );
-  }, [logs, searchTerm]);
+  }, [logs, searchTerm, adminUsers]);
 
   const getModuleIcon = (module: AuditModule) => {
     switch (module) {
@@ -228,7 +238,7 @@ export const AuditTimelineTab: React.FC<{ companyId?: CompanyId, auditLogs: Audi
                       <div className="flex flex-col sm:items-end gap-1 shrink-0">
                         <div className="flex items-center gap-1.5 text-[12px] font-medium text-[#1B2537]">
                           <User size={14} className="text-[#64748B]" />
-                          <span className="truncate max-w-[160px]">{log.user.name || log.user.email}</span>
+                          <span className="truncate max-w-[160px]">{resolveLogActor(log)}</span>
                           <span className="text-[12px] bg-slate-100 text-[#0F2C59] px-1.5 py-0.5 rounded font-medium">
                             {log.user.role}
                           </span>
@@ -286,8 +296,8 @@ export const AuditTimelineTab: React.FC<{ companyId?: CompanyId, auditLogs: Audi
                       <User size={16} className="text-[#0F2C59]" />
                     </div>
                     <div className="min-w-0">
-                      <p className="text-[13px] font-semibold text-[#1B2537] truncate">{selectedLog.user.name}</p>
-                      <p className="text-[12px] text-[#64748B] truncate">{selectedLog.user.email}</p>
+                      <p className="text-[13px] font-semibold text-[#1B2537] truncate">{resolveLogActor(selectedLog)}</p>
+                      <p className="text-[12px] text-[#64748B] truncate">{selectedLog.user.role}</p>
                     </div>
                   </div>
                 </div>

@@ -125,7 +125,7 @@ export const OrderProductionSheet: React.FC<OrderProductionSheetProps> = ({
   insumos,
   equipments = [],
   addons,
-  currentUserLabel = "Madrinha Admin",
+  currentUserLabel = "Administrador",
   onOrderUpdated,
 }) => {
   const [busyAction, setBusyAction] = useState<string | null>(null);

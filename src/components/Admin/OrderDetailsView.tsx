@@ -31,6 +31,7 @@ import { OrderPrintA6Modal } from "./OrderPrintA6Modal";
 
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
 import { useAuth } from "../AuthProvider";
+import { resolveActorDisplayName } from "../../utils/actorDisplay";
 import { appConfirm, appToast } from "../AppDialogProvider";
 import { openExternalUrl } from "../../lib/openExternal";
 import { buildWhatsappUrl } from "../../lib/whatsapp";
@@ -72,7 +73,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
   initialTab,
 }) => {
   const orchestrator = useAdminOrchestrator();
-  const { user } = useAuth();
+  const { adminUsers, displayName } = useAuth();
   const [observations, setObservations] = useState(() => resolvePublicOrderObservations(order));
   const [internalObservations, setInternalObservations] = useState(() => resolveInternalOrderObservations(order));
   const [isSaving, setIsSaving] = useState(false);
@@ -493,7 +494,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
           observations: cleanPublic,
           customerObservations: cleanPublic,
           internalObservations: cleanInternal,
-          updatedBy: user?.email || user?.displayName || "Membro da Equipe",
+          updatedBy: displayName || "Administrador",
         });
         onBack();
       } catch (err) {
@@ -578,7 +579,11 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
       return order.history.map(h => ({
         date: h.timestamp ? safeFormatISO(h.timestamp, "dd/MM/yyyy") : "--",
         time: h.timestamp ? safeFormatISO(h.timestamp, "HH:mm") : "--",
-        user: h.updatedBy || "Membro da Equipe",
+        user: resolveActorDisplayName(h.updatedBy, {
+          adminDirectory: adminUsers,
+          customerName: order.customerName,
+          fallback: "Administrador",
+        }),
         text: `Status alterado para ${getStatusInfo(h.status).label}` + (h.notes ? ` (${h.notes})` : "")
       }));
     }
@@ -2014,7 +2019,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
               insumos={safeInsumos}
               equipments={equipments}
               addons={allAddons}
-              currentUserLabel={user?.email || user?.displayName || "Membro da Equipe"}
+              currentUserLabel={displayName || "Administrador"}
               onOrderUpdated={(patch) => {
                 setLivePatch((prev) => ({ ...prev, ...patch }));
               }}
@@ -2208,12 +2213,20 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                             </div>
                             <div className="text-[12px] text-[#64748B] tabular-nums flex items-center gap-1.5">
                               <span>{dateTimeLabel}</span>
-                              {entry.actorName ? (
-                                <>
-                                  <span aria-hidden="true">·</span>
-                                  <span className="text-[#334155] font-medium">{entry.actorName}</span>
-                                </>
-                              ) : null}
+                              {(() => {
+                                const resolvedActorName = resolveActorDisplayName(entry.actorName, {
+                                  actorType: isCustomer ? "customer" : isAdminActor ? "admin" : "system",
+                                  adminDirectory: adminUsers,
+                                  customerName: effectiveOrder.customerName,
+                                  fallback: isCustomer ? "Cliente" : isAdminActor ? "Administrador" : "Sistema",
+                                });
+                                return (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="text-[#334155] font-medium">{resolvedActorName}</span>
+                                  </>
+                                );
+                              })()}
                             </div>
                           </div>
 
@@ -2296,8 +2309,13 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-semibold text-[#0F2C59]">Versão {ver.version}</span>
-                          <span className="text-[11px] font-medium text-[#64748B] capitalize">
-                            {ver.author === "customer" ? "Cliente" : "Admin"}
+                          <span className="text-[11px] font-medium text-[#64748B]">
+                            {resolveActorDisplayName((ver as any).actorName, {
+                              actorType: ver.author === "customer" ? "customer" : "admin",
+                              adminDirectory: adminUsers,
+                              customerName: effectiveOrder.customerName,
+                              fallback: ver.author === "customer" ? "Cliente" : "Administrador",
+                            })}
                           </span>
                         </div>
                         <p className="text-[#334155] line-clamp-2">
@@ -2342,7 +2360,13 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                         <span aria-hidden="true">·</span>
                         <span className="tabular-nums">{event.time}</span>
                         <span aria-hidden="true">·</span>
-                        <span>{event.user}</span>
+                        <span>
+                          {resolveActorDisplayName(event.user, {
+                            adminDirectory: adminUsers,
+                            customerName: effectiveOrder.customerName,
+                            fallback: "Administrador",
+                          })}
+                        </span>
                       </div>
                     </div>
                   </div>

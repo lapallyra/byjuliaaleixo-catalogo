@@ -10,7 +10,7 @@ interface InteractionsSectionProps {
 }
 
 export function InteractionsSection({ interactions, onChange }: InteractionsSectionProps) {
-  const { user } = useAuth();
+  const { user, displayName } = useAuth();
   const [isAdding, setIsAdding] = useState(false);
   const [description, setDescription] = useState("");
   const [actionType, setActionType] = useState<CustomerInteraction['actionType']>('contato');
@@ -25,7 +25,7 @@ export function InteractionsSection({ interactions, onChange }: InteractionsSect
       id: crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substring(2, 9),
       date: new Date().toISOString(),
       userId: user.uid,
-      userName: user.email || 'Usuário',
+      userName: displayName || 'Administrador',
       actionType,
       description: description.trim()
     };

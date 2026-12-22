@@ -12,6 +12,7 @@ import {
 import { db, auth } from '../lib/firebase';
 import { AuditLog, AuditModule, AuditActionType, CompanyId } from '../types';
 import { OFFICIAL_COMPANY_ID, isOfficialOperationRecord, preserveOrDefaultCompanyId } from '../config/company';
+import { getCurrentAdminDisplayName } from '../utils/actorDisplay';
 
 /**
  * Creates a new audit log entry.
@@ -35,7 +36,7 @@ export const createAuditLog = async (
     const user = auth.currentUser;
     const userId = user?.uid || 'system';
     const userEmail = user?.email || 'system@erp.com';
-    const userName = user?.displayName || 'Sistema';
+    const userName = user ? getCurrentAdminDisplayName(user) : 'Sistema';
     const userRole = (user as any)?.role === 'admin' ? 'Administrador' : 'Funcionário';
 
     const now = new Date();
