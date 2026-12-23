@@ -12,6 +12,7 @@ import {
   MoreVertical,
   X,
   Edit,
+  Copy,
   History,
   TrendingDown,
   TrendingUp,
@@ -119,6 +120,7 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
   const [searchTerm, setSearchTerm] = useState("");
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingComponente, setEditingComponente] = useState<Partial<Componente> | null>(null);
+  const [isDuplicatingComponente, setIsDuplicatingComponente] = useState(false);
 
   // Equipment states
   const [isEquipmentModalOpen, setIsEquipmentModalOpen] = useState(false);
@@ -468,6 +470,67 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
     }
   };
 
+  const handleDuplicateItem = (item: Componente) => {
+    const rawName = asString(item.name).trim();
+    const copyName = /\(Cópia\)$/i.test(rawName) ? rawName : rawName ? `${rawName} (Cópia)` : "";
+    const clonedComposition = asArray<Componente["composition"] extends Array<infer T> ? T : any>(
+      item.composition
+    )
+      .filter((row) => row && row.insumoId)
+      .map((row) => ({
+        insumoId: row.insumoId,
+        quantity: row.quantity,
+        unit: row.unit,
+      }));
+
+    // Build a clean new-item draft copying specs, packaging, yield, costs, and addon config
+    // while strictly stripping ID, SKU code, stock balance, reservations, and history.
+    const draft: Partial<Componente> = {
+      name: copyName,
+      description: item.description ?? "",
+      category: item.category ?? "",
+      categoryId: item.categoryId ?? "",
+      subcategory: item.subcategory ?? "",
+      subcategoryId: item.subcategoryId ?? "",
+      supplier: item.supplier ?? "",
+      ...(item.brand ? { brand: item.brand } : {}),
+      location: item.location ?? "",
+      classification: item.classification,
+      isManufactured: Boolean(item.isManufactured),
+      productionMode: item.productionMode,
+      recipeYield: item.recipeYield,
+      composition: clonedComposition,
+      unit: item.unit,
+      purchasePackageType: item.purchasePackageType,
+      packagesPurchased: item.packagesPurchased,
+      quantityPerPackage: item.quantityPerPackage,
+      packageContentUnit: item.packageContentUnit,
+      usesYieldPricing: Boolean(item.usesYieldPricing),
+      yieldQuantity: item.yieldQuantity,
+      linkedEquipmentId: item.linkedEquipmentId ?? "",
+      linkedEquipmentName: item.linkedEquipmentName ?? "",
+      totalPurchaseValue: item.totalPurchaseValue,
+      costPrice: item.costPrice,
+      investimento: item.investimento,
+      unitCost: item.unitCost,
+      unitValue: item.unitValue,
+      computedRecipeTotalCost: item.computedRecipeTotalCost,
+      totalConsumedUnitsAcquired: item.totalConsumedUnitsAcquired,
+      minQuantity: item.minQuantity,
+      criticalLimit: item.criticalLimit,
+      availableAsAddon: Boolean(item.availableAsAddon),
+      addonSalePrice: item.addonSalePrice,
+      isActive: true,
+      companyId: item.companyId,
+      quantity: 0,
+    };
+
+    setSelectedItem(null);
+    setEditingComponente(draft);
+    setIsDuplicatingComponente(true);
+    setIsModalOpen(true);
+  };
+
   // Get status color & label
   const getStatus = (item: Componente) => {
     if (item.isActive === false) {
@@ -561,13 +624,19 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
         isPage={true}
         companyId={companyId}
         editing={editingComponente}
+        isDuplicate={isDuplicatingComponente}
         existingInsumos={safeComponentes}
         equipments={safeEquipments}
-        onClose={() => { setIsModalOpen(false); setEditingComponente(null); }}
+        onClose={() => {
+          setIsModalOpen(false);
+          setEditingComponente(null);
+          setIsDuplicatingComponente(false);
+        }}
         onSave={async (data) => {
           await onSaveComponente(data);
           setIsModalOpen(false);
           setEditingComponente(null);
+          setIsDuplicatingComponente(false);
         }}
       />
     );
@@ -1221,6 +1290,7 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                   <button
                     type="button"
                     onClick={() => {
+                      setIsDuplicatingComponente(false);
                       setEditingComponente(item);
                       setIsModalOpen(true);
                     }}
@@ -1228,6 +1298,15 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                     className="h-9 w-9 rounded-[10px] inline-flex items-center justify-center bg-slate-50 hover:bg-slate-100 text-[#0F2C59] border border-slate-200/70 cursor-pointer"
                   >
                     <Edit size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDuplicateItem(item)}
+                    title="Duplicar"
+                    aria-label="Duplicar"
+                    className="h-9 w-9 rounded-[10px] inline-flex items-center justify-center bg-slate-50 hover:bg-slate-100 text-[#64748B] hover:text-[#0F2C59] border border-slate-200/70 cursor-pointer"
+                  >
+                    <Copy size={16} />
                   </button>
                   <button
                     type="button"
@@ -1436,6 +1515,7 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                           <button
                             type="button"
                             onClick={() => {
+                              setIsDuplicatingComponente(false);
                               setEditingComponente(item);
                               setIsModalOpen(true);
                             }}
@@ -1443,6 +1523,16 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                             className="w-8 h-8 rounded-[8px] inline-flex items-center justify-center bg-slate-50 hover:bg-slate-100 text-[#0F2C59] border border-slate-200/70 transition-colors cursor-pointer"
                           >
                             <Edit size={15} />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleDuplicateItem(item)}
+                            title="Duplicar"
+                            aria-label="Duplicar"
+                            className="w-8 h-8 rounded-[8px] inline-flex items-center justify-center bg-slate-50 hover:bg-slate-100 text-[#64748B] hover:text-[#0F2C59] border border-slate-200/70 transition-colors cursor-pointer"
+                          >
+                            <Copy size={15} />
                           </button>
 
                           <button
@@ -1809,7 +1899,16 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                 <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
+                    onClick={() => handleDuplicateItem(selectedItem)}
+                    className="admin-btn-secondary flex items-center gap-2"
+                  >
+                    <Copy size={16} />
+                    <span>Duplicar</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => {
+                      setIsDuplicatingComponente(false);
                       setEditingComponente(selectedItem);
                       setSelectedItem(null);
                       setIsModalOpen(true);

@@ -76,6 +76,7 @@ import { NumericInput } from "../ui/NumericInput";
 interface InsumoFormModalProps {
   companyId?: CompanyId;
   editing: Partial<Componente> | null;
+  isDuplicate?: boolean;
   existingInsumos?: Componente[];
   equipments?: Equipment[];
   onClose: () => void;
@@ -103,6 +104,7 @@ function toInputString(value: number | undefined | null, fallback = ""): string 
 
 export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
   editing,
+  isDuplicate = false,
   existingInsumos = [],
   equipments = [],
   onClose,
@@ -110,7 +112,7 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
 }) => {
   const orchestrator = useAdminOrchestrator();
   const formRef = useRef<HTMLFormElement>(null);
-  const isEditing = Boolean(editing?.id);
+  const isEditing = Boolean(editing?.id) && !isDuplicate;
   const safeExisting = useMemo(
     () => asArray<Componente>(existingInsumos).filter(Boolean),
     [existingInsumos]
@@ -141,7 +143,7 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
     ? normalizeInsumoUnit(editing.packageContentUnit)
     : initialConsumptionUnit;
 
-  const existingCode = asString(editing?.code).trim();
+  const existingCode = isDuplicate ? "" : asString(editing?.code).trim();
 
   const legacyQuantity = asNumber(editing?.quantity, 0);
   const legacyUnitCost = getEffectiveInsumoUnitCost(editing, safeExisting);
@@ -225,20 +227,32 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
   const [consumptionUnit, setConsumptionUnit] =
     useState<InsumoUnit>(initialConsumptionUnit);
   const [totalPurchaseValueStr, setTotalPurchaseValueStr] = useState<string>(
-    isEditing || legacyPurchaseValue > 0 ? toInputString(legacyPurchaseValue, "0") : ""
+    isEditing || isDuplicate || legacyPurchaseValue > 0
+      ? legacyPurchaseValue > 0
+        ? toInputString(legacyPurchaseValue, "")
+        : isEditing
+        ? toInputString(legacyPurchaseValue, "0")
+        : ""
+      : ""
   );
   const [availableStockStr, setAvailableStockStr] = useState<string>(
-    isEditing
+    isDuplicate
+      ? ""
+      : isEditing
       ? toInputString(legacyQuantity, "0")
       : initialIsManufactured
-      ? "0"
-      : toInputString(initialPackagesPurchased * initialQtyPerPackage, "1")
+      ? ""
+      : toInputString(initialPackagesPurchased * initialQtyPerPackage, "")
   );
   const [hasManualStockOverride, setHasManualStockOverride] = useState<boolean>(
-    isEditing || initialIsManufactured
+    isEditing || isDuplicate || initialIsManufactured
   );
   const [minQuantityStr, setMinQuantityStr] = useState<string>(
-    toInputString(asNumber(editing?.minQuantity, 0), "0")
+    editing?.minQuantity !== undefined && Number.isFinite(editing.minQuantity) && editing.minQuantity > 0
+      ? toInputString(editing.minQuantity, "")
+      : isEditing && editing?.minQuantity === 0
+      ? "0"
+      : ""
   );
 
   // Yield pricing & optional equipment relation state (raw consumables only, zero double-counting)
@@ -285,7 +299,7 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
   const hasHydratedTaxonomyRef = useRef(false);
   useEffect(() => {
     if (hasHydratedTaxonomyRef.current) return;
-    if (!isEditing) {
+    if (!isEditing && !isDuplicate) {
       hasHydratedTaxonomyRef.current = true;
       return;
     }
@@ -298,7 +312,7 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
     setCategoryName((prev) => resolved.categoryName || prev);
     setSubcategoryId((prev) => prev || resolved.subcategoryId || "");
     setSubcategoryName((prev) => resolved.subcategoryName || prev);
-  }, [editing, isEditing, taxonomy]);
+  }, [editing, isEditing, isDuplicate, taxonomy]);
 
   const taxonomyScope: InsumoTaxonomyScope =
     isManufactured || classification === "componente" ? "componente" : "insumo";
@@ -738,6 +752,7 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
     setErrors({});
     setIsSaving(true);
     try {
+      const preservedBrand = asString(editing?.brand).trim();
       const baseCommon: Partial<Componente> = {
         ...(isEditing ? editing : {}),
         name: name.trim(),
@@ -746,6 +761,7 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
         categoryId: categoryId || "",
         subcategory: subcategoryName.trim(),
         subcategoryId: subcategoryId || "",
+        ...(preservedBrand ? { brand: preservedBrand } : {}),
         unit: consumptionUnit,
         quantity: isMadeToOrderComponent ? 0 : roundDecimalPrecision(availableStockNum, 4),
         minQuantity: isMadeToOrderComponent ? 0 : roundDecimalPrecision(minQuantityNum, 4),
@@ -756,15 +772,24 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
           : 0,
         location: isMadeToOrderComponent ? "" : location.trim(),
         supplier: isManufactured ? "" : supplier.trim(),
-        isActive: editing?.isActive ?? true,
+        isActive: isDuplicate ? true : editing?.isActive ?? true,
         companyId: isEditing
           ? preserveOrDefaultCompanyId(editing?.companyId)
           : OFFICIAL_COMPANY_ID,
       };
 
+      // On duplicate/create, explicitly strip identity and historical stock fields
+      // so the new record receives its own ID and sequential SKU code.
+      if (!isEditing) {
+        delete (baseCommon as any).id;
+        delete (baseCommon as any).reservedQuantity;
+        delete (baseCommon as any).createdAt;
+        delete (baseCommon as any).updatedAt;
+      }
+
       // Preserve existing SKU code unconditionally on edit.
-      // On create (or legacy without code), omit `code` so the transactional counter assigns INS-xxxx / CMP-xxxx.
-      if (existingCode) {
+      // On create/duplicate (or legacy without code), omit `code` so the transactional counter assigns INS-xxxx / CMP-xxxx.
+      if (existingCode && !isDuplicate) {
         baseCommon.code = existingCode;
       } else {
         delete baseCommon.code;
