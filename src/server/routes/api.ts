@@ -146,6 +146,8 @@ apiRouter.get("/public/tracking/:code", trackingController.getPublicTracking);
 apiRouter.post("/admin/orders", requireAdminAuth, orderController.createAdminOrder);
 apiRouter.post("/admin/orders/link-customer", requireAdminAuth, orderController.linkOrdersToCustomer);
 apiRouter.post("/admin/orders/link-batch", requireAdminAuth, orderController.linkOrdersToBatch);
+apiRouter.post("/admin/orders/reset", requireAdminAuth, orderController.resetOrders);
+apiRouter.post("/admin/orders/restore", requireAdminAuth, orderController.restoreOrders);
 apiRouter.post("/admin/orders/reset-versions", requireAdminAuth, orderController.resetOrderVersions);
 apiRouter.delete("/admin/orders/:id", requireAdminAuth, orderController.deleteAdminOrder);
 apiRouter.post(

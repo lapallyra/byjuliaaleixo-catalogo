@@ -1751,6 +1751,15 @@ export const orderController = {
    */
   resetOrderVersions: async (req: Request, res: Response): Promise<void> => {
     try {
+      const adminSession = (req as Request & { adminSession?: { role?: string } }).adminSession;
+      if (!adminSession || adminSession.role !== "ADMINISTRADOR") {
+        res.status(403).json({
+          success: false,
+          error: "Acesso negado: apenas administradores autorizados podem executar o reset de versões.",
+        });
+        return;
+      }
+
       if (req.body?.confirmReset !== true) {
         res.status(400).json({
           success: false,
@@ -1793,6 +1802,344 @@ export const orderController = {
       res.status(500).json({
         success: false,
         error: error.message || "Erro ao limpar histórico de versões dos pedidos.",
+      });
+    }
+  },
+
+  /**
+   * POST /api/admin/orders/reset
+   * Protected by requireAdminAuth.
+   * Deletes all nested orders/{id}/versions subcollections and parent orders documents
+   * exclusively via backend Admin SDK during explicit system reset operations.
+   * Requires ADMINISTRADOR role, confirmReset === true, and confirmationText === "RESETAR SISTEMA".
+   */
+  resetOrders: async (req: Request, res: Response): Promise<void> => {
+    try {
+      const adminSession = (req as Request & { adminSession?: { role?: string } }).adminSession;
+      if (!adminSession || adminSession.role !== "ADMINISTRADOR") {
+        res.status(403).json({
+          success: false,
+          error: "Acesso negado: apenas administradores autorizados podem executar o reset de pedidos.",
+        });
+        return;
+      }
+
+      const confirmationText =
+        typeof req.body?.confirmationText === "string"
+          ? req.body.confirmationText.trim().toUpperCase()
+          : "";
+
+      if (req.body?.confirmReset !== true || confirmationText !== "RESETAR SISTEMA") {
+        res.status(400).json({
+          success: false,
+          error:
+            'Confirmação explícita obrigatória (confirmReset: true e confirmationText: "RESETAR SISTEMA") para remover pedidos.',
+        });
+        return;
+      }
+
+      const ordersSnap = await dbAdmin.collection("orders").get();
+      let deletedVersionsCount = 0;
+      let deletedOrdersCount = 0;
+
+      // 1. Delete nested versions subcollections first
+      for (const orderDoc of ordersSnap.docs) {
+        const versionsSnap = await orderDoc.ref.collection("versions").get();
+        if (versionsSnap.empty) continue;
+        for (let i = 0; i < versionsSnap.docs.length; i += 400) {
+          const batch = dbAdmin.batch();
+          const chunk = versionsSnap.docs.slice(i, i + 400);
+          for (const vDoc of chunk) {
+            batch.delete(vDoc.ref);
+          }
+          await batch.commit();
+          deletedVersionsCount += chunk.length;
+        }
+      }
+
+      // 2. Delete parent orders documents
+      for (let i = 0; i < ordersSnap.docs.length; i += 400) {
+        const batch = dbAdmin.batch();
+        const chunk = ordersSnap.docs.slice(i, i + 400);
+        for (const orderDoc of chunk) {
+          batch.delete(orderDoc.ref);
+        }
+        await batch.commit();
+        deletedOrdersCount += chunk.length;
+      }
+
+      const deletedCount = deletedOrdersCount + deletedVersionsCount;
+      const adminInfo = await resolveAdminDirectoryAndName(req);
+      await writeAdminAuditLogServer({
+        module: "Configurações",
+        action: "Exclusão",
+        entityId: "orders_reset",
+        entityLabel: "Reset de Pedidos",
+        details: `${deletedOrdersCount} pedido(s) e ${deletedVersionsCount} versão(ões) removido(s) via reset administrativo.`,
+        adminName: adminInfo.displayName,
+        adminEmail: adminInfo.email,
+      });
+
+      res.status(200).json({
+        success: true,
+        deletedOrdersCount,
+        deletedVersionsCount,
+        deletedCount,
+      });
+    } catch (error: any) {
+      console.error("[orderController.resetOrders] Error:", error);
+      res.status(500).json({
+        success: false,
+        error: error.message || "Erro ao limpar pedidos durante o reset do sistema.",
+      });
+    }
+  },
+
+  /**
+   * POST /api/admin/orders/restore
+   * Protected by requireAdminAuth.
+   * Restores orders documents from a validated backup payload exclusively via backend Admin SDK.
+   * Requires ADMINISTRADOR role, confirmRestore === true, confirmationText === "RESTAURAR",
+   * and validates EVERY order document before performing any write (zero partial writes on invalid input).
+   * Supports optional validateOnly: true for preflight verification prior to restoring other collections.
+   */
+  restoreOrders: async (req: Request, res: Response): Promise<void> => {
+    try {
+      const adminSession = (req as Request & { adminSession?: { role?: string } }).adminSession;
+      if (!adminSession || adminSession.role !== "ADMINISTRADOR") {
+        res.status(403).json({
+          success: false,
+          error: "Acesso negado: apenas administradores autorizados podem restaurar pedidos.",
+        });
+        return;
+      }
+
+      const confirmationText =
+        typeof req.body?.confirmationText === "string"
+          ? req.body.confirmationText.trim().toUpperCase()
+          : "";
+
+      if (req.body?.confirmRestore !== true || confirmationText !== "RESTAURAR") {
+        res.status(400).json({
+          success: false,
+          error:
+            'Confirmação explícita obrigatória (confirmRestore: true e confirmationText: "RESTAURAR") para restaurar pedidos.',
+        });
+        return;
+      }
+
+      const rawOrders = req.body?.orders;
+      if (!Array.isArray(rawOrders)) {
+        res.status(400).json({
+          success: false,
+          error: "Backup inválido: a lista de pedidos ('orders') deve ser um array.",
+        });
+        return;
+      }
+
+      const MAX_RESTORE_ORDERS = 5000;
+      if (rawOrders.length > MAX_RESTORE_ORDERS) {
+        res.status(400).json({
+          success: false,
+          error: `Backup excede o limite de segurança de ${MAX_RESTORE_ORDERS} pedidos por restauração.`,
+        });
+        return;
+      }
+
+      const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+      const MAX_NESTING_DEPTH = 20;
+      const MAX_DOC_BYTES = 900 * 1024;
+
+      const sanitizeRestoreValue = (value: unknown, depth: number, fieldPath: string): any => {
+        if (depth > MAX_NESTING_DEPTH) {
+          throw new Error(`Profundidade máxima excedida em '${fieldPath}'.`);
+        }
+        if (value === null || value === undefined) return value;
+        if (typeof value === "number") {
+          if (!Number.isFinite(value)) {
+            throw new Error(`Número inválido em '${fieldPath}'.`);
+          }
+          return value;
+        }
+        if (typeof value === "string" || typeof value === "boolean") {
+          return value;
+        }
+        if (Array.isArray(value)) {
+          return value
+            .filter((item) => item !== undefined)
+            .map((item, idx) => sanitizeRestoreValue(item, depth + 1, `${fieldPath}[${idx}]`));
+        }
+        if (typeof value === "object") {
+          const proto = Object.getPrototypeOf(value);
+          if (proto !== Object.prototype && proto !== null) {
+            throw new Error(`Tipo de objeto inválido em '${fieldPath}'.`);
+          }
+          const out: Record<string, any> = {};
+          for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+            if (!key || FORBIDDEN_KEYS.has(key) || key.startsWith("$")) {
+              throw new Error(`Chave proibida ou inválida ('${key}') em '${fieldPath}'.`);
+            }
+            if (val !== undefined) {
+              out[key] = sanitizeRestoreValue(val, depth + 1, `${fieldPath}.${key}`);
+            }
+          }
+          return out;
+        }
+        throw new Error(`Valor não suportado em '${fieldPath}'.`);
+      };
+
+      // Validate ALL order documents before performing ANY Firestore write
+      const validatedEntries: Array<{ id: string; data: Record<string, any> }> = [];
+      const seenIds = new Set<string>();
+
+      for (let i = 0; i < rawOrders.length; i++) {
+        const rawDoc = rawOrders[i];
+        if (!rawDoc || typeof rawDoc !== "object" || Array.isArray(rawDoc)) {
+          res.status(400).json({
+            success: false,
+            error: `Backup inválido: o pedido na posição ${i} não é um objeto válido.`,
+          });
+          return;
+        }
+
+        const { id: rawId, ...rest } = rawDoc as Record<string, unknown>;
+        if (typeof rawId !== "string") {
+          res.status(400).json({
+            success: false,
+            error: `Backup inválido: o pedido na posição ${i} não possui um 'id' textual válido.`,
+          });
+          return;
+        }
+
+        const cleanId = rawId.trim();
+        if (
+          !cleanId ||
+          cleanId.length > 128 ||
+          cleanId.includes("/") ||
+          cleanId.includes("\\") ||
+          cleanId === "." ||
+          cleanId === ".." ||
+          /^__.*__$/.test(cleanId) ||
+          FORBIDDEN_KEYS.has(cleanId)
+        ) {
+          res.status(400).json({
+            success: false,
+            error: `Backup inválido: o identificador '${cleanId || rawId}' na posição ${i} não é seguro ou permitido.`,
+          });
+          return;
+        }
+
+        if (seenIds.has(cleanId)) {
+          res.status(400).json({
+            success: false,
+            error: `Backup inválido: identificador de pedido duplicado ('${cleanId}').`,
+          });
+          return;
+        }
+        seenIds.add(cleanId);
+
+        let sanitizedData: Record<string, any>;
+        try {
+          sanitizedData = sanitizeRestoreValue(rest, 0, `orders.${cleanId}`);
+        } catch (validationErr: any) {
+          res.status(400).json({
+            success: false,
+            error: `Backup inválido: ${validationErr?.message || `dados inválidos no pedido '${cleanId}'.`}`,
+          });
+          return;
+        }
+
+        if (!sanitizedData || Object.keys(sanitizedData).length === 0) {
+          res.status(400).json({
+            success: false,
+            error: `Backup inválido: o pedido '${cleanId}' não contém dados para restauração.`,
+          });
+          return;
+        }
+
+        if ("total" in sanitizedData && sanitizedData.total !== null) {
+          if (typeof sanitizedData.total !== "number" || !Number.isFinite(sanitizedData.total) || sanitizedData.total < 0) {
+            res.status(400).json({
+              success: false,
+              error: `Backup inválido: o campo 'total' do pedido '${cleanId}' é inválido.`,
+            });
+            return;
+          }
+        }
+
+        if ("items" in sanitizedData && sanitizedData.items !== null && !Array.isArray(sanitizedData.items)) {
+          res.status(400).json({
+            success: false,
+            error: `Backup inválido: o campo 'items' do pedido '${cleanId}' deve ser uma lista.`,
+          });
+          return;
+        }
+
+        if ("code" in sanitizedData && sanitizedData.code !== null && typeof sanitizedData.code !== "string") {
+          res.status(400).json({
+            success: false,
+            error: `Backup inválido: o campo 'code' do pedido '${cleanId}' deve ser texto.`,
+          });
+          return;
+        }
+
+        const serializedBytes = Buffer.byteLength(JSON.stringify(sanitizedData), "utf8");
+        if (serializedBytes > MAX_DOC_BYTES) {
+          res.status(400).json({
+            success: false,
+            error: `Backup inválido: o pedido '${cleanId}' excede o tamanho máximo permitido por documento.`,
+          });
+          return;
+        }
+
+        validatedEntries.push({ id: cleanId, data: sanitizedData });
+      }
+
+      if (req.body?.validateOnly === true) {
+        res.status(200).json({
+          success: true,
+          validatedCount: validatedEntries.length,
+          validateOnly: true,
+        });
+        return;
+      }
+
+      let restoredCount = 0;
+      for (let i = 0; i < validatedEntries.length; i += 400) {
+        const batch = dbAdmin.batch();
+        const chunk = validatedEntries.slice(i, i + 400);
+        for (const entry of chunk) {
+          batch.set(dbAdmin.collection("orders").doc(entry.id), entry.data);
+        }
+        await batch.commit();
+        restoredCount += chunk.length;
+      }
+
+      const sourceFileName =
+        typeof req.body?.sourceFileName === "string"
+          ? req.body.sourceFileName.trim().slice(0, 160)
+          : "";
+
+      const adminInfo = await resolveAdminDirectoryAndName(req);
+      await writeAdminAuditLogServer({
+        module: "Configurações",
+        action: "Restauração",
+        entityId: "orders_restore",
+        entityLabel: "Restauração de Pedidos",
+        details: `${restoredCount} pedido(s) restaurado(s) via backend administrativo${sourceFileName ? ` (arquivo: ${sourceFileName})` : ""}.`,
+        adminName: adminInfo.displayName,
+        adminEmail: adminInfo.email,
+      });
+
+      res.status(200).json({
+        success: true,
+        restoredCount,
+      });
+    } catch (error: any) {
+      console.error("[orderController.restoreOrders] Error:", error);
+      res.status(500).json({
+        success: false,
+        error: error.message || "Erro ao restaurar pedidos no servidor.",
       });
     }
   },

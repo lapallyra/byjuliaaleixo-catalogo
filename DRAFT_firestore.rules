@@ -23,8 +23,7 @@ service cloud.firestore {
 
     function isAdmin() { 
       return isSuperAdmin() || (
-        request.auth != null &&
-        request.auth.token.email_verified == true &&
+        request.auth != null && 
         exists(/databases/$(database)/documents/admin_users/$(request.auth.token.email)) &&
         getUserData().active == true &&
         getUserData().role == 'ADMINISTRADOR'
@@ -33,25 +32,20 @@ service cloud.firestore {
     
     function isStaff() {
       return isSuperAdmin() || (
-        request.auth != null &&
-        request.auth.token.email_verified == true &&
+        request.auth != null && 
         exists(/databases/$(database)/documents/admin_users/$(request.auth.token.email)) &&
         getUserData().active == true
       );
     }
 
     function isCustomerOwner(customerId) {
-      return request.auth != null &&
-             request.auth.token.email_verified == true &&
+      return request.auth != null && 
              exists(/databases/$(database)/documents/customers/$(customerId)) &&
              get(/databases/$(database)/documents/customers/$(customerId)).data.email.lower() == request.auth.token.email.lower();
     }
 
     function isEmailOwner(email) {
-      return request.auth != null &&
-             request.auth.token.email_verified == true &&
-             email != null &&
-             email.lower() == request.auth.token.email.lower();
+      return request.auth != null && email != null && email.lower() == request.auth.token.email.lower();
     }
 
     function incoming() { return request.resource.data; }
@@ -154,19 +148,26 @@ service cloud.firestore {
     // Prepared for Emulator testing. NOT deployed/published.
     // ----------------------------------------------------
     match /orders/{orderId} {
+      // Scoped strictly to orders so global helpers and other collections are unaffected.
+      function isVerifiedOrderStaff() {
+        return request.auth != null &&
+               request.auth.token.email_verified == true &&
+               isStaff();
+      }
+
       // ALL writes (create, update, delete) are exclusively performed by the authenticated backend Admin SDK.
       allow create: if false;
       allow update: if false;
       allow delete: if false;
 
       // Read-only access strictly limited to verified staff (public/customer reads go through protected backend APIs).
-      allow get: if isValidId(orderId) && isStaff();
-      allow list: if isStaff();
+      allow get: if isValidId(orderId) && isVerifiedOrderStaff();
+      allow list: if isVerifiedOrderStaff();
 
       // Histórico de Versões do Pedido (immutable from client SDK; backend Admin SDK only for writes)
       match /versions/{versionId} {
-        allow get: if isValidId(orderId) && isValidId(versionId) && isStaff();
-        allow list: if isValidId(orderId) && isStaff();
+        allow get: if isValidId(orderId) && isValidId(versionId) && isVerifiedOrderStaff();
+        allow list: if isValidId(orderId) && isVerifiedOrderStaff();
         allow create, update, delete: if false;
       }
 

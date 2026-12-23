@@ -3622,6 +3622,8 @@ export const subscribeToCheckoutEvents = (callback: (events: any[]) => void, _co
 export interface SystemResetOptions {
   includeMarketing?: boolean;
   disableTestMode?: boolean;
+  confirmReset?: boolean;
+  confirmationText?: string;
 }
 
 export interface SystemResetResult {
@@ -3633,7 +3635,38 @@ export interface SystemResetResult {
 export const performSystemReset = async (
   options: SystemResetOptions = {}
 ): Promise<SystemResetResult> => {
-  const { includeMarketing = true, disableTestMode = true } = options;
+  const {
+    includeMarketing = true,
+    disableTestMode = true,
+    confirmReset,
+    confirmationText,
+  } = options;
+
+  // 1. Validate explicit confirmation before performing any backend or Firestore action
+  const normalizedConfirmation = String(confirmationText || '').trim().toUpperCase();
+  if (confirmReset !== true || normalizedConfirmation !== 'RESETAR SISTEMA') {
+    throw new Error(
+      'Confirmação explícita obrigatória ("RESETAR SISTEMA") para executar o reset completo.'
+    );
+  }
+
+  // 2. Validate admin authorization on the backend before starting ANY deletion
+  const authHeaders = await getAdminAuthHeaders(true);
+  const sessionRes = await fetch('/api/admin/session', {
+    method: 'GET',
+    headers: authHeaders,
+  });
+  const sessionJson = await sessionRes.json().catch(() => null);
+  if (
+    !sessionRes.ok ||
+    !sessionJson?.authenticated ||
+    sessionJson?.role !== 'ADMINISTRADOR'
+  ) {
+    throw new Error(
+      sessionJson?.error ||
+        'Permissão negada: apenas administradores autorizados podem executar o reset completo.'
+    );
+  }
 
   const coreCollections = [
     'customers',
@@ -3646,7 +3679,6 @@ export const performSystemReset = async (
     'suppliers',
     'purchase_orders',
     'productionBatches',
-    'orders',
     'finance',
     'monthly_profit_history',
     'checkout_funnel_logs',
@@ -3675,24 +3707,46 @@ export const performSystemReset = async (
   const failedCollections: { collection: string; error: string }[] = [];
   let totalDeleted = 0;
 
-  // Delete nested order version snapshots via authenticated backend endpoint before deleting parent orders
+  // 3. Delete orders and nested versions exclusively via protected backend Admin SDK endpoint
+  let abortError: Error | null = null;
   try {
-    const resVersions = await fetch('/api/admin/orders/reset-versions', {
+    const resOrders = await fetch('/api/admin/orders/reset', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(await getAdminAuthHeaders(true)),
-      },
-      body: JSON.stringify({ confirmReset: true }),
+      headers: authHeaders,
+      body: JSON.stringify({
+        confirmReset: true,
+        confirmationText: normalizedConfirmation,
+      }),
     });
-    const resJson = await resVersions.json().catch(() => null);
-    if (resVersions.ok && resJson?.success) {
-      totalDeleted += Number(resJson.deletedCount || 0);
+    const resJson = await resOrders.json().catch(() => null);
+
+    if (resOrders.status === 400 || resOrders.status === 401 || resOrders.status === 403) {
+      abortError = new Error(
+        resJson?.error ||
+          'Operação abortada: autorização administrativa ou confirmação explícita inválida.'
+      );
+    } else if (resOrders.ok && resJson?.success) {
+      const deletedFromBackend =
+        typeof resJson.deletedCount === 'number'
+          ? resJson.deletedCount
+          : Number(resJson.deletedOrdersCount || 0) + Number(resJson.deletedVersionsCount || 0);
+      totalDeleted += Number(deletedFromBackend || 0);
+      clearedCollections.push('orders');
     } else {
-      console.warn('Skipped order versions cleanup:', resJson?.error || resVersions.status);
+      failedCollections.push({
+        collection: 'orders',
+        error: resJson?.error || `Erro HTTP ${resOrders.status} ao resetar pedidos`,
+      });
     }
   } catch (err: any) {
-    console.warn('Skipped order versions cleanup:', err);
+    console.error('Error resetting collection orders via backend:', err);
+    failedCollections.push({
+      collection: 'orders',
+      error: err?.message || 'Erro desconhecido ao resetar pedidos via backend',
+    });
+  }
+  if (abortError) {
+    throw abortError;
   }
 
   for (const colName of collectionsToClear) {

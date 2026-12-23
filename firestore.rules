@@ -144,44 +144,36 @@ service cloud.firestore {
     }
 
     // ----------------------------------------------------
-    // ORDERS
+    // ORDERS (RESTRICTIVE — BACKEND ADMIN SDK ONLY FOR ALL WRITES)
+    // Validated in Firebase Firestore Emulator. NOT published/deployed yet.
     // ----------------------------------------------------
     match /orders/{orderId} {
-      // Criar pedido público (checkout)
-      allow create: if true;
-      
-      // Detalhes individuais: apenas admin ou o próprio cliente
-      allow get: if isStaff() || 
-                    (existing().customerId != null && isCustomerOwner(existing().customerId)) ||
-                    (existing().customerEmail != null && isEmailOwner(existing().customerEmail));
+      // Scoped strictly to orders so global helpers and other collections are unaffected.
+      function isVerifiedOrderStaff() {
+        return request.auth != null &&
+               request.auth.token.email_verified == true &&
+               isStaff();
+      }
 
-      // Listagem do cliente autenticado ou equipe (rastreio público usa /api/public/tracking/:code)
-      allow list: if isStaff() ||
-                    (resource.data.customerId != null && isCustomerOwner(resource.data.customerId)) ||
-                    (resource.data.customerEmail != null && isEmailOwner(resource.data.customerEmail));
+      // ALL writes (create, update, delete) are exclusively performed by the authenticated backend Admin SDK.
+      allow create: if false;
+      allow update: if false;
+      allow delete: if false;
 
-      // Atualização pós-venda: apenas campos não sensíveis
-      allow update: if isStaff() || (
-        (
-          (existing().customerId != null && isCustomerOwner(existing().customerId)) ||
-          (existing().customerEmail != null && isEmailOwner(existing().customerEmail))
-        ) && 
-        incoming().diff(existing()).affectedKeys().hasOnly([
-          "roulettePrize",
-          "roulettePlayed",
-          "giftInfo",
-          "whatsappSent",
-          "thankYouShown",
-          "updatedAt"
-        ])
-      );
+      // Read-only access strictly limited to verified staff (public/customer reads go through protected backend APIs).
+      allow get: if isValidId(orderId) && isVerifiedOrderStaff();
+      allow list: if isVerifiedOrderStaff();
 
-      // Somente admin pode deletar
-      allow delete: if isStaff();
-
-      // Histórico de Versões do Pedido
+      // Histórico de Versões do Pedido (immutable from client SDK; backend Admin SDK only for writes)
       match /versions/{versionId} {
-        allow read, write: if isStaff();
+        allow get: if isValidId(orderId) && isValidId(versionId) && isVerifiedOrderStaff();
+        allow list: if isValidId(orderId) && isVerifiedOrderStaff();
+        allow create, update, delete: if false;
+      }
+
+      // Any other subcollection under orders is strictly denied from client SDKs
+      match /{subcollection=**} {
+        allow read, write: if false;
       }
     }
 

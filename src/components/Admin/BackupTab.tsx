@@ -5,6 +5,9 @@ import { db } from "../../lib/firebase";
 import { createAuditLog } from "../../services/auditService";
 import { safeFormat } from "../../lib/dateUtils";
 import { appConfirm, appPrompt, appAlert, appToast } from "../AppDialogProvider";
+import { getAdminAuthHeaders } from "../../utils/adminAuthHeader";
+
+const FORBIDDEN_DOC_IDS = new Set(["__proto__", "constructor", "prototype", ".", ".."]);
 
 export const BackupTab: React.FC = () => {
   const [loading, setLoading] = useState(false);
@@ -94,30 +97,126 @@ export const BackupTab: React.FC = () => {
       placeholder: "RESTAURAR",
       confirmText: "Restaurar"
     });
-    if (typed !== "RESTAURAR") {
+    if (String(typed || "").trim().toUpperCase() !== "RESTAURAR") {
       appToast("Operação cancelada.", "info");
       return;
     }
 
     setRestoreLoading(true);
     try {
+      // 1. Parse and validate the ENTIRE backup structure before performing ANY write
       const text = await restoreFile.text();
-      const backupData = JSON.parse(text);
+      let backupData: unknown;
+      try {
+        backupData = JSON.parse(text);
+      } catch {
+        throw new Error("O arquivo selecionado não contém um JSON válido.");
+      }
 
-      for (const colName of Object.keys(backupData)) {
-        if (!COLLECTIONS.includes(colName)) continue;
+      if (!backupData || typeof backupData !== "object" || Array.isArray(backupData)) {
+        throw new Error("Formato de backup inválido: esperado um objeto com coleções.");
+      }
 
-        const docs = backupData[colName];
-        if (!Array.isArray(docs)) continue;
+      const backupRecord = backupData as Record<string, unknown>;
+      const targetCollections = Object.keys(backupRecord).filter((colName) =>
+        COLLECTIONS.includes(colName)
+      );
 
+      if (targetCollections.length === 0) {
+        throw new Error("Nenhuma coleção reconhecida foi encontrada neste arquivo de backup.");
+      }
+
+      for (const colName of targetCollections) {
+        const docs = backupRecord[colName];
+        if (!Array.isArray(docs)) {
+          throw new Error(`Backup inválido: a coleção '${colName}' deve ser uma lista.`);
+        }
+        const seenIds = new Set<string>();
+        for (let i = 0; i < docs.length; i++) {
+          const item = docs[i];
+          if (!item || typeof item !== "object" || Array.isArray(item)) {
+            throw new Error(`Backup inválido: registro ${i} da coleção '${colName}' não é um objeto.`);
+          }
+          const rawId = (item as Record<string, unknown>).id;
+          if (typeof rawId !== "string") {
+            throw new Error(`Backup inválido: registro ${i} da coleção '${colName}' sem 'id' válido.`);
+          }
+          const cleanId = rawId.trim();
+          if (
+            !cleanId ||
+            cleanId.length > 128 ||
+            cleanId.includes("/") ||
+            cleanId.includes("\\") ||
+            FORBIDDEN_DOC_IDS.has(cleanId) ||
+            /^__.*__$/.test(cleanId)
+          ) {
+            throw new Error(`Backup inválido: identificador '${cleanId || rawId}' não permitido em '${colName}'.`);
+          }
+          if (seenIds.has(cleanId)) {
+            throw new Error(`Backup inválido: identificador duplicado ('${cleanId}') na coleção '${colName}'.`);
+          }
+          seenIds.add(cleanId);
+        }
+      }
+
+      // 2. Verify administrator authorization on the backend BEFORE any write
+      const authHeaders = await getAdminAuthHeaders(true);
+      const sessionRes = await fetch("/api/admin/session", {
+        method: "GET",
+        headers: authHeaders,
+      });
+      const sessionJson = await sessionRes.json().catch(() => null);
+      if (
+        !sessionRes.ok ||
+        !sessionJson?.authenticated ||
+        sessionJson?.role !== "ADMINISTRADOR"
+      ) {
+        throw new Error(
+          sessionJson?.error ||
+            "Permissão negada: apenas administradores autorizados podem restaurar o backup."
+        );
+      }
+
+      const ordersDocs = Array.isArray(backupRecord.orders)
+        ? (backupRecord.orders as Record<string, unknown>[])
+        : null;
+
+      // 3. Restore orders exclusively via protected backend Admin SDK endpoint
+      // (the server validates 100% of orders before committing any write; runs before all other collections)
+      if (ordersDocs && ordersDocs.length > 0) {
+        const restoreRes = await fetch("/api/admin/orders/restore", {
+          method: "POST",
+          headers: authHeaders,
+          body: JSON.stringify({
+            orders: ordersDocs,
+            confirmRestore: true,
+            confirmationText: "RESTAURAR",
+            sourceFileName: restoreFile.name,
+          }),
+        });
+        const restoreJson = await restoreRes.json().catch(() => null);
+        if (!restoreRes.ok || !restoreJson?.success) {
+          throw new Error(
+            restoreJson?.error ||
+              (restoreRes.status === 413
+                ? "O backup de pedidos excede o limite máximo permitido pelo servidor (2 MB)."
+                : "Falha na validação ou restauração dos pedidos no servidor. Nenhuma gravação foi iniciada.")
+          );
+        }
+      }
+
+      // 4. Restore remaining non-orders collections directly
+      for (const colName of targetCollections) {
+        if (colName === "orders") continue;
+
+        const docs = backupRecord[colName] as Array<Record<string, any>>;
         let batch = writeBatch(db);
         let count = 0;
 
         for (const docData of docs) {
           const { id, ...data } = docData;
-          if (!id) continue;
-
-          const docRef = doc(db, colName, id);
+          const cleanId = String(id).trim();
+          const docRef = doc(db, colName, cleanId);
           batch.set(docRef, data);
           count++;
 
@@ -139,9 +238,12 @@ export const BackupTab: React.FC = () => {
 
       appToast("Restauração concluída com sucesso!", "success");
       setRestoreFile(null);
-    } catch (error) {
+    } catch (error: any) {
       console.error("Erro ao restaurar backup:", error);
-      await appAlert({ title: "Erro na restauração", message: "Erro ao restaurar backup. Verifique se o arquivo é válido." });
+      await appAlert({
+        title: "Erro na restauração",
+        message: error?.message || "Erro ao restaurar backup. Verifique se o arquivo é válido."
+      });
     } finally {
       setRestoreLoading(false);
     }

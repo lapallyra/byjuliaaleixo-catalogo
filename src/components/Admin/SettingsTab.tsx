@@ -161,6 +161,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
       const result = await performSystemReset({
         includeMarketing: resetIncludeMarketing,
         disableTestMode: resetDisableTestMode,
+        confirmReset: true,
+        confirmationText: confirmInput.trim().toUpperCase(),
       });
       setResetProgress("success");
       setConfirmInput("");
