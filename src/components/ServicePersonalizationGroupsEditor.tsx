@@ -28,6 +28,7 @@ import {
   formatVariationSelectionLabel,
   normalizeProductVariations,
 } from "../utils/productVariations";
+import { NumericInput } from "./ui/NumericInput";
 
 interface ServicePersonalizationGroupsEditorProps {
   productName?: string;
@@ -712,8 +713,7 @@ export const ServicePersonalizationGroupsEditor: React.FC<
                                     <label className="text-[11px] text-[#64748B]">
                                       Qtd:
                                     </label>
-                                    <input
-                                      type="number"
+                                    <NumericInput
                                       min={0}
                                       step={1}
                                       readOnly={readOnly || lockQuantities}
@@ -924,8 +924,7 @@ export const ServicePersonalizationGroupsEditor: React.FC<
                           <label className="text-xs font-medium text-[#334155]">
                             Quantidade deste grupo:
                           </label>
-                          <input
-                            type="number"
+                          <NumericInput
                             min={0}
                             step={1}
                             readOnly={readOnly || lockQuantities}

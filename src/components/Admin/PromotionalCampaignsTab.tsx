@@ -21,6 +21,7 @@ import { ImageUpload } from "./ImageUpload";
 import { AdminFormPageShell } from "./AdminFormPageShell";
 import { appConfirm, appToast } from "../AppDialogProvider";
 import { formatCurrency } from "../../lib/currencyUtils";
+import { NumericInput } from "../ui/NumericInput";
 
 interface PromotionalCampaignsTabProps {
   products: Product[];
@@ -327,13 +328,12 @@ export function PromotionalCampaignsTab({ products }: PromotionalCampaignsTabPro
 
                   <div>
                     <label className="admin-form-label">Prioridade (Menor = Mais importante)</label>
-                    <input
-                      type="number"
-                      value={editingCampaign?.priority || 1}
+                    <NumericInput
+                      value={editingCampaign?.priority ?? ""}
                       onChange={(e) =>
                         setEditingCampaign({
                           ...editingCampaign,
-                          priority: parseInt(e.target.value) || 1,
+                          priority: e.target.value === "" ? undefined : parseInt(e.target.value, 10),
                         })
                       }
                       min="1"
@@ -427,15 +427,14 @@ export function PromotionalCampaignsTab({ products }: PromotionalCampaignsTabPro
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
                   <div className="sm:col-span-1">
                     <label className="admin-form-label">Ano da Edição</label>
-                    <input
-                      type="number"
+                    <NumericInput
                       min="2020"
                       max="2040"
-                      value={editingCampaign?.edition_year || new Date().getFullYear()}
+                      value={editingCampaign?.edition_year ?? ""}
                       onChange={(e) =>
                         setEditingCampaign({
                           ...editingCampaign,
-                          edition_year: parseInt(e.target.value) || new Date().getFullYear(),
+                          edition_year: e.target.value === "" ? undefined : parseInt(e.target.value, 10),
                         })
                       }
                       className="admin-form-input font-semibold"

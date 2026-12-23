@@ -32,6 +32,7 @@ import {
 
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
 import { appConfirm, appToast } from "../AppDialogProvider";
+import { NumericInput } from "../ui/NumericInput";
 
 type AddonFilter = "all" | "stock" | "service" | "active" | "inactive";
 
@@ -338,10 +339,9 @@ export const AddonsTab: React.FC<AddonsTabProps> = React.memo(({ products = [], 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <div className="space-y-1">
                 <label className="admin-form-label">Valor de venda (R$) *</label>
-                <input
+                <NumericInput
                   data-field="addon-price"
                   required
-                  type="number"
                   min="0.01"
                   step="0.01"
                   className="admin-form-input"
@@ -349,7 +349,7 @@ export const AddonsTab: React.FC<AddonsTabProps> = React.memo(({ products = [], 
                   onChange={(e) =>
                     setEditingAddon((prev) => ({
                       ...prev,
-                      price: e.target.value === "" ? 0 : parseFloat(e.target.value),
+                      price: e.target.value === "" ? undefined : parseFloat(e.target.value),
                     }))
                   }
                 />

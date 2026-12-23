@@ -62,6 +62,7 @@ import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
 import { useAuth } from "../AuthProvider";
 import { appToast } from "../AppDialogProvider";
 import { AdminFormPageShell } from "./AdminFormPageShell";
+import { NumericInput } from "../ui/NumericInput";
 
 interface InventoryTabProps {
   companyId?: CompanyId;
@@ -1739,8 +1740,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
                                 <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
                                   <label className="text-[11px] font-medium text-[#64748B] flex items-center gap-1.5">
                                     Efetivo ({unitMeta.shortLabel}):
-                                    <input
-                                      type="number"
+                                    <NumericInput
                                       min={0}
                                       step="any"
                                       value={eqActualDrafts[row.equipmentId] ?? String(actualQty)}

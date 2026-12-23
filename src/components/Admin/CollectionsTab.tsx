@@ -36,6 +36,7 @@ import { formatCurrency } from "../../lib/currencyUtils";
 
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
 import { AdminFormPageShell } from "./AdminFormPageShell";
+import { NumericInput } from "../ui/NumericInput";
 
 interface CollectionsTabProps {
   products: Product[];
@@ -409,15 +410,14 @@ export const CollectionsTab: React.FC<CollectionsTabProps> = React.memo(({ produ
 
                 <div>
                   <label className="admin-form-label">Ordem de exibição</label>
-                  <input
-                    type="number"
+                  <NumericInput
                     placeholder="10, 20, 30..."
                     className="admin-form-input tabular-nums"
-                    value={editingCollection.order || ""}
+                    value={editingCollection.order ?? ""}
                     onChange={(e) =>
                       setEditingCollection({
                         ...editingCollection,
-                        order: parseInt(e.target.value) || 0,
+                        order: e.target.value === "" ? undefined : parseInt(e.target.value, 10),
                       })
                     }
                   />

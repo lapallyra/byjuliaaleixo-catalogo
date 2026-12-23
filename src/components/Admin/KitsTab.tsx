@@ -16,6 +16,7 @@ import {
   focusFirstFormError,
 } from "./AdminFormPageShell";
 import { appConfirm, appToast } from "../AppDialogProvider";
+import { NumericInput } from "../ui/NumericInput";
 
 interface KitsTabProps {
   products: Product[];
@@ -488,9 +489,8 @@ export const KitsTab: React.FC<KitsTabProps> = ({ products, insumos }) => {
                 <label htmlFor="kit-discount" className="admin-form-label">
                   Desconto concedido (%)
                 </label>
-                <input
+                <NumericInput
                   id="kit-discount"
-                  type="number"
                   min="0"
                   max="100"
                   value={formData.kitDiscountPercentage}

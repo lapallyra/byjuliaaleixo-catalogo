@@ -71,6 +71,7 @@ import {
 } from "../../services/insumoTaxonomyService";
 import { formatCurrency } from "../../lib/currencyUtils";
 import { asArray, asNumber, asString } from "../../utils/safeData";
+import { NumericInput } from "../ui/NumericInput";
 
 interface InsumoFormModalProps {
   companyId?: CompanyId;
@@ -1296,9 +1297,8 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                   <label htmlFor="input-component-yield" className="admin-form-label">
                     Quantidade produzida por receita <span className="text-rose-500">*</span>
                   </label>
-                  <input
+                  <NumericInput
                     id="input-component-yield"
-                    type="number"
                     step="any"
                     min="0.0001"
                     required
@@ -1535,8 +1535,7 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                           <div className="grid grid-cols-2 gap-2.5">
                             <div>
                               <label className="admin-form-label">Quantidade</label>
-                              <input
-                                type="number"
+                              <NumericInput
                                 step="any"
                                 min="0.0001"
                                 aria-label={`Quantidade de ${child?.name || "item"}`}
@@ -1660,8 +1659,7 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                               </td>
 
                               <td className="px-3.5 py-2.5">
-                                <input
-                                  type="number"
+                                <NumericInput
                                   step="any"
                                   min="0.0001"
                                   aria-label={`Quantidade de ${child?.name || "item"}`}
@@ -1836,9 +1834,8 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                     <label htmlFor="input-insumo-available-stock" className="admin-form-label">
                       Quantidade atual em estoque ({consumptionShort})
                     </label>
-                    <input
+                    <NumericInput
                       id="input-insumo-available-stock"
-                      type="number"
                       step="any"
                       min="0"
                       aria-invalid={Boolean(errors.availableStock)}
@@ -1862,9 +1859,8 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                     <label htmlFor="input-insumo-min-quantity" className="admin-form-label">
                       Estoque mínimo ({consumptionShort})
                     </label>
-                    <input
+                    <NumericInput
                       id="input-insumo-min-quantity"
-                      type="number"
                       step="any"
                       min="0"
                       aria-invalid={Boolean(errors.minQuantity)}
@@ -1953,9 +1949,8 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                     <label htmlFor="input-insumo-yield-qty" className="admin-form-label">
                       Rendimento estimado na compra <span className="text-rose-500">*</span>
                     </label>
-                    <input
+                    <NumericInput
                       id="input-insumo-yield-qty"
-                      type="number"
                       step="any"
                       min="0.0001"
                       required
@@ -2005,9 +2000,8 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                     <label htmlFor="input-insumo-total-purchase" className="admin-form-label">
                       Valor pago (R$) <span className="text-rose-500">*</span>
                     </label>
-                    <input
+                    <NumericInput
                       id="input-insumo-total-purchase"
-                      type="number"
                       step="0.01"
                       min="0"
                       aria-invalid={Boolean(errors.totalPurchaseValue)}
@@ -2037,9 +2031,8 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                       Embalagens adquiridas ({pkgLabel.toLowerCase()}){" "}
                       <span className="text-rose-500">*</span>
                     </label>
-                    <input
+                    <NumericInput
                       id="input-insumo-packages"
-                      type="number"
                       step="any"
                       min="0.0001"
                       required
@@ -2066,9 +2059,8 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                       Qtd. por embalagem <span className="text-rose-500">*</span>
                     </label>
                     <div className="flex items-center gap-1.5">
-                      <input
+                      <NumericInput
                         id="input-insumo-qty-per-package"
-                        type="number"
                         step="any"
                         min="0.0001"
                         required
@@ -2138,9 +2130,8 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                     <label htmlFor="input-insumo-total-purchase" className="admin-form-label">
                       Valor total da compra (R$) <span className="text-rose-500">*</span>
                     </label>
-                    <input
+                    <NumericInput
                       id="input-insumo-total-purchase"
-                      type="number"
                       step="0.01"
                       min="0"
                       aria-invalid={Boolean(errors.totalPurchaseValue)}
@@ -2186,9 +2177,8 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                       </button>
                     )}
                 </div>
-                <input
+                <NumericInput
                   id="input-insumo-available-stock"
-                  type="number"
                   step="any"
                   min="0"
                   aria-invalid={Boolean(errors.availableStock)}
@@ -2213,9 +2203,8 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                 <label htmlFor="input-insumo-min-quantity" className="admin-form-label">
                   Estoque mínimo ({consumptionShort})
                 </label>
-                <input
+                <NumericInput
                   id="input-insumo-min-quantity"
-                  type="number"
                   step="any"
                   min="0"
                   aria-invalid={Boolean(errors.minQuantity)}
@@ -2358,9 +2347,8 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                 <label htmlFor="input-insumo-addon-price" className="admin-form-label">
                   Valor de venda do adicional (R$) <span className="text-rose-500">*</span>
                 </label>
-                <input
+                <NumericInput
                   id="input-insumo-addon-price"
-                  type="number"
                   step="0.01"
                   min="0.01"
                   required

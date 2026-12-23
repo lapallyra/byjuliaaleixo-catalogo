@@ -72,6 +72,7 @@ import {
 } from "../../services/productionService";
 import { safeFormatISO } from "../../lib/dateUtils";
 import { appToast } from "../AppDialogProvider";
+import { NumericInput } from "../ui/NumericInput";
 
 interface OrderProductionSheetProps {
   order: Order;
@@ -686,13 +687,12 @@ export const OrderProductionSheet: React.FC<OrderProductionSheetProps> = ({
                             {formatMeasureQuantity(already)} {unitShort}
                           </td>
                           <td className="px-2.5 py-1.5 text-right">
-                            <input
-                              type="number"
+                            <NumericInput
                               min={0}
                               max={maxRec}
                               step="any"
                               disabled={maxRec <= 0}
-                              value={recoveryQuantities[c.insumoId] ?? "0"}
+                              value={recoveryQuantities[c.insumoId] ?? ""}
                               onChange={(e) =>
                                 setRecoveryQuantities((prev) => ({
                                   ...prev,
@@ -1356,8 +1356,7 @@ export const OrderProductionSheet: React.FC<OrderProductionSheetProps> = ({
                         </td>
                         <td className="px-2.5 py-2 text-right">
                           <div className="inline-flex items-center gap-1 justify-end">
-                            <input
-                              type="number"
+                            <NumericInput
                               min={0}
                               step="any"
                               value={equipmentActualDrafts[row.equipmentId] ?? String(actualQty)}

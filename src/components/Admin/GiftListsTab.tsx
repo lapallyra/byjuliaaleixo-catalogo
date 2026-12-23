@@ -48,6 +48,7 @@ import {
   AdminFormActions,
   focusFirstFormError,
 } from "./AdminFormPageShell";
+import { NumericInput } from "../ui/NumericInput";
 
 interface GiftListsTabProps {
   companyId?: string;
@@ -1111,8 +1112,7 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
         <div className="flex flex-wrap items-center gap-2.5 bg-slate-50/70 px-3 py-2 rounded-[10px] border border-slate-200/80 w-fit">
           <Filter size={15} className="text-[#64748B]" />
           <label className="text-[13px] font-medium text-[#334155]">Quantidade mínima de presentes:</label>
-          <input
-            type="number"
+          <NumericInput
             min="0"
             value={filterMinGifts}
             placeholder="0"

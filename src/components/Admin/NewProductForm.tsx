@@ -133,6 +133,7 @@ import {
   transitionProductSaleModeTiers,
   validateWholesaleTiers,
 } from "../../utils/wholesalePricing";
+import { NumericInput } from "../ui/NumericInput";
 
 interface NewProductFormProps {
   companyId?: CompanyId;
@@ -2056,8 +2057,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                                         <label className="admin-form-label text-[12px]">
                                           Quantidade disponível
                                         </label>
-                                        <input
-                                          type="number"
+                                        <NumericInput
                                           min="0"
                                           step="1"
                                           value={option.stock ?? 0}
@@ -2150,8 +2150,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                                               ? "Valor do desconto (R$)"
                                               : "Valor do acréscimo (R$)"}
                                           </label>
-                                          <input
-                                            type="number"
+                                          <NumericInput
                                             step="0.01"
                                             min="0"
                                             value={uiPriceValue}
@@ -2298,8 +2297,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                                   >
                                     {combo.active ? "Ativo" : "Inativo"}
                                   </button>
-                                  <input
-                                    type="number"
+                                  <NumericInput
                                     min="0"
                                     step="1"
                                     aria-label={`Estoque da combinação ${combo.label}`}
@@ -2584,9 +2582,8 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
 
               <div className="grid grid-cols-12 gap-2">
                 <div className={formData.laborMode === "per_batch" ? "col-span-4" : "col-span-5"}>
-                  <input
+                  <NumericInput
                     id="product-labor-minutes"
-                    type="number"
                     step="0.5"
                     min="0"
                     value={formData.laborMinutes}
@@ -2619,8 +2616,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                 </div>
                 {formData.laborMode === "per_batch" && (
                   <div className="col-span-3">
-                    <input
-                      type="number"
+                    <NumericInput
                       min="1"
                       step="1"
                       aria-label="Quantidade do lote para mão de obra"
@@ -2667,9 +2663,8 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
               <label htmlFor="product-additional-costs" className="admin-form-label">
                 Custos complementares (R$)
               </label>
-              <input
+              <NumericInput
                 id="product-additional-costs"
-                type="number"
                 step="0.01"
                 min="0"
                 value={formData.additionalCosts}
@@ -2688,9 +2683,8 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
               <label htmlFor="product-target-margin" className="admin-form-label">
                 Margem de lucro alvo (%)
               </label>
-              <input
+              <NumericInput
                 id="product-target-margin"
-                type="number"
                 step="0.1"
                 min="0"
                 max="99.9"
@@ -2717,9 +2711,8 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
               <label htmlFor="product-price" className="admin-form-label">
                 Preço de venda (R$)
               </label>
-              <input
+              <NumericInput
                 id="product-price"
-                type="number"
                 step="0.01"
                 min="0"
                 value={formData.price}
@@ -2738,9 +2731,8 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
               <label htmlFor="product-original-price" className="admin-form-label">
                 Preço original / tabela (R$)
               </label>
-              <input
+              <NumericInput
                 id="product-original-price"
-                type="number"
                 step="0.01"
                 min="0"
                 aria-invalid={Boolean(errors.original_price)}
@@ -3047,9 +3039,8 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                         >
                           Quantidade mínima de compra
                         </label>
-                        <input
+                        <NumericInput
                           id="product-wholesale-min-qty"
-                          type="number"
                           min="1"
                           step="1"
                           value={formData.wholesaleMinQty}
@@ -3150,8 +3141,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                               <div className="grid grid-cols-2 gap-2.5">
                                 <div>
                                   <label className="admin-form-label text-[12px]">De (un.)</label>
-                                  <input
-                                    type="number"
+                                  <NumericInput
                                     min="1"
                                     step="1"
                                     value={row.minQty}
@@ -3170,8 +3160,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                                 </div>
                                 <div>
                                   <label className="admin-form-label text-[12px]">Até (un.)</label>
-                                  <input
-                                    type="number"
+                                  <NumericInput
                                     min="1"
                                     step="1"
                                     placeholder="Em diante"
@@ -3198,8 +3187,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                                 </div>
                                 <div>
                                   <label className="admin-form-label text-[12px]">Prazo (dias úteis)</label>
-                                  <input
-                                    type="number"
+                                  <NumericInput
                                     min={minLeadDays}
                                     step="1"
                                     placeholder="A confirmar"
@@ -3311,8 +3299,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                                 </div>
                                 <div>
                                   <label className="admin-form-label text-[12px]">Até (un.)</label>
-                                  <input
-                                    type="number"
+                                  <NumericInput
                                     min="1"
                                     step="1"
                                     placeholder="Em diante"
@@ -3387,8 +3374,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                                 </div>
                                 <div>
                                   <label className="admin-form-label text-[12px]">Prazo (dias úteis)</label>
-                                  <input
-                                    type="number"
+                                  <NumericInput
                                     min={minLeadDays}
                                     step="1"
                                     placeholder="A confirmar"
@@ -3464,8 +3450,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                             return (
                               <tr key={row.id || `rlt-${idx}`} className="hover:bg-slate-50/50">
                                 <td className="px-3 py-2">
-                                  <input
-                                    type="number"
+                                  <NumericInput
                                     min="1"
                                     step="1"
                                     value={row.minQty}
@@ -3487,8 +3472,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                                   />
                                 </td>
                                 <td className="px-3 py-2">
-                                  <input
-                                    type="number"
+                                  <NumericInput
                                     min="1"
                                     step="1"
                                     placeholder="Em diante"
@@ -3520,8 +3504,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                                   </div>
                                 </td>
                                 <td className="px-3 py-2">
-                                  <input
-                                    type="number"
+                                  <NumericInput
                                     min={minLeadDays}
                                     step="1"
                                     placeholder="A confirmar"
@@ -3643,8 +3626,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                                   />
                                 </td>
                                 <td className="px-3 py-2">
-                                  <input
-                                    type="number"
+                                  <NumericInput
                                     min="1"
                                     step="1"
                                     placeholder="Em diante"
@@ -3722,8 +3704,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                                   />
                                 </td>
                                 <td className="px-3 py-2">
-                                  <input
-                                    type="number"
+                                  <NumericInput
                                     min={minLeadDays}
                                     step="1"
                                     placeholder="A confirmar"
@@ -3887,9 +3868,8 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                         <label htmlFor="product-wp-charlimit" className="admin-form-label">
                           Máx. caracteres (0 = livre)
                         </label>
-                        <input
+                        <NumericInput
                           id="product-wp-charlimit"
-                          type="number"
                           min="0"
                           step="1"
                           value={formData.wholesalePersonalizationCharLimit}
@@ -4083,8 +4063,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                         <div className="grid grid-cols-2 gap-2.5">
                           <div>
                             <label className="admin-form-label text-[12px]">Quantidade</label>
-                            <input
-                              type="number"
+                            <NumericInput
                               step="any"
                               min="0"
                               className="admin-form-input text-center tabular-nums"
@@ -4226,8 +4205,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                             </div>
                           </td>
                           <td className="px-3.5 py-2.5 align-top">
-                            <input
-                              type="number"
+                            <NumericInput
                               step="any"
                               min="0"
                               className="admin-form-input text-center tabular-nums"
@@ -4499,8 +4477,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                           <label className="admin-form-label text-[12px]">
                             Uso ({unitMeta.shortLabel})
                           </label>
-                          <input
-                            type="number"
+                          <NumericInput
                             step="any"
                             min="0"
                             value={eqLink.usageQuantity}
@@ -4532,8 +4509,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                         {eqLink.usageMode === "per_batch" && (
                           <div className="md:col-span-1">
                             <label className="admin-form-label text-[12px]">Lote</label>
-                            <input
-                              type="number"
+                            <NumericInput
                               min="1"
                               step="1"
                               value={eqLink.batchSize ?? 1}
@@ -4587,9 +4563,8 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                 <Weight size={13} className="text-[#64748B]" />
                 Peso embalado (g)
               </label>
-              <input
+              <NumericInput
                 id="product-weight"
-                type="number"
                 min="0"
                 step="1"
                 value={formData.weight}
@@ -4607,9 +4582,8 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
               <label htmlFor="product-dim-height" className="admin-form-label">
                 Altura (cm)
               </label>
-              <input
+              <NumericInput
                 id="product-dim-height"
-                type="number"
                 min="0"
                 step="0.1"
                 value={formData.dimensions.height}
@@ -4630,9 +4604,8 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
               <label htmlFor="product-dim-width" className="admin-form-label">
                 Largura (cm)
               </label>
-              <input
+              <NumericInput
                 id="product-dim-width"
-                type="number"
                 min="0"
                 step="0.1"
                 value={formData.dimensions.width}
@@ -4657,9 +4630,8 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                 <Maximize2 size={13} className="text-[#64748B]" />
                 Comprimento (cm)
               </label>
-              <input
+              <NumericInput
                 id="product-dim-length"
-                type="number"
                 min="0"
                 step="0.1"
                 value={formData.dimensions.length}

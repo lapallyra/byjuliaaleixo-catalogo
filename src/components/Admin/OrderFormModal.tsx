@@ -96,6 +96,8 @@ import {
   resolveInternalOrderObservations,
   resolvePublicOrderObservations,
 } from "../../utils/orderNotes";
+import { NumericInput } from "../ui/NumericInput";
+import { parsePtBrNumber } from "../../utils/numberInput";
 
 export interface OrderFormModalProps {
   editingOrder: Partial<Order> | null;
@@ -760,7 +762,7 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
         isEmergency: formData.get("isEmergency") === "on",
         companyId: resolvedCompanyId,
         marketplace: (formData.get("marketplace") as string) || "",
-        marketplaceTax: Number(formData.get("marketplaceTax")) || 0,
+        marketplaceTax: parsePtBrNumber(formData.get("marketplaceTax")) ?? 0,
         responsible,
         priority,
         customizationName,
@@ -1109,8 +1111,7 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                 </span>
                 <label className="inline-flex items-center gap-1.5 text-[#64748B]">
                   <span>Ajustar (dias):</span>
-                  <input
-                    type="number"
+                  <NumericInput
                     min={0}
                     step={1}
                     placeholder={orderLeadTime.days !== null ? String(orderLeadTime.days) : "--"}
@@ -1170,9 +1171,8 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                 <label htmlFor="order-edit-shipping" className="admin-form-label">
                   Custo do frete (R$)
                 </label>
-                <input
+                <NumericInput
                   id="order-edit-shipping"
-                  type="number"
                   step="0.01"
                   min="0"
                   value={shipping}
@@ -1565,8 +1565,7 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                             )}
                           </td>
                           <td className="px-3.5 py-2.5">
-                            <input
-                              type="number"
+                            <NumericInput
                               step="0.01"
                               min="0"
                               value={unitPrice}
@@ -1593,8 +1592,7 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                             />
                           </td>
                           <td className="px-3.5 py-2.5">
-                            <input
-                              type="number"
+                            <NumericInput
                               min={getProductMinPurchaseQty(catalogProd || item)}
                               value={item.quantity}
                               onChange={(e) => {
@@ -2166,9 +2164,8 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
               <label htmlFor="order-edit-discount" className="admin-form-label">
                 Desconto (R$)
               </label>
-              <input
+              <NumericInput
                 id="order-edit-discount"
-                type="number"
                 step="0.01"
                 min="0"
                 value={discount || ""}
@@ -2316,13 +2313,12 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
               <label htmlFor="order-edit-marketplace-tax" className="admin-form-label">
                 Taxa do marketplace (%)
               </label>
-              <input
+              <NumericInput
                 id="order-edit-marketplace-tax"
                 name="marketplaceTax"
-                type="number"
                 step="0.01"
-                defaultValue={editingOrder?.marketplaceTax || 0}
-                placeholder="Ex: 12.5"
+                defaultValue={editingOrder?.marketplaceTax ?? ""}
+                placeholder="Ex: 12,5"
                 className="admin-form-input tabular-nums"
               />
             </div>

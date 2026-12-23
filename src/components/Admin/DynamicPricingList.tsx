@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Plus, Trash2, Edit2, Check, X } from "lucide-react";
 import { appConfirm, appToast } from "../AppDialogProvider";
 import { formatCurrency } from "../../lib/currencyUtils";
+import { NumericInput } from "../ui/NumericInput";
 
 interface ListItem {
   id: string;
@@ -107,8 +108,7 @@ export const DynamicPricingList: React.FC<DynamicPricingListProps> = ({
                   }
                   autoFocus
                 />
-                <input
-                  type="number"
+                <NumericInput
                   defaultValue={item.value}
                   className="admin-form-input w-28"
                   onBlur={(e) =>
@@ -187,8 +187,7 @@ export const DynamicPricingList: React.FC<DynamicPricingListProps> = ({
             className="admin-form-input"
           />
 
-          <input
-            type="number"
+          <NumericInput
             placeholder={isPercentage ? "Valor (%)" : "Valor (R$)"}
             value={newItemValue}
             onChange={(e) => setNewItemValue(e.target.value)}

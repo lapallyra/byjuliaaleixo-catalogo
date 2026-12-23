@@ -158,6 +158,7 @@ import {
   calculateOrderProductionLeadTime,
   getMinPickupDateFromLeadTime,
 } from "../utils/productionLeadTime";
+import { NumericInput } from "./ui/NumericInput";
 
 
 interface CheckoutPageProps {
@@ -2350,8 +2351,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
           <div className="space-y-4 pb-8 border-b border-gray-50">
             <div className="space-y-2">
               <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">Desconto (R$)</label>
-              <input 
-                type="number" 
+              <NumericInput 
                 value={discount === 0 ? "" : discount}
                 onChange={(e) => setDiscount(Number(e.target.value))}
                 className="w-full bg-[#FAF9F6] border border-lilac/10 rounded-2xl px-6 py-4 text-sm font-bold focus:border-lilac outline-none"
@@ -2359,8 +2359,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
             </div>
             <div className="space-y-2">
               <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">Frete (R$)</label>
-              <input 
-                type="number" 
+              <NumericInput 
                 value={freight === 0 ? "" : freight}
                 onChange={(e) => setFreight(Number(e.target.value))}
                 className="w-full bg-[#FAF9F6] border border-lilac/10 rounded-2xl px-6 py-4 text-sm font-bold focus:border-lilac outline-none"

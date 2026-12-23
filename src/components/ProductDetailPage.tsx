@@ -50,6 +50,7 @@ import {
 } from '../utils/productVariations';
 import { ServiceHighlightCard } from './ServiceHighlightCard';
 import { isServiceProduct } from '../utils/serviceOrders';
+import { NumericInput } from "./ui/NumericInput";
 
 interface ProductDetailPageProps {
   product: Product;
@@ -607,8 +608,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 >
                   <Minus size={16} />
                 </button>
-                <input
-                  type="number"
+                <NumericInput
                   value={quantity}
                   onChange={(e) => {
                     const val = parseInt(e.target.value, 10);

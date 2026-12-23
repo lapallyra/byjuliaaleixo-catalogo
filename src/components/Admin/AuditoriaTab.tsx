@@ -44,6 +44,7 @@ import {
   expandStockRequirementsDetailedForItem,
   getEffectiveInsumoUnitCost,
 } from '../../utils/insumoPricing';
+import { NumericInput } from "../ui/NumericInput";
 
 interface AuditoriaTabProps {
   companyId?: CompanyId;
@@ -796,34 +797,45 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
               <div>
                 <label className="admin-form-label">Preço Pago Total (R$)</label>
-                <input
-                  type="number"
+                <NumericInput
                   step="0.01"
-                  placeholder="0.00"
-                  value={editingMaterial?.costPrice || ''}
-                  onChange={(e) => setEditingMaterial(prev => ({ ...prev, costPrice: parseFloat(e.target.value) || 0 }))}
+                  placeholder="0,00"
+                  value={editingMaterial?.costPrice ?? ''}
+                  onChange={(e) =>
+                    setEditingMaterial((prev) => ({
+                      ...prev,
+                      costPrice: e.target.value === '' ? undefined : parseFloat(e.target.value),
+                    }))
+                  }
                   className="admin-form-input"
                 />
               </div>
               <div>
                 <label className="admin-form-label">Quantidade de Compra</label>
-                <input
-                  type="number"
+                <NumericInput
                   placeholder="500"
-                  value={editingMaterial?.quantity || ''}
-                  onChange={(e) => setEditingMaterial(prev => ({ ...prev, quantity: parseFloat(e.target.value) || 0 }))}
+                  value={editingMaterial?.quantity ?? ''}
+                  onChange={(e) =>
+                    setEditingMaterial((prev) => ({
+                      ...prev,
+                      quantity: e.target.value === '' ? undefined : parseFloat(e.target.value),
+                    }))
+                  }
                   className="admin-form-input"
                 />
               </div>
             </div>
-
             <div>
               <label className="admin-form-label">Estoque Mínimo Crítico (Aviso)</label>
-              <input
-                type="number"
+              <NumericInput
                 placeholder="20"
-                value={editingMaterial?.criticalLimit || ''}
-                onChange={(e) => setEditingMaterial(prev => ({ ...prev, criticalLimit: parseFloat(e.target.value) || 0 }))}
+                value={editingMaterial?.criticalLimit ?? ''}
+                onChange={(e) =>
+                  setEditingMaterial((prev) => ({
+                    ...prev,
+                    criticalLimit: e.target.value === '' ? undefined : parseFloat(e.target.value),
+                  }))
+                }
                 className="admin-form-input"
               />
             </div>
@@ -907,11 +919,15 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
 
             <div>
               <label className="admin-form-label">Desconto Padrão Aplicado (%)</label>
-              <input
-                type="number"
+              <NumericInput
                 placeholder="5"
                 value={editingSupplier?.defaultDiscount ?? ''}
-                onChange={(e) => setEditingSupplier(prev => ({ ...prev, defaultDiscount: parseFloat(e.target.value) || 0 }))}
+                onChange={(e) =>
+                  setEditingSupplier((prev) => ({
+                    ...prev,
+                    defaultDiscount: e.target.value === '' ? undefined : parseFloat(e.target.value),
+                  }))
+                }
                 className="admin-form-input"
               />
             </div>
@@ -1510,8 +1526,7 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
                         <div>
                           <label className="admin-form-label">Mão de obra por un. (R$)</label>
-                          <input
-                            type="number"
+                          <NumericInput
                             step="0.5"
                             value={operationalCosts[selectedProduct.id]?.labor ?? 5.0}
                             onChange={(e) => {
@@ -1530,8 +1545,7 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
                         </div>
                         <div>
                           <label className="admin-form-label">Custo de Embalagem (R$)</label>
-                          <input
-                            type="number"
+                          <NumericInput
                             step="0.5"
                             value={operationalCosts[selectedProduct.id]?.package ?? 2.0}
                             onChange={(e) => {
@@ -1550,8 +1564,7 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
                         </div>
                         <div>
                           <label className="admin-form-label">Impostos e Taxas (%)</label>
-                          <input
-                            type="number"
+                          <NumericInput
                             step="0.5"
                             value={operationalCosts[selectedProduct.id]?.extraTax ?? 6.0}
                             onChange={(e) => {

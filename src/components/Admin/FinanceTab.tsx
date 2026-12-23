@@ -69,6 +69,7 @@ import { computeOrderFinancials } from "../../utils/orderRules";
 import { resolveOrderStatusLabelPT, resolvePaymentMethodLabelPT } from "../../utils/orderDocumentUtils";
 import { useAuth } from "../AuthProvider";
 import { resolveActorDisplayName } from "../../utils/actorDisplay";
+import { NumericInput } from "../ui/NumericInput";
 
 interface FinanceTabProps {
   auditLogs: AuditLog[];
@@ -1157,8 +1158,7 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
                 <div className="flex items-center gap-2">
                   {isEditingGoal ? (
                     <div className="flex items-center gap-2">
-                      <input
-                        type="number"
+                      <NumericInput
                         value={goalInputVal}
                         onChange={(e) => setGoalInputVal(e.target.value)}
                         className="admin-form-input w-28 !min-h-[38px] !h-[38px] text-[13px]"

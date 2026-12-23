@@ -72,6 +72,7 @@ import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
 import { appAlert, appConfirm, appToast } from "../AppDialogProvider";
 import { OFFICIAL_WHATSAPP_CONTACT } from "../../lib/whatsapp";
 import { getAdminAuthHeaders } from "../../utils/adminAuthHeader";
+import { NumericInput } from "../ui/NumericInput";
 
 interface SettingsTabProps {
   companyId?: CompanyId;
@@ -509,8 +510,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
                       <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200/60">
                         <div>
                           <label className="text-[11px] font-medium text-[#64748B] block mb-1">Altura Desktop (px)</label>
-                          <input
-                            type="number"
+                          <NumericInput
                             min="24"
                             max="120"
                             value={settings.store_logo_desktop_height || 48}
@@ -520,8 +520,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
                         </div>
                         <div>
                           <label className="text-[11px] font-medium text-[#64748B] block mb-1">Altura Mobile (px)</label>
-                          <input
-                            type="number"
+                          <NumericInput
                             min="20"
                             max="80"
                             value={settings.store_logo_mobile_height || 36}
@@ -853,8 +852,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
 
                 <div className="p-3 rounded-[10px] bg-slate-50/70 border border-slate-200/80 space-y-1.5">
                   <label className="admin-form-label">Meta de Vendas Mensal (R$)</label>
-                  <input
-                    type="number"
+                  <NumericInput
                     value={settings.monthly_goal || ""}
                     onChange={(e) => updateField("monthly_goal", Number(e.target.value))}
                     className="admin-form-input"
@@ -1028,9 +1026,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
                           <label htmlFor="settings-labor-per-minute" className="admin-form-label">
                             Valor padrão por minuto (R$/min)
                           </label>
-                          <input
+                          <NumericInput
                             id="settings-labor-per-minute"
-                            type="number"
                             step="0.0001"
                             min="0"
                             disabled={hasBreakdownItems}
@@ -1146,8 +1143,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
                   </div>
                   <div>
                     <label className="admin-form-label">Valor do Serviço (R$)</label>
-                    <input
-                      type="number"
+                    <NumericInput
                       value={settings.urgency_price !== undefined ? settings.urgency_price : 25}
                       onChange={(e) => updateField("urgency_price", Number(e.target.value))}
                       className="admin-form-input"
@@ -1322,8 +1318,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
                       </div>
                       <div>
                         <label className="admin-form-label">Valor (R$)</label>
-                        <input
-                          type="number"
+                        <NumericInput
                           value={rule.price}
                           onChange={(e) => {
                             const newRules = [...(settings.shipping_rules || [])];

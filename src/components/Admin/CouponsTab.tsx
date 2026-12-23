@@ -40,6 +40,7 @@ import {
 import { format, isAfter, isBefore, parseISO } from "date-fns";
 import { AdminFormPageShell } from "./AdminFormPageShell";
 import { appConfirm, appToast } from "../AppDialogProvider";
+import { NumericInput } from "../ui/NumericInput";
 
 interface CouponsTabProps {
   companyId?: CompanyId;
@@ -510,11 +511,15 @@ export const CouponsTab: React.FC<CouponsTabProps> = React.memo(({
 
             <div>
               <label className="admin-form-label">Valor do Desconto *</label>
-              <input
-                type="number"
-                placeholder={editingCoupon.discountType === "percentage" ? "Ex: 15" : "Ex: 50.00"}
-                value={editingCoupon.discountValue || ""}
-                onChange={(e) => setEditingCoupon({ ...editingCoupon, discountValue: parseFloat(e.target.value) || 0 })}
+              <NumericInput
+                placeholder={editingCoupon.discountType === "percentage" ? "Ex: 15" : "Ex: 50,00"}
+                value={editingCoupon.discountValue ?? ""}
+                onChange={(e) =>
+                  setEditingCoupon({
+                    ...editingCoupon,
+                    discountValue: e.target.value === "" ? undefined : parseFloat(e.target.value),
+                  })
+                }
                 className="admin-form-input"
               />
               {formErrors.discountValue && <p className="text-rose-600 text-[12px] font-medium mt-1">{formErrors.discountValue}</p>}
@@ -525,33 +530,45 @@ export const CouponsTab: React.FC<CouponsTabProps> = React.memo(({
           <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 sm:gap-3">
             <div>
               <label className="admin-form-label">Compra Mínima (R$)</label>
-              <input
-                type="number"
+              <NumericInput
                 placeholder="Sem valor mínimo"
-                value={editingCoupon.minOrderValue || ""}
-                onChange={(e) => setEditingCoupon({ ...editingCoupon, minOrderValue: parseFloat(e.target.value) || undefined })}
+                value={editingCoupon.minOrderValue ?? ""}
+                onChange={(e) =>
+                  setEditingCoupon({
+                    ...editingCoupon,
+                    minOrderValue: e.target.value === "" ? undefined : parseFloat(e.target.value),
+                  })
+                }
                 className="admin-form-input"
               />
             </div>
 
             <div>
               <label className="admin-form-label">Máximo de Usos Geral</label>
-              <input
-                type="number"
+              <NumericInput
                 placeholder="Ilimitado"
-                value={editingCoupon.maxUses || ""}
-                onChange={(e) => setEditingCoupon({ ...editingCoupon, maxUses: parseInt(e.target.value) || undefined })}
+                value={editingCoupon.maxUses ?? ""}
+                onChange={(e) =>
+                  setEditingCoupon({
+                    ...editingCoupon,
+                    maxUses: e.target.value === "" ? undefined : parseInt(e.target.value, 10),
+                  })
+                }
                 className="admin-form-input"
               />
             </div>
 
             <div>
               <label className="admin-form-label">Limite por Cliente</label>
-              <input
-                type="number"
+              <NumericInput
                 placeholder="Ilimitado"
-                value={editingCoupon.limitPerClient || ""}
-                onChange={(e) => setEditingCoupon({ ...editingCoupon, limitPerClient: parseInt(e.target.value) || undefined })}
+                value={editingCoupon.limitPerClient ?? ""}
+                onChange={(e) =>
+                  setEditingCoupon({
+                    ...editingCoupon,
+                    limitPerClient: e.target.value === "" ? undefined : parseInt(e.target.value, 10),
+                  })
+                }
                 className="admin-form-input"
               />
             </div>

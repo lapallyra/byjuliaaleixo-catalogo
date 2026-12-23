@@ -36,6 +36,7 @@ import { ImageWithFallback } from "../ImageWithFallback";
 
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
 import { AdminFormPageShell } from "./AdminFormPageShell";
+import { NumericInput } from "../ui/NumericInput";
 
 interface CampaignsTabProps { products: Product[]; }
 export const CampaignsTab: React.FC<CampaignsTabProps> = React.memo(({ products }) => {
@@ -370,11 +371,15 @@ export const CampaignsTab: React.FC<CampaignsTabProps> = React.memo(({ products 
                 </div>
                 <div>
                   <label className="admin-form-label">Prioridade</label>
-                  <input
-                    type="number"
+                  <NumericInput
                     className="admin-form-input"
-                    value={editingCampaign.priority}
-                    onChange={e => setEditingCampaign({...editingCampaign, priority: parseInt(e.target.value) || 0})}
+                    value={editingCampaign.priority ?? ""}
+                    onChange={e =>
+                      setEditingCampaign({
+                        ...editingCampaign,
+                        priority: e.target.value === "" ? undefined : parseInt(e.target.value, 10),
+                      })
+                    }
                   />
                 </div>
               </div>

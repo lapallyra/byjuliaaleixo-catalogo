@@ -25,6 +25,7 @@ import {
   getComponentProductionMode,
   isManufacturedComponent,
 } from "../../utils/insumoPricing";
+import { NumericInput } from "../ui/NumericInput";
 
 interface PurchaseOrderFormProps {
   companyId?: CompanyId;
@@ -366,8 +367,7 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
                     <div className="grid grid-cols-2 gap-2.5">
                       <div>
                         <label className="admin-form-label">Quantidade</label>
-                        <input
-                          type="number"
+                        <NumericInput
                           min="1"
                           step="any"
                           value={item.quantity}
@@ -379,8 +379,7 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
                       </div>
                       <div>
                         <label className="admin-form-label">Preço unit. (R$)</label>
-                        <input
-                          type="number"
+                        <NumericInput
                           min="0"
                           step="0.01"
                           value={item.unitPrice}
@@ -435,8 +434,7 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
                           </span>
                         </td>
                         <td className="px-3.5 py-2.5">
-                          <input
-                            type="number"
+                          <NumericInput
                             min="1"
                             step="any"
                             value={item.quantity}
@@ -447,8 +445,7 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
                           />
                         </td>
                         <td className="px-3.5 py-2.5">
-                          <input
-                            type="number"
+                          <NumericInput
                             min="0"
                             step="0.01"
                             value={item.unitPrice}

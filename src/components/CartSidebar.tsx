@@ -21,6 +21,7 @@ import {
   isServiceProduct,
   summarizeServiceGroupQuantities,
 } from '../utils/serviceOrders';
+import { NumericInput } from "./ui/NumericInput";
 
 interface CartSidebarProps {
   cart: CartItem[];
@@ -41,8 +42,7 @@ const QtyInput: React.FC<{ value: number; onChange: (val: number) => void; theme
   }, [value]);
 
   return (
-    <input 
-      type="number"
+    <NumericInput 
       min="1"
       value={localValue}
       onChange={(e) => {

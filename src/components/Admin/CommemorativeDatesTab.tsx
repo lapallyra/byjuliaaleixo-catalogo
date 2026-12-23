@@ -42,6 +42,7 @@ import { HorizontalScroll } from "../shared/HorizontalScroll";
 import { ImageUpload } from "./ImageUpload";
 import { AdminFormPageShell } from "./AdminFormPageShell";
 import { appConfirm, appToast } from "../AppDialogProvider";
+import { NumericInput } from "../ui/NumericInput";
 
 const categories: {
   id: CategoryId;
@@ -339,16 +340,15 @@ export function CommemorativeDatesTab({ onCreateCampaign, onViewSuggestions }: C
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3">
               <div>
                 <label className="admin-form-label">Dia</label>
-                <input
-                  type="number"
+                <NumericInput
                   min="1"
                   max="31"
                   disabled={!editingDate?.year_fixed}
-                  value={editingDate?.day || ""}
+                  value={editingDate?.day ?? ""}
                   onChange={(e) =>
                     setEditingDate({
                       ...editingDate,
-                      day: parseInt(e.target.value) || 0,
+                      day: e.target.value === "" ? undefined : parseInt(e.target.value, 10),
                     })
                   }
                   className="admin-form-input disabled:opacity-40"
@@ -461,15 +461,14 @@ export function CommemorativeDatesTab({ onCreateCampaign, onViewSuggestions }: C
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
                 <div className="sm:col-span-1">
                   <label className="admin-form-label">Ano da Edição</label>
-                  <input
-                    type="number"
+                  <NumericInput
                     min="2020"
                     max="2040"
-                    value={editingDate?.edition_year || new Date().getFullYear()}
+                    value={editingDate?.edition_year ?? ""}
                     onChange={(e) =>
                       setEditingDate({
                         ...editingDate,
-                        edition_year: parseInt(e.target.value) || new Date().getFullYear(),
+                        edition_year: e.target.value === "" ? undefined : parseInt(e.target.value, 10),
                       })
                     }
                     className="admin-form-input font-semibold"

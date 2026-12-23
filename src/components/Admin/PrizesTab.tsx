@@ -23,6 +23,7 @@ import { ImageUpload } from "./ImageUpload";
 
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
 import { AdminFormPageShell } from "./AdminFormPageShell";
+import { NumericInput } from "../ui/NumericInput";
 
 interface Prize {
   id: string;
@@ -293,15 +294,14 @@ export const PrizesTab: React.FC<{ companyId?: CompanyId }> = React.memo(() => {
 
             <div>
               <label className="admin-form-label">Peso (Referência)</label>
-              <input
-                type="number"
+              <NumericInput
                 className="admin-form-input"
                 placeholder="1"
-                value={editingPrize?.weight || 1}
+                value={editingPrize?.weight ?? ""}
                 onChange={(e) =>
                   setEditingPrize({
                     ...editingPrize,
-                    weight: Number(e.target.value),
+                    weight: e.target.value === "" ? undefined : Number(e.target.value),
                   })
                 }
               />

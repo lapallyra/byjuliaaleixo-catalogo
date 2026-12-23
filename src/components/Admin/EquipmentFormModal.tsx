@@ -50,6 +50,7 @@ import {
 } from "../../services/insumoTaxonomyService";
 import { formatCurrency } from "../../lib/currencyUtils";
 import { asArray, asNumber, asString } from "../../utils/safeData";
+import { NumericInput } from "../ui/NumericInput";
 
 interface EquipmentFormModalProps {
   companyId?: CompanyId;
@@ -567,9 +568,8 @@ export const EquipmentFormModal: React.FC<EquipmentFormModalProps> = ({
               <label htmlFor="input-eq-acq-val" className="admin-form-label">
                 Valor de aquisição (R$) <span className="text-rose-500">*</span>
               </label>
-              <input
+              <NumericInput
                 id="input-eq-acq-val"
-                type="number"
                 step="0.01"
                 min="0"
                 aria-invalid={Boolean(errors.acquisitionValue)}
@@ -605,9 +605,8 @@ export const EquipmentFormModal: React.FC<EquipmentFormModalProps> = ({
               <label htmlFor="input-eq-useful-life" className="admin-form-label">
                 Vida útil estimada <span className="text-rose-500">*</span>
               </label>
-              <input
+              <NumericInput
                 id="input-eq-useful-life"
-                type="number"
                 step="any"
                 min="0.0001"
                 required
@@ -651,9 +650,8 @@ export const EquipmentFormModal: React.FC<EquipmentFormModalProps> = ({
               <label htmlFor="input-eq-acc-usage" className="admin-form-label">
                 Utilização acumulada ({unitMeta.shortLabel})
               </label>
-              <input
+              <NumericInput
                 id="input-eq-acc-usage"
-                type="number"
                 step="any"
                 min="0"
                 aria-invalid={Boolean(errors.accumulatedUsage)}
@@ -726,9 +724,8 @@ export const EquipmentFormModal: React.FC<EquipmentFormModalProps> = ({
               <label htmlFor="input-eq-maint-cost" className="admin-form-label">
                 Valor estimado da manutenção (R$)
               </label>
-              <input
+              <NumericInput
                 id="input-eq-maint-cost"
-                type="number"
                 step="0.01"
                 min="0"
                 aria-invalid={Boolean(errors.maintenanceEstimatedCost)}
@@ -746,9 +743,8 @@ export const EquipmentFormModal: React.FC<EquipmentFormModalProps> = ({
               <label htmlFor="input-eq-maint-interval" className="admin-form-label">
                 Intervalo entre manutenções ({unitMeta.shortLabel})
               </label>
-              <input
+              <NumericInput
                 id="input-eq-maint-interval"
-                type="number"
                 step="any"
                 min="0"
                 aria-invalid={Boolean(errors.maintenanceInterval)}
@@ -780,9 +776,8 @@ export const EquipmentFormModal: React.FC<EquipmentFormModalProps> = ({
               <label htmlFor="input-eq-last-maint-usage" className="admin-form-label">
                 Uso na última ({unitMeta.shortLabel})
               </label>
-              <input
+              <NumericInput
                 id="input-eq-last-maint-usage"
-                type="number"
                 step="any"
                 min="0"
                 value={lastMaintenanceUsageStr}

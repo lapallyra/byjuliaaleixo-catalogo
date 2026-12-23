@@ -74,6 +74,7 @@ import {
 } from "firebase/firestore";
 import { getAdminAuthHeaders } from "../../utils/adminAuthHeader";
 import { appConfirm, appToast } from "../AppDialogProvider";
+import { NumericInput } from "../ui/NumericInput";
 
 interface ComponentsTabProps {
   companyId?: CompanyId;
@@ -601,9 +602,8 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                 <label htmlFor="comp-move-qty" className="admin-form-label">
                   Quantidade ({quickAction.item.unit}) <span className="text-rose-500">*</span>
                 </label>
-                <input
+                <NumericInput
                   id="comp-move-qty"
-                  type="number"
                   step="any"
                   min="0.01"
                   required
@@ -619,9 +619,8 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                   <label htmlFor="comp-move-cost" className="admin-form-label">
                     Custo unitário (R$)
                   </label>
-                  <input
+                  <NumericInput
                     id="comp-move-cost"
-                    type="number"
                     step="0.0001"
                     min="0"
                     className="admin-form-input tabular-nums"
@@ -1515,9 +1514,8 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
               <label htmlFor="manual-eq-delta" className="admin-form-label">
                 Quantidade utilizada ({getEquipmentUsageUnitMeta(manualUsageTarget.usageUnit).label})
               </label>
-              <input
+              <NumericInput
                 id="manual-eq-delta"
-                type="number"
                 step="any"
                 min="0.0001"
                 value={manualUsageDeltaStr}

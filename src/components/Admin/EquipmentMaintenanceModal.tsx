@@ -5,6 +5,7 @@ import { formatCurrency } from "../../lib/currencyUtils";
 import { formatMeasureQuantity } from "../../utils/insumoPricing";
 import { getEquipmentUsageUnitMeta } from "../../utils/equipmentPricing";
 import { asArray } from "../../utils/safeData";
+import { NumericInput } from "../ui/NumericInput";
 
 interface EquipmentMaintenanceModalProps {
   equipment: Equipment;
@@ -110,9 +111,8 @@ export const EquipmentMaintenanceModal: React.FC<EquipmentMaintenanceModalProps>
                 <label htmlFor="maint-cost" className="admin-form-label">
                   Custo efetivo (R$)
                 </label>
-                <input
+                <NumericInput
                   id="maint-cost"
-                  type="number"
                   step="0.01"
                   min="0"
                   value={costStr}

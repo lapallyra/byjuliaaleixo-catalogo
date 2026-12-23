@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { Package, Upload, Type, Shield, Layers } from "lucide-react";
 import { getAdminGlobalSettings, saveGlobalSettings } from "../../../services/firebaseService";
 import { appPrompt, appToast } from "../../AppDialogProvider";
+import { NumericInput } from "../../ui/NumericInput";
 
 export const ProductSettings: React.FC = () => {
   const [allowUpload, setAllowUpload] = useState(true);
@@ -83,8 +84,7 @@ export const ProductSettings: React.FC = () => {
               <p className="text-[12px] text-[#64748B]">Máximo de arquivos por produto.</p>
             </div>
           </div>
-          <input
-            type="number"
+          <NumericInput
             min="1"
             max="20"
             className="admin-form-input !w-20 text-center shrink-0"

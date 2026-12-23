@@ -97,6 +97,7 @@ import {
   extractCustomerStructuredAddress,
   formatCep,
 } from "../../utils/address";
+import { NumericInput } from "../ui/NumericInput";
 
 interface OrderWizardModalProps {
   products: Product[];
@@ -1708,8 +1709,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                             <span className="text-[12px] text-[#64748B] sm:hidden">
                               Unitário (R$)
                             </span>
-                            <input
-                              type="number"
+                            <NumericInput
                               step="0.01"
                               min="0"
                               aria-label={`Preço unitário ${item.product_name}`}
@@ -2264,8 +2264,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                   </span>
                   <label className="inline-flex items-center gap-1.5 text-[#64748B]">
                     <span>Ajuste (dias):</span>
-                    <input
-                      type="number"
+                    <NumericInput
                       min={0}
                       step={1}
                       placeholder={orderLeadTime.days !== null ? String(orderLeadTime.days) : "--"}
@@ -2708,9 +2707,8 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                 >
                   Desconto (R$)
                 </label>
-                <input
+                <NumericInput
                   id="wizard-discount"
-                  type="number"
                   step="0.01"
                   min="0"
                   placeholder="0,00"
@@ -2734,9 +2732,8 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                       strokeWidth={1.65}
                       className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#94A3B8] pointer-events-none"
                     />
-                    <input
+                    <NumericInput
                       id="wizard-shipping"
-                      type="number"
                       step="0.01"
                       min="0"
                       placeholder="0,00"
