@@ -120,6 +120,34 @@ export const OrderAccessRecoveryCard: React.FC<OrderAccessRecoveryCardProps> = (
   const [resendCooldown, setResendCooldown] = useState(0);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [availableChannels, setAvailableChannels] = useState<{
+    whatsapp: boolean;
+    email: boolean;
+  }>({ whatsapp: false, email: false });
+  const [channelsLoaded, setChannelsLoaded] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/public/recovery-channels")
+      .then((res) => res.json().catch(() => null))
+      .then((data) => {
+        if (!active) return;
+        setAvailableChannels({
+          whatsapp: data?.channels?.whatsapp === true,
+          email: data?.channels?.email === true,
+        });
+      })
+      .catch(() => {
+        if (!active) return;
+        setAvailableChannels({ whatsapp: false, email: false });
+      })
+      .finally(() => {
+        if (active) setChannelsLoaded(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (initialOrderRef.trim()) {
@@ -363,94 +391,112 @@ export const OrderAccessRecoveryCard: React.FC<OrderAccessRecoveryCardProps> = (
             </div>
           )}
 
-          <div className="space-y-1">
-            <label className="text-[11px] font-bold uppercase tracking-wider text-[#0F2C59] block">
-              CPF ou CNPJ do Titular
-            </label>
-            <input
-              type="text"
-              inputMode="numeric"
-              value={cpfCnpj}
-              onChange={(e) => setCpfCnpj(formatCpfCnpjMask(e.target.value))}
-              placeholder="000.000.000-00"
-              className="w-full h-[42px] px-3 rounded-xl bg-white border border-[#D4AF37]/35 text-sm font-medium text-[#1B2537] outline-none focus:border-[#0F2C59]"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-            <button
-              type="button"
-              disabled={sendingChannel !== null || resendCooldown > 0}
-              onClick={() => void handleRequestChallenge("whatsapp")}
-              className="h-[42px] px-3 rounded-xl bg-[#0F2C59] hover:bg-[#163B75] disabled:opacity-60 text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-            >
-              {sendingChannel === "whatsapp" ? (
-                <Loader2 size={15} className="animate-spin" />
-              ) : (
-                <MessageCircle size={15} className="text-[#D4AF37]" />
-              )}
-              <span>
-                {resendCooldown > 0 && challengeChannel === "whatsapp"
-                  ? `Aguarde ${resendCooldown}s`
-                  : "Código via WhatsApp"}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              disabled={sendingChannel !== null || resendCooldown > 0}
-              onClick={() => void handleRequestChallenge("email")}
-              className="h-[42px] px-3 rounded-xl bg-white hover:bg-[#F3ECDF] disabled:opacity-60 border border-[#D4AF37]/45 text-[#0F2C59] text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-            >
-              {sendingChannel === "email" ? (
-                <Loader2 size={15} className="animate-spin" />
-              ) : (
-                <Mail size={15} className="text-[#A88334]" />
-              )}
-              <span>
-                {resendCooldown > 0 && challengeChannel === "email"
-                  ? `Aguarde ${resendCooldown}s`
-                  : "Código por E-mail"}
-              </span>
-            </button>
-          </div>
-
-          {challengeId && (
-            <form onSubmit={handleVerifyCode} className="pt-3 border-t border-[#D4AF37]/20 space-y-2.5">
-              <div className="flex items-center justify-between gap-2 text-[11px] text-[#1B2537]/75">
-                <span>
-                  Código enviado para <strong>{challengeDestination || "contato cadastrado"}</strong>
-                </span>
-                <span className="inline-flex items-center gap-1 text-[#A88334] font-semibold">
-                  <RefreshCw size={11} className="animate-spin" />
-                  Aguardando
-                </span>
+          {(availableChannels.whatsapp || availableChannels.email) ? (
+            <>
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold uppercase tracking-wider text-[#0F2C59] block">
+                  CPF ou CNPJ do Titular
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={cpfCnpj}
+                  onChange={(e) => setCpfCnpj(formatCpfCnpjMask(e.target.value))}
+                  placeholder="000.000.000-00"
+                  className="w-full h-[42px] px-3 rounded-xl bg-white border border-[#D4AF37]/35 text-sm font-medium text-[#1B2537] outline-none focus:border-[#0F2C59]"
+                />
               </div>
-              <div className="flex gap-2">
-                <div className="relative flex-1">
-                  <KeyRound
-                    size={15}
-                    className="text-[#A88334] absolute left-3 top-1/2 -translate-y-1/2"
-                  />
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={6}
-                    value={challengeCode}
-                    onChange={(e) => setChallengeCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                    placeholder="Código de 6 dígitos"
-                    className="w-full h-[42px] pl-9 pr-3 rounded-xl bg-white border border-[#D4AF37]/45 text-sm font-bold tracking-[0.25em] text-[#0F2C59] outline-none focus:border-[#0F2C59]"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={verifyingCode || challengeCode.replace(/\D/g, "").length !== 6}
-                  className="h-[42px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-55 text-white text-xs font-bold uppercase tracking-wider cursor-pointer shrink-0"
-                >
-                  {verifyingCode ? "Validando..." : "Confirmar"}
-                </button>
+
+              <div
+                className={`grid grid-cols-1 ${
+                  availableChannels.whatsapp && availableChannels.email ? "sm:grid-cols-2" : ""
+                } gap-2.5 pt-1`}
+              >
+                {availableChannels.whatsapp && (
+                  <button
+                    type="button"
+                    disabled={sendingChannel !== null || resendCooldown > 0}
+                    onClick={() => void handleRequestChallenge("whatsapp")}
+                    className="h-[42px] px-3 rounded-xl bg-[#0F2C59] hover:bg-[#163B75] disabled:opacity-60 text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  >
+                    {sendingChannel === "whatsapp" ? (
+                      <Loader2 size={15} className="animate-spin" />
+                    ) : (
+                      <MessageCircle size={15} className="text-[#D4AF37]" />
+                    )}
+                    <span>
+                      {resendCooldown > 0 && challengeChannel === "whatsapp"
+                        ? `Aguarde ${resendCooldown}s`
+                        : "Código via WhatsApp"}
+                    </span>
+                  </button>
+                )}
+
+                {availableChannels.email && (
+                  <button
+                    type="button"
+                    disabled={sendingChannel !== null || resendCooldown > 0}
+                    onClick={() => void handleRequestChallenge("email")}
+                    className="h-[42px] px-3 rounded-xl bg-white hover:bg-[#F3ECDF] disabled:opacity-60 border border-[#D4AF37]/45 text-[#0F2C59] text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  >
+                    {sendingChannel === "email" ? (
+                      <Loader2 size={15} className="animate-spin" />
+                    ) : (
+                      <Mail size={15} className="text-[#A88334]" />
+                    )}
+                    <span>
+                      {resendCooldown > 0 && challengeChannel === "email"
+                        ? `Aguarde ${resendCooldown}s`
+                        : "Código por E-mail"}
+                    </span>
+                  </button>
+                )}
               </div>
-            </form>
+
+              {challengeId && (
+                <form onSubmit={handleVerifyCode} className="pt-3 border-t border-[#D4AF37]/20 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-[#1B2537]/75">
+                    <span>
+                      Código enviado para <strong>{challengeDestination || "contato cadastrado"}</strong>
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-[#A88334] font-semibold">
+                      <RefreshCw size={11} className="animate-spin" />
+                      Aguardando
+                    </span>
+                  </div>
+                  <div className="flex gap-2">
+                    <div className="relative flex-1">
+                      <KeyRound
+                        size={15}
+                        className="text-[#A88334] absolute left-3 top-1/2 -translate-y-1/2"
+                      />
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={challengeCode}
+                        onChange={(e) => setChallengeCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                        placeholder="Código de 6 dígitos"
+                        className="w-full h-[42px] pl-9 pr-3 rounded-xl bg-white border border-[#D4AF37]/45 text-sm font-bold tracking-[0.25em] text-[#0F2C59] outline-none focus:border-[#0F2C59]"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={verifyingCode || challengeCode.replace(/\D/g, "").length !== 6}
+                      className="h-[42px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-55 text-white text-xs font-bold uppercase tracking-wider cursor-pointer shrink-0"
+                    >
+                      {verifyingCode ? "Validando..." : "Confirmar"}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </>
+          ) : (
+            channelsLoaded && (
+              <p className="text-xs text-[#1B2537]/75 leading-relaxed">
+                Para proteger seus dados, recupere o acesso entrando com sua conta Google abaixo ou solicitando um novo link seguro diretamente ao ateliê.
+              </p>
+            )
           )}
         </div>
 

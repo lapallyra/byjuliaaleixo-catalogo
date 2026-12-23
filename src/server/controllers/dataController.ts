@@ -259,4 +259,23 @@ export const dataController = {
       res.status(500).json({ success: false, error: "Erro ao carregar configuração pública." });
     }
   },
+
+  /**
+   * GET /api/public/recovery-channels
+   * Returns strictly boolean availability flags for configured verification channels (no secrets exposed).
+   */
+  getRecoveryChannels: async (_req: Request, res: Response): Promise<void> => {
+    res.setHeader("Cache-Control", "no-store, private, max-age=0");
+    const emailConfigured = Boolean(process.env.RESEND_API_KEY?.trim());
+    const whatsappConfigured = Boolean(
+      process.env.WHATSAPP_API_URL?.trim() && process.env.WHATSAPP_API_TOKEN?.trim()
+    );
+    res.status(200).json({
+      success: true,
+      channels: {
+        email: emailConfigured,
+        whatsapp: whatsappConfigured,
+      },
+    });
+  },
 };

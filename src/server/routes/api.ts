@@ -146,6 +146,7 @@ apiRouter.get("/public/tracking/:code", trackingController.getPublicTracking);
 apiRouter.post("/admin/orders", requireAdminAuth, orderController.createAdminOrder);
 apiRouter.post("/admin/orders/link-customer", requireAdminAuth, orderController.linkOrdersToCustomer);
 apiRouter.post("/admin/orders/link-batch", requireAdminAuth, orderController.linkOrdersToBatch);
+apiRouter.post("/admin/orders/reset-versions", requireAdminAuth, orderController.resetOrderVersions);
 apiRouter.delete("/admin/orders/:id", requireAdminAuth, orderController.deleteAdminOrder);
 apiRouter.post(
   "/admin/orders/:id/checkout-link",
@@ -184,6 +185,7 @@ apiRouter.post("/payment/verify-return", paymentController.verifyReturn);
 // Data Helper Routes
 apiRouter.get("/public/settings", dataController.getPublicSettings);
 apiRouter.get("/public/settings/:id", dataController.getPublicSettingsById);
+apiRouter.get("/public/recovery-channels", dataController.getRecoveryChannels);
 apiRouter.get("/data/pickup-slots", dataController.getPickupSlots);
 apiRouter.get("/data/prizes", dataController.getPrizes);
 apiRouter.get("/data/customer-by-cpf", requireAdminAuth, dataController.getCustomerByCPF);

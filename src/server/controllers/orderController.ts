@@ -1742,4 +1742,58 @@ export const orderController = {
       res.status(500).json({ success: false, error: "Erro ao recuperar link pela conta autenticada." });
     }
   },
+
+  /**
+   * POST /api/admin/orders/reset-versions
+   * Protected by requireAdminAuth.
+   * Deletes nested orders/{id}/versions subcollections exclusively via backend Admin SDK
+   * during explicit system reset operations (requires confirmReset === true).
+   */
+  resetOrderVersions: async (req: Request, res: Response): Promise<void> => {
+    try {
+      if (req.body?.confirmReset !== true) {
+        res.status(400).json({
+          success: false,
+          error: "Confirmação explícita (confirmReset: true) obrigatória para remover versões de pedidos.",
+        });
+        return;
+      }
+
+      const ordersSnap = await dbAdmin.collection("orders").get();
+      let deletedCount = 0;
+
+      for (const orderDoc of ordersSnap.docs) {
+        const versionsSnap = await orderDoc.ref.collection("versions").get();
+        if (versionsSnap.empty) continue;
+        for (let i = 0; i < versionsSnap.docs.length; i += 400) {
+          const batch = dbAdmin.batch();
+          const chunk = versionsSnap.docs.slice(i, i + 400);
+          for (const vDoc of chunk) {
+            batch.delete(vDoc.ref);
+          }
+          await batch.commit();
+          deletedCount += chunk.length;
+        }
+      }
+
+      const adminInfo = await resolveAdminDirectoryAndName(req);
+      await writeAdminAuditLogServer({
+        module: "Configurações",
+        action: "Exclusão",
+        entityId: "orders_versions_reset",
+        entityLabel: "Reset de Versões de Pedidos",
+        details: `${deletedCount} versão(ões) de pedido removida(s) via reset administrativo.`,
+        adminName: adminInfo.displayName,
+        adminEmail: adminInfo.email,
+      });
+
+      res.status(200).json({ success: true, deletedCount });
+    } catch (error: any) {
+      console.error("[orderController.resetOrderVersions] Error:", error);
+      res.status(500).json({
+        success: false,
+        error: error.message || "Erro ao limpar histórico de versões dos pedidos.",
+      });
+    }
+  },
 };

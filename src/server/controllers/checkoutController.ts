@@ -2029,14 +2029,13 @@ export const checkoutController = {
         return;
       }
 
-      // 2. Validate eligibility: strictly full payment (or legacy partial), and total > 500.00
+      // 2. Validate eligibility: strictly full payment ONLY, and total > 500.00
       const orderTotal = Number(existingData.total || 0);
-      const isPaid =
+      const isFullyPaid =
         existingData.paymentStatus === "paid" ||
-        existingData.status === "fully_paid" ||
-        (Boolean(existingData.hasSignal) && existingData.paymentStatus === "partial");
+        existingData.status === "fully_paid";
 
-      if (orderTotal <= 500.00 || !isPaid) {
+      if (orderTotal <= 500.00 || !isFullyPaid) {
         res.status(400).json({
           success: false,
           error: "Os Cards Surpresa estão disponíveis apenas para pedidos integralmente pagos com valor final superior a R$ 500,00.",
@@ -2053,10 +2052,23 @@ export const checkoutController = {
         }
         const freshData = freshSnap.data() as any;
 
-        // If already played/redeemed, return existing prize idempotently
+        // If already played/redeemed, return existing prize idempotently (preserves history)
         if (freshData.roulettePlayed && freshData.roulettePrize) {
           selectedPrizeName = freshData.roulettePrize;
           return;
+        }
+
+        // Re-verify strict full-payment eligibility against fresh transactional state
+        const freshTotal = Number(freshData.total || 0);
+        const freshIsFullyPaid =
+          freshData.paymentStatus === "paid" ||
+          freshData.status === "fully_paid";
+        if (freshTotal <= 500.00 || !freshIsFullyPaid) {
+          const eligibilityErr = new Error(
+            "Os Cards Surpresa estão disponíveis apenas para pedidos integralmente pagos com valor final superior a R$ 500,00."
+          ) as Error & { statusCode?: number };
+          eligibilityErr.statusCode = 400;
+          throw eligibilityErr;
         }
 
         // Fetch active prizes from Firestore settings
@@ -2081,8 +2093,8 @@ export const checkoutController = {
           throw new Error("Nenhum brinde ativo cadastrado no sistema.");
         }
 
-        // Randomly select one active prize on the backend
-        const randomIndex = Math.floor(Math.random() * activePool.length);
+        // Cryptographically uniform selection on the backend
+        const randomIndex = crypto.randomInt(activePool.length);
         selectedPrizeName = String(activePool[randomIndex].name).trim();
 
         const nowIso = new Date().toISOString();
@@ -2102,8 +2114,11 @@ export const checkoutController = {
         message: "Brinde sorteado com sucesso pelo servidor.",
       });
     } catch (error: any) {
-      console.error("[checkoutController.playRoulette] Error:", error);
-      res.status(500).json({
+      const statusCode = Number(error?.statusCode) === 400 ? 400 : 500;
+      if (statusCode >= 500) {
+        console.error("[checkoutController.playRoulette] Error:", error);
+      }
+      res.status(statusCode).json({
         success: false,
         error: error.message || "Erro interno ao sortear Card Surpresa.",
       });

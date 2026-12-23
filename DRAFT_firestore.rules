@@ -1,0 +1,823 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // ----------------------------------------------------
+    // GLOBAL HELPERS
+    // ----------------------------------------------------
+    function isSignedIn() { 
+      return request.auth != null && request.auth.token.email_verified == true; 
+    }
+    
+    function getUserData() {
+      return get(/databases/$(database)/documents/admin_users/$(request.auth.token.email)).data;
+    }
+
+    function isSuperAdmin() {
+      return request.auth != null &&
+             request.auth.token.email_verified == true && (
+               request.auth.token.email == 'juualleixo@gmail.com' ||
+               request.auth.token.email == 'lapallyra@gmail.com'
+             );
+    }
+
+    function isAdmin() { 
+      return isSuperAdmin() || (
+        request.auth != null &&
+        request.auth.token.email_verified == true &&
+        exists(/databases/$(database)/documents/admin_users/$(request.auth.token.email)) &&
+        getUserData().active == true &&
+        getUserData().role == 'ADMINISTRADOR'
+      );
+    }
+    
+    function isStaff() {
+      return isSuperAdmin() || (
+        request.auth != null &&
+        request.auth.token.email_verified == true &&
+        exists(/databases/$(database)/documents/admin_users/$(request.auth.token.email)) &&
+        getUserData().active == true
+      );
+    }
+
+    function isCustomerOwner(customerId) {
+      return request.auth != null &&
+             request.auth.token.email_verified == true &&
+             exists(/databases/$(database)/documents/customers/$(customerId)) &&
+             get(/databases/$(database)/documents/customers/$(customerId)).data.email.lower() == request.auth.token.email.lower();
+    }
+
+    function isEmailOwner(email) {
+      return request.auth != null &&
+             request.auth.token.email_verified == true &&
+             email != null &&
+             email.lower() == request.auth.token.email.lower();
+    }
+
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isValidId(id) { return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
+    function hasNoSecretSettingKeys(data) {
+      return !data.keys().hasAny([
+        'mercadopago_token',
+        'mp_access_token',
+        'access_token',
+        'accessToken',
+        'telegram_bot_token',
+        'telegram_chat_id',
+        'bot_token',
+        'secret',
+        'password',
+        'apiKey',
+        'api_key',
+        'webhook_secret',
+        'client_secret',
+        'private_key',
+        'privateKey'
+      ]);
+    }
+
+    function doesNotWriteSecretSettingKeysOnUpdate() {
+      return !incoming().diff(existing()).addedKeys().hasAny([
+        'mercadopago_token',
+        'mp_access_token',
+        'access_token',
+        'accessToken',
+        'telegram_bot_token',
+        'telegram_chat_id',
+        'bot_token',
+        'secret',
+        'password',
+        'apiKey',
+        'api_key',
+        'webhook_secret',
+        'client_secret',
+        'private_key',
+        'privateKey'
+      ]) && !incoming().diff(existing()).changedKeys().hasAny([
+        'mercadopago_token',
+        'mp_access_token',
+        'access_token',
+        'accessToken',
+        'telegram_bot_token',
+        'telegram_chat_id',
+        'bot_token',
+        'secret',
+        'password',
+        'apiKey',
+        'api_key',
+        'webhook_secret',
+        'client_secret',
+        'private_key',
+        'privateKey'
+      ]);
+    }
+
+    match /admin_users/{userId} {
+      allow read: if isStaff();
+      allow write: if isAdmin();
+    }
+
+    // ----------------------------------------------------
+    // SYSTEM NOTIFICATIONS
+    // ----------------------------------------------------
+    match /system_notifications/{configId} {
+      allow read: if isStaff();
+      allow create: if isStaff() && isValidId(configId) && hasNoSecretSettingKeys(incoming());
+      allow update: if isStaff() && isValidId(configId) && doesNotWriteSecretSettingKeysOnUpdate();
+      allow delete: if isAdmin() && isValidId(configId);
+    }
+
+    match /telegram_logs/{logId} {
+      allow create, get, list, update, delete: if isStaff();
+    }
+
+    // ----------------------------------------------------
+    // PRODUCTS
+    // ----------------------------------------------------
+    match /products/{productId} {
+      function isValidProduct(data) {
+        return data.keys().hasAll(['company', 'product_name', 'retail_price']) &&
+               data.company in ['pallyra', 'guennita', 'mimada', 'tuttymimo', 'madrinha'] &&
+               data.product_name is string && data.product_name.size() > 0 && data.product_name.size() <= 200 &&
+               data.retail_price is number && data.retail_price >= 0;
+      }
+      
+      allow get, list: if true;
+      allow create: if isStaff() && isValidId(productId) && isValidProduct(incoming());
+      allow update: if isStaff() && isValidProduct(incoming());
+      allow delete: if isStaff();
+    }
+
+    // ----------------------------------------------------
+    // ORDERS (DRAFT RESTRICTIVE — BACKEND ADMIN SDK ONLY FOR ALL WRITES)
+    // Prepared for Emulator testing. NOT deployed/published.
+    // ----------------------------------------------------
+    match /orders/{orderId} {
+      // ALL writes (create, update, delete) are exclusively performed by the authenticated backend Admin SDK.
+      allow create: if false;
+      allow update: if false;
+      allow delete: if false;
+
+      // Read-only access strictly limited to verified staff (public/customer reads go through protected backend APIs).
+      allow get: if isValidId(orderId) && isStaff();
+      allow list: if isStaff();
+
+      // Histórico de Versões do Pedido (immutable from client SDK; backend Admin SDK only for writes)
+      match /versions/{versionId} {
+        allow get: if isValidId(orderId) && isValidId(versionId) && isStaff();
+        allow list: if isValidId(orderId) && isStaff();
+        allow create, update, delete: if false;
+      }
+
+      // Any other subcollection under orders is strictly denied from client SDKs
+      match /{subcollection=**} {
+        allow read, write: if false;
+      }
+    }
+
+    // ----------------------------------------------------
+    // CUSTOMERS
+    // ----------------------------------------------------
+    match /customers/{customerId} {
+      allow get: if isStaff() || (exists(/databases/$(database)/documents/customers/$(customerId)) && isEmailOwner(existing().email));
+      allow list: if isStaff(); 
+      allow create: if true; 
+      allow update: if isStaff() || (
+        isEmailOwner(existing().email) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'totalSpent', 'ordersCount', 'name', 'cpfCnpj', 'email', 'phone',
+          'address', 'city', 'state', 'zipCode', 'number', 'neighborhood', 'addresses'
+        ])
+      );
+      allow delete: if isStaff();
+    }
+
+    // ----------------------------------------------------
+    // MEMORIES
+    // ----------------------------------------------------
+    match /memories/{memoryId} {
+      allow read: if isStaff() || 
+                    (existing().customerId != null && isCustomerOwner(existing().customerId)) ||
+                    (existing().customerEmail != null && isEmailOwner(existing().customerEmail));
+      
+      allow create: if isStaff() || (
+        request.auth != null && (
+          (incoming().customerId != null && isCustomerOwner(incoming().customerId)) ||
+          (incoming().customerEmail != null && isEmailOwner(incoming().customerEmail))
+        )
+      );
+
+      allow update, delete: if isStaff() || 
+                      (existing().customerId != null && isCustomerOwner(existing().customerId)) ||
+                      (existing().customerEmail != null && isEmailOwner(existing().customerEmail));
+    }
+
+    // ----------------------------------------------------
+    // SETTINGS / CONFIG
+    // ----------------------------------------------------
+    match /settings/{settingId} {
+      function isValidThermalPixQrFields(data) {
+        return (!('pix_thermal_qr_url' in data) || (data.pix_thermal_qr_url is string && data.pix_thermal_qr_url.size() <= 1024 && (data.pix_thermal_qr_url == '' || data.pix_thermal_qr_url.matches('^https://.*')))) &&
+               (!('pix_thermal_qr_storage_path' in data) || (data.pix_thermal_qr_storage_path is string && data.pix_thermal_qr_storage_path.size() <= 300 && (data.pix_thermal_qr_storage_path == '' || data.pix_thermal_qr_storage_path.matches('^pix/thermal/.*\\.png$')))) &&
+               (!('pix_thermal_qr_enabled' in data) || data.pix_thermal_qr_enabled is bool) &&
+               (!('pix_thermal_qr_merchant_name' in data) || (data.pix_thermal_qr_merchant_name is string && data.pix_thermal_qr_merchant_name.size() <= 120)) &&
+               (!('pix_thermal_qr_merchant_city' in data) || (data.pix_thermal_qr_merchant_city is string && data.pix_thermal_qr_merchant_city.size() <= 60)) &&
+               (!('pix_thermal_qr_txid' in data) || (data.pix_thermal_qr_txid is string && data.pix_thermal_qr_txid.size() <= 60)) &&
+               (!('pix_thermal_qr_payload_hash' in data) || (data.pix_thermal_qr_payload_hash is string && data.pix_thermal_qr_payload_hash.size() <= 128)) &&
+               (!('pix_thermal_qr_verified_at' in data) || (data.pix_thermal_qr_verified_at is string && data.pix_thermal_qr_verified_at.size() <= 64)) &&
+               (!('pix_thermal_qr_verified_by' in data) || (data.pix_thermal_qr_verified_by is string && data.pix_thermal_qr_verified_by.size() <= 120)) &&
+               (!('pix_thermal_qr_updated_at' in data) || (data.pix_thermal_qr_updated_at is string && data.pix_thermal_qr_updated_at.size() <= 64)) &&
+               (!('pix_thermal_qr_updated_by' in data) || (data.pix_thermal_qr_updated_by is string && data.pix_thermal_qr_updated_by.size() <= 120));
+      }
+
+      function touchesThermalPixQrOnCreate() {
+        return incoming().keys().hasAny([
+          'pix_thermal_qr_url',
+          'pix_thermal_qr_storage_path',
+          'pix_thermal_qr_enabled',
+          'pix_thermal_qr_merchant_name',
+          'pix_thermal_qr_merchant_city',
+          'pix_thermal_qr_txid',
+          'pix_thermal_qr_payload_hash',
+          'pix_thermal_qr_verified_at',
+          'pix_thermal_qr_verified_by',
+          'pix_thermal_qr_updated_at',
+          'pix_thermal_qr_updated_by'
+        ]);
+      }
+
+      function touchesThermalPixQrOnUpdate() {
+        return incoming().diff(existing()).affectedKeys().hasAny([
+          'pix_thermal_qr_url',
+          'pix_thermal_qr_storage_path',
+          'pix_thermal_qr_enabled',
+          'pix_thermal_qr_merchant_name',
+          'pix_thermal_qr_merchant_city',
+          'pix_thermal_qr_txid',
+          'pix_thermal_qr_payload_hash',
+          'pix_thermal_qr_verified_at',
+          'pix_thermal_qr_verified_by',
+          'pix_thermal_qr_updated_at',
+          'pix_thermal_qr_updated_by'
+        ]);
+      }
+
+      allow get, list: if isStaff();
+      allow create: if isValidId(settingId) && hasNoSecretSettingKeys(incoming()) && isValidThermalPixQrFields(incoming()) && (
+        touchesThermalPixQrOnCreate() ? isAdmin() : isStaff()
+      );
+      allow update: if isValidId(settingId) && doesNotWriteSecretSettingKeysOnUpdate() && isValidThermalPixQrFields(incoming()) && (
+        touchesThermalPixQrOnUpdate() ? isAdmin() : isStaff()
+      );
+      allow delete: if isAdmin() && isValidId(settingId);
+    }
+
+    match /public_settings/{settingId} {
+      function isValidPublicSettings(data) {
+        return hasNoSecretSettingKeys(data) &&
+               data.keys().hasOnly([
+                 'id', 'companyId', 'updatedAt',
+                 'store_name', 'store_legal_name', 'store_slogan',
+                 'store_logo', 'store_logo_mobile_height', 'store_logo_desktop_height',
+                 'store_logo_scale', 'store_logo_rotate', 'store_logo_x', 'store_logo_y',
+                 'store_isotipo', 'store_contact', 'store_address', 'store_city', 'store_state',
+                 'store_cnpj', 'store_description', 'about_us',
+                 'about_me_photo', 'about_me_title', 'about_me_bio', 'about_me_purpose',
+                 'instagram', 'facebook', 'whatsapp_main_message', 'whatsapp_product_message',
+                 'theme_primary_color', 'theme_accent_color', 'theme_text_color',
+                 'checkout_banner', 'surprise_card_back_image',
+                 'store_qrcode', 'store_pix_name',
+                 'roulette_prizes', 'customDates', 'shipping_rules',
+                 'pickup_available_days', 'pickup_available_hours',
+                 'urgency_price', 'urgency_description',
+                 'product_allow_upload', 'product_file_limit', 'product_require_custom',
+                 'product_exclusive', 'product_default_fields',
+                 'approval_flow', 'approval_allow_adjustments', 'approval_lock_after', 'approval_version_history',
+                 'payment_mercado_pago', 'payment_pix', 'payment_webhooks', 'payment_auto_update',
+                 'pix_automatico_active', 'test_mode', 'sound_notifications_active',
+                 'receipt_footer', 'quote_footer', 'receipt_message', 'coupon_message'
+               ]);
+      }
+
+      allow get, list: if true;
+      allow create, update: if isStaff() && isValidId(settingId) && isValidPublicSettings(incoming());
+      allow delete: if isAdmin() && isValidId(settingId);
+    }
+
+    match /appConfig/{configId} {
+      function isValidPublicAppConfig(data) {
+        return hasNoSecretSettingKeys(data) &&
+               data.keys().hasOnly([
+                 'id',
+                 'company_1_name', 'company_1_slogan', 'company_1_logo',
+                 'company_2_name', 'company_2_slogan', 'company_2_logo',
+                 'company_3_name', 'company_3_slogan', 'company_3_logo',
+                 'company_4_name', 'company_4_slogan', 'company_4_logo',
+                 'company_5_name', 'company_5_slogan', 'company_5_logo',
+                 'whatsapp_number', 'background_color', 'text_color',
+                 'checkout_banner', 'store_cnpj', 'store_qrcode',
+                 'site_title', 'site_subtitle', 'site_name'
+               ]);
+      }
+
+      allow get, list: if true;
+      allow create, update: if isStaff() && isValidId(configId) && isValidPublicAppConfig(incoming());
+      allow delete: if isAdmin() && isValidId(configId);
+    }
+
+    match /crmSettings/{companyId} {
+      function isValidCrmSettings(data) {
+        return data.keys().hasAll(['companyId', 'usePhoneId', 'requireCpf', 'alertIncomplete', 'allowEditCheckout']) &&
+               data.keys().hasOnly(['id', 'companyId', 'usePhoneId', 'requireCpf', 'alertIncomplete', 'allowEditCheckout']) &&
+               data.companyId is string && data.companyId in ['pallyra', 'guennita', 'mimada', 'tuttymimo', 'madrinha'] &&
+               data.usePhoneId is bool &&
+               data.requireCpf is bool &&
+               data.alertIncomplete is bool &&
+               data.allowEditCheckout is bool &&
+               (!('id' in data) || (data.id is string && data.id.size() <= 128));
+      }
+
+      allow get: if isValidId(companyId);
+      allow list: if isStaff();
+      allow create: if isStaff() && isValidId(companyId) && isValidCrmSettings(incoming());
+      allow update: if isStaff() && isValidId(companyId) && isValidCrmSettings(incoming()) && incoming().companyId == existing().companyId;
+      allow delete: if isStaff() && isValidId(companyId);
+    }
+
+    // ----------------------------------------------------
+    // SUGGESTIONS
+    // ----------------------------------------------------
+    match /suggestions/{suggestionId} {
+      allow create: if incoming().keys().hasAll(['companyId', 'message', 'createdAt', 'read']) &&
+                     incoming().message is string && incoming().message.size() <= 2000 &&
+                     incoming().createdAt == request.time && incoming().read == false;
+      allow get, list, update, delete: if isStaff();
+    }
+
+    // ----------------------------------------------------
+    // FEEDBACKS
+    // ----------------------------------------------------
+    match /checkout_funnel_logs/{logId} {
+      allow create: if true;
+      allow get, list, update, delete: if isStaff();
+    }
+
+    match /feedbacks/{feedbackId} {
+      allow create: if incoming().keys().hasAll(['name', 'text', 'stars', 'createdAt']) &&
+                     incoming().name is string && incoming().name.size() > 0 && incoming().name.size() <= 200 &&
+                     incoming().text is string && incoming().text.size() > 0 && incoming().text.size() <= 2000 &&
+                     incoming().stars is number && incoming().stars >= 1 && incoming().stars <= 5;
+      allow get, list: if true;
+      allow update, delete: if isStaff();
+    }
+
+    // ----------------------------------------------------
+    // INVENTORY (INSUMOS)
+    // ----------------------------------------------------
+    match /insumos/{insumoId} {
+      allow read, write: if isStaff();
+    }
+
+    match /insumo_movements/{movementId} {
+      allow create, get, list, update, delete: if isStaff();
+    }
+
+    // ----------------------------------------------------
+    // EQUIPMENT (EQUIPAMENTOS, DESGASTE E MANUTENÇÃO)
+    // ----------------------------------------------------
+    match /equipamentos/{equipmentId} {
+      function isValidEquipment(data) {
+        return data.keys().hasAll([
+                 'code', 'name', 'acquisitionValue', 'estimatedUsefulLife', 'usageUnit', 'status'
+               ]) &&
+               data.keys().hasOnly([
+                 'id', 'code', 'companyId', 'name', 'brand', 'model',
+                 'category', 'categoryId', 'subcategory', 'subcategoryId',
+                 'acquisitionValue', 'acquisitionDate', 'estimatedUsefulLife', 'usageUnit',
+                 'wearRatePerUnit', 'accumulatedUsage',
+                 'maintenanceEstimatedCost', 'maintenanceInterval',
+                 'lastMaintenanceAt', 'lastMaintenanceUsage',
+                 'nextMaintenanceAt', 'nextMaintenanceUsage',
+                 'maintenanceRatePerUnit', 'maintenanceHistory',
+                 'status', 'notes', 'isActive', 'createdAt', 'updatedAt'
+               ]) &&
+               data.code is string && data.code.size() > 0 && data.code.size() <= 40 &&
+               data.name is string && data.name.size() > 0 && data.name.size() <= 160 &&
+               (!('brand' in data) || (data.brand is string && data.brand.size() <= 120)) &&
+               (!('model' in data) || (data.model is string && data.model.size() <= 120)) &&
+               (!('category' in data) || (data.category is string && data.category.size() <= 80)) &&
+               (!('categoryId' in data) || (data.categoryId is string && data.categoryId.size() <= 128)) &&
+               (!('subcategory' in data) || (data.subcategory is string && data.subcategory.size() <= 80)) &&
+               (!('subcategoryId' in data) || (data.subcategoryId is string && data.subcategoryId.size() <= 128)) &&
+               (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000)) &&
+               data.acquisitionValue is number && data.acquisitionValue >= 0 &&
+               data.estimatedUsefulLife is number && data.estimatedUsefulLife > 0 &&
+               data.usageUnit in ['minutos', 'horas', 'impressoes', 'cortes', 'operacoes'] &&
+               data.status in ['disponivel', 'em_manutencao', 'inoperante'] &&
+               (!('accumulatedUsage' in data) || (data.accumulatedUsage is number && data.accumulatedUsage >= 0)) &&
+               (!('maintenanceEstimatedCost' in data) || (data.maintenanceEstimatedCost is number && data.maintenanceEstimatedCost >= 0)) &&
+               (!('maintenanceInterval' in data) || (data.maintenanceInterval is number && data.maintenanceInterval >= 0)) &&
+               (!('maintenanceHistory' in data) || (data.maintenanceHistory is list && data.maintenanceHistory.size() <= 500)) &&
+               (!('companyId' in data) || (data.companyId is string && data.companyId in ['pallyra', 'guennita', 'mimada', 'tuttymimo', 'madrinha']));
+      }
+
+      allow get: if isStaff() && isValidId(equipmentId);
+      allow list: if isStaff();
+      allow create: if isStaff() && isValidId(equipmentId) && isValidEquipment(incoming());
+      allow update: if isStaff() && isValidId(equipmentId) && isValidEquipment(incoming()) &&
+                       (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt);
+      allow delete: if isStaff() && isValidId(equipmentId);
+    }
+
+    // ----------------------------------------------------
+    // FINANCE
+    // ----------------------------------------------------
+    match /finance/{entryId} {
+      allow create, get, list, update, delete: if isStaff();
+    }
+
+    // ----------------------------------------------------
+    // MONTHLY PROFIT HISTORY
+    // ----------------------------------------------------
+    match /monthly_profit_history/{entryId} {
+      allow get, list, create, update, delete: if isStaff();
+    }
+
+    // ----------------------------------------------------
+    // GIFT LISTS 
+    // ----------------------------------------------------
+    match /giftLists/{listId} {
+      allow get, list, create: if true;
+      allow update: if true; // Needed for item status updates by customers
+      allow delete: if isStaff();
+    }
+
+    // ----------------------------------------------------
+    // ADDONS
+    // ----------------------------------------------------
+    match /addons/{addonId} {
+      allow list, get: if true;
+      allow write: if isStaff();
+    }
+
+    // ----------------------------------------------------
+    // COMMEMORATIVE DATES
+    // ----------------------------------------------------
+    match /datas_comemorativas/{dateId} {
+      function isValidCommemorativeDate(data) {
+        return data.keys().hasAll(['name', 'category', 'active', 'day', 'month']) &&
+               data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
+               data.category is string &&
+               data.active is bool &&
+               data.day is number && data.day >= 0 && data.day <= 31 &&
+               data.month is number && data.month >= 0 && data.month <= 12;
+      }
+
+      allow list, get: if true;
+      allow create: if isStaff() && isValidId(dateId) && isValidCommemorativeDate(incoming());
+      allow update: if isStaff() && isValidCommemorativeDate(incoming());
+      allow delete: if isStaff();
+    }
+
+    // ----------------------------------------------------
+    // REVIEWS
+    // ----------------------------------------------------
+    match /reviews/{reviewId} {
+      function isValidReview(data) {
+        return data.keys().hasAll(['productId', 'userId', 'userName', 'rating', 'createdAt']) &&
+               data.productId is string && data.productId.size() <= 128 &&
+               data.userId is string && data.userId.size() <= 128 &&
+               data.userName is string && data.userName.size() <= 128 &&
+               data.rating is number && data.rating >= 1 && data.rating <= 5 &&
+               data.createdAt == request.time &&
+               (data.comment is string && data.comment.size() <= 1000) &&
+               (data.adminReply == null || data.adminReply is string && data.adminReply.size() <= 1000);
+      }
+
+      allow list, get: if true;
+      allow create: if isSignedIn() && isValidId(reviewId) && isValidReview(incoming()) && incoming().userId == request.auth.uid;
+      allow update: if isStaff() && incoming().diff(existing()).affectedKeys().hasOnly(['adminReply', 'updatedAt']);
+      allow delete: if isStaff();
+    }
+
+    // ----------------------------------------------------
+    // PRIZES
+    // ----------------------------------------------------
+    match /prizes/{prizeId} {
+      allow list, get: if true;
+      allow write: if isStaff();
+    }
+
+    // ----------------------------------------------------
+    // PRODUCT COLLECTIONS
+    // ----------------------------------------------------
+    match /product_collections/{collectionId} {
+      allow list, get: if true;
+      allow write: if isStaff();
+    }
+
+    // ----------------------------------------------------
+    // PRODUCT CAMPAIGNS
+    // ----------------------------------------------------
+    match /product_campaigns/{campaignId} {
+      allow list, get: if true;
+      allow write: if isStaff();
+    }
+
+    // ----------------------------------------------------
+    // CAMPAIGNS
+    // ----------------------------------------------------
+    match /campaigns/{document=**} {
+      allow read: if true;
+      allow write: if isStaff();
+    }
+
+    // ----------------------------------------------------
+    // MEDIA CENTER (FOLDERS & FILES)
+    // ----------------------------------------------------
+    match /media_folders/{folderId} {
+      allow list, get: if true;
+      allow write: if isStaff();
+    }
+
+    match /media_files/{fileId} {
+      allow list, get: if true;
+      allow write: if isStaff();
+    }
+
+    // ----------------------------------------------------
+    // COUPONS
+    // ----------------------------------------------------
+    match /coupons/{couponId} {
+      allow list, get: if true;
+      allow write: if isStaff();
+    }
+
+    // ----------------------------------------------------
+    // CHECKLIST & EVENTS
+    // ----------------------------------------------------
+    match /checklist/{itemId} {
+      allow read, write: if isStaff();
+    }
+
+    match /events/{eventId} {
+      allow read, write: if isStaff();
+    }
+
+    // ----------------------------------------------------
+    // AUDIT LOGS
+    // ----------------------------------------------------
+    match /audit_logs/{logId} {
+      allow read, write: if isStaff();
+    }
+
+    // ----------------------------------------------------
+    // MANUFACTURING & SUPPLIES (ADMIN ONLY)
+    // ----------------------------------------------------
+    match /componentes/{componentId} {
+      allow read, write: if isStaff();
+    }
+
+    match /purchase_orders/{purchaseId} {
+      allow read, write: if isStaff();
+    }
+
+    match /suppliers/{supplierId} {
+      allow read, write: if isStaff();
+    }
+
+    match /componente_movements/{movementId} {
+      allow read, write: if isStaff();
+    }
+
+    match /productionBatches/{batchId} {
+      allow read, write: if isStaff();
+    }
+
+    // ----------------------------------------------------
+    // PROMOTIONAL CAMPAIGNS
+    // ----------------------------------------------------
+    match /promotional_campaigns/{campaignId} {
+      allow list, get: if true;
+      allow write: if isStaff();
+    }
+
+    // ----------------------------------------------------
+    // TRACKABLE LINKS (BACKEND ADMIN SDK ONLY)
+    // ----------------------------------------------------
+    match /trackable_links/{code} {
+      allow read, write: if false;
+
+      match /events/{eventId} {
+        allow read, write: if false;
+      }
+
+      match /daily_uniques/{dailyHashId} {
+        allow read, write: if false;
+      }
+
+      match /{subcollection=**} {
+        allow read, write: if false;
+      }
+    }
+
+    // ----------------------------------------------------
+    // CUSTOMER COMPLETION TOKENS (BACKEND ADMIN SDK ONLY)
+    // ----------------------------------------------------
+    match /customer_completion_tokens/{tokenHash} {
+      allow read, write: if false;
+    }
+
+    // ----------------------------------------------------
+    // PRODUCT CLASSIFICATION HIERARCHY (CATEGORIA > SUBCATEGORIA > TIPO)
+    // ----------------------------------------------------
+    match /product_categories/{categoryId} {
+      function isValidProductCategory(data) {
+        return data.keys().hasAll(['name', 'normalizedName', 'active', 'createdAt', 'updatedAt']) &&
+               data.keys().hasOnly(['name', 'normalizedName', 'active', 'order', 'companyId', 'createdAt', 'updatedAt']) &&
+               data.name is string && data.name.size() > 0 && data.name.size() <= 80 &&
+               data.normalizedName is string && data.normalizedName.size() > 0 && data.normalizedName.size() <= 80 &&
+               data.active is bool &&
+               (!('order' in data) || data.order is number) &&
+               (!('companyId' in data) || (data.companyId is string && data.companyId in ['pallyra', 'guennita', 'mimada', 'tuttymimo', 'madrinha']));
+      }
+
+      allow get: if isValidId(categoryId);
+      allow list: if true;
+      allow create: if isStaff() && isValidId(categoryId) && isValidProductCategory(incoming()) &&
+                       incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isStaff() && isValidId(categoryId) && isValidProductCategory(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt == request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'normalizedName', 'active', 'order', 'updatedAt']);
+      allow delete: if isStaff() && isValidId(categoryId);
+    }
+
+    match /product_subcategories/{subcategoryId} {
+      function isValidProductSubcategory(data) {
+        return data.keys().hasAll(['categoryId', 'name', 'normalizedName', 'active', 'createdAt', 'updatedAt']) &&
+               data.keys().hasOnly(['categoryId', 'name', 'normalizedName', 'active', 'order', 'companyId', 'createdAt', 'updatedAt']) &&
+               isValidId(data.categoryId) &&
+               data.name is string && data.name.size() > 0 && data.name.size() <= 80 &&
+               data.normalizedName is string && data.normalizedName.size() > 0 && data.normalizedName.size() <= 80 &&
+               data.active is bool &&
+               (!('order' in data) || data.order is number) &&
+               (!('companyId' in data) || (data.companyId is string && data.companyId in ['pallyra', 'guennita', 'mimada', 'tuttymimo', 'madrinha']));
+      }
+
+      allow get: if isValidId(subcategoryId);
+      allow list: if true;
+      allow create: if isStaff() && isValidId(subcategoryId) && isValidProductSubcategory(incoming()) &&
+                       incoming().createdAt == request.time && incoming().updatedAt == request.time &&
+                       exists(/databases/$(database)/documents/product_categories/$(incoming().categoryId));
+      allow update: if isStaff() && isValidId(subcategoryId) && isValidProductSubcategory(incoming()) &&
+                       incoming().categoryId == existing().categoryId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt == request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'normalizedName', 'active', 'order', 'updatedAt']);
+      allow delete: if isStaff() && isValidId(subcategoryId);
+    }
+
+    match /product_types/{typeId} {
+      function isValidProductType(data) {
+        return data.keys().hasAll(['categoryId', 'subcategoryId', 'name', 'normalizedName', 'active', 'createdAt', 'updatedAt']) &&
+               data.keys().hasOnly(['categoryId', 'subcategoryId', 'name', 'normalizedName', 'active', 'order', 'companyId', 'createdAt', 'updatedAt']) &&
+               isValidId(data.categoryId) &&
+               isValidId(data.subcategoryId) &&
+               data.name is string && data.name.size() > 0 && data.name.size() <= 80 &&
+               data.normalizedName is string && data.normalizedName.size() > 0 && data.normalizedName.size() <= 80 &&
+               data.active is bool &&
+               (!('order' in data) || data.order is number) &&
+               (!('companyId' in data) || (data.companyId is string && data.companyId in ['pallyra', 'guennita', 'mimada', 'tuttymimo', 'madrinha']));
+      }
+
+      allow get: if isValidId(typeId);
+      allow list: if true;
+      allow create: if isStaff() && isValidId(typeId) && isValidProductType(incoming()) &&
+                       incoming().createdAt == request.time && incoming().updatedAt == request.time &&
+                       exists(/databases/$(database)/documents/product_categories/$(incoming().categoryId)) &&
+                       exists(/databases/$(database)/documents/product_subcategories/$(incoming().subcategoryId));
+      allow update: if isStaff() && isValidId(typeId) && isValidProductType(incoming()) &&
+                       incoming().categoryId == existing().categoryId &&
+                       incoming().subcategoryId == existing().subcategoryId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt == request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'normalizedName', 'active', 'order', 'updatedAt']);
+      allow delete: if isStaff() && isValidId(typeId);
+    }
+
+    // ----------------------------------------------------
+    // SUPPLY CLASSIFICATION HIERARCHY (INDEPENDENT OF PRODUCTS)
+    // ----------------------------------------------------
+    match /insumo_categories/{categoryId} {
+      function isValidInsumoCategory(data) {
+        return data.keys().hasAll(['name', 'normalizedName', 'active', 'createdAt', 'updatedAt']) &&
+               data.keys().hasOnly(['name', 'normalizedName', 'active', 'order', 'scope', 'companyId', 'createdAt', 'updatedAt']) &&
+               data.name is string && data.name.size() > 0 && data.name.size() <= 80 &&
+               data.normalizedName is string && data.normalizedName.size() > 0 && data.normalizedName.size() <= 80 &&
+               data.active is bool &&
+               (!('order' in data) || data.order is number) &&
+                (!('scope' in data) || (data.scope is string && data.scope in ['insumo', 'componente', 'equipamento'])) &&
+                (!('companyId' in data) || (data.companyId is string && data.companyId in ['pallyra', 'guennita', 'mimada', 'tuttymimo', 'madrinha']));
+      }
+
+      allow get: if isStaff() && isValidId(categoryId);
+      allow list: if isStaff();
+      allow create: if isStaff() && isValidId(categoryId) && isValidInsumoCategory(incoming()) &&
+                       incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isStaff() && isValidId(categoryId) && isValidInsumoCategory(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt == request.time &&
+                       (!('scope' in existing()) || incoming().scope == existing().scope) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'normalizedName', 'active', 'order', 'scope', 'updatedAt']);
+      allow delete: if isStaff() && isValidId(categoryId);
+    }
+
+    match /insumo_subcategories/{subcategoryId} {
+      function isValidInsumoSubcategory(data) {
+        return data.keys().hasAll(['categoryId', 'name', 'normalizedName', 'active', 'createdAt', 'updatedAt']) &&
+               data.keys().hasOnly(['categoryId', 'name', 'normalizedName', 'active', 'order', 'scope', 'companyId', 'createdAt', 'updatedAt']) &&
+               isValidId(data.categoryId) &&
+               data.name is string && data.name.size() > 0 && data.name.size() <= 80 &&
+               data.normalizedName is string && data.normalizedName.size() > 0 && data.normalizedName.size() <= 80 &&
+               data.active is bool &&
+               (!('order' in data) || data.order is number) &&
+               (!('scope' in data) || (data.scope is string && data.scope in ['insumo', 'componente', 'equipamento'])) &&
+               (!('companyId' in data) || (data.companyId is string && data.companyId in ['pallyra', 'guennita', 'mimada', 'tuttymimo', 'madrinha']));
+      }
+
+      allow get: if isStaff() && isValidId(subcategoryId);
+      allow list: if isStaff();
+      allow create: if isStaff() && isValidId(subcategoryId) && isValidInsumoSubcategory(incoming()) &&
+                       incoming().createdAt == request.time && incoming().updatedAt == request.time &&
+                       exists(/databases/$(database)/documents/insumo_categories/$(incoming().categoryId));
+      allow update: if isStaff() && isValidId(subcategoryId) && isValidInsumoSubcategory(incoming()) &&
+                       incoming().categoryId == existing().categoryId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt == request.time &&
+                       (!('scope' in existing()) || incoming().scope == existing().scope) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'normalizedName', 'active', 'order', 'scope', 'updatedAt']);
+      allow delete: if isStaff() && isValidId(subcategoryId);
+    }
+
+    // ----------------------------------------------------
+    // ATOMIC SKU SEQUENTIAL COUNTERS (INS-0001, CMP-0001, PRD-0001, EQP-0001)
+    // ----------------------------------------------------
+    match /sku_counters/{prefix} {
+      function isValidSkuCounter(data) {
+        return data.keys().hasAll(['prefix', 'lastSequence', 'updatedAt']) &&
+               data.keys().hasOnly(['prefix', 'lastSequence', 'updatedAt']) &&
+               data.prefix in ['INS', 'CMP', 'PRD', 'EQP'] &&
+               data.prefix == prefix &&
+               data.lastSequence is int &&
+               data.lastSequence >= 1;
+      }
+
+      allow get: if isStaff() && prefix in ['INS', 'CMP', 'PRD', 'EQP'];
+      allow list: if isStaff();
+      allow create: if isStaff() && prefix in ['INS', 'CMP', 'PRD', 'EQP'] && isValidSkuCounter(incoming()) &&
+                       incoming().updatedAt == request.time;
+      allow update: if isStaff() && prefix in ['INS', 'CMP', 'PRD', 'EQP'] && isValidSkuCounter(incoming()) &&
+                       incoming().prefix == existing().prefix &&
+                       incoming().lastSequence > existing().lastSequence &&
+                       incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // ----------------------------------------------------
+    // PENDING DEBT REVIEW ALERTS (LEGACY NO-CPF MATCHES)
+    // Written exclusively by server Admin SDK; reviewed by staff.
+    // ----------------------------------------------------
+    match /pending_debt_review_alerts/{alertId} {
+      allow get: if isStaff() && isValidId(alertId);
+      allow list: if isStaff();
+      allow create: if false;
+      allow update: if isStaff() && isValidId(alertId) &&
+                       incoming().status in ['pending_review', 'resolved', 'dismissed'] &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewNotes', 'reviewedBy', 'reviewedAt', 'updatedAt']);
+      allow delete: if isStaff() && isValidId(alertId);
+    }
+
+    // ----------------------------------------------------
+    // PAYMENT SETTLEMENT IDEMPOTENCY LOCKS (SERVER ONLY)
+    // ----------------------------------------------------
+    match /payment_settlements/{settlementId} {
+      allow read, write: if false;
+    }
+
+    // ----------------------------------------------------
+    // PENDING OWNERSHIP VERIFICATION CHALLENGES (SERVER ONLY)
+    // ----------------------------------------------------
+    match /pending_ownership_challenges/{challengeId} {
+      allow read, write: if false;
+    }
+
+    // ----------------------------------------------------
+    // DEFAULT DENY (LAST RESORT)
+    // ----------------------------------------------------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

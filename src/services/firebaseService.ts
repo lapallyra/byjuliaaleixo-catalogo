@@ -3675,20 +3675,21 @@ export const performSystemReset = async (
   const failedCollections: { collection: string; error: string }[] = [];
   let totalDeleted = 0;
 
-  // Delete nested order version snapshots before deleting parent orders
+  // Delete nested order version snapshots via authenticated backend endpoint before deleting parent orders
   try {
-    const ordersSnap = await getDocs(collection(db, 'orders'));
-    for (const orderDoc of ordersSnap.docs) {
-      const versionsSnap = await getDocs(collection(db, 'orders', orderDoc.id, 'versions'));
-      if (!versionsSnap.empty) {
-        for (let i = 0; i < versionsSnap.docs.length; i += 400) {
-          const batch = writeBatch(db);
-          const chunk = versionsSnap.docs.slice(i, i + 400);
-          chunk.forEach((vDoc) => batch.delete(vDoc.ref));
-          await batch.commit();
-          totalDeleted += chunk.length;
-        }
-      }
+    const resVersions = await fetch('/api/admin/orders/reset-versions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(await getAdminAuthHeaders(true)),
+      },
+      body: JSON.stringify({ confirmReset: true }),
+    });
+    const resJson = await resVersions.json().catch(() => null);
+    if (resVersions.ok && resJson?.success) {
+      totalDeleted += Number(resJson.deletedCount || 0);
+    } else {
+      console.warn('Skipped order versions cleanup:', resJson?.error || resVersions.status);
     }
   } catch (err: any) {
     console.warn('Skipped order versions cleanup:', err);
