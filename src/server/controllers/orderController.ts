@@ -1,5 +1,6 @@
+import crypto from "node:crypto";
 import type { Request, Response } from "express";
-import { dbAdmin, authAdmin } from "../config/firebaseAdmin.js";
+import { dbAdmin, authAdmin, isSafeFirestoreDocId } from "../config/firebaseAdmin.js";
 import { FieldValue } from "firebase-admin/firestore";
 import { isAuthorizedAdminEmail, verifyAdminToken } from "../middleware/adminSession.js";
 import { getStoreCheckoutConfig, resolveReadyStatusTransition } from "../utils/orderPaymentRules.js";
@@ -28,8 +29,370 @@ import {
   createInitialOrderChangeEntry,
 } from "../../utils/orderChangeHistory.js";
 import { resolveActorDisplayName } from "../../utils/actorDisplay.js";
+import {
+  completeOrderLinkRecoveryWithCode,
+  findOrderDocByReference,
+  generateCheckoutToken,
+  hashCheckoutToken,
+  issueRecoveryCredentialsForScope,
+  isValidSecureRemainingSlug,
+  pollOrderLinkRecovery,
+  recoverOrderLinkByFirebaseSession,
+  requestOrderLinkRecovery,
+  resolveOrderAccess,
+  sanitizeOrderForPublicPaymentReturn,
+  sanitizeOrderForRole,
+  stripOrderInternalSecurityFields,
+} from "../services/orderAccessService.js";
+import {
+  extractVerifiedFirebaseCaller,
+  hashLookupValue,
+  type OwnershipChallengeChannel,
+} from "../services/pendingOwnershipVerificationService.js";
+import { dispatchTelegramMessage } from "../services/telegramService.js";
+import { resolveServerPublicOrigin } from "../../utils/publicDomain.js";
+
+function stripUndefinedDeep<T>(value: T): T {
+  if (value === undefined || value === null) return value;
+  if (value instanceof Date) return value;
+  if (Array.isArray(value)) {
+    return value
+      .filter((item) => item !== undefined)
+      .map((item) => stripUndefinedDeep(item)) as unknown as T;
+  }
+  if (typeof value === "object") {
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) {
+      return value;
+    }
+    const out: Record<string, any> = {};
+    for (const [k, v] of Object.entries(value as Record<string, any>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefinedDeep(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
+
+function normalizeAdminOrderStatus(status: unknown): string {
+  if (!status || typeof status !== "string") return "novo pedido";
+  const s = status.trim().toLowerCase();
+  switch (s) {
+    case "novo":
+    case "novo_pedido":
+    case "novo-pedido":
+    case "novo pedido":
+      return "novo pedido";
+    case "quote":
+    case "orcamento":
+    case "orçamento":
+    case "draft":
+      return "quote";
+    case "pending":
+    case "waiting_payment":
+    case "aguardando_pagamento":
+    case "aguardando pagamento":
+      return "waiting_payment";
+    case "approval":
+    case "aprovacao":
+    case "aprovação":
+    case "aprovacao_arte":
+    case "aprovacao de arte":
+    case "aprovado":
+    case "approved":
+      return "approval";
+    case "waiting_deposit":
+    case "sinal_pendente":
+    case "aguardando_sinal":
+    case "aguardando sinal":
+      return "waiting_deposit";
+    case "waiting_production":
+    case "aguardando_producao":
+    case "aguardando produção":
+    case "aguardando producao":
+      return "waiting_production";
+    case "production":
+    case "em_producao":
+    case "em produção":
+    case "producao":
+    case "produção":
+    case "in_production":
+      return "production";
+    case "assembly":
+    case "montagem":
+    case "em_montagem":
+    case "em montagem":
+      return "assembly";
+    case "conferencing":
+    case "conferencia":
+    case "conferência":
+      return "conferencing";
+    case "ready":
+    case "pronto":
+    case "pronto_entrega":
+    case "pronto para entrega":
+    case "pronto para retirada":
+    case "pronto_retirada":
+      return "ready";
+    case "waiting_delivery_release":
+    case "aguardando_liberacao_entrega":
+    case "aguardando liberação de entrega":
+    case "aguardando liberacao de entrega":
+    case "waiting_remaining":
+    case "aguardando o pagamento restante":
+      return "waiting_delivery_release";
+    case "packaging":
+    case "embalagem":
+    case "em_embalagem":
+    case "em embalagem":
+      return "packaging";
+    case "delivery":
+    case "a_caminho":
+    case "a caminho":
+    case "à caminho":
+    case "enviado":
+    case "em entrega":
+    case "em_entrega":
+    case "shipped":
+      return "delivery";
+    case "delivered":
+    case "entregue":
+      return "delivered";
+    case "finalized":
+    case "finalizado":
+      return "finalized";
+    case "paid":
+    case "pago":
+    case "fully_paid":
+    case "totalmente_pago":
+    case "totalmente pago":
+      return s === "paid" || s === "pago" ? "paid" : "fully_paid";
+    case "cancelled":
+    case "cancelado":
+    case "canceled":
+      return "cancelled";
+    default:
+      return s;
+  }
+}
+
+async function generateAdminUniqueOrderCode(isKitOrder: boolean): Promise<string> {
+  const prefix = isKitOrder ? "K" : "MD";
+  for (let attempt = 0; attempt < 15; attempt++) {
+    const digits = String(crypto.randomInt(1000000, 9999999));
+    const candidate = `${prefix}${digits}`;
+    const snap = await dbAdmin.collection("orders").doc(candidate).get();
+    if (!snap.exists) return candidate;
+  }
+  return `${prefix}${Date.now().toString().slice(-7)}`;
+}
+
+async function resolveAdminDirectoryAndName(req: Request, requestedUpdatedBy?: unknown): Promise<{
+  displayName: string;
+  email: string;
+  uid: string;
+}> {
+  let adminDirectory: Array<{ id?: string; uid?: string; name?: string; email?: string }> = [];
+  try {
+    const usersSnap = await dbAdmin.collection("admin_users").limit(100).get();
+    adminDirectory = usersSnap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as any),
+    }));
+  } catch {
+    // Non-blocking
+  }
+  const sessionSub = String((req as any).adminSession?.sub || "").trim();
+  const sessionEmail = String((req as any).adminSession?.email || "").trim();
+  const displayName = resolveActorDisplayName(
+    typeof requestedUpdatedBy === "string" && requestedUpdatedBy.trim() ? requestedUpdatedBy : sessionSub,
+    {
+      actorType: "admin",
+      uid: sessionSub,
+      email: sessionEmail,
+      adminDirectory,
+      fallback: "Administrador",
+    }
+  );
+  return { displayName, email: sessionEmail, uid: sessionSub };
+}
+
+async function writeAdminAuditLogServer(params: {
+  module?: string;
+  action: string;
+  entityId: string;
+  entityLabel: string;
+  oldData?: any;
+  newData?: any;
+  details?: any;
+  companyId?: string;
+  adminName: string;
+  adminEmail?: string;
+}) {
+  try {
+    await dbAdmin.collection("audit_logs").add(
+      stripUndefinedDeep({
+        module: params.module || "Pedidos",
+        action: params.action,
+        entityId: params.entityId,
+        entityLabel: params.entityLabel,
+        ...(params.oldData !== undefined ? { oldData: stripOrderInternalSecurityFields(params.oldData) } : {}),
+        ...(params.newData !== undefined ? { newData: stripOrderInternalSecurityFields(params.newData) } : {}),
+        ...(params.details !== undefined ? { details: params.details } : {}),
+        user: params.adminName || "Administrador",
+        userEmail: params.adminEmail || "",
+        companyId: params.companyId || OFFICIAL_COMPANY_ID,
+        timestamp: new Date(),
+        createdAt: new Date(),
+      })
+    );
+  } catch (err: any) {
+    console.warn("[orderController] Non-blocking audit log error:", err?.message || err);
+  }
+}
+
+async function syncOrderFinanceEntriesServer(params: {
+  orderId: string;
+  orderCode: string;
+  oldStatus: string;
+  newStatus: string;
+  isPaidNow: boolean;
+  newTotal?: number;
+}) {
+  try {
+    const isReopened = params.oldStatus === "cancelled" && params.newStatus !== "cancelled";
+    const isCanceledNow = params.newStatus === "cancelled";
+    const docsToUpdate = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
+
+    const q1 = await dbAdmin.collection("finance").where("orderId", "==", params.orderId).get();
+    q1.docs.forEach((d) => docsToUpdate.set(d.id, d));
+    if (params.orderCode && params.orderCode !== params.orderId) {
+      const q2 = await dbAdmin.collection("finance").where("orderId", "==", params.orderCode).get();
+      q2.docs.forEach((d) => docsToUpdate.set(d.id, d));
+    }
+
+    for (const [fDocId, fDoc] of docsToUpdate.entries()) {
+      const fData = fDoc.data() as Record<string, any>;
+      if (isCanceledNow) {
+        if (fData.status !== "cancelled") {
+          await dbAdmin.collection("finance").doc(fDocId).update({ status: "cancelled" });
+        }
+      } else if (isReopened) {
+        let restoredStatus: "paid" | "pending" = "pending";
+        if (fData.category === "Quitação de Parcela") {
+          restoredStatus = "paid";
+        } else if (fData.category === "Venda de Produto") {
+          restoredStatus = params.isPaidNow ? "paid" : "pending";
+        } else {
+          restoredStatus = "paid";
+        }
+        await dbAdmin.collection("finance").doc(fDocId).update({ status: restoredStatus });
+      } else if (params.isPaidNow) {
+        if (fData.status !== "paid") {
+          await dbAdmin.collection("finance").doc(fDocId).update({ status: "paid" });
+        }
+      } else if (fData.category === "Venda de Produto") {
+        const patch: Record<string, any> = {};
+        if (fData.status !== "pending") {
+          patch.status = "pending";
+        }
+        if (
+          params.newTotal !== undefined &&
+          Math.abs(Number(fData.value || 0) - Number(params.newTotal)) >= 0.01
+        ) {
+          patch.value = Number(params.newTotal);
+        }
+        if (Object.keys(patch).length > 0) {
+          await dbAdmin.collection("finance").doc(fDocId).update(patch);
+        }
+      } else if (fData.category === "Quitação de Parcela" && fData.status !== "paid") {
+        await dbAdmin.collection("finance").doc(fDocId).update({ status: "paid" });
+      }
+    }
+  } catch (err: any) {
+    console.warn("[orderController] Non-blocking finance sync error:", err?.message || err);
+  }
+}
 
 export const orderController = {
+  /**
+   * GET /api/customer/orders
+   * Strictly protected: requires verified Firebase ID token and returns ONLY orders owned by the caller.
+   */
+  listCustomerOrders: async (req: Request, res: Response): Promise<void> => {
+    try {
+      res.setHeader("Cache-Control", "no-store, private, max-age=0");
+      const caller = await extractVerifiedFirebaseCaller(req);
+      if (!caller || !caller.uid) {
+        res.status(401).json({
+          success: false,
+          error: "Sessão autenticada obrigatória para consultar seus pedidos.",
+        });
+        return;
+      }
+
+      const ordersById = new Map<string, Record<string, any>>();
+      const addDocs = (docs: FirebaseFirestore.QueryDocumentSnapshot[]) => {
+        for (const doc of docs) {
+          if (ordersById.has(doc.id)) continue;
+          const data = (doc.data() || {}) as Record<string, any>;
+          if (!isOfficialOperationRecord(data)) continue;
+          ordersById.set(doc.id, sanitizeOrderForRole(doc.id, data, "customer_owner"));
+        }
+      };
+
+      const queries: Promise<FirebaseFirestore.QuerySnapshot>[] = [
+        dbAdmin.collection("orders").where("customerAuthUid", "==", caller.uid).limit(100).get(),
+      ];
+
+      if (caller.emailVerified && caller.email) {
+        queries.push(
+          dbAdmin.collection("orders").where("customerEmail", "==", caller.email).limit(100).get()
+        );
+        try {
+          const customerIds = new Set<string>();
+          const byUid = await dbAdmin.collection("customers").where("authUid", "==", caller.uid).limit(5).get();
+          byUid.docs.forEach((d) => customerIds.add(d.id));
+          const byEmail = await dbAdmin.collection("customers").where("email", "==", caller.email).limit(5).get();
+          byEmail.docs.forEach((d) => customerIds.add(d.id));
+          for (const cid of Array.from(customerIds).slice(0, 5)) {
+            queries.push(
+              dbAdmin.collection("orders").where("customerId", "==", cid).limit(100).get()
+            );
+          }
+        } catch {
+          // Non-fatal: continue with direct uid/email queries
+        }
+      }
+
+      const snapshots = await Promise.allSettled(queries);
+      for (const snap of snapshots) {
+        if (snap.status === "fulfilled") {
+          addDocs(snap.value.docs);
+        }
+      }
+
+      const toMillis = (val: any): number => {
+        if (!val) return 0;
+        if (typeof val?.toMillis === "function") return val.toMillis();
+        if (typeof val === "object" && typeof val._seconds === "number") return val._seconds * 1000;
+        if (typeof val === "object" && typeof val.seconds === "number") return val.seconds * 1000;
+        const parsed = Date.parse(String(val));
+        return Number.isFinite(parsed) ? parsed : 0;
+      };
+
+      const orders = Array.from(ordersById.values()).sort(
+        (a, b) => toMillis(b.createdAt) - toMillis(a.createdAt)
+      );
+
+      res.status(200).json({ success: true, orders });
+    } catch (error: any) {
+      console.error("[orderController.listCustomerOrders] Error:", error);
+      res.status(500).json({ success: false, error: "Erro ao consultar seus pedidos." });
+    }
+  },
   /**
    * GET /api/orders
    * Lists orders for a company.
@@ -42,7 +405,7 @@ export const orderController = {
         .get();
 
       const orders = ordersSnap.docs
-        .map((doc) => ({ id: doc.id, ...doc.data() }))
+        .map((doc) => stripOrderInternalSecurityFields({ id: doc.id, ...doc.data() }))
         .filter((order) => isOfficialOperationRecord(order));
       res.status(200).json({ success: true, orders });
     } catch (error: any) {
@@ -53,17 +416,20 @@ export const orderController = {
 
   /**
    * GET /api/orders/public/:slug
-   * Fetches public order info by remainingPaymentSlug, order code, or doc ID for remaining balance payment.
+   * Fetches strictly sanitized public order info ONLY by verified random remainingPaymentSlug (never by raw code or doc ID).
    */
   getPublicOrderBySlug: async (req: Request, res: Response): Promise<void> => {
     try {
+      res.setHeader("Cache-Control", "no-store, private, max-age=0");
       const rawSlug = String(req.params.slug || "").trim();
-      if (!rawSlug) {
-        res.status(400).json({ success: false, error: "Slug do pedido é obrigatório." });
+      if (!rawSlug || rawSlug.length < 8 || rawSlug.length > 128) {
+        res.status(404).json({
+          success: false,
+          code: "REMAINING_LINK_RECOVERY_REQUIRED",
+          error: "Link de pagamento não encontrado ou expirado. Confirme sua titularidade para recuperar o acesso seguro.",
+        });
         return;
       }
-
-      let orderDoc: FirebaseFirestore.DocumentSnapshot | null = null;
 
       const bySlug = await dbAdmin
         .collection("orders")
@@ -71,87 +437,28 @@ export const orderController = {
         .limit(1)
         .get();
 
-      if (!bySlug.empty) {
-        orderDoc = bySlug.docs[0];
-      } else {
-        const byCode = await dbAdmin
-          .collection("orders")
-          .where("code", "==", rawSlug.toUpperCase())
-          .limit(1)
-          .get();
-        if (!byCode.empty) {
-          orderDoc = byCode.docs[0];
-        } else {
-          const direct = await dbAdmin.collection("orders").doc(rawSlug).get();
-          if (direct.exists) orderDoc = direct;
-        }
-      }
+      const orderDoc = !bySlug.empty ? bySlug.docs[0] : null;
+      const data = orderDoc?.exists ? (orderDoc.data() as Record<string, any>) : null;
 
-      if (!orderDoc || !orderDoc.exists) {
-        res.status(404).json({ success: false, error: "Pedido não encontrado para este link." });
+      if (
+        !orderDoc ||
+        !data ||
+        !isOfficialOperationRecord(data) ||
+        !isValidSecureRemainingSlug(orderDoc.id, data, rawSlug)
+      ) {
+        res.status(404).json({
+          success: false,
+          code: "REMAINING_LINK_RECOVERY_REQUIRED",
+          error: "Link de pagamento não encontrado ou expirado. Confirme sua titularidade para recuperar o acesso seguro.",
+        });
         return;
       }
 
-      const data = orderDoc.data() as any;
       const storeConfig = await getStoreCheckoutConfig(data.companyId);
-      const paidAmount = resolveOrderPaidAmount(data);
-      const remainingValue = resolveOrderRemainingAmount(data);
 
       res.status(200).json({
         success: true,
-        order: {
-          id: orderDoc.id,
-          code: data.code || orderDoc.id,
-          companyId: data.companyId || OFFICIAL_COMPANY_ID,
-          customerName: data.customerName || "Cliente",
-          items: Array.isArray(data.items)
-            ? data.items.map((it: any) => ({
-                id: it.id || it.productId,
-                product_name: it.product_name,
-                quantity: it.quantity || 1,
-                current_price: it.current_price || it.retail_price || 0,
-                selectedVariation: it.selectedVariation || "",
-                selectedVariations:
-                  it.selectedVariations && typeof it.selectedVariations === "object"
-                    ? it.selectedVariations
-                    : {},
-                selectedVariationDetails: Array.isArray(it.selectedVariationDetails)
-                  ? it.selectedVariationDetails
-                  : [],
-                variationKey: it.variationKey || "",
-                selectedAddons: Array.isArray(it.selectedAddons) ? it.selectedAddons : [],
-                baseUnitPrice: it.baseUnitPrice,
-                addonsTotal: it.addonsTotal,
-                type: it.type,
-                isCustomerSuppliedService: Boolean(it.isCustomerSuppliedService || it.type === "servico"),
-                customerSuppliedProductName: it.customerSuppliedProductName || "",
-                customerSuppliedProductDescription: it.customerSuppliedProductDescription || "",
-                servicePersonalizationGroups: Array.isArray(it.servicePersonalizationGroups)
-                  ? it.servicePersonalizationGroups
-                  : [],
-                image: it.image || "",
-              }))
-            : [],
-          productsTotal: Number(data.productsTotal ?? data.subtotal ?? 0),
-          subtotal: Number(data.subtotal ?? 0),
-          discount: Number(data.discount ?? 0),
-          shippingCost: Number(data.shippingCost ?? 0),
-          pickupFee: Number(data.pickupFee ?? 0),
-          pickupHolidayName: data.pickupHolidayName || "",
-          total: Number(data.total ?? 0),
-          paidAmount,
-          remainingValue,
-          signalValue: Number(data.signalValue ?? 0),
-          paymentStatus: data.paymentStatus || "pending",
-          paymentModality: data.paymentModality || (data.hasSignal ? "signal" : "full"),
-          status: data.status,
-          deliveryType: data.deliveryType || "delivery",
-          retiradaDate: data.retiradaDate || "",
-          retiradaTime: data.retiradaTime || "",
-          remainingPaymentSlug: data.remainingPaymentSlug || rawSlug,
-          remainingPaymentUrl: data.remainingPaymentUrl || `/pagamento-restante/${rawSlug}`,
-          roulettePrize: data.roulettePrize || data.giftInfo || "",
-        },
+        order: sanitizeOrderForPublicPaymentReturn(orderDoc.id, data),
         store: {
           city: storeConfig.storeCity,
           state: storeConfig.storeState,
@@ -167,115 +474,65 @@ export const orderController = {
 
   /**
    * GET /api/orders/:id
-   * Returns full order for verified admins and a strictly sanitized non-PII checkout view otherwise.
+   * Strictly protected: requires verified Admin, verified Customer Owner, or valid cryptographic checkoutToken.
    */
   getOrder: async (req: Request, res: Response): Promise<void> => {
     try {
+      res.setHeader("Cache-Control", "no-store, private, max-age=0");
       const id = String(req.params.id || "").trim();
       if (!id || id.length > 128) {
         res.status(400).json({ success: false, error: "ID do pedido inválido." });
         return;
       }
 
-      const orderDoc = await dbAdmin.collection("orders").doc(id).get();
-      if (!orderDoc.exists) {
-        res.status(404).json({ success: false, error: "Pedido não encontrado." });
-        return;
-      }
-
-      let isVerifiedAdmin = false;
-      const authHeader = req.headers.authorization;
-      if (typeof authHeader === "string") {
-        const match = authHeader.match(/^Bearer\s+(.+)$/i);
-        const token = match?.[1]?.trim();
-        if (token) {
-          if (verifyAdminToken(token)) {
-            isVerifiedAdmin = true;
-          } else {
+      const orderDoc = await findOrderDocByReference(id);
+      if (!orderDoc || !orderDoc.exists) {
+        // Uniform anti-enumeration response for unauthenticated callers
+        const authHeader = req.headers.authorization;
+        const hasAdminAttempt =
+          typeof authHeader === "string" && authHeader.startsWith("Bearer ");
+        if (hasAdminAttempt) {
+          const isAdminCaller = await (async () => {
+            const token = authHeader.slice(7).trim();
+            if (verifyAdminToken(token)) return true;
             try {
               const decoded = await authAdmin.verifyIdToken(token);
-              if (decoded.email && isAuthorizedAdminEmail(decoded.email) && decoded.email_verified !== false) {
-                isVerifiedAdmin = true;
-              }
+              return Boolean(decoded.email && isAuthorizedAdminEmail(decoded.email) && decoded.email_verified !== false);
             } catch {
-              isVerifiedAdmin = false;
+              return false;
             }
+          })();
+          if (isAdminCaller) {
+            res.status(404).json({ success: false, error: "Pedido não encontrado." });
+            return;
           }
         }
+        res.status(401).json({
+          success: false,
+          code: "CHECKOUT_AUTH_REQUIRED",
+          error: "Acesso protegido. Abra pelo link exclusivo do seu pedido ou confirme sua titularidade para continuar.",
+        });
+        return;
       }
 
       const data = orderDoc.data() as Record<string, any>;
-      if (isVerifiedAdmin) {
-        res.status(200).json({ success: true, order: { id: orderDoc.id, ...data } });
+      const access = await resolveOrderAccess(req, orderDoc.id, data, {
+        allowCheckoutToken: true,
+      });
+
+      if (!access.authorized || !access.role) {
+        res.status(401).json({
+          success: false,
+          code: "CHECKOUT_AUTH_REQUIRED",
+          error: "Acesso protegido. Abra pelo link exclusivo do seu pedido ou confirme sua titularidade para continuar.",
+        });
         return;
       }
 
-      // Unauthenticated checkout reopen: omit CPF, full address, phone, email, internal logs, and stock costs
       res.status(200).json({
         success: true,
-        order: {
-          id: orderDoc.id,
-          code: data.code || orderDoc.id,
-          companyId: data.companyId || OFFICIAL_COMPANY_ID,
-          status: data.status,
-          productionStage: data.productionStage || "aguardando_producao",
-          deliveryStatus: data.deliveryStatus || "pendente",
-          deliveryType: data.deliveryType || "delivery",
-          deliveryDate: data.deliveryDate || "",
-          retiradaDate: data.retiradaDate || "",
-          retiradaTime: data.retiradaTime || "",
-          pickupFee: Number(data.pickupFee || 0),
-          pickupHolidayName: data.pickupHolidayName || "",
-          shippingCost: Number(data.shippingCost || 0),
-          discount: Number(data.discount || 0),
-          productsTotal: Number(data.productsTotal ?? data.subtotal ?? 0),
-          subtotal: Number(data.subtotal ?? 0),
-          total: Number(data.total || 0),
-          paymentStatus: data.paymentStatus || "pending",
-          paymentModality: data.paymentModality || "full",
-          hasSignal: Boolean(data.hasSignal),
-          signalValue: Number(data.signalValue || 0),
-          paidAmount: resolveOrderPaidAmount(data),
-          remainingValue: resolveOrderRemainingAmount(data),
-          approvalStatus: data.approvalStatus || "",
-          currentVersion: Number(data.currentVersion || 1),
-          roulettePrize: data.roulettePrize || "",
-          roulettePlayed: Boolean(data.roulettePlayed),
-          giftInfo: data.giftInfo || "",
-          items: Array.isArray(data.items)
-            ? data.items.map((it: any) => ({
-                id: it.id || it.productId,
-                productId: it.productId || it.id,
-                product_name: it.product_name || "Produto",
-                quantity: Number(it.quantity || 1),
-                current_price: Number(it.current_price ?? it.retail_price ?? 0),
-                retail_price: Number(it.retail_price ?? it.current_price ?? 0),
-                baseUnitPrice: it.baseUnitPrice,
-                addonsTotal: it.addonsTotal,
-                selectedVariation: it.selectedVariation || "",
-                selectedVariations:
-                  it.selectedVariations && typeof it.selectedVariations === "object"
-                    ? it.selectedVariations
-                    : {},
-                selectedVariationDetails: Array.isArray(it.selectedVariationDetails)
-                  ? it.selectedVariationDetails
-                  : [],
-                variationKey: it.variationKey || "",
-                selectedAddons: Array.isArray(it.selectedAddons) ? it.selectedAddons : [],
-                personalizationList: Array.isArray(it.personalizationList) ? it.personalizationList : [],
-                type: it.type,
-                isCustomerSuppliedService: Boolean(it.isCustomerSuppliedService || it.type === "servico"),
-                customerSuppliedProductName: it.customerSuppliedProductName || "",
-                customerSuppliedProductDescription: it.customerSuppliedProductDescription || "",
-                servicePersonalizationGroups: Array.isArray(it.servicePersonalizationGroups)
-                  ? it.servicePersonalizationGroups
-                  : [],
-                image: it.image || "",
-              }))
-            : [],
-          createdAt: data.createdAt || null,
-          updatedAt: data.updatedAt || null,
-        },
+        accessRole: access.role,
+        order: sanitizeOrderForRole(orderDoc.id, data, access.role),
       });
     } catch (error: any) {
       console.error("[orderController.getOrder] Error:", error);
@@ -284,54 +541,540 @@ export const orderController = {
   },
 
   /**
+   * POST /api/admin/orders
+   * Protected by requireAdminAuth.
+   * Centralizes manual order creation & duplication strictly on the backend.
+   * Always allows saving orders and discounts WITHOUT registering a payment.
+   */
+  createAdminOrder: async (req: Request, res: Response): Promise<void> => {
+    try {
+      const rawData = req.body && typeof req.body === "object" ? req.body : {};
+      const data = rawData.orderData && typeof rawData.orderData === "object" ? rawData.orderData : rawData;
+
+      if (data.deliveryType && data.deliveryType !== "retirada" && data.deliveryType !== "pickup") {
+        const addressVal = String(data.address || "").trim();
+        if (!addressVal) {
+          res.status(400).json({
+            success: false,
+            error: "Endereço é obrigatório para pedidos que exigem entrega.",
+          });
+          return;
+        }
+        const segments = addressVal.split(",").map((s: string) => s.trim()).filter(Boolean);
+        if (segments.length < 3 || addressVal.length < 15) {
+          res.status(400).json({
+            success: false,
+            error: "O endereço fornecido está incompleto. Por favor, forneça o endereço completo (Rua, Número, Bairro, Cidade).",
+          });
+          return;
+        }
+      }
+
+      const rawIdempotencyKey =
+        typeof rawData.idempotencyKey === "string"
+          ? rawData.idempotencyKey.trim().slice(0, 128)
+          : typeof data.idempotencyKey === "string"
+            ? data.idempotencyKey.trim().slice(0, 128)
+            : "";
+      const idempotencyKeyHash =
+        rawIdempotencyKey.length >= 16 ? hashLookupValue(rawIdempotencyKey) : "";
+
+      if (idempotencyKeyHash) {
+        const dupSnap = await dbAdmin
+          .collection("orders")
+          .where("idempotencyKeyHash", "==", idempotencyKeyHash)
+          .limit(1)
+          .get();
+        if (!dupSnap.empty) {
+          const existing = dupSnap.docs[0];
+          const existingData = existing.data() as Record<string, any>;
+          res.status(200).json({
+            success: true,
+            deduplicated: true,
+            orderId: existing.id,
+            code: existingData.code || existing.id,
+            order: stripOrderInternalSecurityFields({ id: existing.id, ...existingData }),
+            message: "Pedido existente recuperado sem duplicidade.",
+          });
+          return;
+        }
+      }
+
+      const adminInfo = await resolveAdminDirectoryAndName(req, data.updatedBy);
+      const isKitOrder =
+        Array.isArray(data.items) && data.items.some((item: any) => Boolean(item?.isKit));
+
+      let requestedCode =
+        typeof data.code === "string" && isSafeFirestoreDocId(data.code.trim())
+          ? data.code.trim().toUpperCase()
+          : "";
+      if (requestedCode) {
+        const existingCodeSnap = await dbAdmin.collection("orders").doc(requestedCode).get();
+        if (existingCodeSnap.exists) {
+          requestedCode = "";
+        }
+      }
+      const code = requestedCode || (await generateAdminUniqueOrderCode(isKitOrder));
+
+      // Strip any stale payment/security/stock fields (essential for clean order duplication)
+      const cleanedInput: Record<string, any> = { ...data };
+      const stripOnCreate = [
+        "id",
+        "code",
+        "createdAt",
+        "updatedAt",
+        "payments",
+        "paidAmount",
+        "remainingValue",
+        "remainingAmount",
+        "paymentStatus",
+        "payAmount",
+        "trackingToken",
+        "trackingLinkCreatedAt",
+        "reviewToken",
+        "reviewLinkCreatedAt",
+        "checkoutToken",
+        "checkoutTokenHash",
+        "checkoutTokenCreatedAt",
+        "idempotencyKey",
+        "idempotencyKeyHash",
+        "mpPreferenceId",
+        "mpInitPoint",
+        "mpPaymentId",
+        "mpPreviousPreferences",
+        "mpLastPaymentStatus",
+        "mpLastPaymentDetail",
+        "mpPreferenceInvalidatedAt",
+        "hasDivergentPayment",
+        "divergentPaymentAlert",
+        "roulettePrize",
+        "roulettePlayed",
+        "roulettePlayedAt",
+        "giftInfo",
+        "giftName",
+        "insumosDeducted",
+        "stockControl",
+        "remainingPaymentSlug",
+        "remainingPaymentUrl",
+        "changeHistory",
+        "currentVersion",
+        "timeline",
+        "history",
+        "productionStatusHistory",
+        "productionStatusUpdatedAt",
+        "customerAuthUid",
+        "customerConfirmedAt",
+        "customerConfirmedBy",
+      ];
+      for (const k of stripOnCreate) {
+        delete cleanedInput[k];
+      }
+
+      const isInvestmentOrder = (cleanedInput.operationType || "sale") === "investment";
+      const financials = computeOrderFinancials(
+        { ...cleanedInput, payments: [] },
+        { preserveStoredTotalIfPaid: false }
+      );
+
+      const now = new Date();
+      const nowIso = now.toISOString();
+      const dateFormatted = `${String(now.getDate()).padStart(2, "0")}/${String(now.getMonth() + 1).padStart(2, "0")}/${now.getFullYear()}`;
+      const deliveryFallback = (() => {
+        const d = new Date(now);
+        let added = 0;
+        while (added < 7) {
+          d.setDate(d.getDate() + 1);
+          const day = d.getDay();
+          if (day !== 0 && day !== 6) added++;
+        }
+        return d.toISOString().split("T")[0];
+      })();
+
+      const trackingToken = crypto.randomBytes(16).toString("hex");
+      const reviewToken = crypto.randomBytes(24).toString("hex");
+      const checkoutToken = generateCheckoutToken();
+      const checkoutTokenHash = hashCheckoutToken(checkoutToken);
+      const normalizedStatus = normalizeAdminOrderStatus(cleanedInput.status || "novo pedido");
+
+      const initialChangeEntry = createInitialOrderChangeEntry(
+        { ...cleanedInput, ...financials },
+        "admin",
+        adminInfo.displayName
+      );
+
+      const createdEvent = {
+        id: `created_${Date.now()}`,
+        date: nowIso.split("T")[0],
+        time: now.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
+        description: "Pedido criado",
+        user: adminInfo.displayName,
+        timestamp: Date.now(),
+      };
+
+      const orderData: Record<string, any> = stripUndefinedDeep({
+        ...cleanedInput,
+        id: code,
+        code,
+        companyId: OFFICIAL_COMPANY_ID,
+        operationType: cleanedInput.operationType || "sale",
+        subtotal: financials.subtotal,
+        productsTotal: financials.subtotal,
+        discount: financials.discount,
+        shippingCost: financials.shippingCost,
+        pickupFee: financials.pickupFee,
+        total: financials.total,
+        // Strictly save orders & discounts WITHOUT registering payment on creation/duplication
+        paidAmount: 0,
+        remainingValue: isInvestmentOrder ? 0 : financials.total,
+        remainingAmount: isInvestmentOrder ? 0 : financials.total,
+        paymentStatus: isInvestmentOrder ? "paid" : "pending",
+        paymentModality: "full",
+        paymentMode: "full",
+        hasSignal: false,
+        signalValue: 0,
+        payments: [],
+        paymentMethod:
+          cleanedInput.paymentMethod ||
+          (isInvestmentOrder ? "Investimento" : "Mercado Pago (Integral)"),
+        timeline: [createdEvent],
+        changeHistory: [initialChangeEntry],
+        currentVersion: 1,
+        approvalStatus: cleanedInput.approvalStatus || "pending",
+        createdAt: now,
+        updatedAt: now,
+        dateFormatted,
+        trackingToken,
+        trackingLinkCreatedAt: nowIso,
+        reviewToken,
+        reviewLinkCreatedAt: nowIso,
+        checkoutTokenHash,
+        checkoutTokenCreatedAt: nowIso,
+        ...(idempotencyKeyHash ? { idempotencyKeyHash } : {}),
+        status: normalizedStatus,
+        source: "admin",
+        deliveryDate: cleanedInput.deliveryDate || deliveryFallback,
+        estimatedDelivery: deliveryFallback,
+        insumosDeducted: false,
+      });
+
+      const orderRef = dbAdmin.collection("orders").doc(code);
+      await orderRef.set(orderData);
+
+      // Save immutable Version 1 snapshot
+      try {
+        await orderRef.collection("versions").add(
+          stripUndefinedDeep({
+            orderId: code,
+            version: 1,
+            author: "admin",
+            actorName: adminInfo.displayName,
+            comment: "Cadastro inicial do pedido (versão original)",
+            total: Number(orderData.total || 0),
+            itemsCount: Array.isArray(orderData.items) ? orderData.items.length : 0,
+            snapshot: {
+              customerName: orderData.customerName || "",
+              customerCpfCnpj: orderData.customerCpfCnpj || "",
+              contact: orderData.contact || "",
+              deliveryType: orderData.deliveryType || "delivery",
+              address: orderData.address || "",
+              retiradaDate: orderData.retiradaDate || "",
+              retiradaTime: orderData.retiradaTime || "",
+              subtotal: Number(orderData.subtotal ?? orderData.productsTotal ?? 0),
+              shippingCost: Number(orderData.shippingCost || 0),
+              pickupFee: Number(orderData.pickupFee || 0),
+              discount: Number(orderData.discount || 0),
+              total: Number(orderData.total || 0),
+              items: Array.isArray(orderData.items) ? orderData.items : [],
+              observations: orderData.observations || "",
+            },
+            createdAt: now,
+          })
+        );
+      } catch (verErr: any) {
+        console.warn("[orderController.createAdminOrder] Non-blocking v1 snapshot warning:", verErr?.message || verErr);
+      }
+
+      // Register pending revenue entry in finance (except investment/barter)
+      if (orderData.operationType !== "investment") {
+        try {
+          await dbAdmin.collection("finance").add(
+            stripUndefinedDeep({
+              type: "revenue",
+              category: "Venda de Produto",
+              description: `Pedido ${orderData.code} - ${orderData.customerName || "Cliente"}`,
+              value: Number(orderData.total || 0),
+              date: nowIso.split("T")[0],
+              status: "pending",
+              companyId: OFFICIAL_COMPANY_ID,
+              orderId: code,
+              marketplace: orderData.marketplace || "",
+              marketplaceTax: Number(orderData.marketplaceTax || 0),
+              createdAt: now,
+            })
+          );
+        } catch (finErr: any) {
+          console.warn("[orderController.createAdminOrder] Non-blocking finance warning:", finErr?.message || finErr);
+        }
+      }
+
+      // Audit log (server-side)
+      await writeAdminAuditLogServer({
+        action: "Criação",
+        entityId: code,
+        entityLabel: code,
+        newData: orderData,
+        companyId: OFFICIAL_COMPANY_ID,
+        adminName: adminInfo.displayName,
+        adminEmail: adminInfo.email,
+      });
+
+      // Non-blocking server-side Telegram automation for new admin orders
+      const origin = resolveServerPublicOrigin(req);
+      void dispatchTelegramMessage({
+        type: "new_order",
+        message: `🛒 NOVO PEDIDO\n\nPedido: #${code}\nCliente: ${orderData.customerName || "Não informado"}\nValor: R$ ${Number(orderData.total || 0).toFixed(2).replace(".", ",")}\nStatus: ${normalizedStatus}\n\nAbrir Pedido: ${origin}/admin/pedidos/${code}`,
+        source: "orderController.createAdminOrder",
+      }).catch(() => {});
+
+      // Handle stock reserve/deduct if admin explicitly created order directly in production/approved status
+      const reserveStatuses = ["approved", "paid", "fully_paid", "waiting_production"];
+      const consumeStatuses = ["production", "assembly", "conferencing", "packaging", "ready", "waiting_delivery_release", "delivery", "delivered"];
+      try {
+        if (consumeStatuses.includes(normalizedStatus)) {
+          const deductRes = await deductOrderStockTx(code, { userId: adminInfo.displayName, allowPartialStock: true });
+          orderData.stockControl = deductRes.stockControl;
+          orderData.insumosDeducted = true;
+        } else if (reserveStatuses.includes(normalizedStatus)) {
+          const resOutcome = await reserveOrderStockTx(code, { userId: adminInfo.displayName });
+          orderData.stockControl = resOutcome.stockControl;
+        }
+      } catch (stockErr: any) {
+        console.warn("[orderController.createAdminOrder] Non-fatal stock sync warning:", stockErr?.message || stockErr);
+      }
+
+      res.status(201).json({
+        success: true,
+        orderId: code,
+        code,
+        order: stripOrderInternalSecurityFields(orderData),
+        message: "Pedido criado com sucesso.",
+      });
+    } catch (error: any) {
+      console.error("[orderController.createAdminOrder] Error:", error);
+      res.status(500).json({ success: false, error: error.message || "Erro ao criar pedido." });
+    }
+  },
+
+  /**
+   * DELETE /api/admin/orders/:id
+   * Protected by requireAdminAuth.
+   * Recovers reserved/deducted stock, deletes order document, and writes server-side audit log.
+   */
+  deleteAdminOrder: async (req: Request, res: Response): Promise<void> => {
+    try {
+      const id = String(req.params.id || "").trim();
+      if (!isSafeFirestoreDocId(id)) {
+        res.status(400).json({ success: false, error: "ID de pedido inválido." });
+        return;
+      }
+
+      const orderRef = dbAdmin.collection("orders").doc(id);
+      const snap = await orderRef.get();
+      if (!snap.exists) {
+        res.status(404).json({ success: false, error: "Pedido não encontrado." });
+        return;
+      }
+
+      const oldData = (snap.data() || {}) as Record<string, any>;
+      const adminInfo = await resolveAdminDirectoryAndName(req);
+
+      try {
+        if (oldData.insumosDeducted === true || oldData.stockControl?.state === "reserved") {
+          await cancelAndRecoverOrderStockTx(id, { userId: adminInfo.displayName, recoveredItems: [] });
+        }
+      } catch (stockErr: any) {
+        console.warn("[orderController.deleteAdminOrder] Non-fatal stock release warning:", stockErr?.message || stockErr);
+      }
+
+      await orderRef.delete();
+
+      await writeAdminAuditLogServer({
+        action: "Exclusão",
+        entityId: id,
+        entityLabel: oldData.code ? `Pedido #${oldData.code}` : id,
+        oldData,
+        companyId: oldData.companyId || OFFICIAL_COMPANY_ID,
+        adminName: adminInfo.displayName,
+        adminEmail: adminInfo.email,
+      });
+
+      res.status(200).json({ success: true, orderId: id, message: "Pedido excluído com sucesso." });
+    } catch (error: any) {
+      console.error("[orderController.deleteAdminOrder] Error:", error);
+      res.status(500).json({ success: false, error: error.message || "Erro ao excluir pedido." });
+    }
+  },
+
+  /**
+   * POST /api/admin/orders/link-customer
+   * Protected by requireAdminAuth.
+   * Bulk-links orders to customerId (used by MigrationTab & CRM indicator recalculation).
+   */
+  linkOrdersToCustomer: async (req: Request, res: Response): Promise<void> => {
+    try {
+      const links = Array.isArray(req.body?.links) ? req.body.links : [];
+      if (links.length === 0) {
+        res.status(200).json({ success: true, updatedCount: 0 });
+        return;
+      }
+      if (links.length > 400) {
+        res.status(400).json({ success: false, error: "Limite máximo de 400 vínculos por lote." });
+        return;
+      }
+
+      const validLinks: Array<{ orderId: string; customerId: string }> = [];
+      for (const entry of links) {
+        const orderId = String(entry?.orderId || "").trim();
+        const customerId = String(entry?.customerId || "").trim();
+        if (isSafeFirestoreDocId(orderId) && isSafeFirestoreDocId(customerId)) {
+          validLinks.push({ orderId, customerId });
+        }
+      }
+
+      if (validLinks.length === 0) {
+        res.status(200).json({ success: true, updatedCount: 0 });
+        return;
+      }
+
+      const batch = dbAdmin.batch();
+      let updatedCount = 0;
+      for (const link of validLinks) {
+        batch.update(dbAdmin.collection("orders").doc(link.orderId), {
+          customerId: link.customerId,
+          updatedAt: new Date(),
+        });
+        updatedCount++;
+      }
+      await batch.commit();
+
+      const adminInfo = await resolveAdminDirectoryAndName(req);
+      await writeAdminAuditLogServer({
+        module: "Configurações",
+        action: "Alteração",
+        entityId: "link-customer",
+        entityLabel: "Vínculo Pedido-Cliente",
+        details: `${updatedCount} pedido(s) vinculado(s) ao cadastro de cliente.`,
+        adminName: adminInfo.displayName,
+        adminEmail: adminInfo.email,
+      });
+
+      res.status(200).json({ success: true, updatedCount });
+    } catch (error: any) {
+      console.error("[orderController.linkOrdersToCustomer] Error:", error);
+      res.status(500).json({ success: false, error: error.message || "Erro ao vincular pedidos ao cliente." });
+    }
+  },
+
+  /**
+   * POST /api/admin/orders/link-batch
+   * Protected by requireAdminAuth.
+   * Links orders to a production batchId without direct frontend writes.
+   */
+  linkOrdersToBatch: async (req: Request, res: Response): Promise<void> => {
+    try {
+      const batchId = String(req.body?.batchId || "").trim();
+      const orderIds = Array.isArray(req.body?.orderIds) ? req.body.orderIds : [];
+      if (!isSafeFirestoreDocId(batchId)) {
+        res.status(400).json({ success: false, error: "ID de lote inválido." });
+        return;
+      }
+      if (orderIds.length === 0) {
+        res.status(200).json({ success: true, updatedCount: 0 });
+        return;
+      }
+      if (orderIds.length > 200) {
+        res.status(400).json({ success: false, error: "Limite máximo de 200 pedidos por lote." });
+        return;
+      }
+
+      const batch = dbAdmin.batch();
+      let updatedCount = 0;
+      for (const rawId of orderIds) {
+        const orderId = String(rawId || "").trim();
+        if (isSafeFirestoreDocId(orderId)) {
+          batch.update(dbAdmin.collection("orders").doc(orderId), {
+            batchId,
+            updatedAt: new Date(),
+          });
+          updatedCount++;
+        }
+      }
+      if (updatedCount > 0) {
+        await batch.commit();
+      }
+
+      res.status(200).json({ success: true, updatedCount });
+    } catch (error: any) {
+      console.error("[orderController.linkOrdersToBatch] Error:", error);
+      res.status(500).json({ success: false, error: error.message || "Erro ao vincular pedidos ao lote." });
+    }
+  },
+
+  /**
    * POST /api/orders/:id/update
-   * Updates an order, executing atomic stock & PRONTO transition rules.
+   * Updates an order, executing atomic stock, financial recomputation, MP preference invalidation,
+   * PRONTO transition, timeline, version snapshots, finance sync, audit logs, and automations.
    */
   updateOrder: async (req: Request, res: Response): Promise<void> => {
     try {
-      const id = req.params.id as string;
-      const { updateData } = req.body;
+      const id = String(req.params.id || "").trim();
+      const { updateData } = req.body || {};
+
+      if (!isSafeFirestoreDocId(id)) {
+        res.status(400).json({ success: false, error: "ID do pedido inválido." });
+        return;
+      }
 
       if (!updateData || typeof updateData !== "object") {
         res.status(400).json({ success: false, error: "Dados de atualização inválidos." });
         return;
       }
 
-      let adminDirectory: Array<{ id?: string; uid?: string; name?: string; email?: string }> = [];
-      try {
-        const usersSnap = await dbAdmin.collection("admin_users").limit(100).get();
-        adminDirectory = usersSnap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as any),
-        }));
-      } catch {
-        // Non-blocking: falls back safely to "Administrador"
-      }
-
-      const sessionSub = String((req as any).adminSession?.sub || "").trim();
-      const sessionEmail = String((req as any).adminSession?.email || "").trim();
-      const resolvedAdminDisplayName = resolveActorDisplayName(updateData.updatedBy || sessionSub, {
-        actorType: "admin",
-        uid: sessionSub,
-        email: sessionEmail,
-        adminDirectory,
-        fallback: "Administrador",
-      });
+      const adminInfo = await resolveAdminDirectoryAndName(req, updateData.updatedBy);
+      const resolvedAdminDisplayName = adminInfo.displayName;
 
       const orderRef = dbAdmin.collection("orders").doc(id);
       let updatedSnapshotData: any = null;
+      let previousOrderData: any = null;
+      let versionSnapshotToSave: any = null;
+      let orderMissing = false;
 
       await dbAdmin.runTransaction(async (transaction) => {
         const orderSnap = await transaction.get(orderRef);
         if (!orderSnap.exists) {
-          throw new Error("Pedido não encontrado.");
+          orderMissing = true;
+          return;
         }
 
         const currentOrder = orderSnap.data() as any;
-        const oldStatus = currentOrder.status;
-        let newStatus = updateData.status || oldStatus;
+        previousOrderData = currentOrder;
+        const oldStatus = normalizeAdminOrderStatus(currentOrder.status);
 
-        const payload: any = { ...updateData, updatedAt: new Date() };
+        const payload: any = stripUndefinedDeep({ ...updateData, updatedAt: new Date() });
+        delete payload.id;
+        delete payload.payAmount;
+        delete payload.checkoutTokenHash;
+        delete payload.idempotencyKeyHash;
+
+        if (payload.status) {
+          payload.status = normalizeAdminOrderStatus(payload.status);
+          if (payload.status === "fully_paid") {
+            payload.paymentStatus = "paid";
+          }
+        }
+
+        let newStatus = payload.status || oldStatus;
+
         if (payload.history) {
           if (Array.isArray(payload.history)) {
             payload.history = payload.history;
@@ -350,7 +1093,8 @@ export const orderController = {
           }
         }
 
-        // Recompute & persist unified financial summary when any financial field changes
+        // Recompute & persist unified financial summary when any financial field changes.
+        // Never registers a payment when saving discounts, freight, or item edits on unpaid orders.
         const financialKeys = [
           "items",
           "discount",
@@ -362,19 +1106,25 @@ export const orderController = {
           "productsTotal",
           "operationType",
         ];
-        const hasFinancialChange = financialKeys.some((k) => Object.prototype.hasOwnProperty.call(updateData, k));
+        const hasFinancialChange = financialKeys.some((k) =>
+          Object.prototype.hasOwnProperty.call(payload, k)
+        );
+        const explicitEdit =
+          Object.prototype.hasOwnProperty.call(payload, "discount") ||
+          Object.prototype.hasOwnProperty.call(payload, "items") ||
+          Object.prototype.hasOwnProperty.call(payload, "shippingCost");
         const currentIsPaid =
           String(currentOrder.paymentStatus || "").toLowerCase().trim() === "paid" ||
           String(currentOrder.status || "").toLowerCase().trim() === "fully_paid";
 
-        if (hasFinancialChange) {
+        if (hasFinancialChange && (!currentIsPaid || explicitEdit)) {
           const mergedForFinancials = {
             ...currentOrder,
             ...payload,
             payments: Array.isArray(payload.payments) ? payload.payments : existingPayments,
           };
           const financials = computeOrderFinancials(mergedForFinancials, {
-            preserveStoredTotalIfPaid: currentIsPaid && !Object.prototype.hasOwnProperty.call(updateData, "discount") && !Object.prototype.hasOwnProperty.call(updateData, "items") && !Object.prototype.hasOwnProperty.call(updateData, "shippingCost"),
+            preserveStoredTotalIfPaid: currentIsPaid && !explicitEdit,
           });
 
           payload.subtotal = financials.subtotal;
@@ -396,18 +1146,51 @@ export const orderController = {
             payload.paymentMode = "full";
           }
 
-          // Safely invalidate stale pending Mercado Pago preferences when unpaid total changes
+          // Safely invalidate stale pending Mercado Pago preferences when unpaid total changes (preserving history)
           if (shouldInvalidatePendingMpPreference(currentOrder, financials.total)) {
+            const prevPrefs = Array.isArray(currentOrder.mpPreviousPreferences)
+              ? [...currentOrder.mpPreviousPreferences]
+              : [];
+            if (currentOrder.mpPreferenceId) {
+              prevPrefs.push({
+                preferenceId: currentOrder.mpPreferenceId,
+                amount: currentOrder.mpPreferenceAmount || Number(currentOrder.total || 0),
+                previousTotal: Number(currentOrder.total || 0),
+                newTotal: financials.total,
+                createdAt: currentOrder.mpPreferenceCreatedAt || new Date().toISOString(),
+                invalidatedAt: new Date().toISOString(),
+                reason: "admin_order_total_changed",
+              });
+            }
             Object.assign(payload, CLEARED_MP_PREFERENCE_FIELDS, {
               mpPreferenceInvalidatedAt: new Date().toISOString(),
+              ...(prevPrefs.length > 0 ? { mpPreviousPreferences: prevPrefs.slice(-20) } : {}),
             });
           }
         }
 
+        const now = new Date();
+        const dateStr = now.toISOString().split("T")[0];
+        const timeStr = now.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+        let existingTimeline: any[] = Array.isArray(currentOrder.timeline)
+          ? [...currentOrder.timeline]
+          : [];
+        if (existingTimeline.length === 0) {
+          existingTimeline.push({
+            id: `imported_${Date.now()}`,
+            date: dateStr,
+            time: timeStr,
+            description: "Pedido importado para o novo sistema de Timeline",
+            user: "Sistema",
+            timestamp: Date.now(),
+          });
+        }
+        let timelineAdded = false;
+
         // Apply automatic PRONTO rule when transitioning to "ready"
-        if (updateData.status === "ready") {
+        if (payload.status === "ready") {
           const readyResolution = resolveReadyStatusTransition(
-            { ...currentOrder, ...updateData },
+            { ...currentOrder, ...payload },
             id
           );
           newStatus = readyResolution.targetStatus;
@@ -419,24 +1202,103 @@ export const orderController = {
             payload.remainingPaymentSlug = readyResolution.remainingPaymentSlug;
             payload.remainingPaymentUrl = readyResolution.remainingPaymentUrl;
           }
-
-          const now = new Date();
-          const existingTimeline = Array.isArray(currentOrder.timeline) ? [...currentOrder.timeline] : [];
           existingTimeline.push({
             id: `ready_${Date.now()}`,
-            date: now.toISOString().split("T")[0],
-            time: now.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
+            date: dateStr,
+            time: timeStr,
             description: readyResolution.timelineDescription,
             user: resolvedAdminDisplayName,
             timestamp: Date.now(),
           });
+          timelineAdded = true;
+        } else if (payload.status && payload.status !== oldStatus) {
+          const statusMap: Record<string, string> = {
+            "novo pedido": "Novo Pedido",
+            quote: "Orçamento",
+            waiting_payment: "Aguardando Pagamento",
+            waiting_deposit: "Sinal (Legado)",
+            approval: "Aprovação",
+            waiting_production: "Aguardando Produção",
+            production: "Pedido enviado para produção",
+            assembly: "Montagem",
+            conferencing: "Conferência",
+            packaging: "Embalagem",
+            ready: "Pronto para Entregar",
+            waiting_delivery_release: "Aguardando Liberação de Entrega",
+            delivery: "À Caminho",
+            delivered: "Pedido entregue",
+            fully_paid: "Pedido finalizado",
+            finalized: "Pedido finalizado",
+            cancelled: "Pedido cancelado",
+          };
+          const desc =
+            payload.status === "production" ||
+            payload.status === "delivered" ||
+            payload.status === "cancelled" ||
+            payload.status === "fully_paid" ||
+            payload.status === "finalized"
+              ? statusMap[payload.status]
+              : `Status alterado para: ${statusMap[payload.status] || payload.status}`;
+          existingTimeline.push({
+            id: `status_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            date: dateStr,
+            time: timeStr,
+            description: desc,
+            user: resolvedAdminDisplayName,
+            timestamp: Date.now(),
+          });
+          timelineAdded = true;
+        }
+
+        // Timeline event for newly registered payment
+        const oldPayLen = Array.isArray(currentOrder.payments) ? currentOrder.payments.length : 0;
+        const newPayLen = Array.isArray(payload.payments) ? payload.payments.length : oldPayLen;
+        if (newPayLen > oldPayLen) {
+          const newPay = payload.payments[newPayLen - 1];
+          const amountStr =
+            newPay && typeof newPay.amount === "number"
+              ? ` no valor de R$ ${newPay.amount.toFixed(2).replace(".", ",")}`
+              : "";
+          const methodStr = newPay?.method ? ` via ${String(newPay.method).toUpperCase()}` : "";
+          existingTimeline.push({
+            id: `payment_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            date: dateStr,
+            time: timeStr,
+            description: `Pagamento registrado${amountStr}${methodStr}`,
+            user: resolvedAdminDisplayName,
+            timestamp: Date.now(),
+          });
+          timelineAdded = true;
+        }
+
+        // Timeline event for general edits
+        if (
+          !timelineAdded &&
+          ((payload.items && JSON.stringify(payload.items) !== JSON.stringify(currentOrder.items)) ||
+            (payload.deliveryDate && payload.deliveryDate !== currentOrder.deliveryDate) ||
+            (payload.observations !== undefined && payload.observations !== currentOrder.observations) ||
+            (payload.discount !== undefined && Number(payload.discount) !== Number(currentOrder.discount || 0)) ||
+            (payload.shippingCost !== undefined && Number(payload.shippingCost) !== Number(currentOrder.shippingCost || 0)) ||
+            (payload.total !== undefined && Number(payload.total) !== Number(currentOrder.total || 0)))
+        ) {
+          existingTimeline.push({
+            id: `edit_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            date: dateStr,
+            time: timeStr,
+            description: "Pedido editado",
+            user: resolvedAdminDisplayName,
+            timestamp: Date.now(),
+          });
+          timelineAdded = true;
+        }
+
+        if (timelineAdded) {
           payload.timeline = existingTimeline;
         }
 
         // Synchronize productionStage + deliveryStatus with automatic timestamp without touching paymentStatus
-        if (updateData.status && updateData.status !== oldStatus) {
-          const derivedStage = normalizeProductionStage(updateData.productionStage, newStatus);
-          const now = new Date();
+        if (payload.status && payload.status !== oldStatus) {
+          const derivedStage = normalizeProductionStage(payload.productionStage, newStatus);
           const event = createProductionStatusEvent(
             derivedStage,
             resolvedAdminDisplayName,
@@ -447,9 +1309,17 @@ export const orderController = {
             ? [...currentOrder.productionStatusHistory]
             : [];
           if (
-            ["waiting_production", "production", "assembly", "conferencing", "packaging", "ready", "waiting_delivery_release", "delivery", "delivered"].includes(
-              String(newStatus)
-            )
+            [
+              "waiting_production",
+              "production",
+              "assembly",
+              "conferencing",
+              "packaging",
+              "ready",
+              "waiting_delivery_release",
+              "delivery",
+              "delivered",
+            ].includes(String(newStatus))
           ) {
             payload.productionStage = derivedStage;
             payload.productionStatusUpdatedAt = event.isoTimestamp;
@@ -458,7 +1328,10 @@ export const orderController = {
             payload.deliveryStatus =
               newStatus === "delivery"
                 ? "em_transito"
-                : deriveDeliveryStatusForStage(derivedStage, updateData.deliveryType || currentOrder.deliveryType);
+                : deriveDeliveryStatusForStage(
+                    derivedStage,
+                    payload.deliveryType || currentOrder.deliveryType
+                  );
           } else if (newStatus === "cancelled") {
             payload.deliveryStatus = "cancelado";
           }
@@ -470,10 +1343,9 @@ export const orderController = {
 
         // Compute & append structured Admin field-level change history (never overwrite)
         const nextVersion = Math.max(1, Number(currentOrder.currentVersion || 1)) + 1;
-        const adminActorName = resolvedAdminDisplayName;
         const adminDiffs = computeOrderChangeEntries(currentOrder, payload, {
           actor: "admin",
-          actorName: adminActorName,
+          actorName: resolvedAdminDisplayName,
           version: nextVersion,
         });
         if (adminDiffs.length > 0) {
@@ -483,11 +1355,51 @@ export const orderController = {
               : [createInitialOrderChangeEntry(currentOrder, "admin", "Administrador")];
           payload.changeHistory = appendOrderChangeHistory(baseHistory, adminDiffs);
           payload.currentVersion = nextVersion;
+
+          const mergedOrder = { ...currentOrder, ...payload };
+          versionSnapshotToSave = stripUndefinedDeep({
+            orderId: id,
+            version: nextVersion,
+            author: "admin",
+            actorName: resolvedAdminDisplayName,
+            comment: "Alteração realizada pelo painel administrativo",
+            total: Number(mergedOrder.total || 0),
+            itemsCount: Array.isArray(mergedOrder.items) ? mergedOrder.items.length : 0,
+            snapshot: {
+              customerName: mergedOrder.customerName || "",
+              customerCpfCnpj: mergedOrder.customerCpfCnpj || "",
+              contact: mergedOrder.contact || "",
+              deliveryType: mergedOrder.deliveryType || "delivery",
+              address: mergedOrder.address || "",
+              retiradaDate: mergedOrder.retiradaDate || "",
+              retiradaTime: mergedOrder.retiradaTime || "",
+              subtotal: Number(mergedOrder.subtotal ?? mergedOrder.productsTotal ?? 0),
+              shippingCost: Number(mergedOrder.shippingCost || 0),
+              pickupFee: Number(mergedOrder.pickupFee || 0),
+              discount: Number(mergedOrder.discount || 0),
+              total: Number(mergedOrder.total || 0),
+              items: Array.isArray(mergedOrder.items) ? mergedOrder.items : [],
+              observations: mergedOrder.observations || "",
+            },
+            createdAt: now,
+          });
         }
 
         transaction.update(orderRef, payload);
-        updatedSnapshotData = { id, ...currentOrder, ...payload, _prevStatus: oldStatus, _newStatus: newStatus, _hadItemsUpdate: Array.isArray(updateData.items) };
+        updatedSnapshotData = {
+          id,
+          ...currentOrder,
+          ...payload,
+          _prevStatus: oldStatus,
+          _newStatus: newStatus,
+          _hadItemsUpdate: Array.isArray(updateData.items),
+        };
       });
+
+      if (orderMissing) {
+        res.status(404).json({ success: false, error: "Pedido não encontrado." });
+        return;
+      }
 
       const oldStatus = updatedSnapshotData?._prevStatus;
       const newStatus = updatedSnapshotData?._newStatus;
@@ -496,9 +1408,27 @@ export const orderController = {
       delete updatedSnapshotData._newStatus;
       delete updatedSnapshotData._hadItemsUpdate;
 
+      // Persist immutable version snapshot (non-blocking)
+      if (versionSnapshotToSave) {
+        try {
+          await orderRef.collection("versions").add(versionSnapshotToSave);
+        } catch (verErr: any) {
+          console.warn("[orderController.updateOrder] Non-blocking version snapshot error:", verErr?.message || verErr);
+        }
+      }
+
       // Delegate ALL stock movements to centralized orderStockService (prevents duplicate or divergent deductions)
       const reserveStatuses = ["approved", "paid", "fully_paid", "waiting_production"];
-      const consumeStatuses = ["production", "assembly", "conferencing", "packaging", "ready", "waiting_delivery_release", "delivery", "delivered"];
+      const consumeStatuses = [
+        "production",
+        "assembly",
+        "conferencing",
+        "packaging",
+        "ready",
+        "waiting_delivery_release",
+        "delivery",
+        "delivered",
+      ];
       const actor = resolvedAdminDisplayName;
 
       try {
@@ -508,7 +1438,8 @@ export const orderController = {
             recoveredItems: Array.isArray(updateData.recoveredItems) ? updateData.recoveredItems : [],
           });
           updatedSnapshotData.stockControl = cancelRes.stockControl;
-          updatedSnapshotData.insumosDeducted = cancelRes.state === "deducted" || cancelRes.state === "partially_recovered";
+          updatedSnapshotData.insumosDeducted =
+            cancelRes.state === "deducted" || cancelRes.state === "partially_recovered";
         } else if (consumeStatuses.includes(newStatus)) {
           if (updatedSnapshotData.insumosDeducted !== true) {
             const deductRes = await deductOrderStockTx(id, {
@@ -522,21 +1453,90 @@ export const orderController = {
             updatedSnapshotData.stockControl = adjRes.stockControl;
           }
         } else if (reserveStatuses.includes(newStatus)) {
-          if (updatedSnapshotData.stockControl?.state !== "reserved" && updatedSnapshotData.insumosDeducted !== true) {
+          if (
+            updatedSnapshotData.stockControl?.state !== "reserved" &&
+            updatedSnapshotData.insumosDeducted !== true
+          ) {
             const resOutcome = await reserveOrderStockTx(id, { userId: actor });
             updatedSnapshotData.stockControl = resOutcome.stockControl;
           } else if (hadItemsUpdate) {
             const adjRes = await adjustOrderStockForEditTx(id, updateData.items, { userId: actor });
             updatedSnapshotData.stockControl = adjRes.stockControl;
           }
+        } else if (
+          hadItemsUpdate &&
+          (updatedSnapshotData.stockControl?.state === "reserved" ||
+            updatedSnapshotData.insumosDeducted === true)
+        ) {
+          const adjRes = await adjustOrderStockForEditTx(id, updateData.items, { userId: actor });
+          updatedSnapshotData.stockControl = adjRes.stockControl;
         }
       } catch (stockErr: any) {
         console.warn("[orderController.updateOrder] Non-fatal stock sync warning:", stockErr?.message || stockErr);
       }
 
+      // Sync linked finance entries on server (ERP-087/088/103)
+      const isPaidNow =
+        updatedSnapshotData.paymentStatus === "paid" ||
+        ["paid", "fully_paid"].includes(String(newStatus || ""));
+      await syncOrderFinanceEntriesServer({
+        orderId: id,
+        orderCode: updatedSnapshotData.code || id,
+        oldStatus,
+        newStatus,
+        isPaidNow,
+        newTotal:
+          typeof updatedSnapshotData.total === "number" ? updatedSnapshotData.total : undefined,
+      });
+
+      // Server-side audit log
+      await writeAdminAuditLogServer({
+        action: newStatus !== oldStatus ? "Mudança de Status" : "Alteração",
+        entityId: id,
+        entityLabel: updatedSnapshotData.code || id,
+        oldData: newStatus !== oldStatus ? oldStatus : previousOrderData,
+        newData: newStatus !== oldStatus ? newStatus : updatedSnapshotData,
+        details:
+          newStatus !== oldStatus
+            ? { observations: `Status alterado de ${oldStatus} para ${newStatus}` }
+            : undefined,
+        companyId: updatedSnapshotData.companyId || OFFICIAL_COMPANY_ID,
+        adminName: resolvedAdminDisplayName,
+        adminEmail: adminInfo.email,
+      });
+
+      // Non-blocking server-side Telegram automations for status transitions
+      if (newStatus && newStatus !== oldStatus) {
+        const origin = resolveServerPublicOrigin(req);
+        const orderCode = updatedSnapshotData.code || id;
+        const customerName = updatedSnapshotData.customerName || "Não informado";
+        if (
+          ["production", "paid", "fully_paid"].includes(newStatus) &&
+          ["waiting_payment", "novo pedido"].includes(oldStatus)
+        ) {
+          void dispatchTelegramMessage({
+            type: "payment_confirmed",
+            message: `💰 PAGAMENTO CONFIRMADO\n\nPedido: #${orderCode}\nCliente: ${customerName}\nValor: R$ ${Number(updatedSnapshotData.total || 0).toFixed(2).replace(".", ",")}\n\nAbrir Pedido: ${origin}/admin/pedidos/${id}`,
+            source: "orderController.updateOrder",
+          }).catch(() => {});
+        } else if (newStatus === "cancelled") {
+          void dispatchTelegramMessage({
+            type: "order_canceled",
+            message: `❌ PEDIDO CANCELADO\n\nPedido: #${orderCode}\nCliente: ${customerName}\n\nAbrir Pedido: ${origin}/admin/pedidos/${id}`,
+            source: "orderController.updateOrder",
+          }).catch(() => {});
+        } else if (newStatus === "delivered") {
+          void dispatchTelegramMessage({
+            type: "order_completed",
+            message: `📦 PEDIDO FINALIZADO\n\nPedido: #${orderCode}\nCliente: ${customerName}\n\nAbrir Pedido: ${origin}/admin/pedidos/${id}`,
+            source: "orderController.updateOrder",
+          }).catch(() => {});
+        }
+      }
+
       res.status(200).json({
         success: true,
-        order: updatedSnapshotData,
+        order: stripOrderInternalSecurityFields(updatedSnapshotData),
         message: "Pedido atualizado e transação executada com sucesso.",
       });
     } catch (error: any) {
@@ -547,7 +1547,7 @@ export const orderController = {
 
   /**
    * POST /api/orders/:id/version
-   * Adds a validated artwork/adjustment version entry to order history.
+   * Adds a validated artwork/adjustment version entry to order history (requires authorization).
    */
   addVersion: async (req: Request, res: Response): Promise<void> => {
     try {
@@ -565,10 +1565,28 @@ export const orderController = {
         return;
       }
 
-      const orderRef = dbAdmin.collection("orders").doc(id);
-      const orderSnap = await orderRef.get();
-      if (!orderSnap.exists) {
-        res.status(404).json({ success: false, error: "Pedido não encontrado." });
+      const orderSnap = await findOrderDocByReference(id);
+      if (!orderSnap || !orderSnap.exists) {
+        res.status(401).json({
+          success: false,
+          code: "CHECKOUT_AUTH_REQUIRED",
+          error: "Autorização necessária para registrar versão neste pedido.",
+        });
+        return;
+      }
+
+      const orderData = (orderSnap.data() || {}) as Record<string, any>;
+      const access = await resolveOrderAccess(req, orderSnap.id, orderData, {
+        allowCheckoutToken: true,
+        allowReviewToken: true,
+      });
+
+      if (!access.authorized || !access.role) {
+        res.status(401).json({
+          success: false,
+          code: "CHECKOUT_AUTH_REQUIRED",
+          error: "Autorização necessária para registrar versão neste pedido.",
+        });
         return;
       }
 
@@ -576,11 +1594,11 @@ export const orderController = {
         ? Math.max(1, Math.floor(Number(versionData.version)))
         : 1;
 
-      await orderRef.collection("versions").add({
-        orderId: id,
+      await orderSnap.ref.collection("versions").add({
+        orderId: orderSnap.id,
         version: versionNumber,
         comment,
-        author: versionData.author === "admin" ? "admin" : "customer",
+        author: access.role === "admin" ? "admin" : "customer",
         createdAt: new Date(),
       });
 
@@ -588,6 +1606,140 @@ export const orderController = {
     } catch (error: any) {
       console.error("[orderController.addVersion] Error:", error);
       res.status(500).json({ success: false, error: "Erro ao adicionar versão." });
+    }
+  },
+
+  /**
+   * POST /api/admin/orders/:id/remaining-link
+   * Protected by requireAdminAuth.
+   * Ensures a cryptographically random remainingPaymentSlug for legacy partial orders.
+   */
+  getOrCreateAdminRemainingLink: async (req: Request, res: Response): Promise<void> => {
+    try {
+      const rawId = String(req.params.id || "").trim();
+      const orderDoc = await findOrderDocByReference(rawId);
+      if (!orderDoc || !orderDoc.exists) {
+        res.status(404).json({ success: false, error: "Pedido não encontrado." });
+        return;
+      }
+      const issued = await issueRecoveryCredentialsForScope(orderDoc, "remaining");
+      if (!issued.ok) {
+        res.status((issued as any).statusCode || 400).json({ success: false, error: (issued as any).error });
+        return;
+      }
+      const origin = resolveServerPublicOrigin(req);
+      res.status(200).json({
+        success: true,
+        orderId: issued.orderId,
+        code: issued.code,
+        remainingPaymentSlug: issued.remainingPaymentSlug,
+        remainingPaymentUrl: issued.remainingPaymentUrl,
+        fullUrl: `${origin}${issued.remainingPaymentUrl}`,
+      });
+    } catch (error: any) {
+      console.error("[orderController.getOrCreateAdminRemainingLink] Error:", error);
+      res.status(500).json({ success: false, error: "Erro ao gerar link seguro de saldo restante." });
+    }
+  },
+
+  /**
+   * POST /api/orders/public/recovery/request-challenge
+   */
+  requestRemainingRecovery: async (req: Request, res: Response): Promise<void> => {
+    try {
+      const { orderId, cpfCnpj, channel } = req.body || {};
+      const resolvedChannel: OwnershipChallengeChannel =
+        channel === "email" ? "email" : "whatsapp";
+      const result = await requestOrderLinkRecovery({
+        req,
+        orderCodeOrId: String(orderId || ""),
+        cpfCnpj: String(cpfCnpj || ""),
+        channel: resolvedChannel,
+        scope: "remaining",
+      });
+      if (!result.ok) {
+        res.status((result as any).statusCode || 400).json({
+          success: false,
+          code: (result as any).code,
+          error: (result as any).error,
+        });
+        return;
+      }
+      res.status(200).json({ success: true, ...result });
+    } catch (error: any) {
+      console.error("[orderController.requestRemainingRecovery] Error:", error);
+      res.status(500).json({ success: false, error: "Erro ao solicitar recuperação do link de pagamento." });
+    }
+  },
+
+  /**
+   * POST /api/orders/public/recovery/verify-code
+   */
+  verifyRemainingRecoveryCode: async (req: Request, res: Response): Promise<void> => {
+    try {
+      const { orderId, challengeId, code, cpfCnpj } = req.body || {};
+      const result = await completeOrderLinkRecoveryWithCode({
+        req,
+        orderCodeOrId: String(orderId || ""),
+        challengeId: String(challengeId || ""),
+        code: String(code || ""),
+        cpfCnpj: String(cpfCnpj || ""),
+        scope: "remaining",
+      });
+      if (!result.ok) {
+        res.status((result as any).statusCode || 400).json({ success: false, error: (result as any).error });
+        return;
+      }
+      res.status(200).json({ success: true, ...result });
+    } catch (error: any) {
+      console.error("[orderController.verifyRemainingRecoveryCode] Error:", error);
+      res.status(500).json({ success: false, error: "Erro ao validar código de recuperação." });
+    }
+  },
+
+  /**
+   * POST /api/orders/public/recovery/poll
+   */
+  pollRemainingRecovery: async (req: Request, res: Response): Promise<void> => {
+    try {
+      const { orderId, challengeId, pollSecret, cpfCnpj } = req.body || {};
+      const result = await pollOrderLinkRecovery({
+        orderCodeOrId: String(orderId || ""),
+        challengeId: String(challengeId || ""),
+        pollSecret: String(pollSecret || ""),
+        cpfCnpj: String(cpfCnpj || ""),
+        scope: "remaining",
+      });
+      if (!result.ok) {
+        res.status((result as any).statusCode || 400).json({ success: false, error: (result as any).error });
+        return;
+      }
+      res.status(200).json({ success: true, ...result });
+    } catch (error: any) {
+      console.error("[orderController.pollRemainingRecovery] Error:", error);
+      res.status(500).json({ success: false, error: "Erro ao consultar verificação do link de pagamento." });
+    }
+  },
+
+  /**
+   * POST /api/orders/public/recovery/session
+   */
+  recoverRemainingWithSession: async (req: Request, res: Response): Promise<void> => {
+    try {
+      const { orderId } = req.body || {};
+      const result = await recoverOrderLinkByFirebaseSession({
+        req,
+        orderCodeOrId: String(orderId || ""),
+        scope: "remaining",
+      });
+      if (!result.ok) {
+        res.status((result as any).statusCode || 400).json({ success: false, error: (result as any).error });
+        return;
+      }
+      res.status(200).json({ success: true, ...result });
+    } catch (error: any) {
+      console.error("[orderController.recoverRemainingWithSession] Error:", error);
+      res.status(500).json({ success: false, error: "Erro ao recuperar link pela conta autenticada." });
     }
   },
 };

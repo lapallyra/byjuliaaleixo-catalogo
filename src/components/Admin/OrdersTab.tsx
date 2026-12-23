@@ -515,7 +515,39 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
   ).length;
 
   const handleDuplicate = async (order: Order) => {
-    const { id, code, createdAt, ...rest } = order;
+    const {
+      id: _id,
+      code: _code,
+      createdAt: _createdAt,
+      updatedAt: _updatedAt,
+      payments: _payments,
+      paidAmount: _paidAmount,
+      remainingValue: _remainingValue,
+      remainingAmount: _remainingAmount,
+      paymentStatus: _paymentStatus,
+      trackingToken: _trackingToken,
+      trackingLinkCreatedAt: _trackingLinkCreatedAt,
+      reviewToken: _reviewToken,
+      reviewLinkCreatedAt: _reviewLinkCreatedAt,
+      mpPreferenceId: _mpPreferenceId,
+      mpInitPoint: _mpInitPoint,
+      mpPaymentId: _mpPaymentId,
+      mpLastPaymentStatus: _mpLastPaymentStatus,
+      mpLastPaymentDetail: _mpLastPaymentDetail,
+      insumosDeducted: _insumosDeducted,
+      stockControl: _stockControl,
+      changeHistory: _changeHistory,
+      currentVersion: _currentVersion,
+      timeline: _timeline,
+      history: _history,
+      roulettePrize: _roulettePrize,
+      roulettePlayed: _roulettePlayed,
+      giftInfo: _giftInfo,
+      giftName: _giftName,
+      remainingPaymentSlug: _remainingPaymentSlug,
+      remainingPaymentUrl: _remainingPaymentUrl,
+      ...rest
+    } = order as any;
     await onSaveOrder({ ...rest, status: "novo pedido", deliveryDate: "" });
   };
 

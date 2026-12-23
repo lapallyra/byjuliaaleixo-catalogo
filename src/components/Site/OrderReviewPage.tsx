@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   AlertCircle,
   AlertTriangle,
@@ -80,6 +80,7 @@ const BRAZILIAN_UFS = [
 
 export const OrderReviewPage: React.FC = () => {
   const { code } = useParams<{ code: string }>();
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const token = (searchParams.get("t") || "").trim();
 
@@ -182,8 +183,55 @@ export const OrderReviewPage: React.FC = () => {
     setLoadErrorStatus(null);
     orderReviewService
       .fetchPublicReview(cleanCode, token, { signal: controller.signal })
-      .then((payload) => {
+      .then(async (payload) => {
         if (controller.signal.aborted || activeLoadRef.current !== controller) return;
+
+        const currentParams = new URLSearchParams(window.location.search);
+        const paymentParam =
+          currentParams.get("payment_status") ||
+          currentParams.get("status") ||
+          currentParams.get("collection_status");
+        const mpPaymentId =
+          currentParams.get("payment_id") ||
+          currentParams.get("collection_id") ||
+          undefined;
+
+        if (paymentParam || mpPaymentId) {
+          try {
+            const verifyRes = await fetch("/api/payment/verify-return", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "X-Review-Token": token,
+              },
+              body: JSON.stringify({
+                orderId: payload.order.id,
+                reviewToken: token,
+                paymentId: mpPaymentId,
+                paymentStatus: paymentParam,
+              }),
+            });
+            const verifyJson = await verifyRes.json().catch(() => null);
+            if (verifyRes.ok && verifyJson?.order?.paymentStatus === "paid") {
+              const refreshed = await orderReviewService.fetchPublicReview(cleanCode, token, {
+                signal: controller.signal,
+              });
+              if (controller.signal.aborted || activeLoadRef.current !== controller) return;
+              hydrateFromPayload(refreshed);
+              setActionSuccess("Pagamento confirmado! Seu pedido já foi liberado para produção.");
+            } else {
+              hydrateFromPayload(payload);
+            }
+          } catch {
+            hydrateFromPayload(payload);
+          } finally {
+            navigate(`${window.location.pathname}?t=${encodeURIComponent(token)}`, {
+              replace: true,
+            });
+          }
+          return;
+        }
+
         hydrateFromPayload(payload);
       })
       .catch((err: any) => {
@@ -203,7 +251,7 @@ export const OrderReviewPage: React.FC = () => {
       .finally(() => {
         if (activeLoadRef.current === controller) setLoading(false);
       });
-  }, [code, token, hydrateFromPayload]);
+  }, [code, token, hydrateFromPayload, navigate]);
 
   useEffect(() => {
     loadReview();
@@ -809,7 +857,10 @@ export const OrderReviewPage: React.FC = () => {
     setActionError(null);
     setIsStartingPayment(true);
     try {
-      const { initPoint } = await orderReviewService.createFullMercadoPagoPreference(data.order.id);
+      const { initPoint } = await orderReviewService.createFullMercadoPagoPreference(
+        data.order.id,
+        token
+      );
       window.location.href = initPoint;
     } catch (err: unknown) {
       if (err instanceof OrderReviewApiError) {

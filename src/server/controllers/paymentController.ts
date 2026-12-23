@@ -25,8 +25,23 @@ import {
   revalidateOrderPendingBalances,
   syncCustomerPendingBalanceAfterSettlement,
 } from "../services/pendingBalanceService.js";
-import { verifyStrongOwnershipForRequest } from "../services/pendingOwnershipVerificationService.js";
+import {
+  hashLookupValue,
+  timingSafeHexEquals,
+  verifyStrongOwnershipForRequest,
+} from "../services/pendingOwnershipVerificationService.js";
 import { isRequestVerifiedAdmin } from "./personalizationFileController.js";
+import {
+  extractCheckoutTokenFromRequest,
+  extractReviewTokenFromRequest,
+  generateSecureRemainingPaymentSlug,
+  hashCheckoutToken,
+  isValidCheckoutTokenFormat,
+  isValidSecureRemainingSlug,
+  resolveOrderAccess,
+  sanitizeOrderForPublicPaymentReturn,
+  sanitizeOrderForRole,
+} from "../services/orderAccessService.js";
 
 import { OFFICIAL_COMPANY_ID } from "../../config/company.js";
 
@@ -49,16 +64,32 @@ export function validateMercadoPagoPaymentMatch({
   orderCode,
   expectedAmount,
   paymentDetails,
+  orderData,
 }: {
   orderDocId: string;
   orderCode: string;
   expectedAmount: number;
   paymentDetails: any;
+  orderData?: any;
 }): {
   valid: boolean;
   reason?: string;
-  code?: "reference_mismatch" | "currency_mismatch" | "amount_mismatch" | "invalid_status";
+  code?: string;
 } {
+  const paymentPrefId = String(paymentDetails?.preference_id || "").trim();
+  if (paymentPrefId && orderData && Array.isArray(orderData.mpPreviousPreferences)) {
+    const isSuperseded = orderData.mpPreviousPreferences.some(
+      (p: any) => String(p.preferenceId || "").trim() === paymentPrefId
+    );
+    if (isSuperseded) {
+      return {
+        valid: false,
+        code: "preference_superseded",
+        reason: `Este pagamento refere-se a uma preferência de pagamento anterior (${paymentPrefId}) que foi invalidada por alteração no valor do pedido.`,
+      };
+    }
+  }
+
   const extRefClean = String(paymentDetails?.external_reference || "")
     .replace(/__remaining$/i, "")
     .trim()
@@ -356,9 +387,63 @@ export async function applyApprovedMercadoPagoPayment({
       orderCode: current.code || orderDocId,
       expectedAmount,
       paymentDetails,
+      orderData: current,
     });
 
     if (!matchCheck.valid) {
+      if (matchCheck.code === "preference_superseded" || matchCheck.code === "amount_mismatch") {
+        const now = new Date();
+        const nowIso = now.toISOString();
+        transaction.set(settlementRef, {
+          paymentId,
+          orderId: orderDocId,
+          status: "divergent_superseded",
+          amount: mpAmount,
+          expectedAmount,
+          reason: matchCheck.reason,
+          createdAt: nowIso,
+        });
+
+        const updatedWebhookLogs = [
+          ...webhookLogs,
+          {
+            paymentId,
+            action: "divergent_payment_recorded",
+            statusDetail: matchCheck.code,
+            reason: matchCheck.reason,
+            amount: mpAmount,
+            receivedAt: nowIso,
+            approved: true,
+            source: sourceLabel,
+          },
+        ];
+
+        const divergentAlert = {
+          paymentId,
+          amount: mpAmount,
+          expectedAmount,
+          preferenceId: paymentDetails?.preference_id || "",
+          reason: matchCheck.reason,
+          receivedAt: nowIso,
+        };
+
+        const patch = {
+          webhookLogs: updatedWebhookLogs,
+          hasDivergentPayment: true,
+          divergentPaymentAlert: divergentAlert,
+          mpLastPaymentStatus: "approved_divergent",
+          mpLastPaymentDetail: matchCheck.code,
+          updatedAt: now,
+        };
+
+        transaction.set(orderRef, patch, { merge: true });
+
+        outcomeAlreadyProcessed = false;
+        outcomeOrder = { id: snap.id, ...current, ...patch };
+        outcomeSettledPending = [];
+        return;
+      }
+
       throw new PaymentValidationError(
         matchCheck.reason || "Pagamento não passou na validação de integridade do pedido.",
         matchCheck.code || "payment_validation_error",
@@ -860,15 +945,44 @@ export const paymentController = {
 
       const located = await locateOrderByReference(orderId);
       if (!located) {
-        res.status(404).json({
+        if (await isRequestVerifiedAdmin(req)) {
+          res.status(404).json({
+            success: false,
+            error: `Pedido com o ID '${orderId}' não foi encontrado no sistema.`,
+          });
+          return;
+        }
+        res.status(401).json({
           success: false,
-          error: `Pedido com o ID '${orderId}' não foi encontrado no sistema.`,
+          code: "CHECKOUT_AUTH_REQUIRED",
+          error: "Acesso protegido. Abra pelo link exclusivo do seu pedido ou confirme sua titularidade para realizar o pagamento.",
         });
         return;
       }
 
       const { orderDocId, orderSnap } = located;
       const orderData = orderSnap.data() as Order & Record<string, any>;
+
+      const isLegacyOrder = isLegacySignalOrder(orderData);
+      const isRemainingPhase =
+        isLegacyOrder &&
+        (requestedPhase === "remaining" ||
+          (orderData.paymentStatus === "partial" && requestedPhase !== "initial"));
+
+      const access = await resolveOrderAccess(req, orderDocId, orderData, {
+        allowCheckoutToken: true,
+        allowReviewToken: true,
+        allowRemainingSlug: isRemainingPhase,
+      });
+
+      if (!access.authorized || !access.role) {
+        res.status(401).json({
+          success: false,
+          code: "CHECKOUT_AUTH_REQUIRED",
+          error: "Acesso protegido. Abra pelo link exclusivo do seu pedido ou confirme sua titularidade para realizar o pagamento.",
+        });
+        return;
+      }
 
       if (orderData.paymentStatus === "paid") {
         res.status(400).json({
@@ -894,12 +1008,6 @@ export const paymentController = {
         });
         return;
       }
-
-      const isLegacyOrder = isLegacySignalOrder(orderData);
-      const isRemainingPhase =
-        isLegacyOrder &&
-        (requestedPhase === "remaining" ||
-          (orderData.paymentStatus === "partial" && requestedPhase !== "initial"));
 
       // Official rule: reject ALL new signal/deposit preference requests (legacy orders settle remaining balance in full)
       if (requestedModality === "signal" || requestedPhase === "signal") {
@@ -968,7 +1076,17 @@ export const paymentController = {
             },
           ];
 
-          const slug = orderData.remainingPaymentSlug || orderCode;
+          const rawStoredSlug =
+            typeof orderData.remainingPaymentSlug === "string"
+              ? orderData.remainingPaymentSlug.trim()
+              : "";
+          const slug = isValidSecureRemainingSlug(orderDocId, orderData, rawStoredSlug)
+            ? rawStoredSlug
+            : generateSecureRemainingPaymentSlug(orderCode);
+          if (slug !== rawStoredSlug) {
+            orderUpdatePatch.remainingPaymentSlug = slug;
+            orderUpdatePatch.remainingPaymentUrl = `/pagamento-restante/${slug}`;
+          }
           const encodedSlug = encodeURIComponent(slug);
           backUrls = {
             success: `${safeOrigin}/pagamento-restante/${encodedSlug}?payment_status=approved&order_id=${encodedOrderId}`,
@@ -1079,20 +1197,52 @@ export const paymentController = {
               : {}),
           };
 
-          backUrls = {
-            success: `${safeOrigin}/checkout/${encodedOrderId}?payment_status=approved&order_id=${encodedOrderId}`,
-            failure: `${safeOrigin}/checkout/${encodedOrderId}?payment_status=rejected&order_id=${encodedOrderId}`,
-            pending: `${safeOrigin}/checkout/${encodedOrderId}?payment_status=pending&order_id=${encodedOrderId}`,
-          };
+          let checkoutTokenForBackUrl = access.checkoutToken || "";
+          if (!checkoutTokenForBackUrl) {
+            const suppliedToken = extractCheckoutTokenFromRequest(req);
+            if (
+              isValidCheckoutTokenFormat(suppliedToken) &&
+              typeof orderData.checkoutTokenHash === "string" &&
+              orderData.checkoutTokenHash.length === 64 &&
+              timingSafeHexEquals(hashCheckoutToken(suppliedToken), orderData.checkoutTokenHash)
+            ) {
+              checkoutTokenForBackUrl = suppliedToken.trim().toLowerCase();
+            }
+          }
+
+          const reviewTokenForBackUrl =
+            access.role === "review_token" ? extractReviewTokenFromRequest(req) : "";
+
+          if (access.role === "review_token" && reviewTokenForBackUrl) {
+            const encodedCode = encodeURIComponent(orderCode);
+            const encodedReviewToken = encodeURIComponent(reviewTokenForBackUrl);
+            backUrls = {
+              success: `${safeOrigin}/conferir-pedido/${encodedCode}?t=${encodedReviewToken}&payment_status=approved&order_id=${encodedOrderId}`,
+              failure: `${safeOrigin}/conferir-pedido/${encodedCode}?t=${encodedReviewToken}&payment_status=rejected&order_id=${encodedOrderId}`,
+              pending: `${safeOrigin}/conferir-pedido/${encodedCode}?t=${encodedReviewToken}&payment_status=pending&order_id=${encodedOrderId}`,
+            };
+          } else {
+            const tokenSuffix = checkoutTokenForBackUrl
+              ? `&t=${encodeURIComponent(checkoutTokenForBackUrl)}`
+              : "";
+            backUrls = {
+              success: `${safeOrigin}/checkout/${encodedOrderId}?payment_status=approved&order_id=${encodedOrderId}${tokenSuffix}`,
+              failure: `${safeOrigin}/checkout/${encodedOrderId}?payment_status=rejected&order_id=${encodedOrderId}${tokenSuffix}`,
+              pending: `${safeOrigin}/checkout/${encodedOrderId}?payment_status=pending&order_id=${encodedOrderId}${tokenSuffix}`,
+            };
+          }
         }
 
-        // Reuse active Mercado Pago preference ONLY if order, phase, live pending balances, and amount match identically
+        const backUrlSignature = hashLookupValue(backUrls.success);
+
+        // Reuse active Mercado Pago preference ONLY if order, phase, live pending balances, backUrl context, and amount match identically
         const canReusePreference =
           !forceNewPreference &&
           !pendingBalancesChanged &&
           Boolean(orderData.mpPreferenceId) &&
           Boolean(orderData.mpInitPoint) &&
           orderData.mpPreferencePhase === effectivePhase &&
+          orderData.mpBackUrlSignature === backUrlSignature &&
           Math.abs(Number(orderData.mpPreferenceAmount || 0) - chargeAmount) < 0.01 &&
           orderData.mpLastPaymentStatus !== "rejected" &&
           orderData.mpLastPaymentStatus !== "cancelled";
@@ -1103,7 +1253,9 @@ export const paymentController = {
             reused: true,
             preferenceId: orderData.mpPreferenceId,
             initPoint: orderData.mpInitPoint,
+            init_point: orderData.mpInitPoint,
             chargeAmount,
+            amount: chargeAmount,
             currentOrderTotal,
             pendingBalanceAmount,
             pendingBalanceOrders,
@@ -1168,6 +1320,7 @@ export const paymentController = {
             mpInitPoint: result.init_point,
             mpPreferenceAmount: chargeAmount,
             mpPreferencePhase: effectivePhase,
+            mpBackUrlSignature: backUrlSignature,
             mpPreferenceCreatedAt: new Date().toISOString(),
             mpExternalReference: externalReference,
             updatedAt: new Date(),
@@ -1178,7 +1331,9 @@ export const paymentController = {
           reused: false,
           preferenceId: result.id,
           initPoint: result.init_point,
+          init_point: result.init_point,
           chargeAmount,
+          amount: chargeAmount,
           currentOrderTotal,
           pendingBalanceAmount,
           pendingBalanceOrders,
@@ -1257,12 +1412,36 @@ export const paymentController = {
 
       const located = await locateOrderByReference(orderId);
       if (!located) {
-        res.status(404).json({ success: false, error: "Pedido não encontrado." });
+        if (await isRequestVerifiedAdmin(req)) {
+          res.status(404).json({ success: false, error: "Pedido não encontrado." });
+          return;
+        }
+        res.status(401).json({
+          success: false,
+          code: "CHECKOUT_AUTH_REQUIRED",
+          error: "Acesso protegido. Abra pelo link exclusivo do seu pedido ou confirme sua titularidade.",
+        });
         return;
       }
 
       const { orderDocId, orderSnap } = located;
       let orderData = { id: orderSnap.id, ...(orderSnap.data() as any) };
+
+      const access = await resolveOrderAccess(req, orderDocId, orderData, {
+        allowCheckoutToken: true,
+        allowReviewToken: true,
+        allowRemainingSlug: true,
+      });
+
+      if (!access.authorized || !access.role) {
+        res.status(401).json({
+          success: false,
+          code: "CHECKOUT_AUTH_REQUIRED",
+          error: "Acesso protegido. Abra pelo link exclusivo do seu pedido ou confirme sua titularidade.",
+        });
+        return;
+      }
+
       let verified = false;
       let amountMismatch = false;
       let mpStatus = String(orderData.mpLastPaymentStatus || "");
@@ -1347,6 +1526,13 @@ export const paymentController = {
         orderData = { id: refreshedSnap.id, ...(refreshedSnap.data() as any) };
       }
 
+      const sanitizedOrder =
+        access.role === "admin" ||
+        access.role === "customer_owner" ||
+        access.role === "checkout_token"
+          ? sanitizeOrderForRole(orderDocId, orderData, access.role)
+          : sanitizeOrderForPublicPaymentReturn(orderDocId, orderData);
+
       res.status(200).json({
         success: true,
         verified: verified || orderData.paymentStatus === "paid",
@@ -1354,7 +1540,7 @@ export const paymentController = {
         amountMismatch,
         ...(errorMessage ? { error: errorMessage } : {}),
         phase: phaseApplied,
-        order: orderData,
+        order: sanitizedOrder,
       });
     } catch (error: any) {
       console.error("[paymentController.verifyReturn] Error:", error);

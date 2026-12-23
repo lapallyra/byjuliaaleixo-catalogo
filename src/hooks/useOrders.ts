@@ -1,29 +1,66 @@
-import { useState, useEffect, useMemo } from 'react';
-import { salesMultiplexer } from '../services/firebaseService';
+import { useState, useEffect } from 'react';
+import { auth } from '../lib/firebase';
 import { Order } from '../types';
-import { useCustomer } from './useCustomer';
+import { useAuth } from '../components/AuthProvider';
 
 export const useOrders = () => {
-  const { customer } = useCustomer();
-  const [allOrders, setAllOrders] = useState<Order[]>([]);
+  const { user, loading: authLoading } = useAuth();
+  const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const unsubscribe = salesMultiplexer.subscribe((data) => {
-      setAllOrders(data);
+    if (authLoading) return;
+    if (!user || !auth.currentUser || user.isAnonymous) {
+      setOrders([]);
       setLoading(false);
-    });
-    return unsubscribe;
-  }, []);
+      return;
+    }
 
-  const orders = useMemo(() => {
-    if (!customer || allOrders.length === 0) return [];
-    return allOrders.filter(o => 
-      o.customerId === customer.id ||
-      o.customerEmail?.toLowerCase() === customer.email?.toLowerCase() ||
-      o.customerName?.toLowerCase() === customer.name?.toLowerCase()
-    );
-  }, [customer, allOrders]);
+    let cancelled = false;
+    const loadCustomerOrders = async () => {
+      setLoading(true);
+      try {
+        const idToken = await auth.currentUser?.getIdToken();
+        if (!idToken) {
+          if (!cancelled) {
+            setOrders([]);
+            setLoading(false);
+          }
+          return;
+        }
+        const res = await fetch('/api/customer/orders', {
+          method: 'GET',
+          headers: {
+            Accept: 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          cache: 'no-store',
+        });
+        const payload = await res.json().catch(() => null);
+        if (!cancelled) {
+          if (res.ok && payload?.success && Array.isArray(payload.orders)) {
+            setOrders(payload.orders as Order[]);
+          } else {
+            setOrders([]);
+          }
+        }
+      } catch {
+        if (!cancelled) {
+          setOrders([]);
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    };
 
-  return { orders, loading };
+    void loadCustomerOrders();
+    return () => {
+      cancelled = true;
+    };
+  }, [authLoading, user]);
+
+  return { orders, loading: authLoading || loading };
 };
+

@@ -1,8 +1,9 @@
 import React, { useState } from "react";
 import { Play, AlertCircle, Shield, Users, RefreshCw } from "lucide-react";
-import { collection, getDocs, doc, writeBatch } from "firebase/firestore";
+import { collection, getDocs } from "firebase/firestore";
 import { db } from "../../lib/firebase";
 import { createAuditLog } from "../../services/auditService";
+import { getAdminAuthHeaders } from "../../utils/adminAuthHeader";
 import { Customer, Order } from "../../types";
 import { normalizePhone, resolveOrderCustomer } from "../../utils/customerUtils";
 import { safeFormat } from "../../lib/dateUtils";
@@ -42,26 +43,35 @@ export const MigrationTab: React.FC = () => {
 
       const batchSize = 400;
       for (let i = 0; i < ordersWithoutId.length; i += batchSize) {
-        const batch = writeBatch(db);
         const chunk = ordersWithoutId.slice(i, i + batchSize);
-        let chunkUpdates = 0;
+        const linksToSend: Array<{ orderId: string; customerId: string }> = [];
 
         for (const order of chunk) {
           processed++;
           const matchedCustomer = resolveOrderCustomer(order, customers);
 
-          if (matchedCustomer && matchedCustomer.id) {
-            batch.update(doc(db, "orders", order.id!), { customerId: matchedCustomer.id });
-            updated++;
-            chunkUpdates++;
+          if (matchedCustomer && matchedCustomer.id && order.id) {
+            linksToSend.push({ orderId: order.id, customerId: matchedCustomer.id });
           } else {
             notFound++;
           }
         }
 
-        if (chunkUpdates > 0) {
-          addLog(`Salvando lote de ${chunkUpdates} alterações...`);
-          await batch.commit();
+        if (linksToSend.length > 0) {
+          addLog(`Salvando lote de ${linksToSend.length} alterações via servidor...`);
+          const res = await fetch("/api/admin/orders/link-customer", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              ...(await getAdminAuthHeaders(true)),
+            },
+            body: JSON.stringify({ links: linksToSend }),
+          });
+          const payload = await res.json().catch(() => null);
+          if (!res.ok || !payload?.success) {
+            throw new Error(payload?.error || "Falha ao vincular pedidos no servidor.");
+          }
+          updated += Number(payload.updatedCount ?? linksToSend.length);
         }
       }
 

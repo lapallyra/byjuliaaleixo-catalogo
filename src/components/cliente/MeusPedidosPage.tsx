@@ -87,7 +87,13 @@ export const MeusPedidosPage: React.FC = () => {
                   {resolveOrderStatusLabelPT(order.status)}
                 </span>
                 <button
-                  onClick={() => navigate(`/document?code=${order.code}`)}
+                  onClick={() =>
+                    navigate(
+                      order.trackingToken
+                        ? `/acompanhar/${encodeURIComponent(order.code)}?t=${encodeURIComponent(order.trackingToken)}`
+                        : `/checkout/${encodeURIComponent(order.id || order.code)}`
+                    )
+                  }
                   className="w-9 h-9 rounded-2xl bg-[#F5F1EB] hover:bg-[#2A2421] text-[#2A2421] hover:text-white flex items-center justify-center transition-all cursor-pointer"
                   title="Detalhes do Pedido"
                 >

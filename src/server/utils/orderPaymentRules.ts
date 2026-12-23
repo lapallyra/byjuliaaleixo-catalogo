@@ -6,10 +6,13 @@ import {
   DEFAULT_STORE_STATE,
   LOCAL_DELIVERY_FEE,
   buildRemainingPaymentUrl,
-  generateRemainingPaymentSlug,
   resolveOrderPaidAmount,
   resolveOrderRemainingAmount,
 } from "../../utils/orderRules.js";
+import {
+  generateSecureRemainingPaymentSlug,
+  isValidSecureRemainingSlug,
+} from "../services/orderAccessService.js";
 import { OFFICIAL_WHATSAPP_CONTACT } from "../../lib/whatsapp.js";
 
 import {
@@ -125,9 +128,13 @@ export function resolveReadyStatusTransition(currentOrder: any, orderId: string)
     };
   }
 
-  const slug =
-    currentOrder?.remainingPaymentSlug ||
-    generateRemainingPaymentSlug(currentOrder?.code || orderId);
+  const existingSlug =
+    typeof currentOrder?.remainingPaymentSlug === "string"
+      ? currentOrder.remainingPaymentSlug.trim()
+      : "";
+  const slug = isValidSecureRemainingSlug(orderId, currentOrder || {}, existingSlug)
+    ? existingSlug
+    : generateSecureRemainingPaymentSlug(currentOrder?.code || orderId);
   const url = buildRemainingPaymentUrl(slug);
 
   return {

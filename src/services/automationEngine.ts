@@ -48,23 +48,14 @@ class AutomationEngine {
       this.processedOrders.add(processKey);
 
       try {
-        // If status isn't already paid or higher, advance it
+        // If status isn't already paid or higher, advance it via authenticated backend route
         if (!['paid', 'fully_paid', 'production', 'ready', 'delivered'].includes(order.status || '')) {
           await updateOrderStatus(order.id, 'paid');
-          
-          createAuditLog(
-            'Pedidos',
-            'Atualização',
-            order.id,
-            `Pedido ${order.code || order.id}`,
-            { 
-              details: 'Automação: Status avançado para PAGO automaticamente após confirmação de pagamento (Regra ERP-070).' 
-            },
-            order.companyId
-          );
         }
-      } catch (err) {
-        console.error('[Automation] Failed to execute ORDER_PAID rule:', err);
+      } catch (err: any) {
+        // Allow retry on transient failures, never fall back to direct client write
+        this.processedOrders.delete(processKey);
+        console.warn('[Automation] ORDER_PAID backend rule skipped/failed:', err?.message || err);
       }
     });
 

@@ -6,7 +6,7 @@ import { PrizeOption, getActiveSurpriseCardPrizes } from '../utils/orderRules';
 export const PrizeRouletteModal: React.FC<{
   isOpen: boolean;
   onClose: () => void;
-  onResult?: (prize: string) => void;
+  onResult?: (prize: string) => Promise<string | void> | string | void;
   prizes: PrizeOption[];
   companyId?: string;
   cardBackImage?: string | null;
@@ -16,6 +16,7 @@ export const PrizeRouletteModal: React.FC<{
   const [selectedCard, setSelectedCard] = useState<number | null>(null);
   const [revealing, setRevealing] = useState(false);
   const [result, setResult] = useState<string | null>(null);
+  const [drawError, setDrawError] = useState<string | null>(null);
   const [backImgError, setBackImgError] = useState(false);
 
   const cardPrizes = useMemo(() => {
@@ -28,6 +29,7 @@ export const PrizeRouletteModal: React.FC<{
       setSelectedCard(null);
       setRevealing(false);
       setResult(null);
+      setDrawError(null);
     }
     setBackImgError(false);
   }, [isOpen, cardBackImage]);
@@ -39,20 +41,32 @@ export const PrizeRouletteModal: React.FC<{
     ? cardBackImage.trim()
     : null;
 
-  const handlePickCard = (index: number) => {
+  const handlePickCard = async (index: number) => {
     if (selectedCard !== null || revealing || cardPrizes.length === 0) return;
 
+    setDrawError(null);
     setSelectedCard(index);
     setRevealing(true);
 
-    const chosen = cardPrizes[index] || cardPrizes[0];
-    const prizeName = chosen?.name || "Brinde Surpresa";
-
-    setTimeout(() => {
-      setRevealing(false);
+    try {
+      const waitAnim = new Promise((resolve) => setTimeout(resolve, 900));
+      const outcome = onResult ? await onResult("") : undefined;
+      await waitAnim;
+      const prizeName =
+        typeof outcome === "string" && outcome.trim()
+          ? outcome.trim()
+          : "";
+      if (!prizeName) {
+        throw new Error("Não foi possível confirmar seu brinde agora. Tente novamente.");
+      }
       setResult(prizeName);
-      if (onResult) onResult(prizeName);
-    }, 900);
+    } catch (err: any) {
+      setSelectedCard(null);
+      setResult(null);
+      setDrawError(err?.message || "Erro ao sortear o Card Surpresa. Tente novamente.");
+    } finally {
+      setRevealing(false);
+    }
   };
 
   const gridClass =
@@ -185,6 +199,12 @@ export const PrizeRouletteModal: React.FC<{
                   </div>
                 </motion.div>
               ))}
+            </div>
+          )}
+
+          {drawError && (
+            <div className="w-full mb-4 p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-bold text-center">
+              {drawError}
             </div>
           )}
 

@@ -17,6 +17,13 @@ import {
   type TrackingStoreInfo,
 } from "../../utils/orderTracking.js";
 import { resolveServerPublicOrigin } from "../../utils/publicDomain.js";
+import {
+  completeOrderLinkRecoveryWithCode,
+  pollOrderLinkRecovery,
+  recoverOrderLinkByFirebaseSession,
+  requestOrderLinkRecovery,
+} from "../services/orderAccessService.js";
+import type { OwnershipChallengeChannel } from "../services/pendingOwnershipVerificationService.js";
 
 const COLLECTION_ORDERS = "orders";
 const PUBLIC_RATE_WINDOW_MS = 60 * 1000;
@@ -270,6 +277,107 @@ export const trackingController = {
         retryable: classified.retryable,
         error: classified.publicMessage,
       });
+    }
+  },
+
+  /**
+   * POST /api/public/tracking/recovery/request-challenge
+   */
+  requestTrackingRecovery: async (req: Request, res: Response): Promise<void> => {
+    try {
+      const { orderId, cpfCnpj, channel } = req.body || {};
+      const resolvedChannel: OwnershipChallengeChannel =
+        channel === "email" ? "email" : "whatsapp";
+      const result = await requestOrderLinkRecovery({
+        req,
+        orderCodeOrId: String(orderId || ""),
+        cpfCnpj: String(cpfCnpj || ""),
+        channel: resolvedChannel,
+        scope: "tracking",
+      });
+      if (!result.ok) {
+        res.status((result as any).statusCode || 400).json({
+          success: false,
+          code: (result as any).code,
+          error: (result as any).error,
+        });
+        return;
+      }
+      res.status(200).json({ success: true, ...result });
+    } catch (error: any) {
+      console.error("[trackingController.requestTrackingRecovery] Error:", error);
+      res.status(500).json({ success: false, error: "Erro ao solicitar recuperação do acompanhamento." });
+    }
+  },
+
+  /**
+   * POST /api/public/tracking/recovery/verify-code
+   */
+  verifyTrackingRecoveryCode: async (req: Request, res: Response): Promise<void> => {
+    try {
+      const { orderId, challengeId, code, cpfCnpj } = req.body || {};
+      const result = await completeOrderLinkRecoveryWithCode({
+        req,
+        orderCodeOrId: String(orderId || ""),
+        challengeId: String(challengeId || ""),
+        code: String(code || ""),
+        cpfCnpj: String(cpfCnpj || ""),
+        scope: "tracking",
+      });
+      if (!result.ok) {
+        res.status((result as any).statusCode || 400).json({ success: false, error: (result as any).error });
+        return;
+      }
+      res.status(200).json({ success: true, ...result });
+    } catch (error: any) {
+      console.error("[trackingController.verifyTrackingRecoveryCode] Error:", error);
+      res.status(500).json({ success: false, error: "Erro ao validar código de recuperação." });
+    }
+  },
+
+  /**
+   * POST /api/public/tracking/recovery/poll
+   */
+  pollTrackingRecovery: async (req: Request, res: Response): Promise<void> => {
+    try {
+      const { orderId, challengeId, pollSecret, cpfCnpj } = req.body || {};
+      const result = await pollOrderLinkRecovery({
+        orderCodeOrId: String(orderId || ""),
+        challengeId: String(challengeId || ""),
+        pollSecret: String(pollSecret || ""),
+        cpfCnpj: String(cpfCnpj || ""),
+        scope: "tracking",
+      });
+      if (!result.ok) {
+        res.status((result as any).statusCode || 400).json({ success: false, error: (result as any).error });
+        return;
+      }
+      res.status(200).json({ success: true, ...result });
+    } catch (error: any) {
+      console.error("[trackingController.pollTrackingRecovery] Error:", error);
+      res.status(500).json({ success: false, error: "Erro ao consultar verificação do acompanhamento." });
+    }
+  },
+
+  /**
+   * POST /api/public/tracking/recovery/session
+   */
+  recoverTrackingWithSession: async (req: Request, res: Response): Promise<void> => {
+    try {
+      const { orderId } = req.body || {};
+      const result = await recoverOrderLinkByFirebaseSession({
+        req,
+        orderCodeOrId: String(orderId || ""),
+        scope: "tracking",
+      });
+      if (!result.ok) {
+        res.status((result as any).statusCode || 400).json({ success: false, error: (result as any).error });
+        return;
+      }
+      res.status(200).json({ success: true, ...result });
+    } catch (error: any) {
+      console.error("[trackingController.recoverTrackingWithSession] Error:", error);
+      res.status(500).json({ success: false, error: "Erro ao recuperar acompanhamento pela conta autenticada." });
     }
   },
 };

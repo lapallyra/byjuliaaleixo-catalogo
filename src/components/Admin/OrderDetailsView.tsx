@@ -47,6 +47,7 @@ import { calculateOrderMaterialRequirements } from "../../utils/orderMaterials";
 import { subscribeToAddons } from "../../services/firebaseService";
 import { orderTrackingService } from "../../services/orderTrackingService";
 import { orderReviewService } from "../../services/orderReviewService";
+import { getAdminAuthHeaders } from "../../utils/adminAuthHeader";
 import { PersonalizationImagePreview } from "../shared/PersonalizationImagePreview";
 import { isPersonalizationImageRef } from "../../utils/personalizationFiles";
 import { formatServicePersonalizationLines, isServiceProduct } from "../../utils/serviceOrders";
@@ -207,6 +208,10 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
   const [trackingLinkCopied, setTrackingLinkCopied] = useState(false);
   const [isGeneratingReviewLink, setIsGeneratingReviewLink] = useState(false);
   const [reviewLinkCopied, setReviewLinkCopied] = useState(false);
+  const [isGeneratingCheckoutLink, setIsGeneratingCheckoutLink] = useState(false);
+  const [checkoutLinkUrl, setCheckoutLinkUrl] = useState("");
+  const [checkoutLinkCopied, setCheckoutLinkCopied] = useState(false);
+  const [isGeneratingRemainingLink, setIsGeneratingRemainingLink] = useState(false);
   const [orderVersions, setOrderVersions] = useState<OrderVersion[]>([]);
   const [loadingVersions, setLoadingVersions] = useState(false);
 
@@ -378,6 +383,80 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
     }
   };
 
+  const handleGenerateAndCopyCheckoutLink = async () => {
+    if (!effectiveOrder?.id || isGeneratingCheckoutLink) return;
+    setIsGeneratingCheckoutLink(true);
+    try {
+      const authHeaders = await getAdminAuthHeaders(true);
+      const response = await fetch(
+        `/api/admin/orders/${encodeURIComponent(effectiveOrder.id)}/checkout-link`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...authHeaders,
+          },
+        }
+      );
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data?.success || !data?.checkoutPath) {
+        throw new Error(data?.error || "Não foi possível gerar o link seguro de checkout.");
+      }
+      const fullUrl = `${window.location.origin}${data.checkoutPath}`;
+      setCheckoutLinkUrl(fullUrl);
+      try {
+        await navigator.clipboard.writeText(fullUrl);
+        setCheckoutLinkCopied(true);
+        setTimeout(() => setCheckoutLinkCopied(false), 2200);
+        appToast("Link seguro de checkout gerado e copiado!", "success");
+      } catch {
+        appToast("Link seguro de checkout gerado!", "success");
+      }
+    } catch (err: any) {
+      appToast(err?.message || "Erro ao gerar link seguro de checkout.", "error");
+    } finally {
+      setIsGeneratingCheckoutLink(false);
+    }
+  };
+
+  const handleRegenerateRemainingLink = async () => {
+    if (!effectiveOrder?.id || isGeneratingRemainingLink) return;
+    setIsGeneratingRemainingLink(true);
+    try {
+      const authHeaders = await getAdminAuthHeaders(true);
+      const response = await fetch(
+        `/api/admin/orders/${encodeURIComponent(effectiveOrder.id)}/remaining-link`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...authHeaders,
+          },
+        }
+      );
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data?.success || !data?.remainingPaymentUrl) {
+        throw new Error(data?.error || "Não foi possível atualizar o link de pagamento restante.");
+      }
+      setLivePatch((prev) => ({
+        ...prev,
+        remainingPaymentSlug: data.remainingPaymentSlug,
+        remainingPaymentUrl: data.remainingPaymentUrl,
+      }));
+      const fullUrl = `${window.location.origin}${data.remainingPaymentUrl}`;
+      try {
+        await navigator.clipboard.writeText(fullUrl);
+        appToast("Link seguro de pagamento restante gerado e copiado!", "success");
+      } catch {
+        appToast("Link seguro de pagamento restante gerado!", "success");
+      }
+    } catch (err: any) {
+      appToast(err?.message || "Erro ao gerar link de pagamento restante.", "error");
+    } finally {
+      setIsGeneratingRemainingLink(false);
+    }
+  };
+
   const handleGenerateFullMpLink = async () => {
     if (!effectiveOrder?.id || isGeneratingMpLink) return;
     setIsGeneratingMpLink(true);
@@ -386,9 +465,13 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
         isLegacySignalOrder(effectiveOrder) &&
         effectiveOrder.paymentStatus === "partial" &&
         remaining > 0.01;
+      const authHeaders = await getAdminAuthHeaders(true);
       const response = await fetch("/api/payment/create-preference", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...authHeaders,
+        },
         body: JSON.stringify({
           orderId: effectiveOrder.id,
           paymentPhase: isLegacyRemaining ? "remaining" : "initial",
@@ -1186,34 +1269,81 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                     )}
                   </div>
 
-                  {order.remainingPaymentUrl && remaining > 0 && (
-                    <div className="col-span-2 bg-slate-50/75 border border-slate-200/80 rounded-[10px] p-3 space-y-2">
-                      <span className="text-[12px] font-medium text-amber-800 block">
-                        Link público de pagamento restante — legado ({formatCurrency(remaining)})
+                  {/* LINK INDIVIDUAL DO CHECKOUT SEGURO */}
+                  <div className="col-span-2 bg-slate-50/75 border border-slate-200/80 rounded-[10px] p-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[12px] font-medium text-[#0F2C59]">
+                        Link individual do checkout (com chave de acesso)
                       </span>
-                      <div className="flex items-center justify-between gap-2">
-                        <code className="text-[12px] font-mono text-slate-700 truncate">
-                          {`${window.location.origin}${order.remainingPaymentUrl}`}
-                        </code>
+                      <button
+                        type="button"
+                        onClick={handleGenerateAndCopyCheckoutLink}
+                        disabled={isGeneratingCheckoutLink}
+                        className="h-[34px] px-3 bg-[#0F2C59] hover:bg-[#163B75] disabled:opacity-60 text-white rounded-[8px] text-[12px] font-medium inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                      >
+                        {isGeneratingCheckoutLink ? (
+                          <Loader2 size={14} className="animate-spin" />
+                        ) : checkoutLinkCopied ? (
+                          <Check size={14} />
+                        ) : (
+                          <Copy size={14} />
+                        )}
+                        <span>
+                          {isGeneratingCheckoutLink
+                            ? "Gerando..."
+                            : checkoutLinkCopied
+                              ? "Link copiado!"
+                              : "Gerar / Reemitir link"}
+                        </span>
+                      </button>
+                    </div>
+                    {checkoutLinkUrl && (
+                      <code className="block text-[11px] font-mono text-slate-600 bg-white border border-slate-200/80 rounded-[8px] px-2.5 py-1.5 truncate">
+                        {checkoutLinkUrl}
+                      </code>
+                    )}
+                  </div>
+
+                  {remaining > 0 && effectiveOrder.paymentStatus !== "paid" && (effectiveOrder.remainingPaymentUrl || isLegacySignalOrder(effectiveOrder)) && (
+                    <div className="col-span-2 bg-slate-50/75 border border-slate-200/80 rounded-[10px] p-3 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[12px] font-medium text-amber-800 block">
+                          Link público de pagamento restante — legado ({formatCurrency(remaining)})
+                        </span>
                         <button
                           type="button"
-                          onClick={() => {
-                            navigator.clipboard.writeText(`${window.location.origin}${order.remainingPaymentUrl}`);
-                            orchestrator.dispatchEvent({
-                              type: "FEEDBACK",
-                              message: "Link de pagamento restante copiado!",
-                              priority: "HIGH",
-                              customerName: "",
-                              productName: "",
-                              companyId: (order.companyId || "madrinha") as any,
-                              data: { success: true, title: "Link Copiado" },
-                            });
-                          }}
-                          className="h-[34px] px-2.5 bg-white border border-slate-200 rounded-[8px] text-[12px] font-medium text-slate-700 hover:bg-slate-100 shrink-0 inline-flex items-center gap-1 cursor-pointer"
+                          onClick={handleRegenerateRemainingLink}
+                          disabled={isGeneratingRemainingLink}
+                          className="h-[32px] px-2.5 bg-white border border-slate-200 rounded-[8px] text-[11px] font-medium text-[#0F2C59] hover:bg-slate-100 shrink-0 inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
                         >
-                          <Copy size={14} /> Copiar
+                          {isGeneratingRemainingLink ? "Atualizando..." : "Emitir / Atualizar link seguro"}
                         </button>
                       </div>
+                      {effectiveOrder.remainingPaymentUrl && (
+                        <div className="flex items-center justify-between gap-2">
+                          <code className="text-[12px] font-mono text-slate-700 truncate">
+                            {`${window.location.origin}${effectiveOrder.remainingPaymentUrl}`}
+                          </code>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard.writeText(`${window.location.origin}${effectiveOrder.remainingPaymentUrl}`);
+                              orchestrator.dispatchEvent({
+                                type: "FEEDBACK",
+                                message: "Link de pagamento restante copiado!",
+                                priority: "HIGH",
+                                customerName: "",
+                                productName: "",
+                                companyId: (order.companyId || "madrinha") as any,
+                                data: { success: true, title: "Link Copiado" },
+                              });
+                            }}
+                            className="h-[34px] px-2.5 bg-white border border-slate-200 rounded-[8px] text-[12px] font-medium text-slate-700 hover:bg-slate-100 shrink-0 inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Copy size={14} /> Copiar
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
 

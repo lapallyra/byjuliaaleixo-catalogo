@@ -20,6 +20,7 @@ import {
   shouldInvalidatePendingMpPreference,
 } from "../../utils/orderRules.js";
 import { stripSecretSettings } from "../../utils/settingsSecurity.js";
+import { stripOrderInternalSecurityFields } from "../services/orderAccessService.js";
 
 const LOCAL_HOSTNAMES = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 
@@ -180,7 +181,7 @@ export async function getDevTestBootstrapHandler(req: Request, res: Response): P
 
     const products = productsSnap.docs.map((d) => serializeFirestoreValue({ id: d.id, ...d.data() }));
     const orders = ordersSnap.docs
-      .map((d) => serializeFirestoreValue({ id: d.id, ...d.data() }))
+      .map((d) => stripOrderInternalSecurityFields(serializeFirestoreValue({ id: d.id, ...d.data() })))
       .sort((a: any, b: any) => {
         const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
         const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
@@ -304,7 +305,7 @@ export async function createDevTestOrderHandler(req: Request, res: Response): Pr
     res.status(200).json({
       success: true,
       orderId: code,
-      order: serializeFirestoreValue({ id: saved.id, ...saved.data() }),
+      order: stripOrderInternalSecurityFields(serializeFirestoreValue({ id: saved.id, ...saved.data() })),
     });
   } catch (error: any) {
     console.error("[TEMP TEST] Create order error:", error);

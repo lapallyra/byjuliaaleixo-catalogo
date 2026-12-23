@@ -26,6 +26,7 @@ import { formatOrderDateBR } from '../lib/dateUtils';
 import { sendTelegramNotification } from './telegramService';
 import { createAuditLog } from './auditService';
 import { getAdminAuthHeaders } from '../utils/adminAuthHeader';
+import { resolveCheckoutTokenForOrder, saveCheckoutToken } from '../utils/checkoutTokenStorage';
 import { Product, SaleNotification, CheckoutData, CompanyId, Order, CartItem, Insumo, Customer, FinanceEntry, SiteSettings, AppConfig, Coupon, ProductionBatch, AuditActionType, AuditLog, Campaign, OrderTimelineEvent, CrmSettings, Memory } from '../types';
 import { eventBus } from './eventBus';
 import { normalizeCustomerAddresses, syncAddressesToLegacy } from '../lib/addressUtils';
@@ -1610,522 +1611,30 @@ export const restoreStockForOrder = async (
 };
 
 export const updateOrder = async (orderId: string, data: Partial<Order>) => {
-  const path = `sales/${orderId}`;
   const { id: _, ...dataWithoutId } = data as any;
-  try {
-    let finalData = { ...dataWithoutId };
-    
-    if (finalData.status) {
-      finalData.status = normalizeStatus(finalData.status);
-      if (finalData.status === 'fully_paid') {
-        finalData.paymentStatus = 'paid';
-      }
-    }
+  const response = await fetch(`/api/orders/${encodeURIComponent(orderId)}/update`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(await getAdminAuthHeaders(true)),
+    },
+    body: JSON.stringify({ updateData: dataWithoutId }),
+  });
 
-    const orderRef = doc(db, 'orders', orderId);
-    let orderData = (data as Order); // Fallback
-    let orderSnap: any = null;
-    
-    try {
-      orderSnap = await getDoc(orderRef);
-      if (orderSnap.exists()) {
-        const dbData = orderSnap.data() as any;
-        if (dbData.status) {
-          dbData.status = normalizeStatus(dbData.status);
-        }
-        orderData = { ...dbData, ...data } as Order; // Merged
-        if (orderData.status) {
-          orderData.status = normalizeStatus(orderData.status);
-        }
-        if (orderData.status === 'fully_paid') {
-          orderData.paymentStatus = 'paid';
-        }
-      }
-    } catch (err) {
-      console.warn("Could not read order data for merging (expected if public user):", err);
-    }
-
-    // Automatic PRONTO transition rule:
-    // - Full payment approved / zero remaining -> À Caminho ('delivery')
-    // - Remaining balance > 0 -> Generate unique public slug/URL & move to Aguardando Liberação de Entrega ('waiting_delivery_release')
-    if (finalData.status === 'ready') {
-      const mergedForReady = { ...(orderSnap?.exists?.() ? orderSnap.data() : {}), ...orderData, ...finalData };
-      const totalVal = Math.max(0, Number(mergedForReady.total || 0));
-      const paidVal = resolveOrderPaidAmount(mergedForReady);
-      const remainingVal = resolveOrderRemainingAmount(mergedForReady);
-      const isFullyPaidReady =
-        mergedForReady.paymentStatus === 'paid' ||
-        (totalVal > 0 && remainingVal <= 0.009);
-
-      if (isFullyPaidReady) {
-        finalData.status = 'delivery';
-        finalData.paidAmount = Number((paidVal || totalVal).toFixed(2));
-        finalData.remainingValue = 0;
-        finalData.remainingAmount = 0;
-      } else {
-        const slug =
-          mergedForReady.remainingPaymentSlug ||
-          generateRemainingPaymentSlug(mergedForReady.code || orderId);
-        const url = buildRemainingPaymentUrl(slug);
-        finalData.status = 'waiting_delivery_release';
-        finalData.remainingPaymentSlug = slug;
-        finalData.remainingPaymentUrl = url;
-        finalData.paidAmount = Number(paidVal.toFixed(2));
-        finalData.remainingValue = Number(remainingVal.toFixed(2));
-        finalData.remainingAmount = Number(remainingVal.toFixed(2));
-      }
-      orderData.status = finalData.status;
-    }
-
-    // Preserve historical payments and recompute unified financial summary when financial fields change
-    if (orderSnap?.exists?.()) {
-      const dbOrderData = orderSnap.data() as Order;
-      const existingPayments = Array.isArray(dbOrderData.payments) ? dbOrderData.payments : [];
-      if (existingPayments.length > 0 && Array.isArray(finalData.payments)) {
-        const incomingIds = new Set(finalData.payments.map((p: any) => p?.id).filter(Boolean));
-        const missingOld = existingPayments.filter((p: any) => p?.id && !incomingIds.has(p.id));
-        if (missingOld.length > 0) {
-          finalData.payments = existingPayments;
-        }
-      }
-
-      const financialKeys = [
-        'items',
-        'discount',
-        'shippingCost',
-        'pickupFee',
-        'deliveryType',
-        'total',
-        'subtotal',
-        'productsTotal',
-        'operationType',
-      ];
-      const hasFinancialChange = financialKeys.some((k) =>
-        Object.prototype.hasOwnProperty.call(finalData, k)
-      );
-      const explicitEdit =
-        Object.prototype.hasOwnProperty.call(finalData, 'discount') ||
-        Object.prototype.hasOwnProperty.call(finalData, 'items') ||
-        Object.prototype.hasOwnProperty.call(finalData, 'shippingCost');
-      const dbIsPaid =
-        String(dbOrderData.paymentStatus || '').toLowerCase().trim() === 'paid' ||
-        String(dbOrderData.status || '').toLowerCase().trim() === 'fully_paid';
-
-      if (hasFinancialChange && (!dbIsPaid || explicitEdit)) {
-        const mergedForFinancials = {
-          ...dbOrderData,
-          ...finalData,
-          payments: Array.isArray(finalData.payments) ? finalData.payments : existingPayments,
-        };
-        const financials = computeOrderFinancials(mergedForFinancials, {
-          preserveStoredTotalIfPaid: dbIsPaid && !explicitEdit,
-        });
-
-        finalData.subtotal = financials.subtotal;
-        finalData.productsTotal = financials.subtotal;
-        finalData.discount = financials.discount;
-        finalData.shippingCost = financials.shippingCost;
-        finalData.pickupFee = financials.pickupFee;
-        finalData.total = financials.total;
-        finalData.paidAmount = financials.paidAmount;
-        finalData.remainingValue = financials.remainingValue;
-        finalData.remainingAmount = financials.remainingAmount;
-        finalData.paymentStatus = financials.paymentStatus;
-
-        const isLegacyPartial =
-          Boolean(dbOrderData.hasSignal) && dbOrderData.paymentStatus === 'partial';
-        if (!isLegacyPartial) {
-          finalData.hasSignal = false;
-          finalData.signalValue = 0;
-          finalData.paymentModality = 'full';
-          finalData.paymentMode = 'full';
-        }
-
-        if (shouldInvalidatePendingMpPreference(dbOrderData, financials.total)) {
-          Object.assign(finalData, CLEARED_MP_PREFERENCE_FIELDS, {
-            mpPreferenceInvalidatedAt: new Date().toISOString(),
-          });
-        }
-
-        orderData.subtotal = finalData.subtotal;
-        orderData.productsTotal = finalData.productsTotal;
-        orderData.discount = finalData.discount;
-        orderData.shippingCost = finalData.shippingCost;
-        orderData.pickupFee = finalData.pickupFee;
-        orderData.total = finalData.total;
-        orderData.paidAmount = finalData.paidAmount;
-        orderData.remainingValue = finalData.remainingValue;
-        orderData.remainingAmount = finalData.remainingAmount;
-        orderData.paymentStatus = finalData.paymentStatus;
-      }
-    }
-
-    // Never create new partial/manual split payments via legacy payAmount property
-    if (finalData.payAmount !== undefined) {
-      delete finalData.payAmount;
-    }
-
-    // Centralized stock lifecycle via backend API (prevents duplicate or conflicting deductions)
-    if (orderSnap?.exists?.()) {
-      const dbOrderData = orderSnap.data() as Order;
-      const oldStatus = normalizeStatus(dbOrderData.status);
-      const newStatus = finalData.status || oldStatus;
-      const wasDeducted = dbOrderData.insumosDeducted === true;
-      const wasReserved = dbOrderData.stockControl?.state === 'reserved';
-      const actor = data.updatedBy
-        ? resolveActorDisplayName(data.updatedBy, { actorType: 'admin', fallback: getCurrentAdminDisplayName(auth.currentUser) })
-        : getCurrentAdminDisplayName(auth.currentUser);
-      const consumeStatuses = ['production', 'assembly', 'conferencing', 'packaging', 'ready', 'waiting_delivery_release', 'delivery', 'delivered'];
-      const reserveStatuses = ['approved', 'paid', 'fully_paid', 'waiting_production'];
-
-      // Let server control authoritative stock flags so stale client payloads never overwrite them
-      delete finalData.insumosDeducted;
-      delete finalData.stockControl;
-
-      if (newStatus === 'cancelled' && oldStatus !== 'cancelled') {
-        await restoreStockForOrder(orderId, orderData, [], actor);
-      } else if (consumeStatuses.includes(newStatus)) {
-        if (!wasDeducted) {
-          await deductStockForOrder(orderId, orderData, actor);
-        } else if (finalData.items || data.items) {
-          await adjustStockForOrderItems(orderId, dbOrderData.code || orderId, dbOrderData.items || [], finalData.items || data.items || [], actor);
-        }
-      } else if (reserveStatuses.includes(newStatus)) {
-        if (!wasReserved && !wasDeducted) {
-          await reserveStockForOrder(orderId, orderData, actor);
-        } else if (finalData.items || data.items) {
-          await adjustStockForOrderItems(orderId, dbOrderData.code || orderId, dbOrderData.items || [], finalData.items || data.items || [], actor);
-        }
-      } else if ((wasReserved || wasDeducted) && (finalData.items || data.items)) {
-        await adjustStockForOrderItems(orderId, dbOrderData.code || orderId, dbOrderData.items || [], finalData.items || data.items || [], actor);
-      }
-    }
-
-    // AUTOMATIC TIMELINE INTEGRATION
-    if (orderSnap?.exists?.()) {
-      const dbOrderData = orderSnap.data() as Order;
-      
-      let existingTimeline: OrderTimelineEvent[] = dbOrderData.timeline || [];
-      if (!Array.isArray(existingTimeline)) {
-        existingTimeline = [];
-      }
-
-      // Handle legacy orders with no history: prepend standard initial event
-      if (existingTimeline.length === 0) {
-        existingTimeline.push({
-          id: 'imported_' + Date.now(),
-          date: new Date().toISOString().split('T')[0],
-          time: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
-          description: "Pedido importado para o novo sistema de Timeline",
-          user: "Sistema",
-          timestamp: Date.now()
-        });
-      }
-
-      const now = new Date();
-      const dateStr = now.toISOString().split('T')[0];
-      const timeStr = now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-      const userStr = data.updatedBy
-        ? resolveActorDisplayName(data.updatedBy, { actorType: 'admin', fallback: getCurrentAdminDisplayName(auth.currentUser) })
-        : getCurrentAdminDisplayName(auth.currentUser);
-
-      let timelineAdded = false;
-
-      // 1. Status alteration
-      if (finalData.status && finalData.status !== dbOrderData.status) {
-        let desc = "Status alterado";
-        const s = finalData.status.toLowerCase();
-        if (s === 'production') {
-          desc = "Pedido enviado para produção";
-        } else if (s === 'delivered') {
-          desc = "Pedido entregue";
-        } else if (s === 'cancelled') {
-          desc = "Pedido cancelado";
-        } else if (s === 'fully_paid' || s === 'finalized') {
-          desc = "Pedido finalizado";
-        } else {
-          const statusMap: Record<string, string> = {
-            "novo pedido": "Novo Pedido",
-            "quote": "Orçamento",
-            "orçamento": "Orçamento",
-            "waiting_payment": "Aguardando Pagamento",
-            "waiting_deposit": "Sinal (Legado)",
-            "approval": "Aprovação",
-            "assembly": "Montagem",
-            "conferencing": "Conferência",
-            "packaging": "Embalagem",
-            "ready": "Pronto para Entregar",
-            "waiting_delivery_release": "Aguardando Liberação de Entrega",
-            "delivery": "À Caminho",
-            "delivered": "Entregue/Recebido",
-            "fully_paid": "Entregue/Recebido",
-            "cancelled": "Cancelado"
-          };
-          const label = statusMap[s] || finalData.status;
-          desc = `Status alterado para: ${label}`;
-        }
-
-        existingTimeline.push({
-          id: 'status_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
-          date: dateStr,
-          time: timeStr,
-          description: desc,
-          user: userStr,
-          timestamp: Date.now()
-        });
-        timelineAdded = true;
-      }
-
-      // 2. Payment registered
-      const oldPaymentsCount = dbOrderData.payments?.length || 0;
-      const newPaymentsCount = finalData.payments?.length || 0;
-      if (newPaymentsCount > oldPaymentsCount) {
-        const newPay = finalData.payments[finalData.payments.length - 1];
-        const amountStr = newPay ? ` no valor de R$ ${newPay.amount.toFixed(2).replace('.', ',')}` : '';
-        const methodStr = newPay ? ` via ${newPay.method.toUpperCase()}` : '';
-        existingTimeline.push({
-          id: 'payment_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
-          date: dateStr,
-          time: timeStr,
-          description: `Pagamento registrado${amountStr}${methodStr}`,
-          user: userStr,
-          timestamp: Date.now()
-        });
-        timelineAdded = true;
-      }
-
-      // 3. Other edits
-      const isEditEvent = !timelineAdded && (
-        (finalData.items && JSON.stringify(finalData.items) !== JSON.stringify(dbOrderData.items)) ||
-        (finalData.deliveryDate && finalData.deliveryDate !== dbOrderData.deliveryDate) ||
-        (finalData.customizationName && finalData.customizationName !== dbOrderData.customizationName) ||
-        (finalData.customizationTheme && finalData.customizationTheme !== dbOrderData.customizationTheme) ||
-        (finalData.customizationColors && finalData.customizationColors !== dbOrderData.customizationColors) ||
-        (finalData.customizationArtText && finalData.customizationArtText !== dbOrderData.customizationArtText) ||
-        (finalData.customizationNotes && finalData.customizationNotes !== dbOrderData.customizationNotes) ||
-        (finalData.observations && finalData.observations !== dbOrderData.observations) ||
-        (finalData.total !== undefined && finalData.total !== dbOrderData.total)
-      );
-
-      if (isEditEvent) {
-        existingTimeline.push({
-          id: 'edit_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
-          date: dateStr,
-          time: timeStr,
-          description: "Pedido editado",
-          user: userStr,
-          timestamp: Date.now()
-        });
-        timelineAdded = true;
-      }
-
-      if (timelineAdded) {
-        finalData.timeline = existingTimeline;
-      }
-
-      // Structured field-level change history (never overwrite existing entries)
-      const nextVersion = Math.max(1, Number(dbOrderData.currentVersion || 1)) + 1;
-      const adminDiffEntries = computeOrderChangeEntries(dbOrderData, finalData, {
-        actor: 'admin',
-        actorName: userStr,
-        version: nextVersion,
-      });
-      if (adminDiffEntries.length > 0) {
-        const baseHistory =
-          Array.isArray(dbOrderData.changeHistory) && dbOrderData.changeHistory.length > 0
-            ? dbOrderData.changeHistory
-            : [createInitialOrderChangeEntry(dbOrderData, 'admin', 'Administrador')];
-        finalData.changeHistory = appendOrderChangeHistory(baseHistory, adminDiffEntries);
-        finalData.currentVersion = nextVersion;
-      }
-    }
-
-    await updateDoc(doc(db, 'orders', orderId), sanitize(finalData));
-
-    if (orderSnap?.exists?.()) {
-      const dbOrderData = orderSnap.data() as Order;
-      // Persist immutable version snapshot when Admin modified order fields
-      if (finalData.currentVersion && finalData.currentVersion > Number(dbOrderData.currentVersion || 1)) {
-        try {
-          const mergedOrder = { ...dbOrderData, ...finalData };
-          await addDoc(collection(db, 'orders', orderId, 'versions'), sanitize({
-            orderId,
-            version: finalData.currentVersion,
-            author: 'admin',
-            actorName: data.updatedBy
-              ? resolveActorDisplayName(data.updatedBy, { actorType: 'admin', fallback: getCurrentAdminDisplayName(auth.currentUser) })
-              : getCurrentAdminDisplayName(auth.currentUser),
-            comment: 'Alteração realizada pelo painel administrativo',
-            total: Number(mergedOrder.total || 0),
-            itemsCount: Array.isArray(mergedOrder.items) ? mergedOrder.items.length : 0,
-            snapshot: {
-              customerName: mergedOrder.customerName || '',
-              customerCpfCnpj: mergedOrder.customerCpfCnpj || '',
-              contact: mergedOrder.contact || '',
-              deliveryType: mergedOrder.deliveryType || 'delivery',
-              address: mergedOrder.address || '',
-              retiradaDate: mergedOrder.retiradaDate || '',
-              retiradaTime: mergedOrder.retiradaTime || '',
-              subtotal: Number(mergedOrder.subtotal ?? mergedOrder.productsTotal ?? 0),
-              shippingCost: Number(mergedOrder.shippingCost || 0),
-              pickupFee: Number(mergedOrder.pickupFee || 0),
-              discount: Number(mergedOrder.discount || 0),
-              total: Number(mergedOrder.total || 0),
-              items: Array.isArray(mergedOrder.items) ? mergedOrder.items : [],
-              observations: mergedOrder.observations || '',
-            },
-            createdAt: serverTimestamp(),
-          }));
-        } catch (verErr) {
-          console.warn('Non-blocking version snapshot write error on Admin edit:', verErr);
-        }
-      }
-      await createAuditLog('Pedidos', 'Alteração', orderId, dbOrderData.code || orderId, { oldData: dbOrderData, newData: { ...dbOrderData, ...finalData } }, dbOrderData.companyId);
-    }
-
-    // Finance status synchronization, restoration and shielding (ERP-087, ERP-088, ERP-103)
-    try {
-      const dbOrderData = orderSnap?.exists() ? (orderSnap.data() as Order) : null;
-      const oldStatus = dbOrderData ? normalizeStatus(dbOrderData.status) : 'novo pedido';
-      const newStatus = finalData.status || oldStatus;
-      
-      const isReopened = (oldStatus === 'cancelled' && newStatus !== 'cancelled');
-      const isCanceledNow = (newStatus === 'cancelled');
-      
-      const isPaidNow = (data.paymentStatus === 'paid' || finalData.paymentStatus === 'paid' || ['paid', 'fully_paid'].includes(newStatus));
-      
-      const orderCode = dbOrderData ? dbOrderData.code : null;
-      
-      // Find all finance entries matching orderId or orderCode
-      const financeQuery1 = query(collection(db, 'finance'), where('orderId', '==', orderId));
-      const financeSnap1 = await getDocs(financeQuery1);
-      const docsToUpdate = new Map();
-      for (const fDoc of financeSnap1.docs) {
-        docsToUpdate.set(fDoc.id, fDoc);
-      }
-      if (orderCode && orderCode !== orderId) {
-        const financeQuery2 = query(collection(db, 'finance'), where('orderId', '==', orderCode));
-        const financeSnap2 = await getDocs(financeQuery2);
-        for (const fDoc of financeSnap2.docs) {
-          docsToUpdate.set(fDoc.id, fDoc);
-        }
-      }
-      
-      for (const [fDocId, fDoc] of docsToUpdate.entries()) {
-        const fData = fDoc.data();
-        
-        if (isCanceledNow) {
-          // If canceled, all docs go to cancelled status
-          if (fData.status !== 'cancelled') {
-            await updateDoc(doc(db, 'finance', fDocId), { status: 'cancelled' });
-            console.log(`✅ Sincronização Financeira: Registro ${fDocId} atualizado para status "cancelled" para o pedido ${orderId}`);
-          }
-        } else if (isReopened) {
-          // If reopened from cancelled, restore status
-          let restoredStatus: 'paid' | 'pending' = 'pending';
-          if (fData.category === 'Quitação de Parcela') {
-            restoredStatus = 'paid';
-          } else if (fData.category === 'Venda de Produto') {
-            restoredStatus = isPaidNow ? 'paid' : 'pending';
-          } else {
-            restoredStatus = 'paid';
-          }
-          await updateDoc(doc(db, 'finance', fDocId), { status: restoredStatus });
-          console.log(`✅ Sincronização Financeira: Registro ${fDocId} restaurado para status "${restoredStatus}" ao reabrir o pedido ${orderId}`);
-        } else {
-          // Regular status/payment changes (shielding against manual inconsistencies)
-          if (isPaidNow) {
-            // Update everything to paid
-            if (fData.status !== 'paid') {
-              await updateDoc(doc(db, 'finance', fDocId), { status: 'paid' });
-              console.log(`✅ Sincronização Financeira: Registro ${fDocId} atualizado para status "paid" para o pedido ${orderId}`);
-            }
-          } else {
-            // If the order is unpaid/partially paid, keep "Venda de Produto" pending and synced with new total,
-            // while historical "Quitação de Parcela" remains 'paid'.
-            if (fData.category === 'Venda de Produto') {
-              const financePatch: Record<string, any> = {};
-              if (fData.status !== 'pending') {
-                financePatch.status = 'pending';
-              }
-              if (
-                finalData.total !== undefined &&
-                Math.abs(Number(fData.value || 0) - Number(finalData.total)) >= 0.01
-              ) {
-                financePatch.value = Number(finalData.total);
-              }
-              if (Object.keys(financePatch).length > 0) {
-                await updateDoc(doc(db, 'finance', fDocId), financePatch);
-                console.log(`✅ Sincronização Financeira: Venda de Produto ${fDocId} atualizada para o pedido ${orderId}`, financePatch);
-              }
-            } else if (fData.category === 'Quitação de Parcela') {
-              if (fData.status !== 'paid') {
-                await updateDoc(doc(db, 'finance', fDocId), { status: 'paid' });
-                console.log(`✅ Sincronização Financeira: Quitação de Parcela ${fDocId} mantida/atualizada como "paid"`);
-              }
-            }
-          }
-        }
-      }
-    } catch (syncErr) {
-      console.warn("Error during finance status sync/restoration:", syncErr);
-    }
-
-    // Audit Log for status change
-    if (data.status && orderSnap.exists() && orderSnap.data().status !== data.status) {
-      await createAuditLog(
-        'Pedidos', 
-        'Mudança de Status', 
-        orderId, 
-        (orderData.code || orderId), 
-        { 
-          oldData: orderSnap.data().status, 
-          newData: data.status,
-          details: { observations: `Status alterado de ${orderSnap.data().status} para ${data.status}` }
-        }, 
-        orderData.companyId
-      );
-    } else {
-      await createAuditLog(
-        'Pedidos', 
-        'Alteração', 
-        orderId, 
-        (orderData.code || orderId), 
-        { 
-          oldData: orderSnap?.exists?.() ? orderSnap.data() : {}, 
-          newData: finalData 
-        }, 
-        orderData.companyId
-      );
-    }
-
-    // Telegram Notifications for status change
-    try {
-      if (data.status && orderSnap.exists() && orderSnap.data().status !== data.status) {
-        const baseUrl = window.location.origin;
-        if (data.status === 'production' || data.status === 'paid' || data.status === 'fully_paid') {
-          // Could be considered payment confirmed depending on previous state
-          if (orderSnap.data().status === 'waiting_payment' || orderSnap.data().status === 'novo pedido') {
-            sendTelegramNotification('payment_confirmed', `💰 PAGAMENTO CONFIRMADO\n\nPedido: #${orderData.code || orderId}\n\nCliente:\n${orderData.customerName || 'Não informado'}\n\nValor:\n${formatCurrency(orderData.total || 0)}\n\nForma:\n${resolvePaymentMethodLabelPT((orderData as any).paymentMethod || (orderData as any).payment_method, 'Não informado')}\n\nAbrir Pedido:\n${baseUrl}/admin/pedidos/${orderId}`);
-          }
-        } else if (data.status === 'cancelled' || (data.status as any) === 'cancelado') {
-          sendTelegramNotification('order_canceled', `❌ PEDIDO CANCELADO\n\nPedido: #${orderData.code || orderId}\n\nCliente:\n${orderData.customerName || 'Não informado'}\n\nAbrir Pedido:\n${baseUrl}/admin/pedidos/${orderId}`);
-        } else if (data.status === 'delivered') {
-          sendTelegramNotification('order_completed', `📦 PEDIDO FINALIZADO\n\nPedido: #${orderData.code || orderId}\n\nCliente:\n${orderData.customerName || 'Não informado'}\n\nAbrir Pedido:\n${baseUrl}/admin/pedidos/${orderId}`);
-        }
-      }
-    } catch(e) {}
-
-    // Dynamic recalculation of CRM Indicators
-    try {
-      const dbOrderData = orderSnap?.exists() ? (orderSnap.data() as Order) : undefined;
-      await syncCustomerIndicatorsForOrder(orderData, orderData.companyId, dbOrderData);
-    } catch (e) {
-      console.warn("Non-blocking customer CRM indicators sync error in updateOrder:", e);
-    }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result?.success) {
+    throw new Error(result?.error || result?.message || 'Não foi possível atualizar o pedido no servidor.');
   }
+
+  // Non-blocking CRM indicator recalculation (no direct orders writes)
+  try {
+    const updatedOrder = (result.order || { id: orderId, ...dataWithoutId }) as Order;
+    await syncCustomerIndicatorsForOrder(updatedOrder, updatedOrder.companyId);
+  } catch (e) {
+    console.warn('Non-blocking customer CRM indicators sync error in updateOrder:', e);
+  }
+
+  return result.order;
 };
 
 export const updateOrderStatus = async (orderId: string, newStatus: Order['status'], items?: CartItem[]) => {
@@ -2133,242 +1642,74 @@ export const updateOrderStatus = async (orderId: string, newStatus: Order['statu
 };
 
 export const deleteOrder = async (orderId: string) => {
-  const path = `orders/${orderId}`;
-  try {
-    const orderRef = doc(db, 'orders', orderId);
-    const snap = await getDoc(orderRef);
-    const oldData = snap.exists() ? (snap.data() as Partial<Order>) : {};
-
-    await deleteDoc(orderRef);
-
-    await createAuditLog(
-      'Pedidos',
-      'Exclusão',
-      orderId,
-      oldData.code ? `Pedido #${oldData.code}` : orderId,
-      { oldData },
-      oldData.companyId
-    );
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
+  const response = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}`, {
+    method: 'DELETE',
+    headers: await getAdminAuthHeaders(true),
+  });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result?.success) {
+    throw new Error(result?.error || result?.message || 'Não foi possível excluir o pedido no servidor.');
   }
 };
 
-export const saveSale = async (data: any) => {
-  const path = 'orders';
+export const createAdminOrderApi = async (data: any, idempotencyKey?: string): Promise<{
+  orderId: string;
+  code: string;
+  order: Order;
+}> => {
+  const key = idempotencyKey || (
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? `adm_${crypto.randomUUID().replace(/-/g, '')}`
+      : `adm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`
+  );
+  const response = await fetch('/api/admin/orders', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(await getAdminAuthHeaders(true)),
+    },
+    body: JSON.stringify({
+      orderData: data,
+      idempotencyKey: key,
+    }),
+  });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result?.success || !result?.orderId) {
+    throw new Error(result?.error || result?.message || 'Não foi possível criar o pedido no servidor.');
+  }
+
+  // Non-blocking customer CRM registration (customers collection only)
   try {
-    if (data.deliveryType && data.deliveryType !== 'retirada') {
-      const addressVal = (data.address || '').trim();
-      if (!addressVal) {
-        throw new Error("Endereço é obrigatório para pedidos que exigem entrega.");
-      }
-      const segments = addressVal.split(',').map((s: string) => s.trim()).filter(Boolean);
-      if (segments.length < 3 || addressVal.length < 15) {
-        throw new Error("O endereço fornecido está incompleto. Por favor, forneça o endereço completo (Rua, Número, Bairro, Cidade).");
-      }
+    if (result.order) {
+      await handleCustomerOrder(result.order as Order);
     }
+  } catch (e) {
+    console.warn('Non-blocking customer registration error:', e);
+  }
 
-    const today = new Date();
-    const deliveryDate = calculateDeliveryDate(today, 7);
-    
-    const resolvedCompanyId: CompanyId = data.id
-      ? preserveOrDefaultCompanyId(data.companyId)
-      : OFFICIAL_COMPANY_ID;
-    const isKitOrder = data.items && data.items.some((item: any) => item.isKit);
-    const code = data.code || (isKitOrder ? await generateUniqueKitCode() : await generateUniqueOrderCode(resolvedCompanyId));
-    const trackingToken = data.trackingToken || generateTrackingToken();
-    const trackingLinkCreatedAt = data.trackingLinkCreatedAt || new Date().toISOString();
-    const reviewToken = data.reviewToken || (() => {
-      const bytes = new Uint8Array(24);
-      if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
-        crypto.getRandomValues(bytes);
-      } else {
-        for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
-      }
-      return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-    })();
-    const reviewLinkCreatedAt = data.reviewLinkCreatedAt || new Date().toISOString();
-    const resolvedCreateActor =
-      data.source && data.source !== 'admin'
-        ? resolveActorDisplayName(data.customerName, { actorType: 'customer', customerName: data.customerName, fallback: 'Cliente' })
-        : data.updatedBy
-          ? resolveActorDisplayName(data.updatedBy, { actorType: 'admin', fallback: getCurrentAdminDisplayName(auth.currentUser) })
-          : auth.currentUser
-            ? getCurrentAdminDisplayName(auth.currentUser)
-            : 'Sistema';
-    const initialChangeEntry = createInitialOrderChangeEntry(
-      data,
-      data.source && data.source !== 'admin' ? 'customer' : 'admin',
-      resolvedCreateActor
-    );
-    
-    const normalizedStatus = normalizeStatus(data.status || 'novo pedido');
-
-    const now = new Date();
-    const createdEvent: OrderTimelineEvent = {
-      id: 'created_' + Date.now(),
-      date: now.toISOString().split('T')[0],
-      time: now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
-      description: "Pedido criado",
-      user: resolvedCreateActor,
-      timestamp: Date.now()
-    };
-
-    const financials = computeOrderFinancials(
-      { ...data, payments: [] },
-      { preserveStoredTotalIfPaid: false }
-    );
-    const isInvestmentOrder = (data.operationType || 'sale') === 'investment';
-
-    const saleData = sanitize({
-      ...data,
-      subtotal: financials.subtotal,
-      productsTotal: financials.subtotal,
-      discount: financials.discount,
-      shippingCost: financials.shippingCost,
-      pickupFee: financials.pickupFee,
-      total: financials.total,
-      paidAmount: 0,
-      remainingValue: isInvestmentOrder ? 0 : financials.total,
-      remainingAmount: isInvestmentOrder ? 0 : financials.total,
-      paymentStatus: isInvestmentOrder ? 'paid' : 'pending',
-      paymentModality: 'full',
-      paymentMode: 'full',
-      hasSignal: false,
-      signalValue: 0,
-      payments: [],
-      paymentMethod: data.paymentMethod || (isInvestmentOrder ? 'Investimento' : 'Mercado Pago (Integral)'),
-      companyId: resolvedCompanyId,
-      operationType: data.operationType || 'sale',
-      timeline: [createdEvent],
-      changeHistory: Array.isArray(data.changeHistory) && data.changeHistory.length > 0 ? data.changeHistory : [initialChangeEntry],
-      currentVersion: Number(data.currentVersion || 1),
-      approvalStatus: data.approvalStatus || 'pending',
-      createdAt: serverTimestamp(),
-      dateFormatted: formatDate(today),
-      code: code,
-      trackingToken,
-      trackingLinkCreatedAt,
-      reviewToken,
-      reviewLinkCreatedAt,
-      status: normalizedStatus,
-      source: data.source || 'admin',
-      deliveryDate: data.deliveryDate || deliveryDate,
-      estimatedDelivery: deliveryDate,
-      insumosDeducted: false
-    });
-    
-    let docRef = doc(db, 'orders', saleData.code);
-    try {
-      await setDoc(docRef, saleData);
-      console.log('✅ Document successfully added to sales collection:', docRef.id);
-
-      // Save immutable Version 1 snapshot so initial order state is always preserved
-      try {
-        await addDoc(collection(db, 'orders', docRef.id, 'versions'), sanitize({
-          orderId: docRef.id,
-          version: 1,
-          author: 'admin',
-          actorName: resolvedCreateActor,
-          comment: 'Cadastro inicial do pedido (versão original)',
-          total: Number(saleData.total || 0),
-          itemsCount: Array.isArray(saleData.items) ? saleData.items.length : 0,
-          snapshot: {
-            customerName: saleData.customerName || '',
-            customerCpfCnpj: saleData.customerCpfCnpj || '',
-            contact: saleData.contact || '',
-            deliveryType: saleData.deliveryType || 'delivery',
-            address: saleData.address || '',
-            retiradaDate: saleData.retiradaDate || '',
-            retiradaTime: saleData.retiradaTime || '',
-            subtotal: Number(saleData.subtotal ?? saleData.productsTotal ?? 0),
-            shippingCost: Number(saleData.shippingCost || 0),
-            pickupFee: Number(saleData.pickupFee || 0),
-            discount: Number(saleData.discount || 0),
-            total: Number(saleData.total || 0),
-            items: Array.isArray(saleData.items) ? saleData.items : [],
-            observations: saleData.observations || '',
-          },
-          createdAt: serverTimestamp(),
-        }));
-      } catch (v1Err) {
-        console.warn('Non-blocking Version 1 snapshot warning:', v1Err);
-      }
-      
-      await createAuditLog('Pedidos', 'Criação', docRef.id, saleData.code, { newData: saleData }, saleData.companyId);
-      
-      // Auto-update Gift List items to 'presenteado' if they originated from a list
-      if (data.items && Array.isArray(data.items)) {
-        for (const item of data.items) {
-          if (item.giftListCode && item.id) {
-            try {
-              await updateGiftListItemStatusByCode(item.giftListCode, item.id, 'presenteado', data.customerName || "Convidado");
-            } catch (giftError) {
-              console.error('Error auto-updating gift list item on checkout:', giftError);
-            }
-          }
+  // Non-blocking gift list item status update if applicable
+  if (Array.isArray(data?.items)) {
+    for (const item of data.items) {
+      if (item?.giftListCode && item?.id) {
+        try {
+          await updateGiftListItemStatusByCode(item.giftListCode, item.id, 'presenteado', data.customerName || 'Convidado');
+        } catch (giftError) {
+          console.error('Error auto-updating gift list item on order creation:', giftError);
         }
       }
-    } catch (dbError) {
-      console.error('❌ Firestore setDoc ERROR for path "orders":', dbError);
-      throw dbError;
     }
-    
-    // Auto-register customer
-    try {
-      await handleCustomerOrder(saleData as Order);
-    } catch (e) {
-      console.warn('Non-blocking customer registration error:', e);
-    }
-
-    // Auto-register finance entry (Revenue) - Not created for investments (products used for marketing/partnership) or barter
-    if (saleData.operationType !== 'investment') {
-      try {
-        const isPaid = data.paymentStatus === 'paid' || data.status === 'paid' || data.status === 'fully_paid';
-        await addDoc(collection(db, 'finance'), sanitize({
-          type: 'revenue',
-          category: 'Venda de Produto',
-          description: `Pedido ${saleData.code} - ${saleData.customerName}`,
-          value: saleData.total,
-          date: new Date().toISOString().split('T')[0],
-          status: isPaid ? 'paid' : 'pending',
-          companyId: saleData.companyId,
-          orderId: docRef.id,
-          marketplace: saleData.marketplace || '',
-          marketplaceTax: saleData.marketplaceTax || 0,
-          createdAt: serverTimestamp()
-        }));
-      } catch (e) {
-        console.warn('Non-blocking finance registration error:', e);
-      }
-    } else {
-      console.log(`ℹ️ Pedido de investimento #${saleData.code}: valor comercial de referência preservado sem geração automática de receita.`);
-    }
-
-    // Centralized stock reservation/deduction for newly created orders (never double-deducts)
-    const orderDataForDeduction = { ...saleData, id: docRef.id } as Order;
-    const consumeOnCreate = ['production', 'assembly', 'conferencing', 'packaging', 'ready', 'waiting_delivery_release', 'delivery', 'delivered'];
-    const reserveOnCreate = ['novo pedido', 'approved', 'paid', 'fully_paid', 'waiting_production'];
-    try {
-      if (consumeOnCreate.includes(normalizedStatus)) {
-        await deductStockForOrder(docRef.id, orderDataForDeduction);
-      } else if (reserveOnCreate.includes(normalizedStatus)) {
-        await reserveStockForOrder(docRef.id, orderDataForDeduction);
-      }
-    } catch (stockErr) {
-      console.warn('Non-blocking stock reservation/deduction notice on order creation:', stockErr);
-    }
-    
-    // Telegram Notification
-    try {
-      const baseUrl = window.location.origin;
-      sendTelegramNotification('new_order', `🛒 NOVO PEDIDO\n\nPedido: #${saleData.code || docRef.id}\n\nCliente:\n${saleData.customerName || 'Não informado'}\n\nValor:\n${formatCurrency(saleData.total || 0)}\n\nPagamento:\n${resolvePaymentMethodLabelPT(saleData.paymentMethod, 'Não informado')}\n\nEntrega:\n${formatOrderDateBR(saleData.deliveryDate) || 'A combinar'}\n\nStatus:\n${resolveOrderStatusLabelPT(saleData.status)}\n\nAbrir Pedido:\n${baseUrl}/admin/pedidos/${docRef.id}`);
-    } catch (e) {}
-
-    return docRef.id;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
   }
+
+  return {
+    orderId: String(result.orderId),
+    code: String(result.code || result.orderId),
+    order: (result.order || { ...data, id: result.orderId, code: result.code || result.orderId }) as Order,
+  };
+};
+
+export const saveSale = async (data: any) => {
+  const created = await createAdminOrderApi(data);
+  return created.code || created.orderId;
 };
 
 function calculateDeliveryDate(startDate: Date, businessDays: number): string {
@@ -2530,18 +1871,16 @@ export const recalculateCustomerIndicators = async (customerRef: any, _companyId
 
     let totalSpent = 0;
     let ordersCount = 0;
-    let hasMigration = false;
-    const batch = writeBatch(db);
+    const pendingLinks: Array<{ orderId: string; customerId: string }> = [];
 
     for (const orderDoc of ordersSnap.docs) {
       const o = orderDoc.data() as Order;
       
       // Use centralized matching logic
       if (isOrderFromCustomer(o, { ...customer, id: customerId })) {
-        // SILENT MIGRATION: Update order with customerId if missing
+        // Queue customerId link to authenticated backend (no direct frontend write to orders)
         if (!o.customerId) {
-          batch.update(orderDoc.ref, { customerId });
-          hasMigration = true;
+          pendingLinks.push({ orderId: orderDoc.id, customerId });
         }
 
         const status = o.status ? normalizeStatus(o.status) : '';
@@ -2552,9 +1891,19 @@ export const recalculateCustomerIndicators = async (customerRef: any, _companyId
       }
     }
 
-    if (hasMigration) {
-      await batch.commit();
-      console.log(`Silent migration completed for customer ${customer.name}: linked orders.`);
+    if (pendingLinks.length > 0) {
+      try {
+        await fetch('/api/admin/orders/link-customer', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(await getAdminAuthHeaders(true)),
+          },
+          body: JSON.stringify({ links: pendingLinks.slice(0, 400) }),
+        });
+      } catch (linkErr) {
+        console.warn('Non-blocking backend order-customer link warning:', linkErr);
+      }
     }
 
     const ticketMedio = ordersCount > 0 ? totalSpent / ordersCount : 0;
@@ -2655,222 +2004,84 @@ export const createPublicCheckoutOrder = async (payload: {
   pickupHolidayName?: string;
   observations?: string;
   source?: string;
+  idempotencyKey?: string;
+  ownershipVerificationToken?: string;
 }) => {
-  const resolvedCompanyId: CompanyId = OFFICIAL_COMPANY_ID;
-  const orderCode = await generateUniqueOrderCode(resolvedCompanyId);
-  const trackingToken = generateTrackingToken();
-  const trackingLinkCreatedAt = new Date().toISOString();
+  const adminHeaders = (await getAdminAuthHeaders(false).catch(() => ({}))) as Record<string, string>;
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...adminHeaders,
+  };
+  if (!headers.Authorization && auth.currentUser) {
+    try {
+      const idToken = await auth.currentUser.getIdToken();
+      if (idToken) headers.Authorization = `Bearer ${idToken}`;
+    } catch {
+      // Guest checkout continues without Bearer token
+    }
+  }
 
-  let subtotal = 0;
-  const validatedItems = await Promise.all(
-    (payload.items || []).map(async (item) => {
-      const baseProductId = item.productId || (typeof item.id === 'string' ? item.id.split('_')[0] : item.id);
-      const qty = Math.max(1, Number(item.quantity) || 1);
-      let unitPrice = Number(item.baseUnitPrice ?? item.current_price ?? item.retail_price ?? 0);
-      let productName = item.product_name || 'Produto';
-      let officialInsumos = item.insumos || [];
-      let appliedWholesaleTierLabel = item.appliedWholesaleTierLabel || '';
-      let normalizedList = normalizePersonalizationList(item.personalizationList);
-
-      let isService = isServiceProduct(item);
-      let resolvedServiceGroups = isService
-        ? normalizeServicePersonalizationGroups(item.servicePersonalizationGroups)
-        : [];
-      const resolvedCustomerSuppliedName = String(item.customerSuppliedProductName || '').trim();
-      const resolvedCustomerSuppliedDesc = String(item.customerSuppliedProductDescription || '').trim();
-
-      if (baseProductId) {
-        try {
-          const prodSnap = await getDoc(doc(db, 'products', baseProductId));
-          if (prodSnap.exists()) {
-            const prodData = prodSnap.data() as Product;
-            productName = prodData.product_name || productName;
-            officialInsumos = prodData.insumos || officialInsumos;
-            isService = isServiceProduct(prodData, item);
-
-            const minQty = getProductMinPurchaseQty(prodData);
-            if (qty < minQty) {
-              throw new Error(`A quantidade mínima de compra para "${productName}" é ${minQty} unidade(s).`);
-            }
-
-            const persConfig = getWholesalePersonalizationConfig(prodData);
-            normalizedList = normalizePersonalizationList(item.personalizationList, persConfig.charLimit);
-            const listCheck = validateItemPersonalizationList(prodData, qty, normalizedList);
-            if (!listCheck.isValid) {
-              throw new Error(`${productName}: ${listCheck.error || 'Personalização individual incompleta.'}`);
-            }
-
-            if (isService) {
-              resolvedServiceGroups = normalizeServicePersonalizationGroups(item.servicePersonalizationGroups);
-              const srvPricing = resolveServiceItemPricing({
-                product: prodData,
-                quantity: qty,
-                servicePersonalizationGroups: resolvedServiceGroups,
-                selectedVariations: item.selectedVariations,
-                selectedVariationText: item.selectedVariation,
-                enforceSelection: false,
-              });
-              appliedWholesaleTierLabel = srvPricing.baseContext.wholesaleTierLabel || '';
-              if (srvPricing.unitPrice > 0 && unitPrice < srvPricing.unitPrice) {
-                unitPrice = srvPricing.unitPrice;
-              } else if (unitPrice <= 0) {
-                unitPrice = srvPricing.unitPrice;
-              }
-            } else {
-              const resolvedPricing = resolveProductUnitPriceForQty(prodData, qty);
-              let calculated = resolvedPricing.unitPrice;
-              appliedWholesaleTierLabel = resolvedPricing.tierLabel || '';
-
-              if (item.selectedVariation && Array.isArray(prodData.variations)) {
-                const pairs = String(item.selectedVariation).split(',').map((s) => s.trim());
-                for (const pair of pairs) {
-                  const colonIdx = pair.indexOf(':');
-                  if (colonIdx > -1) {
-                    const vName = pair.slice(0, colonIdx).trim();
-                    const optName = pair.slice(colonIdx + 1).trim();
-                    const vObj = prodData.variations.find((v) => v.name === vName);
-                    const optObj = vObj?.options?.find((o) => o.name === optName);
-                    if (optObj && typeof optObj.price === 'number') {
-                      calculated += optObj.price;
-                    }
-                  }
-                }
-              }
-
-              // Keep pre-computed variation/personalization adjustments if higher than base
-              if (calculated > 0 && unitPrice < calculated) {
-                unitPrice = calculated;
-              } else if (unitPrice <= 0) {
-                unitPrice = calculated;
-              }
-            }
-          }
-        } catch (err: any) {
-          if (err?.message?.includes('quantidade mínima') || err?.message?.includes('Personalização') || err?.message?.includes('Preencha')) {
-            throw err;
-          }
-          console.warn('Could not re-verify product via client SDK, using cart snapshot:', baseProductId, err);
-        }
-      }
-
-      const totals = computeOrderItemTotals({
-        ...item,
-        quantity: qty,
-        baseUnitPrice: unitPrice,
-        retail_price: unitPrice,
-        current_price: unitPrice,
-      });
-      subtotal += totals.totalItem;
-
-      return sanitize({
-        ...item,
-        id: baseProductId || item.id,
-        productId: baseProductId || item.productId || item.id,
-        product_name: productName,
-        ...(isService
-          ? {
-              type: 'servico' as const,
-              isCustomerSuppliedService: true,
-              customerSuppliedProductName: resolvedCustomerSuppliedName,
-              customerSuppliedProductDescription: resolvedCustomerSuppliedDesc,
-              servicePersonalizationGroups: resolvedServiceGroups,
-            }
-          : {}),
-        baseUnitPrice: totals.baseUnitPrice,
-        retail_price: totals.baseUnitPrice,
-        current_price: totals.baseUnitPrice,
-        addonsTotal: totals.addonsTotal,
-        selectedAddons: totals.selectedAddons.length > 0 ? totals.selectedAddons : [],
-        personalizationList: normalizedList,
-        appliedWholesaleTierLabel,
-        quantity: totals.itemQty,
-        insumos: officialInsumos,
-        totalItem: totals.totalItem,
-      });
-    })
-  );
-
-  const discountVal = Math.max(0, Number(payload.discount) || 0);
-  const isPickup = payload.deliveryType === 'pickup' || payload.deliveryType === 'retirada';
-  const shippingVal = isPickup
-    ? 0
-    : Math.max(0, Number(payload.shippingCost) || 0);
-  const pickupEval = isPickup ? evaluatePickupDate(payload.retiradaDate || '') : null;
-  const pickupFeeVal = isPickup
-    ? (pickupEval?.isValidDate ? pickupEval.fee : Math.max(0, Number(payload.pickupFee) || 0))
-    : 0;
-  const pickupHolidayNameVal = isPickup
-    ? (pickupEval?.holidayName || payload.pickupHolidayName || '')
-    : '';
-  const finalTotal = Math.max(0, subtotal - discountVal + shippingVal + pickupFeeVal);
-  const estimatedDate = (isPickup && payload.retiradaDate) ? payload.retiradaDate : (payload.deliveryDate || calculateDeliveryDate(new Date(), 7));
-
-  const orderDoc = sanitize({
-    id: orderCode,
-    code: orderCode,
-    trackingToken,
-    trackingLinkCreatedAt,
-    companyId: resolvedCompanyId,
-    customerName: payload.customerName,
-    customerCpfCnpj: payload.customerCpfCnpj,
-    contact: payload.contact,
-    customerEmail: payload.customerEmail || '',
-    items: validatedItems,
-    productsTotal: subtotal,
-    subtotal,
-    discount: discountVal,
-    total: finalTotal,
-    status: 'waiting_payment',
-    productionStage: 'aguardando_producao',
-    deliveryStatus: 'pendente',
-    deliveryType: isPickup ? 'retirada' : (payload.deliveryType || 'delivery'),
-    shippingCost: shippingVal,
-    pickupFee: pickupFeeVal,
-    pickupHolidayName: pickupHolidayNameVal,
-    address: payload.address || '',
-    customerAddress: payload.address || '',
-    customerCep: payload.customerCep || '',
-    customerNumber: payload.customerNumber || '',
-    customerNeighborhood: payload.customerNeighborhood || '',
-    customerCity: payload.customerCity || '',
-    customerState: payload.customerState || '',
-    customerComplement: payload.customerComplement || '',
-    retiradaDate: isPickup ? (payload.retiradaDate || '') : '',
-    retiradaTime: isPickup ? (payload.retiradaTime || '') : '',
-    isEmergency: Boolean(payload.isEmergency),
-    isWholesale: Boolean(payload.isWholesale),
-    deliveryDate: estimatedDate,
-    paymentStatus: 'pending',
-    paymentModality: 'full',
-    paymentMode: 'full',
-    hasSignal: false,
-    signalValue: 0,
-    fullPaymentConditionAccepted: true,
-    paidAmount: 0,
-    remainingValue: finalTotal,
-    remainingAmount: finalTotal,
-    source: payload.source || 'catalog',
-    observations: payload.observations || '',
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
+  const response = await fetch('/api/checkout/create-order', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      ...payload,
+      companyId: OFFICIAL_COMPANY_ID,
+    }),
   });
 
-  await setDoc(doc(db, 'orders', orderCode), orderDoc);
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result?.success || !result?.orderId) {
+    throw new Error(result?.error || result?.message || 'Não foi possível criar o pedido no servidor.');
+  }
+
+  if (result.checkoutToken) {
+    saveCheckoutToken({ orderId: result.orderId, code: result.code || result.orderId }, result.checkoutToken);
+  }
 
   return {
-    orderId: orderCode,
-    code: orderCode,
-    trackingToken,
-    total: finalTotal,
-    deliveryDate: estimatedDate,
+    orderId: String(result.orderId),
+    code: String(result.code || result.orderId),
+    trackingToken: result.trackingToken || result.order?.trackingToken || '',
+    checkoutToken: result.checkoutToken || '',
+    checkoutPath: result.checkoutPath || '',
+    total: Number(result.total ?? result.order?.total ?? 0),
+    deliveryDate: String(result.order?.deliveryDate || payload.deliveryDate || ''),
   };
 };
 
 export const updateCheckoutOrderClient = async (orderId: string, updateData: Partial<Order>) => {
-  await updateDoc(doc(db, 'orders', orderId), sanitize({
-    ...updateData,
-    updatedAt: serverTimestamp(),
-  }));
+  const checkoutToken = resolveCheckoutTokenForOrder(orderId);
+  const adminHeaders = (await getAdminAuthHeaders(false).catch(() => ({}))) as Record<string, string>;
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...adminHeaders,
+    ...(checkoutToken ? { 'X-Checkout-Token': checkoutToken } : {}),
+  };
+  if (!headers.Authorization && auth.currentUser) {
+    try {
+      const idToken = await auth.currentUser.getIdToken();
+      if (idToken) headers.Authorization = `Bearer ${idToken}`;
+    } catch {
+      // Guest with checkoutToken continues
+    }
+  }
+
+  const response = await fetch('/api/checkout/update-order', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      orderId,
+      updateData,
+      ...(checkoutToken ? { checkoutToken } : {}),
+    }),
+  });
+
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result?.success) {
+    throw new Error(result?.error || result?.message || 'Não foi possível atualizar o pedido.');
+  }
+  return result.order;
 };
 
 export const syncCustomerFromCheckout = async (companyId: CompanyId, data: Partial<Customer>) => {
@@ -3154,62 +2365,99 @@ export const updateFinanceEntry = async (id: string, data: Partial<FinanceEntry>
   }
 };
 
-export const getOrderByCode = async (code: string): Promise<Order | null> => {
+export type CheckoutOrderLookupResult =
+  | { status: 'found'; order: Order }
+  | { status: 'auth_required'; code: string; message?: string }
+  | { status: 'not_found' };
+
+export const getCheckoutOrderAuthorized = async (
+  code: string,
+  options?: { checkoutToken?: string }
+): Promise<CheckoutOrderLookupResult> => {
+  const rawCode = String(code || '').trim();
+  if (!rawCode) return { status: 'not_found' };
+
+  const adminHeaders = (await getAdminAuthHeaders(false).catch(() => ({}))) as Record<string, string>;
+  const headers: Record<string, string> = {
+    ...adminHeaders,
+  };
+
+  if (!headers.Authorization && auth.currentUser) {
+    try {
+      const idToken = await auth.currentUser.getIdToken();
+      if (idToken) {
+        headers.Authorization = `Bearer ${idToken}`;
+      }
+    } catch {
+      // ignore token error
+    }
+  }
+
+  const resolvedToken =
+    (options?.checkoutToken && options.checkoutToken.trim()) ||
+    resolveCheckoutTokenForOrder(rawCode);
+  if (resolvedToken) {
+    headers['X-Checkout-Token'] = resolvedToken;
+  }
+
+  try {
+    const res = await fetch(`/api/orders/${encodeURIComponent(rawCode)}`, {
+      headers,
+      cache: 'no-store',
+    });
+    const json = await res.json().catch(() => null);
+    if (res.ok && json?.success && json?.order) {
+      const orderData = json.order as any;
+      if (orderData.status) {
+        orderData.status = normalizeStatus(orderData.status);
+      }
+      return { status: 'found', order: orderData as Order };
+    }
+    if (res.status === 401 || res.status === 403 || json?.code === 'CHECKOUT_AUTH_REQUIRED') {
+      return {
+        status: 'auth_required',
+        code: json?.code || 'CHECKOUT_AUTH_REQUIRED',
+        message: json?.error,
+      };
+    }
+    return { status: 'not_found' };
+  } catch (err) {
+    console.warn('getCheckoutOrderAuthorized API error:', err);
+    return { status: 'not_found' };
+  }
+};
+
+export const getOrderByCode = async (
+  code: string,
+  options?: { checkoutToken?: string }
+): Promise<Order | null> => {
   try {
     const rawCode = String(code || '').trim();
     if (!rawCode) return null;
     const uppercaseCode = rawCode.toUpperCase();
 
-    // 1. Direct document lookup by exact ID first, then uppercase ID
-    const candidates = rawCode === uppercaseCode ? [rawCode] : [rawCode, uppercaseCode];
-    for (const candidateId of candidates) {
-      try {
-        const docSnap = await getDoc(doc(db, 'orders', candidateId));
-        if (docSnap.exists()) {
-          const orderData = docSnap.data() as any;
-          if (orderData.status) {
-            orderData.status = normalizeStatus(orderData.status);
+    // Only attempt direct Firestore document read when authenticated (Admin or Order Owner per rules)
+    if (auth.currentUser) {
+      const candidates = rawCode === uppercaseCode ? [rawCode] : [rawCode, uppercaseCode];
+      for (const candidateId of candidates) {
+        try {
+          const docSnap = await getDoc(doc(db, 'orders', candidateId));
+          if (docSnap.exists()) {
+            const orderData = docSnap.data() as any;
+            if (orderData.status) {
+              orderData.status = normalizeStatus(orderData.status);
+            }
+            return { id: docSnap.id, ...orderData } as Order;
           }
-          return { id: docSnap.id, ...orderData } as Order;
+        } catch {
+          // Continue to authorized backend API lookup
         }
-      } catch {
-        // Guest users cannot call `getDoc` on orders due to `allow get` rules; continue to `code` query
       }
     }
 
-    // 2. Public query by order code (permitted by firestore.rules: `"code" in request.query.filters`)
-    try {
-      const q = query(collection(db, 'orders'), where('code', '==', uppercaseCode), limit(1));
-      const snap = await getDocs(q);
-      if (!snap.empty) {
-        const docSnap = snap.docs[0];
-        const orderData = docSnap.data() as any;
-        if (orderData.status) {
-          orderData.status = normalizeStatus(orderData.status);
-        }
-        return { id: docSnap.id, ...orderData } as Order;
-      }
-    } catch (queryErr) {
-      console.warn('getOrderByCode query failed:', queryErr);
-    }
-
-    // 3. Backend API fallback (for mixed-case doc IDs reopened by non-staff clients)
-    try {
-      const res = await fetch(`/api/orders/${encodeURIComponent(rawCode)}`, {
-        headers: await getAdminAuthHeaders(false),
-      });
-      if (res.ok) {
-        const json = await res.json();
-        if (json?.success && json?.order) {
-          const orderData = json.order as any;
-          if (orderData.status) {
-            orderData.status = normalizeStatus(orderData.status);
-          }
-          return orderData as Order;
-        }
-      }
-    } catch (apiErr) {
-      console.warn('getOrderByCode API fallback failed:', apiErr);
+    const apiResult = await getCheckoutOrderAuthorized(rawCode, options);
+    if (apiResult.status === 'found') {
+      return apiResult.order;
     }
 
     return null;
@@ -4771,10 +4019,20 @@ export const createProductionBatch = async (batch: Omit<ProductionBatch, 'id'>) 
       updatedAt: serverTimestamp()
     });
     
-    // Update linked orders with the batchId
-    for (const orderId of batch.orderIds) {
-      const orderRef = doc(db, 'orders', orderId);
-      await updateDoc(orderRef, { batchId: docRef.id });
+    // Update linked orders with the batchId exclusively via authenticated backend
+    if (Array.isArray(batch.orderIds) && batch.orderIds.length > 0) {
+      const linkRes = await fetch('/api/admin/orders/link-batch', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(await getAdminAuthHeaders(true)),
+        },
+        body: JSON.stringify({ batchId: docRef.id, orderIds: batch.orderIds }),
+      });
+      if (!linkRes.ok) {
+        const errPayload = await linkRes.json().catch(() => null);
+        throw new Error(errPayload?.error || 'Não foi possível vincular os pedidos ao lote de produção.');
+      }
     }
     
     await createAuditLog('Produção', 'Criação', docRef.id, `Lote #${docRef.id.substring(0,6)}`, { newData: { ...batch, companyId: resolvedCompanyId } }, resolvedCompanyId);

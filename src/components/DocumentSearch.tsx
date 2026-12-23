@@ -1,43 +1,29 @@
 import React, { useState, useEffect } from 'react';
-import { Search, ChevronLeft, AlertCircle, Gift, ArrowRight } from 'lucide-react';
-import { getOrderByCode, getGiftListWithStatus } from '../services/firebaseService';
-import { Order } from '../types';
-import { OrderReceiptModal } from './Admin/OrderReceiptModal';
-import { motion, AnimatePresence } from 'motion/react';
-import { themes } from '../lib/theme';
-import { ImageWithFallback } from './ImageWithFallback';
+import { Search, AlertCircle } from 'lucide-react';
+import { getGiftListWithStatus } from '../services/firebaseService';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 
 interface DocumentSearchProps {
   onGoBack: () => void;
 }
 
-export const DocumentSearch: React.FC<DocumentSearchProps> = ({ onGoBack }) => {
+export const DocumentSearch: React.FC<DocumentSearchProps> = ({ onGoBack: _onGoBack }) => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const [code, setCode] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [order, setOrder] = useState<Order | null>(null);
-  const [giftList, setGiftList] = useState<any | null>(null);
+  const [orderRedirectCode, setOrderRedirectCode] = useState<string | null>(null);
 
   const triggerDirectSearch = async (searchVal: string) => {
-    if (!searchVal) return;
+    const cleanVal = String(searchVal || '').trim().toUpperCase();
+    if (!cleanVal) return;
     setLoading(true);
     setError('');
-    setOrder(null);
-    setGiftList(null);
+    setOrderRedirectCode(null);
 
-    // Try Order first
-    const fetchedOrder = await getOrderByCode(searchVal);
-    if (fetchedOrder) {
-      setLoading(false);
-      navigate(`/rastreamento?code=${fetchedOrder.code}`);
-      return;
-    }
-
-    // Try Gift List
-    const { data: fetchedList, status } = await getGiftListWithStatus(searchVal);
+    // Check Gift List first (authorized public feature)
+    const { data: fetchedList, status } = await getGiftListWithStatus(cleanVal);
     if (status === 'found' && fetchedList) {
       setLoading(false);
       navigate(`/consulta/${fetchedList.code}`);
@@ -48,8 +34,10 @@ export const DocumentSearch: React.FC<DocumentSearchProps> = ({ onGoBack }) => {
       return;
     }
 
+    // Orders are protected: route to safe ownership-verified tracking instead of unauthenticated lookup
     setLoading(false);
-    setError('Documento ou Lista não encontrados. Verifique o código e tente novamente.');
+    setOrderRedirectCode(cleanVal);
+    setError('Por segurança, a consulta de pedidos exige confirmação de titularidade na tela de acompanhamento.');
   };
 
   // Auto trigger search if code exists in URL search params
@@ -58,14 +46,14 @@ export const DocumentSearch: React.FC<DocumentSearchProps> = ({ onGoBack }) => {
     if (urlCode) {
       const sanitized = urlCode.trim().toUpperCase();
       setCode(sanitized);
-      triggerDirectSearch(sanitized);
+      void triggerDirectSearch(sanitized);
     }
   }, [searchParams]);
 
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!code.trim()) return;
-    triggerDirectSearch(code.trim().toUpperCase());
+    void triggerDirectSearch(code.trim().toUpperCase());
   };
 
   return (
@@ -98,9 +86,18 @@ export const DocumentSearch: React.FC<DocumentSearchProps> = ({ onGoBack }) => {
           </div>
 
           {error && (
-            <div className="flex flex-col items-center gap-2 p-4 rounded-xl bg-red-50 text-red-500 text-xs font-bold text-center border border-red-100">
-              <AlertCircle size={20} />
-              {error}
+            <div className="flex flex-col items-center gap-2 p-4 rounded-xl bg-amber-50 text-[#0F2C59] text-xs font-bold text-center border border-[#D4AF37]/40">
+              <AlertCircle size={20} className="text-[#A88334]" />
+              <span>{error}</span>
+              {orderRedirectCode && (
+                <button
+                  type="button"
+                  onClick={() => navigate(`/rastreamento?code=${encodeURIComponent(orderRedirectCode)}`)}
+                  className="mt-1 px-4 py-2 rounded-xl bg-[#0F2C59] hover:bg-[#163B75] text-white text-[11px] font-bold uppercase tracking-wider cursor-pointer transition-colors"
+                >
+                  Confirmar titularidade e acompanhar
+                </button>
+              )}
             </div>
           )}
 
@@ -113,13 +110,6 @@ export const DocumentSearch: React.FC<DocumentSearchProps> = ({ onGoBack }) => {
           </button>
         </form>
       </div>
-
-      {order && (
-        <OrderReceiptModal 
-          order={order} 
-          onClose={() => setOrder(null)} 
-        />
-      )}
     </div>
   );
 };

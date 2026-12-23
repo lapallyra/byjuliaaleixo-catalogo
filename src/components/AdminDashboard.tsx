@@ -23,8 +23,7 @@ import {
   updateOrderStatus,
   updateOrder,
   deleteOrder,
-  saveSale,
-  getOrderByCode,
+  createAdminOrderApi,
   subscribeToCheckoutEvents,
   subscribeToAuditLogs,
   preloadAdminData,
@@ -1222,19 +1221,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                           }
                           return;
                         } else {
-                          const orderCode = await saveSale(data);
+                          const { orderId: createdId, code: orderCode, order: serverOrder } = await createAdminOrderApi(data);
                           playSuccessSound();
                           if (orderCode) {
-                            let createdOrder: Order = {
+                            const createdOrder: Order = {
                               ...data,
-                              id: orderCode,
+                              ...(serverOrder || {}),
+                              id: createdId || orderCode,
                               code: orderCode,
                             } as Order;
                             try {
-                              const fetchedOrder = await getOrderByCode(orderCode).catch(() => null);
-                              if (fetchedOrder) {
-                                createdOrder = fetchedOrder;
-                              }
                               if (shouldAutoPrintOrder(createdOrder, "admin")) {
                                 enqueuePrintJob(createdOrder, true);
                               }
@@ -1366,19 +1362,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                           });
                           return payload.orderId;
                         }
-                        const orderCode = await saveSale(data);
+                        const { orderId: createdId, code: orderCode, order: serverOrder } = await createAdminOrderApi(data);
                         playSuccessSound();
                         if (orderCode) {
-                          let createdOrder: Order = {
+                          const createdOrder: Order = {
                             ...data,
-                            id: orderCode,
+                            ...(serverOrder || {}),
+                            id: createdId || orderCode,
                             code: orderCode,
                           } as Order;
                           try {
-                            const fetchedOrder = await getOrderByCode(orderCode).catch(() => null);
-                            if (fetchedOrder) {
-                              createdOrder = fetchedOrder;
-                            }
                             if (shouldAutoPrintOrder(createdOrder, "admin")) {
                               enqueuePrintJob(createdOrder, true);
                             }

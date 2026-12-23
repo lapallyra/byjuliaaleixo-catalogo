@@ -370,27 +370,36 @@ export const orderReviewService = {
     return payload;
   },
 
-  async createFullMercadoPagoPreference(orderId: string): Promise<{ initPoint: string; amount: number }> {
+  async createFullMercadoPagoPreference(
+    orderId: string,
+    reviewToken?: string
+  ): Promise<{ initPoint: string; amount: number }> {
+    const cleanReviewToken = String(reviewToken || "").trim().toLowerCase();
     const res = await fetch("/api/payment/create-preference", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(cleanReviewToken ? { "X-Review-Token": cleanReviewToken } : {}),
+      },
       body: JSON.stringify({
         orderId,
         paymentPhase: "initial",
         paymentModality: "full",
         forceNewPreference: true,
+        ...(cleanReviewToken ? { reviewToken: cleanReviewToken } : {}),
       }),
     });
     const payload = await res.json().catch(() => null);
-    if (!res.ok || !payload?.success || !payload?.init_point) {
+    const resolvedInitPoint = payload?.initPoint || payload?.init_point;
+    if (!res.ok || !payload?.success || !resolvedInitPoint) {
       throw new OrderReviewApiError(
         payload?.error || "Não foi possível gerar o link de pagamento no Mercado Pago.",
         res.status
       );
     }
     return {
-      initPoint: String(payload.init_point),
-      amount: Number(payload.amount || 0),
+      initPoint: String(resolvedInitPoint),
+      amount: Number(payload.chargeAmount ?? payload.amount ?? 0),
     };
   },
 };

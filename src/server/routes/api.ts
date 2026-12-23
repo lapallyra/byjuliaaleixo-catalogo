@@ -83,6 +83,11 @@ apiRouter.post(
 );
 apiRouter.post("/checkout/create-order", checkoutController.createOrder);
 apiRouter.post("/checkout/update-order", checkoutController.updateOrder);
+apiRouter.post("/checkout/recovery/request-challenge", checkoutController.requestCheckoutRecovery);
+apiRouter.post("/checkout/recovery/verify-code", checkoutController.verifyCheckoutRecoveryCode);
+apiRouter.post("/checkout/recovery/poll", checkoutController.pollCheckoutRecovery);
+apiRouter.post("/checkout/recovery/session", checkoutController.recoverCheckoutWithSession);
+apiRouter.post("/checkout/play-roulette", checkoutController.playRoulette);
 
 // Admin Pending Debt Review Alerts (legacy matches without CPF/CNPJ)
 apiRouter.get("/admin/pending-debt-alerts", requireAdminAuth, checkoutController.listPendingDebtAlerts);
@@ -126,9 +131,32 @@ apiRouter.get(
 );
 
 // Order Routes
+apiRouter.get("/customer/orders", orderController.listCustomerOrders);
 apiRouter.get("/orders", requireAdminAuth, orderController.listOrders);
 apiRouter.get("/orders/public/:slug", orderController.getPublicOrderBySlug);
+apiRouter.post("/orders/public/recovery/request-challenge", orderController.requestRemainingRecovery);
+apiRouter.post("/orders/public/recovery/verify-code", orderController.verifyRemainingRecoveryCode);
+apiRouter.post("/orders/public/recovery/poll", orderController.pollRemainingRecovery);
+apiRouter.post("/orders/public/recovery/session", orderController.recoverRemainingWithSession);
+apiRouter.post("/public/tracking/recovery/request-challenge", trackingController.requestTrackingRecovery);
+apiRouter.post("/public/tracking/recovery/verify-code", trackingController.verifyTrackingRecoveryCode);
+apiRouter.post("/public/tracking/recovery/poll", trackingController.pollTrackingRecovery);
+apiRouter.post("/public/tracking/recovery/session", trackingController.recoverTrackingWithSession);
 apiRouter.get("/public/tracking/:code", trackingController.getPublicTracking);
+apiRouter.post("/admin/orders", requireAdminAuth, orderController.createAdminOrder);
+apiRouter.post("/admin/orders/link-customer", requireAdminAuth, orderController.linkOrdersToCustomer);
+apiRouter.post("/admin/orders/link-batch", requireAdminAuth, orderController.linkOrdersToBatch);
+apiRouter.delete("/admin/orders/:id", requireAdminAuth, orderController.deleteAdminOrder);
+apiRouter.post(
+  "/admin/orders/:id/checkout-link",
+  requireAdminAuth,
+  checkoutController.getOrCreateAdminCheckoutLink
+);
+apiRouter.post(
+  "/admin/orders/:id/remaining-link",
+  requireAdminAuth,
+  orderController.getOrCreateAdminRemainingLink
+);
 apiRouter.post(
   "/admin/orders/:id/tracking-link",
   requireAdminAuth,

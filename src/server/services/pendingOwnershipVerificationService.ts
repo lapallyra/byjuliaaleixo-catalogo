@@ -551,19 +551,41 @@ export async function createOwnershipVerificationChallenge(params: {
   const targetPhone =
     params.channel === "whatsapp" ? normalizePhoneDigits(params.registeredPhones[0]) : "";
 
-  if (params.channel === "email" && !targetEmail) {
-    return {
-      ok: false,
-      statusCode: 400,
-      error: "Não há e-mail previamente cadastrado para este CPF/CNPJ. Tente pelo WhatsApp cadastrado.",
-    };
+  if (params.channel === "email") {
+    if (!targetEmail) {
+      return {
+        ok: false,
+        statusCode: 400,
+        error: "Não há e-mail previamente cadastrado para este CPF/CNPJ.",
+      };
+    }
+    const resendKey = process.env.RESEND_API_KEY?.trim();
+    if (!resendKey) {
+      return {
+        ok: false,
+        statusCode: 400,
+        error: "Canal de e-mail não configurado no servidor. Utilize a conta autenticada ou solicitação administrativa.",
+      };
+    }
   }
-  if (params.channel === "whatsapp" && targetPhone.length < 10) {
-    return {
-      ok: false,
-      statusCode: 400,
-      error: "Não há WhatsApp previamente cadastrado para este CPF/CNPJ. Tente pelo e-mail cadastrado.",
-    };
+
+  if (params.channel === "whatsapp") {
+    if (targetPhone.length < 10) {
+      return {
+        ok: false,
+        statusCode: 400,
+        error: "Não há WhatsApp previamente cadastrado para este CPF/CNPJ.",
+      };
+    }
+    const waUrl = process.env.WHATSAPP_API_URL?.trim();
+    const waToken = process.env.WHATSAPP_API_TOKEN?.trim();
+    if (!waUrl || !waToken) {
+      return {
+        ok: false,
+        statusCode: 400,
+        error: "Canal de WhatsApp não configurado no servidor. Utilize a conta autenticada ou solicitação administrativa.",
+      };
+    }
   }
 
   const challengeId = `ow_${crypto.randomBytes(16).toString("hex")}`;
@@ -579,7 +601,7 @@ export async function createOwnershipVerificationChallenge(params: {
   const origin = resolveServerPublicOrigin(params.req);
   const verificationUrl = `${origin}/confirmar-titularidade/${encodeURIComponent(rawLinkToken)}`;
 
-  let deliveryMode: OwnershipDeliveryMode = "atelier_dispatch";
+  let deliveryMode: OwnershipDeliveryMode = params.channel === "email" ? "direct_email" : "direct_whatsapp";
   if (params.channel === "email") {
     const sent = await dispatchEmailVerification({
       toEmail: targetEmail,
@@ -587,7 +609,13 @@ export async function createOwnershipVerificationChallenge(params: {
       code: rawCode,
       verificationUrl,
     });
-    if (sent) deliveryMode = "direct_email";
+    if (!sent) {
+      return {
+        ok: false,
+        statusCode: 502,
+        error: "Falha ao enviar e-mail de verificação pelo provedor configurado.",
+      };
+    }
   } else if (params.channel === "whatsapp") {
     const sent = await dispatchWhatsappApiVerification({
       toPhoneDigits: targetPhone,
@@ -595,18 +623,13 @@ export async function createOwnershipVerificationChallenge(params: {
       code: rawCode,
       verificationUrl,
     });
-    if (sent) deliveryMode = "direct_whatsapp";
-  }
-
-  if (deliveryMode === "atelier_dispatch") {
-    await notifyAtelierTelegramFallback({
-      maskedCustomerName: params.maskedCustomerName || "Cliente",
-      registeredPhone: params.registeredPhones[0],
-      registeredEmail: params.registeredEmails[0],
-      code: rawCode,
-      verificationUrl,
-      channel: params.channel,
-    });
+    if (!sent) {
+      return {
+        ok: false,
+        statusCode: 502,
+        error: "Falha ao enviar mensagem de WhatsApp pelo provedor configurado.",
+      };
+    }
   }
 
   // Persist ONLY cryptographic hashes (never store plaintext code, link token, or poll secret)
@@ -629,12 +652,6 @@ export async function createOwnershipVerificationChallenge(params: {
     expiresAt: new Date(expiresAtMs).toISOString(),
     updatedAt: new Date(nowMs).toISOString(),
   });
-
-  if (process.env.NODE_ENV !== "production" && !process.env.VERCEL) {
-    console.info(
-      `[DEV-ONLY OwnershipChallenge] challengeId=${challengeId} channel=${params.channel} dest=${maskedDestination} code=${rawCode} link=${verificationUrl}`
-    );
-  }
 
   const message =
     deliveryMode === "direct_email"
@@ -713,7 +730,17 @@ export async function verifyOwnershipChallengeCode(params: {
     };
   }
 
+  if (data.status === "consumed") {
+    return {
+      ok: false,
+      statusCode: 400,
+      error: "Este código já foi utilizado. Solicite um novo código de verificação.",
+    };
+  }
+
   if (data.status === "verified") {
+    // If already verified in memory/poll, consume it now on token issuance
+    await docRef.update({ status: "consumed", updatedAt: new Date().toISOString() }).catch(() => {});
     const minted = issueOwnershipVerificationToken({
       cpfCnpj: cpfDigits,
       customerId: data.customerId,
@@ -749,7 +776,7 @@ export async function verifyOwnershipChallengeCode(params: {
 
   const nowIso = new Date().toISOString();
   await docRef.update({
-    status: "verified",
+    status: "consumed",
     verifiedMethod: "verification_code",
     verifiedAt: nowIso,
     updatedAt: nowIso,
@@ -816,15 +843,21 @@ export async function verifyOwnershipChallengeLink(params: {
     };
   }
 
-  if (data.status !== "verified") {
-    const nowIso = new Date().toISOString();
-    await doc.ref.update({
-      status: "verified",
-      verifiedMethod: "verification_link",
-      verifiedAt: nowIso,
-      updatedAt: nowIso,
-    });
+  if (data.status === "consumed") {
+    return {
+      ok: false,
+      statusCode: 400,
+      error: "Este link já foi utilizado. Solicite um novo código ou link no Checkout.",
+    };
   }
+
+  const nowIso = new Date().toISOString();
+  await doc.ref.update({
+    status: "consumed",
+    verifiedMethod: "verification_link",
+    verifiedAt: data.verifiedAt || nowIso,
+    updatedAt: nowIso,
+  });
 
   return {
     ok: true,

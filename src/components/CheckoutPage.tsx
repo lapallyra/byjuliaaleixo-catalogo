@@ -39,17 +39,25 @@ import { auth } from "../lib/firebase";
 import type { CustomerPendingLookupVerificationHints } from "../utils/pendingBalances";
 import { motion, AnimatePresence } from "motion/react";
 import { 
-  getOrderByCode, 
+  getCheckoutOrderAuthorized, 
   getSiteSettings, 
   getGlobalSettings,
   subscribeToCustomers, 
   getProducts,
   addCustomer,
   syncCustomerFromCheckout,
-  createPublicCheckoutOrder,
-  updateCheckoutOrderClient,
   getAddons
 } from "../services/firebaseService";
+import {
+  clearPendingIdempotencyKey,
+  getOrCreatePendingIdempotencyKey,
+  resolveCheckoutTokenForOrder,
+  saveCheckoutToken,
+} from "../utils/checkoutTokenStorage";
+import {
+  OrderAccessRecoveryCard,
+  type RecoveredOrderAccessResult,
+} from "./OrderAccessRecoveryCard";
 import { OrderItemAddonsSelector } from "./OrderItemAddonsSelector";
 import {
   MAX_PERSONALIZATION_IMAGE_BYTES,
@@ -196,6 +204,11 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
   const { isAdmin, firebaseUser } = useAuth();
   
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  const [checkoutAuthRequired, setCheckoutAuthRequired] = useState<{
+    orderRef: string;
+    message?: string;
+  } | null>(null);
+  const [checkoutReloadNonce, setCheckoutReloadNonce] = useState(0);
   const [isAdjusting, setIsAdjusting] = useState(false);
   const [adjustmentComment, setAdjustmentComment] = useState("");
   const [order, setOrder] = useState<Partial<Order> | null>(null);
@@ -211,10 +224,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
   const lastFetchedCepRef = React.useRef<string>("");
   const numberInputRef = React.useRef<HTMLInputElement | null>(null);
   const activeOrderIdRef = React.useRef<string>("");
+  const activeCheckoutTokenRef = React.useRef<string>("");
   const step2ErrorRef = React.useRef<HTMLDivElement | null>(null);
-  const idempotencyKeyRef = React.useRef<string>(
-    `chk_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
-  );
+  const idempotencyKeyRef = React.useRef<string>(getOrCreatePendingIdempotencyKey());
   
   const [allCustomers, setAllCustomers] = useState<Customer[]>([]);
   const [allProducts, setAllProducts] = useState<Product[]>([]);
@@ -345,6 +357,13 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
       queryParams.get('collection_status');
     const isNewCheckout = urlId === "new" || queryParams.get('mode') === 'new' || (!urlId && !urlCode);
     const rawOrderParam = urlCode || urlId || "";
+    const resolvedUrlOrStoredToken =
+      !isNewCheckout && rawOrderParam
+        ? resolveCheckoutTokenForOrder(rawOrderParam, window.location.search)
+        : "";
+    if (resolvedUrlOrStoredToken) {
+      activeCheckoutTokenRef.current = resolvedUrlOrStoredToken;
+    }
 
     if (
       !isNewCheckout &&
@@ -401,6 +420,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
 
         if (isNewCheckout) {
           activeOrderIdRef.current = "";
+          activeCheckoutTokenRef.current = "";
+          idempotencyKeyRef.current = getOrCreatePendingIdempotencyKey();
+          setCheckoutAuthRequired(null);
           let loadedItems: CartItem[] = [];
           let loadedCompanyId: CompanyId = OFFICIAL_COMPANY_ID;
           let loadedDiscount = 0;
@@ -450,8 +472,19 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
           setStep(1);
         } else {
           if (rawOrderParam) {
-            let fetched = await getOrderByCode(rawOrderParam);
-            if (fetched) {
+            const lookupResult = await getCheckoutOrderAuthorized(rawOrderParam, {
+              checkoutToken: resolvedUrlOrStoredToken,
+            });
+            if (lookupResult.status === "auth_required") {
+              setCheckoutAuthRequired({
+                orderRef: rawOrderParam,
+                message: lookupResult.message,
+              });
+              return;
+            }
+            if (lookupResult.status === "found") {
+              setCheckoutAuthRequired(null);
+              let fetched = lookupResult.order;
               // Handle redirect from Mercado Pago via real server verification
               const paymentStatusFromUrl = paymentParam;
               const mpPaymentIdParam = queryParams.get('payment_id') || queryParams.get('collection_id') || undefined;
@@ -470,12 +503,21 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
 
               if (hasPaymentRedirect) {
                 try {
+                  const authHeaders = await getOptionalCustomerAuthHeaders();
+                  const tokenForVerify =
+                    activeCheckoutTokenRef.current ||
+                    resolveCheckoutTokenForOrder(fetched.id || rawOrderParam, window.location.search);
                   const verifyRes = await fetch('/api/payment/verify-return', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: {
+                      'Content-Type': 'application/json',
+                      ...authHeaders,
+                      ...(tokenForVerify ? { 'X-Checkout-Token': tokenForVerify } : {}),
+                    },
                     body: JSON.stringify({
                       orderId: fetched.id || rawOrderParam,
                       paymentId: mpPaymentIdParam,
+                      ...(tokenForVerify ? { checkoutToken: tokenForVerify } : {}),
                     }),
                   });
                   const verifyData = await verifyRes.json().catch(() => null);
@@ -495,6 +537,12 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
 
               currentOrder = fetched;
               activeOrderIdRef.current = fetched.id || rawOrderParam;
+              if (resolvedUrlOrStoredToken) {
+                saveCheckoutToken(
+                  { orderId: fetched.id, code: fetched.code },
+                  resolvedUrlOrStoredToken
+                );
+              }
               setItems(fetched.items || []);
               setFreight(
                 fetched.deliveryType === "retirada" || (fetched.deliveryType as any) === "pickup"
@@ -619,7 +667,15 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
               }
 
               if (hasPaymentRedirect) {
-                navigate(window.location.pathname, { replace: true });
+                const preservedToken =
+                  activeCheckoutTokenRef.current ||
+                  resolveCheckoutTokenForOrder(fetched.id || rawOrderParam, window.location.search);
+                navigate(
+                  preservedToken
+                    ? `${window.location.pathname}?t=${encodeURIComponent(preservedToken)}`
+                    : window.location.pathname,
+                  { replace: true }
+                );
               }
 
               const isPickupOrder = fetched.deliveryType === "retirada" || (fetched.deliveryType as any) === "pickup";
@@ -711,7 +767,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
     };
 
     fetchData();
-  }, [urlId, urlCode, isAdmin, firebaseUser]);
+  }, [urlId, urlCode, isAdmin, firebaseUser, checkoutReloadNonce]);
 
   const getOptionalCustomerAuthHeaders = React.useCallback(async (): Promise<Record<string, string>> => {
     if (isAdmin) {
@@ -751,6 +807,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
     let serverOrder: any = null;
     let serverErrorMsg = "";
     const effectiveOwnershipToken = (ownershipTokenOverride ?? ownershipVerificationToken).trim();
+    const effectiveCheckoutToken =
+      activeCheckoutTokenRef.current ||
+      resolveCheckoutTokenForOrder(orderId, window.location.search);
     try {
       const authHeaders = await getOptionalCustomerAuthHeaders();
       const response = await fetch('/api/checkout/update-order', {
@@ -758,11 +817,13 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
         headers: {
           'Content-Type': 'application/json',
           'X-Personalization-Session': getOrCreatePersonalizationSessionId(),
+          ...(effectiveCheckoutToken ? { 'X-Checkout-Token': effectiveCheckoutToken } : {}),
           ...authHeaders,
         },
         body: JSON.stringify({
           orderId,
           updateData,
+          ...(effectiveCheckoutToken ? { checkoutToken: effectiveCheckoutToken } : {}),
           ...(effectiveOwnershipToken ? { ownershipVerificationToken: effectiveOwnershipToken } : {}),
         })
       });
@@ -778,12 +839,10 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
         serverErrorMsg = result?.error || result?.message || "Não foi possível salvar as alterações do pedido.";
       }
     } catch (err: any) {
-      serverErrorMsg = err?.message || "Erro de conexão ao salvar o pedido.";
-    }
-
-    if (!saved && isAdmin && !serverErrorMsg) {
-      await updateCheckoutOrderClient(orderId, updateData);
-      saved = true;
+      serverErrorMsg =
+        err?.name === "TypeError" || /fetch|network|failed to fetch/i.test(String(err?.message || ""))
+          ? "Falha de conexão com o servidor. Suas alterações foram mantidas na tela — tente novamente com segurança."
+          : err?.message || "Erro de conexão ao salvar o pedido.";
     }
 
     if (!saved) {
@@ -802,16 +861,21 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
     setPaymentModality("full");
     try {
       const authHeaders = await getOptionalCustomerAuthHeaders();
+      const effectiveCheckoutToken =
+        activeCheckoutTokenRef.current ||
+        resolveCheckoutTokenForOrder(order.id, window.location.search);
       const response = await fetch('/api/payment/create-preference', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          ...(effectiveCheckoutToken ? { 'X-Checkout-Token': effectiveCheckoutToken } : {}),
           ...authHeaders,
         },
         body: JSON.stringify({
           orderId: order.id,
           paymentPhase: 'initial',
           paymentModality: 'full',
+          ...(effectiveCheckoutToken ? { checkoutToken: effectiveCheckoutToken } : {}),
           ...(ownershipVerificationToken ? { ownershipVerificationToken } : {}),
           forceNewPreference:
             forceNewPreference ||
@@ -881,19 +945,35 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
     }
   };
 
-  const handleSurpriseCardResult = async (prizeName: string) => {
-    if (!order?.id) return;
-    try {
-      await persistOrderUpdate(order.id, {
-        roulettePrize: prizeName,
-        roulettePlayed: true,
-        giftInfo: prizeName,
-        giftName: prizeName,
-      });
-      setOrder(prev => (prev ? { ...prev, roulettePrize: prizeName, roulettePlayed: true, giftInfo: prizeName, giftName: prizeName } : prev));
-    } catch (err) {
-      console.warn("Erro ao registrar brinde dos Cards Surpresa:", err);
+  const handleSurpriseCardResult = async (_prizeNamePlaceholder?: string): Promise<string> => {
+    if (!order?.id) {
+      throw new Error("Pedido não localizado para sortear o brinde.");
     }
+    const checkoutToken =
+      activeCheckoutTokenRef.current ||
+      resolveCheckoutTokenForOrder(order.id || order.code, window.location.search);
+    const authHeaders = await getOptionalCustomerAuthHeaders();
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      ...authHeaders,
+      ...(checkoutToken ? { 'X-Checkout-Token': checkoutToken } : {}),
+    };
+
+    const response = await fetch('/api/checkout/play-roulette', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        orderId: order.id,
+        ...(checkoutToken ? { checkoutToken } : {}),
+      }),
+    });
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !result?.success || !result?.roulettePrize) {
+      throw new Error(result?.error || "Não foi possível sortear o Card Surpresa no servidor.");
+    }
+    const prizeName = String(result.roulettePrize);
+    setOrder(prev => (prev ? { ...prev, roulettePrize: prizeName, roulettePlayed: true, giftInfo: prizeName, giftName: prizeName } : prev));
+    return prizeName;
   };
 
   const resolveProductForItem = (item: CartItem): Product | undefined => {
@@ -1711,59 +1791,52 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
         await persistOrderUpdate(order.id, orderData);
         setOrder({ ...order, ...orderData });
       } else {
-        let createdViaServer = false;
         let createdTrackingToken = "";
-        try {
-          const adminHeaders = isAdmin ? await getAdminAuthHeaders() : {};
-          const response = await fetch('/api/checkout/create-order', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'X-Personalization-Session': getOrCreatePersonalizationSessionId(),
-              ...adminHeaders,
-            },
-            body: JSON.stringify(orderData)
-          });
-          const result = await response.json().catch(() => null);
-          if (response.ok && result?.success && result?.orderId) {
-            orderId = result.orderId;
-            createdTrackingToken = result.trackingToken || result.order?.trackingToken || "";
-            createdViaServer = true;
-          }
-        } catch {
-          createdViaServer = false;
+        let createdCheckoutToken = "";
+        const adminHeaders = isAdmin ? await getAdminAuthHeaders() : {};
+        const response = await fetch('/api/checkout/create-order', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Personalization-Session': getOrCreatePersonalizationSessionId(),
+            ...adminHeaders,
+          },
+          body: JSON.stringify(orderData)
+        });
+        const result = await response.json().catch(() => null);
+        if (!response.ok || !result?.success || !result?.orderId) {
+          throw new Error(result?.error || result?.message || "Não foi possível registrar o pedido. Tente novamente.");
         }
 
-        if (!createdViaServer) {
-          const created = await createPublicCheckoutOrder({
-            companyId: OFFICIAL_COMPANY_ID,
-            customerName: orderData.customerName || "Cliente",
-            customerCpfCnpj: orderData.customerCpfCnpj || "",
-            contact: orderData.contact || "",
-            items,
-            deliveryType: "delivery",
-            shippingCost: effectiveFreight,
-            discount,
-            deliveryDate,
-            observations,
-            source: "admin",
-          });
-          orderId = created.orderId;
-          createdTrackingToken = created.trackingToken || "";
-        }
+        orderId = result.orderId;
+        createdTrackingToken = result.trackingToken || result.order?.trackingToken || "";
+        createdCheckoutToken = result.checkoutToken || "";
 
         if (!orderId) {
           throw new Error("Não foi possível registrar o pedido. Tente novamente.");
+        }
+
+        if (createdCheckoutToken) {
+          saveCheckoutToken(
+            { orderId, code: result.code || orderId },
+            createdCheckoutToken
+          );
+          activeCheckoutTokenRef.current = createdCheckoutToken;
         }
 
         activeOrderIdRef.current = orderId;
         setOrder({
           ...orderData,
           id: orderId,
-          code: orderId,
+          code: result.code || orderId,
           ...(createdTrackingToken ? { trackingToken: createdTrackingToken } : {}),
         });
-        navigate(`/checkout/${orderId}`, { replace: true });
+        navigate(
+          createdCheckoutToken
+            ? `/checkout/${orderId}?t=${encodeURIComponent(createdCheckoutToken)}`
+            : `/checkout/${orderId}`,
+          { replace: true }
+        );
       }
       
       if (generateLink) {
@@ -2035,10 +2108,11 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
         let createdOrderFromServer: any = null;
 
         let createdTrackingToken = "";
-        let networkFallbackNeeded = false;
+        let createdCheckoutToken = "";
+        const authHeaders = await getOptionalCustomerAuthHeaders();
+        let response: Response;
         try {
-          const authHeaders = await getOptionalCustomerAuthHeaders();
-          const response = await fetch('/api/checkout/create-order', {
+          response = await fetch('/api/checkout/create-order', {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -2047,48 +2121,48 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
             },
             body: JSON.stringify(newOrderPayload)
           });
-          const result = await response.json().catch(() => null);
-          if (response.ok && result?.success && result?.orderId) {
-            createdOrderId = result.orderId;
-            createdCode = result.code || createdOrderId;
-            createdTrackingToken = result.trackingToken || result.order?.trackingToken || "";
-            createdTotal = typeof result.total === "number" ? result.total : total;
-            createdOrderFromServer = result.order || null;
-            const srvPendingAmt = Number(result.pendingBalanceAmount ?? result.order?.pendingBalanceAmount ?? 0);
-            const srvPendingList = Array.isArray(result.pendingBalanceOrders)
-              ? result.pendingBalanceOrders
-              : Array.isArray(result.order?.pendingBalanceOrders)
-                ? result.order.pendingBalanceOrders
-                : [];
-            setPendingTotalAmount(srvPendingAmt);
-            setPendingOrders(srvPendingList);
-            setPendingLookupStatus(srvPendingAmt > 0 ? "confirmed_with_pending" : "confirmed_clear");
-          } else if (response.status >= 400 && response.status < 500 && result?.error) {
-            if (response.status === 403 && result?.code === "OWNERSHIP_VERIFICATION_REQUIRED") {
-              setOwnershipVerificationToken("");
-              setPendingLookupStatus("ownership_verification_required");
-            }
-            throw new Error(result.error);
-          } else {
-            networkFallbackNeeded = true;
-          }
-        } catch (apiErr: any) {
-          if (apiErr instanceof Error && !apiErr.message.includes("Failed to fetch")) {
-            throw apiErr;
-          }
-          networkFallbackNeeded = true;
+        } catch {
+          throw new Error(
+            "Falha de conexão ao registrar seu pedido. Você pode tentar novamente com segurança — não será criado pedido duplicado."
+          );
         }
-
-        if (!createdOrderId && networkFallbackNeeded) {
-          const fallbackOrder = await createPublicCheckoutOrder(newOrderPayload);
-          createdOrderId = fallbackOrder.orderId;
-          createdCode = fallbackOrder.code;
-          createdTrackingToken = fallbackOrder.trackingToken || "";
-          createdTotal = fallbackOrder.total;
+        const result = await response.json().catch(() => null);
+        if (response.ok && result?.success && result?.orderId) {
+          createdOrderId = result.orderId;
+          createdCode = result.code || createdOrderId;
+          createdTrackingToken = result.trackingToken || result.order?.trackingToken || "";
+          createdCheckoutToken = result.checkoutToken || "";
+          createdTotal = typeof result.total === "number" ? result.total : total;
+          createdOrderFromServer = result.order || null;
+          const srvPendingAmt = Number(result.pendingBalanceAmount ?? result.order?.pendingBalanceAmount ?? 0);
+          const srvPendingList = Array.isArray(result.pendingBalanceOrders)
+            ? result.pendingBalanceOrders
+            : Array.isArray(result.order?.pendingBalanceOrders)
+              ? result.order.pendingBalanceOrders
+              : [];
+          setPendingTotalAmount(srvPendingAmt);
+          setPendingOrders(srvPendingList);
+          setPendingLookupStatus(srvPendingAmt > 0 ? "confirmed_with_pending" : "confirmed_clear");
+        } else {
+          if (response.status === 403 && result?.code === "OWNERSHIP_VERIFICATION_REQUIRED") {
+            setOwnershipVerificationToken("");
+            setPendingLookupStatus("ownership_verification_required");
+          }
+          throw new Error(
+            result?.error || result?.message || "Não foi possível registrar seu pedido. Tente novamente."
+          );
         }
 
         if (!createdOrderId) {
           throw new Error("Não foi possível registrar seu pedido. Tente novamente.");
+        }
+
+        if (createdCheckoutToken) {
+          saveCheckoutToken(
+            { orderId: createdOrderId, code: createdCode },
+            createdCheckoutToken
+          );
+          activeCheckoutTokenRef.current = createdCheckoutToken;
         }
 
         const createdOrderState: Partial<Order> & Record<string, any> = {
@@ -2145,8 +2219,14 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
         try {
           sessionStorage.removeItem('pending_checkout_cart');
         } catch {}
+        clearPendingIdempotencyKey();
 
-        navigate(`/checkout/${createdOrderId}`, { replace: true });
+        navigate(
+          createdCheckoutToken
+            ? `/checkout/${createdOrderId}?t=${encodeURIComponent(createdCheckoutToken)}`
+            : `/checkout/${createdOrderId}`,
+          { replace: true }
+        );
         setStep(3);
       }
     } catch (error: any) {
@@ -2428,6 +2508,35 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
 
   if (loading) {
     return <LoadingScreen />;
+  }
+
+  if (checkoutAuthRequired) {
+    return (
+      <OrderAccessRecoveryCard
+        scope="checkout"
+        initialOrderRef={checkoutAuthRequired.orderRef}
+        subtitle={checkoutAuthRequired.message}
+        onBack={() => navigate("/")}
+        onRecovered={(recovered: RecoveredOrderAccessResult) => {
+          if (recovered.checkoutToken) {
+            saveCheckoutToken(
+              { orderId: recovered.orderId, code: recovered.code },
+              recovered.checkoutToken
+            );
+            activeCheckoutTokenRef.current = recovered.checkoutToken;
+          }
+          const targetPath =
+            recovered.checkoutPath ||
+            (recovered.checkoutToken
+              ? `/checkout/${encodeURIComponent(recovered.orderId || checkoutAuthRequired.orderRef)}?t=${encodeURIComponent(recovered.checkoutToken)}`
+              : `/checkout/${encodeURIComponent(recovered.orderId || checkoutAuthRequired.orderRef)}`);
+          setCheckoutAuthRequired(null);
+          activeOrderIdRef.current = "";
+          navigate(targetPath, { replace: true });
+          setCheckoutReloadNonce((n) => n + 1);
+        }}
+      />
+    );
   }
 
   return (
@@ -2750,10 +2859,19 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                                     setSaving(true);
                                     try {
                                       const nextVersion = (order.currentVersion || 1) + 1;
+                                      const authHeaders = await getOptionalCustomerAuthHeaders();
+                                      const effectiveCheckoutToken =
+                                        activeCheckoutTokenRef.current ||
+                                        resolveCheckoutTokenForOrder(order.id, window.location.search);
                                       const verRes = await fetch(`/api/orders/${order.id}/version`, {
                                         method: 'POST',
-                                        headers: { 'Content-Type': 'application/json' },
+                                        headers: {
+                                          'Content-Type': 'application/json',
+                                          ...authHeaders,
+                                          ...(effectiveCheckoutToken ? { 'X-Checkout-Token': effectiveCheckoutToken } : {}),
+                                        },
                                         body: JSON.stringify({
+                                          ...(effectiveCheckoutToken ? { checkoutToken: effectiveCheckoutToken } : {}),
                                           versionData: {
                                             orderId: order.id,
                                             version: nextVersion,

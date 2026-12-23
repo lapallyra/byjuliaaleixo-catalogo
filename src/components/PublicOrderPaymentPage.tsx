@@ -16,6 +16,7 @@ import { buildWhatsappUrl } from "../lib/whatsapp";
 import { formatPickupDateBR } from "../utils/pickupScheduling";
 import { formatServicePersonalizationLines, isServiceProduct } from "../utils/serviceOrders";
 import { formatCurrency } from "../lib/currencyUtils";
+import { OrderAccessRecoveryCard } from "./OrderAccessRecoveryCard";
 
 export const PublicOrderPaymentPage: React.FC = () => {
   const { slug } = useParams<{ slug: string }>();
@@ -66,9 +67,13 @@ export const PublicOrderPaymentPage: React.FC = () => {
           try {
             const verifyRes = await fetch("/api/payment/verify-return", {
               method: "POST",
-              headers: { "Content-Type": "application/json" },
+              headers: {
+                "Content-Type": "application/json",
+                "X-Remaining-Slug": slug,
+              },
               body: JSON.stringify({
                 orderId: currentOrder.id,
+                remainingSlug: slug,
                 paymentId: mpPaymentId,
                 paymentStatus: paymentParam,
               }),
@@ -132,10 +137,14 @@ export const PublicOrderPaymentPage: React.FC = () => {
     try {
       const response = await fetch("/api/payment/create-preference", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(slug ? { "X-Remaining-Slug": slug } : {}),
+        },
         body: JSON.stringify({
           orderId: order.id,
           paymentPhase: "remaining",
+          ...(slug ? { remainingSlug: slug } : {}),
         }),
       });
       const data = await response.json().catch(() => null);
@@ -162,24 +171,25 @@ export const PublicOrderPaymentPage: React.FC = () => {
 
   if (error || !order) {
     return (
-      <div className="min-h-[65vh] bg-[#FAF8F5] py-10 px-2 sm:px-3 flex items-center justify-center">
-        <div className="w-full max-w-xl bg-white rounded-3xl border border-[#D4AF37]/30 p-6 sm:p-10 text-center space-y-5 shadow-sm">
-          <div className="w-14 h-14 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
-            <AlertCircle size={28} />
-          </div>
-          <h1 className="whitespace-nowrap text-[clamp(1.1rem,3vw,1.5rem)] font-bold text-[#0F2C59]">
-            Link não encontrado
-          </h1>
-          <p className="text-sm text-[#1B2537]/75">{error || "Pedido indisponível."}</p>
-          <button
-            type="button"
-            onClick={() => navigate("/")}
-            className="px-6 py-3 rounded-xl bg-[#0F2C59] text-white text-xs font-bold uppercase tracking-wider cursor-pointer"
-          >
-            Voltar ao Início
-          </button>
-        </div>
-      </div>
+      <OrderAccessRecoveryCard
+        scope="remaining"
+        initialOrderRef={slug || ""}
+        allowOrderRefEdit={!slug}
+        title="Link de Pagamento Atualizado"
+        subtitle={
+          error ||
+          "Este link antigo ou incompleto exige validação de titularidade para gerar seu link seguro de pagamento."
+        }
+        onBack={() => navigate("/")}
+        onRecovered={(recovered) => {
+          const targetUrl =
+            recovered.remainingPaymentUrl ||
+            (recovered.remainingPaymentSlug
+              ? `/pagamento-restante/${encodeURIComponent(recovered.remainingPaymentSlug)}`
+              : "/");
+          navigate(targetUrl, { replace: true });
+        }}
+      />
     );
   }
 
@@ -331,7 +341,7 @@ export const PublicOrderPaymentPage: React.FC = () => {
                     navigate(
                       order.trackingToken
                         ? `/acompanhar/${encodeURIComponent(order.code)}?t=${encodeURIComponent(order.trackingToken)}`
-                        : `/rastreamento?code=${encodeURIComponent(order.code)}`
+                        : `/rastreamento`
                     )
                   }
                   className="px-6 py-3 rounded-xl bg-[#0F2C59] hover:bg-[#163B75] text-white text-xs font-bold uppercase tracking-wider flex items-center gap-2 cursor-pointer"

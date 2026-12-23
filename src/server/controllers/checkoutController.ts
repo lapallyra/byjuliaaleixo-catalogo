@@ -55,15 +55,34 @@ import {
   persistLegacyMatchReviewAlert,
   resolveCustomerPendingBalancesFromDb,
 } from "../services/pendingBalanceService.js";
-import { roundCurrency2 } from "../../utils/pendingBalances.js";
+import {
+  normalizeCpfCnpjDigits,
+  roundCurrency2,
+} from "../../utils/pendingBalances.js";
 import {
   createOwnershipVerificationChallenge,
+  extractVerifiedFirebaseCaller,
+  hashLookupValue,
   pollOwnershipChallengeStatus,
   verifyOwnershipChallengeCode,
   verifyOwnershipChallengeLink,
   verifyStrongOwnershipForRequest,
   type OwnershipChallengeChannel,
 } from "../services/pendingOwnershipVerificationService.js";
+import {
+  buildCheckoutPath,
+  completeOrderLinkRecoveryWithCode,
+  findOrderDocByReference,
+  generateCheckoutToken,
+  hashCheckoutToken,
+  issueRecoveryCredentialsForScope,
+  pollOrderLinkRecovery,
+  recoverOrderLinkByFirebaseSession,
+  requestOrderLinkRecovery,
+  resolveOrderAccess,
+  sanitizeOrderForRole,
+} from "../services/orderAccessService.js";
+import { resolveServerPublicOrigin } from "../../utils/publicDomain.js";
 
 class CheckoutValidationError extends Error {
   statusCode: number;
@@ -912,13 +931,29 @@ export const checkoutController = {
         ownershipVerificationToken = "",
       } = req.body;
 
+      const isCallerAdmin = await isRequestVerifiedAdmin(req);
+      const callerUser = isCallerAdmin ? null : await extractVerifiedFirebaseCaller(req);
+
+      if (source === "admin" && !isCallerAdmin) {
+        res.status(403).json({
+          success: false,
+          error: "A criação de pedidos em modo administrativo requer autenticação de administrador.",
+        });
+        return;
+      }
+      const effectiveSource = isCallerAdmin && source === "admin" ? "admin" : "catalog";
+
       const normalizedIdempotencyKey =
         typeof idempotencyKey === "string" ? idempotencyKey.trim().slice(0, 128) : "";
+      const idempotencyKeyHash =
+        normalizedIdempotencyKey.length >= 20
+          ? hashLookupValue(normalizedIdempotencyKey)
+          : "";
 
-      if (normalizedIdempotencyKey) {
+      if (idempotencyKeyHash) {
         const existingSnap = await dbAdmin
           .collection("orders")
-          .where("idempotencyKey", "==", normalizedIdempotencyKey)
+          .where("idempotencyKeyHash", "==", idempotencyKeyHash)
           .limit(1)
           .get();
         if (!existingSnap.empty) {
@@ -927,28 +962,81 @@ export const checkoutController = {
           const existingCode = existingData.code || existingDoc.id;
           const existingTrackingToken =
             typeof existingData.trackingToken === "string" ? existingData.trackingToken : "";
+
+          const replayAccess = await resolveOrderAccess(req, existingDoc.id, existingData, {
+            allowCheckoutToken: true,
+          });
+          const createdAtMs = existingData.createdAt?.toMillis
+            ? existingData.createdAt.toMillis()
+            : Date.parse(String(existingData.createdAt || "")) || 0;
+          const isRecentPendingRetry =
+            existingData.paymentStatus === "pending" &&
+            createdAtMs > 0 &&
+            Date.now() - createdAtMs <= 5 * 60 * 1000 &&
+            normalizeCpfCnpjDigits(customerCpfCnpj) ===
+              normalizeCpfCnpjDigits(existingData.customerCpfCnpj);
+
+          if (!replayAccess.authorized && !isRecentPendingRetry) {
+            res.status(403).json({
+              success: false,
+              code: "CHECKOUT_AUTH_REQUIRED",
+              error: "Acesso protegido para recuperar este pedido existente.",
+            });
+            return;
+          }
+
+          let issuedCheckoutToken: string | undefined;
+          let workingData = existingData;
+          if (!replayAccess.authorized && isRecentPendingRetry) {
+            // Network drop retry within 5 minutes by matching CPF + high-entropy idempotency key: rotate token once
+            issuedCheckoutToken = generateCheckoutToken();
+            const rotatedAt = new Date().toISOString();
+            await existingDoc.ref.update({
+              checkoutTokenHash: hashCheckoutToken(issuedCheckoutToken),
+              checkoutTokenCreatedAt: rotatedAt,
+            });
+            workingData = { ...existingData, checkoutTokenCreatedAt: rotatedAt };
+          } else if (replayAccess.checkoutToken) {
+            issuedCheckoutToken = replayAccess.checkoutToken;
+          } else if (isCallerAdmin) {
+            issuedCheckoutToken = generateCheckoutToken();
+            const rotatedAt = new Date().toISOString();
+            await existingDoc.ref.update({
+              checkoutTokenHash: hashCheckoutToken(issuedCheckoutToken),
+              checkoutTokenCreatedAt: rotatedAt,
+            });
+            workingData = { ...existingData, checkoutTokenCreatedAt: rotatedAt };
+          }
+
+          const roleForPayload = replayAccess.role || "checkout_token";
           res.status(200).json({
             success: true,
             deduplicated: true,
             orderId: existingDoc.id,
             code: existingCode,
+            ...(issuedCheckoutToken
+              ? {
+                  checkoutToken: issuedCheckoutToken,
+                  checkoutPath: buildCheckoutPath(existingDoc.id, issuedCheckoutToken),
+                }
+              : {}),
             trackingToken: existingTrackingToken,
             trackingPath: existingTrackingToken
               ? buildTrackingPath(existingCode, existingTrackingToken)
               : "",
-            productsTotal: Number(existingData.productsTotal ?? existingData.subtotal ?? 0),
-            shippingCost: Number(existingData.shippingCost || 0),
-            pickupFee: Number(existingData.pickupFee || 0),
-            pickupHolidayName: existingData.pickupHolidayName || "",
-            total: Number(existingData.total || 0),
-            pendingBalanceAmount: Number(existingData.pendingBalanceAmount || 0),
-            pendingBalanceOrders: Array.isArray(existingData.pendingBalanceOrders)
-              ? existingData.pendingBalanceOrders
+            productsTotal: Number(workingData.productsTotal ?? workingData.subtotal ?? 0),
+            shippingCost: Number(workingData.shippingCost || 0),
+            pickupFee: Number(workingData.pickupFee || 0),
+            pickupHolidayName: workingData.pickupHolidayName || "",
+            total: Number(workingData.total || 0),
+            pendingBalanceAmount: Number(workingData.pendingBalanceAmount || 0),
+            pendingBalanceOrders: Array.isArray(workingData.pendingBalanceOrders)
+              ? workingData.pendingBalanceOrders
               : [],
             consolidatedTotal: Number(
-              existingData.consolidatedTotal ?? existingData.total ?? 0
+              workingData.consolidatedTotal ?? workingData.total ?? 0
             ),
-            order: { id: existingDoc.id, ...existingData },
+            order: sanitizeOrderForRole(existingDoc.id, workingData, roleForPayload),
             message: "Pedido existente recuperado com sucesso.",
           });
           return;
@@ -988,7 +1076,7 @@ export const checkoutController = {
           }
         }
       } else {
-        if (source !== "admin" && !isCityAllowedForDelivery(customerCity, storeConfig.storeCity)) {
+        if (effectiveSource !== "admin" && !isCityAllowedForDelivery(customerCity, storeConfig.storeCity)) {
           res.status(400).json({
             success: false,
             error: `Entrega local disponível apenas para ${storeConfig.storeCity}/${storeConfig.storeState}. Para outras localidades, selecione Retirada agendada.`,
@@ -999,12 +1087,12 @@ export const checkoutController = {
 
       const effectiveShipping = isPickup
         ? 0
-        : source === "admin" && typeof shippingCost === "number" && shippingCost >= 0
+        : effectiveSource === "admin" && typeof shippingCost === "number" && shippingCost >= 0
           ? Number(shippingCost)
           : storeConfig.deliveryFee;
 
       // Only admin-created manual orders may specify a manual discount directly
-      const safeDiscount = source === "admin" ? Math.max(0, Number(discount) || 0) : 0;
+      const safeDiscount = effectiveSource === "admin" ? Math.max(0, Number(discount) || 0) : 0;
 
       const recalculated = await validateAndRecalculateOrder(
         items,
@@ -1015,7 +1103,7 @@ export const checkoutController = {
       );
 
       const todayBrazilIso = getTodayBrazilISODate();
-      if (isPickup && source !== "admin") {
+      if (isPickup && effectiveSource !== "admin") {
         const minPickupDate = getMinPickupDateFromLeadTime(
           todayBrazilIso,
           recalculated.leadTime.minSchedulingDays
@@ -1033,7 +1121,6 @@ export const checkoutController = {
       }
 
       const orderCode = await generateUniqueOrderCode(resolvedCompanyId);
-      const isCallerAdmin = await isRequestVerifiedAdmin(req);
       const callerSessionId =
         req.get("x-personalization-session")?.trim() ||
         (typeof req.body?.personalizationSessionId === "string"
@@ -1049,10 +1136,13 @@ export const checkoutController = {
 
       const trackingToken = generateTrackingToken();
       const trackingLinkCreatedAt = new Date().toISOString();
+      const checkoutToken = generateCheckoutToken();
+      const checkoutTokenHash = hashCheckoutToken(checkoutToken);
+      const checkoutTokenCreatedAt = new Date().toISOString();
 
       const deliveryDateStr = isPickup && retiradaDate
         ? retiradaDate
-        : source === "admin" && requestedDeliveryDate
+        : effectiveSource === "admin" && requestedDeliveryDate
           ? requestedDeliveryDate
           : !recalculated.leadTime.isPending && recalculated.leadTime.days !== null
             ? addProductionBusinessDaysISO(todayBrazilIso, recalculated.leadTime.days)
@@ -1191,8 +1281,13 @@ export const checkoutController = {
         paidAmount: 0,
         remainingValue: recalculated.total,
         remainingAmount: recalculated.total,
-        ...(normalizedIdempotencyKey ? { idempotencyKey: normalizedIdempotencyKey } : {}),
-        source: source || "catalog",
+        ...(callerUser?.uid && callerUser.emailVerified
+          ? { customerAuthUid: callerUser.uid }
+          : {}),
+        checkoutTokenHash,
+        checkoutTokenCreatedAt,
+        ...(idempotencyKeyHash ? { idempotencyKeyHash } : {}),
+        source: effectiveSource,
         observations: observations || "",
         createdAt: new Date(),
         updatedAt: new Date(),
@@ -1243,10 +1338,13 @@ export const checkoutController = {
         console.warn("[checkoutController.createOrder] Non-blocking Telegram notification error:", (err as any)?.message || err);
       });
 
+      const responseRole = isCallerAdmin ? "admin" : "checkout_token";
       res.status(201).json({
         success: true,
         orderId: orderCode,
         code: orderCode,
+        checkoutToken,
+        checkoutPath: buildCheckoutPath(orderCode, checkoutToken),
         trackingToken,
         trackingPath: buildTrackingPath(orderCode, trackingToken),
         productsTotal: recalculated.subtotal,
@@ -1258,7 +1356,7 @@ export const checkoutController = {
         pendingBalanceAmount: resolvedPendingAmount,
         pendingBalanceOrders: resolvedPendingOrders,
         consolidatedTotal: resolvedConsolidatedTotal,
-        order: { id: orderCode, ...orderData },
+        order: sanitizeOrderForRole(orderCode, orderData, responseRole),
         message: "Pedido criado e validado com sucesso.",
       });
     } catch (error: any) {
@@ -1284,25 +1382,53 @@ export const checkoutController = {
    */
   updateOrder: async (req: Request, res: Response): Promise<void> => {
     try {
-      const { orderId, updateData } = req.body;
-      if (!orderId || !updateData || typeof updateData !== "object") {
+      const { orderId: rawOrderRef, updateData } = req.body;
+      if (!rawOrderRef || typeof rawOrderRef !== "string" || !updateData || typeof updateData !== "object") {
         res.status(400).json({ success: false, error: "ID do pedido ou dados de atualização ausentes." });
         return;
       }
 
-      const orderRef = dbAdmin.collection("orders").doc(orderId);
-      const existingSnap = await orderRef.get();
-      if (!existingSnap.exists) {
-        res.status(404).json({ success: false, error: `Pedido '${orderId}' não encontrado.` });
+      const existingSnap = await findOrderDocByReference(rawOrderRef);
+      if (!existingSnap || !existingSnap.exists) {
+        res.status(401).json({
+          success: false,
+          code: "CHECKOUT_AUTH_REQUIRED",
+          error: "Acesso protegido. Abra pelo link exclusivo do seu pedido ou confirme sua titularidade para continuar.",
+        });
         return;
       }
 
+      const orderId = existingSnap.id;
+      const orderRef = existingSnap.ref;
       const existingData = existingSnap.data() as any;
+
+      const access = await resolveOrderAccess(req, orderId, existingData, {
+        allowCheckoutToken: true,
+      });
+      if (!access.authorized || !access.role) {
+        res.status(401).json({
+          success: false,
+          code: "CHECKOUT_AUTH_REQUIRED",
+          error: "Acesso protegido. Abra pelo link exclusivo do seu pedido ou confirme sua titularidade para continuar.",
+        });
+        return;
+      }
+
+      const isCallerAdmin = access.role === "admin";
+      const isOrderPaidOrCancelled =
+        existingData.paymentStatus === "paid" ||
+        existingData.status === "fully_paid" ||
+        existingData.status === "cancelled" ||
+        existingData.status === "cancelado";
+
       const storeConfig = await getStoreCheckoutConfig(existingData.companyId);
       const sanitizedPatch: Record<string, any> = { ...updateData };
 
-      // Guard against client-side payment, pricing, and stock tampering through generic update endpoint
+      // Guard against client-side payment, pricing, credential, and stock tampering
       const protectedFields = [
+        "id",
+        "code",
+        "companyId",
         "paymentStatus",
         "paidAmount",
         "remainingValue",
@@ -1325,8 +1451,17 @@ export const checkoutController = {
         "stockDeducted",
         "productionStage",
         "status",
+        "source",
         "trackingToken",
         "trackingLinkCreatedAt",
+        "checkoutToken",
+        "checkoutTokenHash",
+        "checkoutTokenCreatedAt",
+        "idempotencyKey",
+        "idempotencyKeyHash",
+        "customerAuthUid",
+        "customerId",
+        "internalObservations",
         "estimatedProductionDays",
         "productionLeadTimeLabel",
         "productionLeadTimePending",
@@ -1353,12 +1488,50 @@ export const checkoutController = {
         "customerConfirmedAt",
         "customerConfirmedBy",
         "changeHistory",
-        "approvalStatus",
-        "currentVersion",
       ];
       for (const field of protectedFields) {
         delete sanitizedPatch[field];
       }
+
+      // Surprise Card draws are strictly centralized in POST /api/checkout/play-roulette
+      if (!isCallerAdmin) {
+        delete sanitizedPatch.roulettePrize;
+        delete sanitizedPatch.roulettePlayed;
+        delete sanitizedPatch.roulettePlayedAt;
+        delete sanitizedPatch.giftInfo;
+        delete sanitizedPatch.giftName;
+      }
+
+      // If financially locked (paid/cancelled), non-admins cannot mutate the order via update-order
+      if (!isCallerAdmin && isOrderPaidOrCancelled) {
+        res.status(409).json({
+          success: false,
+          error: "Este pedido já foi pago ou encerrado e não aceita alterações.",
+        });
+        return;
+      }
+
+      // Controlled customer quote approval/adjustment state transitions
+      if (!isCallerAdmin) {
+        if (sanitizedPatch.approvalStatus !== undefined) {
+          if (
+            sanitizedPatch.approvalStatus === "approved" ||
+            sanitizedPatch.approvalStatus === "adjustments_requested"
+          ) {
+            // Allowed transition on unpaid order/quote
+          } else {
+            delete sanitizedPatch.approvalStatus;
+          }
+        }
+        if (sanitizedPatch.currentVersion !== undefined) {
+          if (sanitizedPatch.approvalStatus === "adjustments_requested") {
+            sanitizedPatch.currentVersion = Math.max(1, Number(existingData.currentVersion || 1)) + 1;
+          } else {
+            delete sanitizedPatch.currentVersion;
+          }
+        }
+      }
+
       const requestedOwnershipToken =
         typeof req.body?.ownershipVerificationToken === "string"
           ? req.body.ownershipVerificationToken.trim().slice(0, 1024)
@@ -1435,8 +1608,11 @@ export const checkoutController = {
             return;
           }
           sanitizedPatch.deliveryType = "delivery";
-          if (existingData.source !== "admin") {
-            sanitizedPatch.shippingCost = storeConfig.deliveryFee;
+          if (!isCallerAdmin) {
+            sanitizedPatch.shippingCost =
+              existingData.source === "admin" && Number(existingData.shippingCost) > 0
+                ? Number(existingData.shippingCost)
+                : storeConfig.deliveryFee;
           }
           sanitizedPatch.retiradaDate = "";
           sanitizedPatch.retiradaTime = "";
@@ -1489,6 +1665,24 @@ export const checkoutController = {
         sanitizedPatch.estimatedProductionDays = recalculated.leadTime.days;
         sanitizedPatch.productionLeadTimeLabel = recalculated.leadTime.label;
         sanitizedPatch.productionLeadTimePending = recalculated.leadTime.isPending;
+
+        if (recalculated.total !== Number(existingData.total || 0) && existingData.paymentStatus !== "paid") {
+          const prevPrefs = Array.isArray(existingData.mpPreviousPreferences) ? [...existingData.mpPreviousPreferences] : [];
+          if (existingData.mpPreferenceId) {
+            prevPrefs.push({
+              preferenceId: existingData.mpPreferenceId,
+              amount: existingData.mpPreferenceAmount || existingData.total,
+              createdAt: existingData.mpPreferenceCreatedAt || new Date().toISOString(),
+              invalidatedAt: new Date().toISOString(),
+              reason: "order_total_changed",
+            });
+          }
+          sanitizedPatch.mpPreviousPreferences = prevPrefs;
+          sanitizedPatch.mpPreferenceId = null;
+          sanitizedPatch.mpInitPoint = null;
+          sanitizedPatch.mpPaymentId = null;
+          sanitizedPatch.paymentStatus = "pending";
+        }
 
         if (isPickup && existingData.source !== "admin") {
           const nextDate = sanitizedPatch.retiradaDate ?? existingData.retiradaDate ?? "";
@@ -1653,7 +1847,7 @@ export const checkoutController = {
       res.status(200).json({
         success: true,
         orderId,
-        order: { id: orderId, ...existingData, ...sanitizedPatch },
+        order: sanitizeOrderForRole(orderId, { ...existingData, ...sanitizedPatch }, access.role),
         message: "Pedido atualizado.",
       });
     } catch (error: any) {
@@ -1663,6 +1857,256 @@ export const checkoutController = {
       }
       console.error("[checkoutController.updateOrder] Error:", error);
       res.status(500).json({ success: false, error: "Erro ao atualizar pedido." });
+    }
+  },
+
+  /**
+   * POST /api/admin/orders/:id/checkout-link
+   * Protected by requireAdminAuth.
+   * Generates/rotates a cryptographic checkoutToken and returns shareable checkout links.
+   */
+  getOrCreateAdminCheckoutLink: async (req: Request, res: Response): Promise<void> => {
+    try {
+      const rawId = String(req.params.id || "").trim();
+      const orderDoc = await findOrderDocByReference(rawId);
+      if (!orderDoc || !orderDoc.exists) {
+        res.status(404).json({ success: false, error: "Pedido não encontrado." });
+        return;
+      }
+      const issued = await issueRecoveryCredentialsForScope(orderDoc, "checkout");
+      if (!issued.ok) {
+        res.status((issued as any).statusCode || 400).json({ success: false, error: (issued as any).error });
+        return;
+      }
+      const origin = resolveServerPublicOrigin(req);
+      res.status(200).json({
+        success: true,
+        orderId: issued.orderId,
+        code: issued.code,
+        checkoutToken: issued.checkoutToken,
+        checkoutPath: issued.checkoutPath,
+        checkoutUrl: `${origin}${issued.checkoutPath}`,
+      });
+    } catch (error: any) {
+      console.error("[checkoutController.getOrCreateAdminCheckoutLink] Error:", error);
+      res.status(500).json({ success: false, error: "Erro ao gerar link de checkout do pedido." });
+    }
+  },
+
+  /**
+   * POST /api/checkout/recovery/request-challenge
+   */
+  requestCheckoutRecovery: async (req: Request, res: Response): Promise<void> => {
+    try {
+      const { orderId, cpfCnpj, channel } = req.body || {};
+      const resolvedChannel: OwnershipChallengeChannel =
+        channel === "email" ? "email" : "whatsapp";
+      const result = await requestOrderLinkRecovery({
+        req,
+        orderCodeOrId: String(orderId || ""),
+        cpfCnpj: String(cpfCnpj || ""),
+        channel: resolvedChannel,
+        scope: "checkout",
+      });
+      if (!result.ok) {
+        res.status((result as any).statusCode || 400).json({
+          success: false,
+          code: (result as any).code,
+          error: (result as any).error,
+        });
+        return;
+      }
+      res.status(200).json({ success: true, ...result });
+    } catch (error: any) {
+      console.error("[checkoutController.requestCheckoutRecovery] Error:", error);
+      res.status(500).json({ success: false, error: "Erro ao solicitar recuperação do checkout." });
+    }
+  },
+
+  /**
+   * POST /api/checkout/recovery/verify-code
+   */
+  verifyCheckoutRecoveryCode: async (req: Request, res: Response): Promise<void> => {
+    try {
+      const { orderId, challengeId, code, cpfCnpj } = req.body || {};
+      const result = await completeOrderLinkRecoveryWithCode({
+        req,
+        orderCodeOrId: String(orderId || ""),
+        challengeId: String(challengeId || ""),
+        code: String(code || ""),
+        cpfCnpj: String(cpfCnpj || ""),
+        scope: "checkout",
+      });
+      if (!result.ok) {
+        res.status((result as any).statusCode || 400).json({ success: false, error: (result as any).error });
+        return;
+      }
+      res.status(200).json({ success: true, ...result });
+    } catch (error: any) {
+      console.error("[checkoutController.verifyCheckoutRecoveryCode] Error:", error);
+      res.status(500).json({ success: false, error: "Erro ao validar código de recuperação." });
+    }
+  },
+
+  /**
+   * POST /api/checkout/recovery/poll
+   */
+  pollCheckoutRecovery: async (req: Request, res: Response): Promise<void> => {
+    try {
+      const { orderId, challengeId, pollSecret, cpfCnpj } = req.body || {};
+      const result = await pollOrderLinkRecovery({
+        orderCodeOrId: String(orderId || ""),
+        challengeId: String(challengeId || ""),
+        pollSecret: String(pollSecret || ""),
+        cpfCnpj: String(cpfCnpj || ""),
+        scope: "checkout",
+      });
+      if (!result.ok) {
+        res.status((result as any).statusCode || 400).json({ success: false, error: (result as any).error });
+        return;
+      }
+      res.status(200).json({ success: true, ...result });
+    } catch (error: any) {
+      console.error("[checkoutController.pollCheckoutRecovery] Error:", error);
+      res.status(500).json({ success: false, error: "Erro ao consultar verificação do checkout." });
+    }
+  },
+
+  /**
+   * POST /api/checkout/recovery/session
+   */
+  recoverCheckoutWithSession: async (req: Request, res: Response): Promise<void> => {
+    try {
+      const { orderId } = req.body || {};
+      const result = await recoverOrderLinkByFirebaseSession({
+        req,
+        orderCodeOrId: String(orderId || ""),
+        scope: "checkout",
+      });
+      if (!result.ok) {
+        res.status((result as any).statusCode || 400).json({ success: false, error: (result as any).error });
+        return;
+      }
+      res.status(200).json({ success: true, ...result });
+    } catch (error: any) {
+      console.error("[checkoutController.recoverCheckoutWithSession] Error:", error);
+      res.status(500).json({ success: false, error: "Erro ao recuperar checkout pela conta autenticada." });
+    }
+  },
+
+  /**
+   * POST /api/checkout/play-roulette
+   * Centralizes Surprise Card draw exclusively on the backend with strict payment, ownership, and concurrency checks.
+   */
+  playRoulette: async (req: Request, res: Response): Promise<void> => {
+    try {
+      const { orderId: rawOrderRef } = req.body || {};
+      if (!rawOrderRef || typeof rawOrderRef !== "string" || !rawOrderRef.trim()) {
+        res.status(400).json({ success: false, error: "ID ou código do pedido ausente." });
+        return;
+      }
+
+      const existingSnap = await findOrderDocByReference(rawOrderRef.trim());
+      if (!existingSnap || !existingSnap.exists) {
+        res.status(404).json({ success: false, error: "Pedido não encontrado." });
+        return;
+      }
+
+      const orderId = existingSnap.id;
+      const orderRef = existingSnap.ref;
+      const existingData = existingSnap.data() as any;
+
+      // 1. Validate order access (ownership / admin / checkout token)
+      const access = await resolveOrderAccess(req, orderId, existingData, {
+        allowCheckoutToken: true,
+      });
+      if (!access.authorized || !access.role) {
+        res.status(403).json({
+          success: false,
+          code: "CHECKOUT_AUTH_REQUIRED",
+          error: "Acesso não autorizado para sortear o brinde deste pedido.",
+        });
+        return;
+      }
+
+      // 2. Validate eligibility: strictly full payment (or legacy partial), and total > 500.00
+      const orderTotal = Number(existingData.total || 0);
+      const isPaid =
+        existingData.paymentStatus === "paid" ||
+        existingData.status === "fully_paid" ||
+        (Boolean(existingData.hasSignal) && existingData.paymentStatus === "partial");
+
+      if (orderTotal <= 500.00 || !isPaid) {
+        res.status(400).json({
+          success: false,
+          error: "Os Cards Surpresa estão disponíveis apenas para pedidos integralmente pagos com valor final superior a R$ 500,00.",
+        });
+        return;
+      }
+
+      // 3. Firestore transaction to guarantee single draw per order even under concurrent requests
+      let selectedPrizeName = "";
+      await dbAdmin.runTransaction(async (transaction) => {
+        const freshSnap = await transaction.get(orderRef);
+        if (!freshSnap.exists) {
+          throw new Error("Pedido não encontrado na transação.");
+        }
+        const freshData = freshSnap.data() as any;
+
+        // If already played/redeemed, return existing prize idempotently
+        if (freshData.roulettePlayed && freshData.roulettePrize) {
+          selectedPrizeName = freshData.roulettePrize;
+          return;
+        }
+
+        // Fetch active prizes from Firestore settings
+        const companyId = freshData.companyId || "madrinha";
+        const settingsSnap = await transaction.get(dbAdmin.collection("settings").doc(companyId));
+        const globalSettingsSnap = await transaction.get(dbAdmin.collection("settings").doc("global"));
+
+        const settingsData = settingsSnap.exists ? settingsSnap.data() as any : {};
+        const globalData = globalSettingsSnap.exists ? globalSettingsSnap.data() as any : {};
+
+        const rawPrizes = Array.isArray(settingsData.roulette_prizes)
+          ? settingsData.roulette_prizes
+          : Array.isArray(globalData.roulette_prizes)
+            ? globalData.roulette_prizes
+            : [];
+
+        const activePool = rawPrizes.filter(
+          (p: any) => p && typeof p.name === "string" && p.name.trim() && p.active !== false
+        );
+
+        if (activePool.length === 0) {
+          throw new Error("Nenhum brinde ativo cadastrado no sistema.");
+        }
+
+        // Randomly select one active prize on the backend
+        const randomIndex = Math.floor(Math.random() * activePool.length);
+        selectedPrizeName = String(activePool[randomIndex].name).trim();
+
+        const nowIso = new Date().toISOString();
+        transaction.update(orderRef, {
+          roulettePlayed: true,
+          roulettePrize: selectedPrizeName,
+          giftInfo: selectedPrizeName,
+          giftName: selectedPrizeName,
+          roulettePlayedAt: nowIso,
+          updatedAt: new Date(),
+        });
+      });
+
+      res.status(200).json({
+        success: true,
+        roulettePrize: selectedPrizeName,
+        message: "Brinde sorteado com sucesso pelo servidor.",
+      });
+    } catch (error: any) {
+      console.error("[checkoutController.playRoulette] Error:", error);
+      res.status(500).json({
+        success: false,
+        error: error.message || "Erro interno ao sortear Card Surpresa.",
+      });
     }
   },
 };
