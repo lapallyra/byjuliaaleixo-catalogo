@@ -1016,7 +1016,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
                         <div className="sm:text-right shrink-0">
                           <p className="text-[12px] font-medium text-[#64748B]">Taxa ativa por minuto</p>
                           <p className="text-[18px] font-semibold text-[#0F2C59] tabular-nums">
-                            R$ {activeRatePerMinute.toFixed(4).replace(".", ",")} / min
+                            {formatCurrency(activeRatePerMinute)} / min
                           </p>
                         </div>
                       </div>

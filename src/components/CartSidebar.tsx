@@ -549,8 +549,8 @@ export const CartSidebar: React.FC<CartSidebarProps> = ({
             ) : (
               <div className="flex flex-col items-center gap-4">
                 <div className={`text-[10px] font-bold ${theme.textPrimary} opacity-60 uppercase vertical-text`}>TOTAL</div>
-                <div className={`${theme.textPrimary} font-mono font-bold text-xs`}>
-                  {total >= 1000 ? `R$ ${(total / 1000).toFixed(1).replace('.', ',')} mil` : formatCurrency(total)}
+                <div className={`${theme.textPrimary} font-mono font-bold text-xs whitespace-nowrap`}>
+                  {formatCurrency(total)}
                 </div>
                 <button 
                   onClick={handleProceedToCheckout}

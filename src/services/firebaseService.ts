@@ -780,7 +780,7 @@ export const updateProduct = async (id: string, productData: Partial<Product>) =
 
     const priceObservations =
       productData.current_price !== undefined && oldData?.current_price !== productData.current_price
-        ? `Alteração de preço: R$ ${oldData?.current_price || 0} -> R$ ${productData.current_price}`
+        ? `Alteração de preço: ${formatCurrency(oldData?.current_price || 0)} -> ${formatCurrency(productData.current_price)}`
         : undefined;
 
     await createAuditLog(

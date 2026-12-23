@@ -8,6 +8,7 @@ import type {
   VariationStockMode,
 } from "../types.js";
 import { resolveProductUnitPriceForQty } from "./wholesalePricing.js";
+import { formatCurrency } from "../lib/currencyUtils.js";
 
 export const STANDARD_VARIATION_UNITS: Array<{ value: string; label: string }> = [
   { value: "", label: "Nenhuma" },
@@ -1003,16 +1004,16 @@ export function formatVariationPriceHint(
         basePricing.isWholesaleTierApplied && retailBase > 0
           ? roundCurrency(own * (basePricing.unitPrice / retailBase))
           : own;
-      return `R$ ${effective.toFixed(2).replace(".", ",")}`;
+      return formatCurrency(effective);
     }
-    return `R$ ${own.toFixed(2).replace(".", ",")}`;
+    return formatCurrency(own);
   }
 
   if (option.priceMode === "delta") {
     const delta = roundCurrency(Number(option.priceDelta ?? option.price ?? 0));
     if (delta === 0) return null;
     const sign = delta > 0 ? "+" : "-";
-    return `${sign} R$ ${Math.abs(delta).toFixed(2).replace(".", ",")}`;
+    return `${sign} ${formatCurrency(Math.abs(delta))}`;
   }
 
   return null;

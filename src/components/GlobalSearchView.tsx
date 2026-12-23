@@ -10,6 +10,7 @@ import {
   resolveProductClassification,
 } from '../utils/productTaxonomy';
 import { subscribeToProductTaxonomy } from '../services/productTaxonomyService';
+import { formatCurrency } from '../lib/currencyUtils';
 
 interface GlobalSearchViewProps {
   isOpen: boolean;
@@ -142,7 +143,7 @@ export const GlobalSearchView: React.FC<GlobalSearchViewProps> = ({ isOpen, onCl
                             {resolveProductClassification(product, taxonomy).formattedPath || product.category}
                           </span>
                           <span className="text-[#3D2E24] font-medium text-sm shrink-0">
-                            {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(product.current_price || product.retail_price || 0)}
+                            {formatCurrency(product.current_price || product.retail_price || 0)}
                           </span>
                         </div>
                       </div>

@@ -23,6 +23,7 @@ import {
   deriveDeliveryStatusForStage,
   normalizeProductionStage,
 } from "../../utils/orderMaterials.js";
+import { formatCurrency } from "../../lib/currencyUtils.js";
 import {
   appendOrderChangeHistory,
   computeOrderChangeEntries,
@@ -832,7 +833,7 @@ export const orderController = {
       const origin = resolveServerPublicOrigin(req);
       void dispatchTelegramMessage({
         type: "new_order",
-        message: `🛒 NOVO PEDIDO\n\nPedido: #${code}\nCliente: ${orderData.customerName || "Não informado"}\nValor: R$ ${Number(orderData.total || 0).toFixed(2).replace(".", ",")}\nStatus: ${normalizedStatus}\n\nAbrir Pedido: ${origin}/admin/pedidos/${code}`,
+        message: `🛒 NOVO PEDIDO\n\nPedido: #${code}\nCliente: ${orderData.customerName || "Não informado"}\nValor: ${formatCurrency(Number(orderData.total || 0))}\nStatus: ${normalizedStatus}\n\nAbrir Pedido: ${origin}/admin/pedidos/${code}`,
         source: "orderController.createAdminOrder",
       }).catch(() => {});
 
@@ -1257,7 +1258,7 @@ export const orderController = {
           const newPay = payload.payments[newPayLen - 1];
           const amountStr =
             newPay && typeof newPay.amount === "number"
-              ? ` no valor de R$ ${newPay.amount.toFixed(2).replace(".", ",")}`
+              ? ` no valor de ${formatCurrency(newPay.amount)}`
               : "";
           const methodStr = newPay?.method ? ` via ${String(newPay.method).toUpperCase()}` : "";
           existingTimeline.push({
@@ -1516,7 +1517,7 @@ export const orderController = {
         ) {
           void dispatchTelegramMessage({
             type: "payment_confirmed",
-            message: `💰 PAGAMENTO CONFIRMADO\n\nPedido: #${orderCode}\nCliente: ${customerName}\nValor: R$ ${Number(updatedSnapshotData.total || 0).toFixed(2).replace(".", ",")}\n\nAbrir Pedido: ${origin}/admin/pedidos/${id}`,
+            message: `💰 PAGAMENTO CONFIRMADO\n\nPedido: #${orderCode}\nCliente: ${customerName}\nValor: ${formatCurrency(Number(updatedSnapshotData.total || 0))}\n\nAbrir Pedido: ${origin}/admin/pedidos/${id}`,
             source: "orderController.updateOrder",
           }).catch(() => {});
         } else if (newStatus === "cancelled") {

@@ -360,22 +360,20 @@ export function calculateYieldInsumoUnitCost(
 }
 
 /**
- * Formats a unit cost preserving decimal precision so small values like R$ 0,025/ml
- * or R$ 0,0035/cm are never truncated to R$ 0,03 or R$ 0,00 in the UI.
+ * Formats a monetary unit cost strictly for presentation in pt-BR BRL with
+ * always 2 decimal places (e.g. R$ 1.250,50). Internal calculations must
+ * continue using raw values / roundDecimalPrecision directly.
  */
-export function formatUnitCost(value: number, maxDecimals = 6): string {
+export function formatUnitCost(value: number, _maxDecimals = 2): string {
   const safeVal = Number.isFinite(value) ? value : 0;
-  const rounded = roundDecimalPrecision(safeVal, maxDecimals);
-  const fixedStr = rounded.toFixed(maxDecimals);
-  const trimmedFraction = fixedStr.split(".")[1]?.replace(/0+$/, "") || "";
-  const decimals = Math.max(2, Math.min(maxDecimals, trimmedFraction.length));
+  const normalized = Math.abs(safeVal) < 0.005 ? 0 : safeVal;
 
   return new Intl.NumberFormat("pt-BR", {
     style: "currency",
     currency: "BRL",
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  }).format(rounded);
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(normalized);
 }
 
 /**

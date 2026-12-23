@@ -270,7 +270,7 @@ export const PrizesTab: React.FC<{ companyId?: CompanyId }> = React.memo(() => {
     return (
       <AdminFormPageShell
         title={editingPrize?.id ? "Editar Brinde" : "Configurar Novo Brinde"}
-        subtitle="Cards Surpresa (+R$500)"
+        subtitle="Cards Surpresa (+R$ 500,00)"
         breadcrumb={editingPrize?.id ? "Cards Surpresa / Editar Brinde" : "Cards Surpresa / Novo Brinde"}
         onBack={() => {
           setIsModalOpen(false);
@@ -419,7 +419,7 @@ export const PrizesTab: React.FC<{ companyId?: CompanyId }> = React.memo(() => {
               Cards Surpresa
             </h2>
             <p className="text-[12px] text-[#64748B] truncate">
-              {activeCount} {activeCount === 1 ? "brinde ativo" : "brindes ativos"} · 1 card exibido para cada brinde ativo (+R$500)
+              {activeCount} {activeCount === 1 ? "brinde ativo" : "brindes ativos"} · 1 card exibido para cada brinde ativo (+R$ 500,00)
             </p>
           </div>
         </div>

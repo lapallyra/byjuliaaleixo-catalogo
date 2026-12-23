@@ -4,6 +4,7 @@ import { FieldValue } from "firebase-admin/firestore";
 import type { Product } from "../../types.js";
 import { OFFICIAL_COMPANY_ID, preserveOrDefaultCompanyId } from "../../config/company.js";
 import { formatSkuCode, parseMaxSkuSequence } from "../../utils/insumoPricing.js";
+import { formatCurrency } from "../../lib/currencyUtils.js";
 
 // Helper to create audit logs on the server side
 const createAuditLog = async (
@@ -218,7 +219,7 @@ export const productController = {
 
       // Setup details for pricing change audit if any
       const priceObservations = productData.current_price !== undefined && oldData?.current_price !== productData.current_price
-        ? `Alteração de preço: R$ ${oldData?.current_price || 0} -> R$ ${productData.current_price}`
+        ? `Alteração de preço: ${formatCurrency(oldData?.current_price || 0)} -> ${formatCurrency(productData.current_price)}`
         : undefined;
 
       await createAuditLog(

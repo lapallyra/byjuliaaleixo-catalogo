@@ -126,7 +126,7 @@ export function validateMercadoPagoPaymentMatch({
     return {
       valid: false,
       code: "amount_mismatch",
-      reason: `Valor aprovado no Mercado Pago (R$ ${mpAmount.toFixed(2)}) é menor que o total validado do pedido (R$ ${safeExpected.toFixed(2)}).`,
+      reason: `Valor aprovado no Mercado Pago (${formatCurrency(mpAmount)}) é menor que o total validado do pedido (${formatCurrency(safeExpected)}).`,
     };
   }
 
@@ -535,7 +535,7 @@ export async function applyApprovedMercadoPagoPayment({
         notes: priorPaymentNote,
       });
 
-      const priorTimelineDesc = `Saldo pendente de R$ ${settledAmt.toFixed(2).replace(".", ",")} quitado automaticamente no pagamento consolidado do Pedido #${currentOrderCode} (MP #${paymentId})`;
+      const priorTimelineDesc = `Saldo pendente de ${formatCurrency(settledAmt)} quitado automaticamente no pagamento consolidado do Pedido #${currentOrderCode} (MP #${paymentId})`;
       priorTimeline.push({
         id: `mp_tl_settle_${paymentId}_${priorSnap.id}`,
         date: dateStr,
@@ -611,7 +611,7 @@ export async function applyApprovedMercadoPagoPayment({
 
     const settledCodesSummary = settledRecords
       .filter((r) => !r.alreadySettledConcurrently && r.settledAmount > 0)
-      .map((r) => `#${r.code} (R$ ${r.settledAmount.toFixed(2).replace(".", ",")})`)
+      .map((r) => `#${r.code} (${formatCurrency(r.settledAmount)})`)
       .join(", ");
 
     if (phase === "signal") {
@@ -625,8 +625,8 @@ export async function applyApprovedMercadoPagoPayment({
       nextStatus = "waiting_production";
       financeCategory = "Sinal de Pedido";
       financeDesc = `Sinal via Mercado Pago - Pedido #${currentOrderCode}`;
-      timelineDesc = `Sinal de R$ ${nextPaidAmount.toFixed(2).replace(".", ",")} pago via Mercado Pago — pedido liberado para produção`;
-      auditDescription = `Sinal aprovado (${sourceLabel} MP). ID: ${paymentId}. Valor: R$ ${nextPaidAmount.toFixed(2)}. Saldo restante: R$ ${nextRemainingValue.toFixed(2)}.`;
+      timelineDesc = `Sinal de ${formatCurrency(nextPaidAmount)} pago via Mercado Pago — pedido liberado para produção`;
+      auditDescription = `Sinal aprovado (${sourceLabel} MP). ID: ${paymentId}. Valor: ${formatCurrency(nextPaidAmount)}. Saldo restante: ${formatCurrency(nextRemainingValue)}.`;
     } else if (phase === "remaining") {
       const previousPaid = resolveOrderPaidAmount(current);
       const expectedRemaining = resolveOrderRemainingAmount(current);
@@ -650,8 +650,8 @@ export async function applyApprovedMercadoPagoPayment({
         : current.status || "delivery";
       financeCategory = "Quitação de Parcela";
       financeDesc = `Pagamento restante via Mercado Pago - Pedido #${currentOrderCode}`;
-      timelineDesc = `Saldo restante de R$ ${paidIncrement.toFixed(2).replace(".", ",")} quitado via Mercado Pago — status atualizado para À Caminho`;
-      auditDescription = `Pagamento restante aprovado (${sourceLabel} MP). ID: ${paymentId}. Valor: R$ ${paidIncrement.toFixed(2)}. Pedido movido para À Caminho.`;
+      timelineDesc = `Saldo restante de ${formatCurrency(paidIncrement)} quitado via Mercado Pago — status atualizado para À Caminho`;
+      auditDescription = `Pagamento restante aprovado (${sourceLabel} MP). ID: ${paymentId}. Valor: ${formatCurrency(paidIncrement)}. Pedido movido para À Caminho.`;
     } else {
       // Full payment for the current order: revenue & paidAmount recorded on THIS order equal ONLY `total`
       // while prior order settlements are recorded separately on each prior order & finance doc (zero duplication)
@@ -665,11 +665,11 @@ export async function applyApprovedMercadoPagoPayment({
         ? `Pagamento integral via Mercado Pago - Pedido #${currentOrderCode} (consolidado c/ pendências: ${settledCodesSummary})`
         : `Pagamento integral via Mercado Pago - Pedido #${currentOrderCode}`;
       timelineDesc = settledCodesSummary
-        ? `Pagamento consolidado de R$ ${roundCurrency2(total + totalSettledPendingAmount).toFixed(2).replace(".", ",")} aprovado via Mercado Pago (compra atual: R$ ${total.toFixed(2).replace(".", ",")} + pendências quitadas: ${settledCodesSummary}) — pedido liberado para produção`
-        : `Pagamento integral de R$ ${nextPaidAmount.toFixed(2).replace(".", ",")} aprovado via Mercado Pago — pedido liberado para produção`;
+        ? `Pagamento consolidado de ${formatCurrency(roundCurrency2(total + totalSettledPendingAmount))} aprovado via Mercado Pago (compra atual: ${formatCurrency(total)} + pendências quitadas: ${settledCodesSummary}) — pedido liberado para produção`
+        : `Pagamento integral de ${formatCurrency(nextPaidAmount)} aprovado via Mercado Pago — pedido liberado para produção`;
       auditDescription = settledCodesSummary
-        ? `Pagamento consolidado aprovado (${sourceLabel} MP). ID: ${paymentId}. Pedido atual: R$ ${total.toFixed(2)}. Pendências quitadas: ${settledCodesSummary} (total MP: R$ ${mpAmount.toFixed(2)}).${hadConcurrentConflict ? " ATENÇÃO: uma ou mais pendências já haviam sido quitadas concorrentemente." : ""}`
-        : `Pagamento completo aprovado (${sourceLabel} MP). ID: ${paymentId}. Valor: R$ ${nextPaidAmount.toFixed(2)}.`;
+        ? `Pagamento consolidado aprovado (${sourceLabel} MP). ID: ${paymentId}. Pedido atual: ${formatCurrency(total)}. Pendências quitadas: ${settledCodesSummary} (total MP: ${formatCurrency(mpAmount)}).${hadConcurrentConflict ? " ATENÇÃO: uma ou mais pendências já haviam sido quitadas concorrentemente." : ""}`
+        : `Pagamento completo aprovado (${sourceLabel} MP). ID: ${paymentId}. Valor: ${formatCurrency(nextPaidAmount)}.`;
     }
 
     existingPayments.push({

@@ -18,6 +18,7 @@ import {
   type CustomerPendingLookupResult,
   type LegacyPossibleMatchCandidate,
 } from "../../utils/pendingBalances.js";
+import { formatCurrency } from "../../lib/currencyUtils.js";
 
 /**
  * Loads Admin customers and candidate orders from Firestore and evaluates
@@ -112,7 +113,7 @@ export async function persistLegacyMatchReviewAlert(params: {
     matchedCustomerName: first.customerName,
     ...(first.customerPhone ? { matchedCustomerPhone: first.customerPhone } : {}),
     matchedBy: first.matchedBy,
-    reason: `Possível correspondência por ${matchLabel} com cadastro antigo sem CPF/CNPJ (${first.customerName}). Saldo em aberto de R$ ${first.pendingTotalAmount.toFixed(2).replace(".", ",")} NÃO foi cobrado automaticamente — conferir titularidade no Admin.`,
+    reason: `Possível correspondência por ${matchLabel} com cadastro antigo sem CPF/CNPJ (${first.customerName}). Saldo em aberto de ${formatCurrency(first.pendingTotalAmount)} NÃO foi cobrado automaticamente — conferir titularidade no Admin.`,
     pendingOrders: first.pendingOrders,
     pendingTotalAmount: first.pendingTotalAmount,
     createdAt: existingSnap.exists ? existingSnap.data()?.createdAt || now : now,

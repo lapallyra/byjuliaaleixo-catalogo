@@ -21,6 +21,7 @@ import {
   PICKUP_TIME_SLOTS,
   isValidPickupTime,
 } from "../../utils/pickupScheduling.js";
+import { formatCurrency } from "../../lib/currencyUtils.js";
 
 export interface StoreCheckoutConfig {
   storeCity: string;
@@ -124,7 +125,7 @@ export function resolveReadyStatusTransition(currentOrder: any, orderId: string)
       paidAmount: Number(paidAmount.toFixed(2)),
       remainingValue: Number(remainingValue.toFixed(2)),
       remainingAmount: Number(remainingValue.toFixed(2)),
-      timelineDescription: `Pedido pronto aguardando pagamento integral de R$ ${remainingValue.toFixed(2).replace(".", ",")} (sem geração de cobrança parcial de sinal)`,
+      timelineDescription: `Pedido pronto aguardando pagamento integral de ${formatCurrency(remainingValue)} (sem geração de cobrança parcial de sinal)`,
     };
   }
 
@@ -144,6 +145,6 @@ export function resolveReadyStatusTransition(currentOrder: any, orderId: string)
     paidAmount: Number(paidAmount.toFixed(2)),
     remainingValue: Number(remainingValue.toFixed(2)),
     remainingAmount: Number(remainingValue.toFixed(2)),
-    timelineDescription: `Pedido legado pronto com saldo restante de R$ ${remainingValue.toFixed(2).replace(".", ",")} — link público preservado (${url}) e movido para Aguardando Liberação de Entrega`,
+    timelineDescription: `Pedido legado pronto com saldo restante de ${formatCurrency(remainingValue)} — link público preservado (${url}) e movido para Aguardando Liberação de Entrega`,
   };
 }

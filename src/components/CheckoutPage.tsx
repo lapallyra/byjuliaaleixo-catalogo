@@ -4393,8 +4393,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                             >
                               <span>{d.weekdayLabel} · {d.label}</span>
                               {d.hasExtraFee && (
-                                <span className={`text-[10px] font-bold ${isSelected ? "text-amber-200" : "text-amber-700"}`}>
-                                  +R$10
+                                <span className={`text-[10px] font-bold whitespace-nowrap ${isSelected ? "text-amber-200" : "text-amber-700"}`}>
+                                  +R$ 10,00
                                 </span>
                               )}
                             </button>

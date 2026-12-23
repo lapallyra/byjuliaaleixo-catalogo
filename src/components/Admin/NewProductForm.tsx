@@ -2639,7 +2639,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                 {laborBreakdown.isFromMinutes ? (
                   <span className="tabular-nums">
                     {laborBreakdown.effectiveMinutesPerUnit.toFixed(2).replace(".", ",")} min/un. ×{" "}
-                    R$ {activeLaborRatePerMinute.toFixed(4).replace(".", ",")} ={" "}
+                    {formatCurrency(activeLaborRatePerMinute)} ={" "}
                     <strong className="text-[#0F2C59]">{formatCurrency(laborBreakdown.laborCost)}</strong>
                   </span>
                 ) : formData.laborCost > 0 ? (
@@ -4399,7 +4399,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                                 </div>
                                 <div className="text-right tabular-nums shrink-0">
                                   <span className="font-semibold text-[#0F2C59]">
-                                    R$ {metrics.totalRatePerUnit.toFixed(4).replace(".", ",")}/{unitMeta.shortLabel}
+                                    {formatCurrency(metrics.totalRatePerUnit)}/{unitMeta.shortLabel}
                                   </span>
                                   {isPending && <Check size={14} className="inline ml-1.5 text-[#0F2C59]" />}
                                 </div>
@@ -4468,7 +4468,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                             </p>
                           ) : (
                             <p className="text-[11.5px] text-[#64748B] tabular-nums mt-0.5">
-                              Desgaste: R$ {lineBreakdown?.wearRatePerUnit.toFixed(4).replace(".", ",")} • Manut.: R$ {lineBreakdown?.maintenanceRatePerUnit.toFixed(4).replace(".", ",")} / {unitMeta.shortLabel}
+                              Desgaste: {formatCurrency(lineBreakdown?.wearRatePerUnit || 0)} • Manut.: {formatCurrency(lineBreakdown?.maintenanceRatePerUnit || 0)} / {unitMeta.shortLabel}
                             </p>
                           )}
                         </div>

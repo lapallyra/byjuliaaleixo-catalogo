@@ -9,7 +9,6 @@ import {
   Package,
   AlertTriangle,
   Clock,
-  MoreVertical,
   X,
   Edit,
   Copy,
@@ -76,6 +75,7 @@ import {
 import { getAdminAuthHeaders } from "../../utils/adminAuthHeader";
 import { appConfirm, appToast } from "../AppDialogProvider";
 import { NumericInput } from "../ui/NumericInput";
+import { OrderActionMenu, OrderActionMenuItem } from "./OrderActionMenu";
 
 interface ComponentsTabProps {
   companyId?: CompanyId;
@@ -529,6 +529,113 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
     setEditingComponente(draft);
     setIsDuplicatingComponente(true);
     setIsModalOpen(true);
+  };
+
+  const getItemActionMenuItems = (item: Componente): OrderActionMenuItem[] => {
+    const isItemActive = item.isActive !== false;
+    const isManufactured = isManufacturedComponent(item);
+    const prodMode = getComponentProductionMode(item);
+    const canMoveStock = isItemActive && !(isManufactured && prodMode === "sob_encomenda");
+
+    return [
+      ...(canMoveStock
+        ? [
+            {
+              id: "entrada",
+              label: "Registrar entrada",
+              icon: <ArrowUpRight size={14} strokeWidth={1.7} className="text-emerald-700" />,
+              action: () => setQuickAction({ type: "entrada", item }),
+            },
+            {
+              id: "saida",
+              label: "Registrar saída",
+              icon: <ArrowDownLeft size={14} strokeWidth={1.7} className="text-rose-700" />,
+              action: () => setQuickAction({ type: "saida", item }),
+            },
+          ]
+        : []),
+      {
+        id: "editar",
+        label: "Editar dados",
+        icon: <Edit size={14} strokeWidth={1.7} />,
+        dividerBefore: canMoveStock,
+        action: () => {
+          setIsDuplicatingComponente(false);
+          setEditingComponente(item);
+          setIsModalOpen(true);
+        },
+      },
+      {
+        id: "duplicar",
+        label: "Duplicar item",
+        icon: <Copy size={14} strokeWidth={1.7} />,
+        action: () => handleDuplicateItem(item),
+      },
+      {
+        id: "toggle-active",
+        label: isItemActive ? "Inativar item" : "Reativar item",
+        icon: isItemActive ? (
+          <Power size={14} strokeWidth={1.7} className="text-amber-700" />
+        ) : (
+          <RotateCcw size={14} strokeWidth={1.7} className="text-teal-700" />
+        ),
+        action: () => handleToggleActive(item),
+      },
+      {
+        id: "excluir",
+        label: "Excluir item",
+        icon: <Trash2 size={14} strokeWidth={1.7} />,
+        danger: true,
+        dividerBefore: true,
+        action: () => handleDeleteItem(item),
+      },
+    ];
+  };
+
+  const getEquipmentActionMenuItems = (eq: Equipment): OrderActionMenuItem[] => {
+    const items: OrderActionMenuItem[] = [];
+    if (onRegisterEquipmentMaintenance) {
+      items.push({
+        id: "manutencao",
+        label: "Registrar manutenção",
+        icon: <Wrench size={14} strokeWidth={1.7} />,
+        action: () => setMaintenanceTarget(eq),
+      });
+    }
+    if (onRecordEquipmentManualUsage) {
+      items.push({
+        id: "uso-manual",
+        label: "Registrar uso manual",
+        icon: <Gauge size={14} strokeWidth={1.7} />,
+        action: () => {
+          setManualUsageTarget(eq);
+          setManualUsageDeltaStr("1");
+        },
+      });
+    }
+    if (onSaveEquipment) {
+      items.push({
+        id: "editar",
+        label: "Editar equipamento",
+        icon: <Edit size={14} strokeWidth={1.7} />,
+        dividerBefore: items.length > 0,
+        action: () => {
+          setEditingEquipment(eq);
+          setIsEquipmentModalOpen(true);
+        },
+      });
+    }
+    if (onDeleteEquipment) {
+      items.push({
+        id: "excluir",
+        label: "Excluir equipamento",
+        icon: <Trash2 size={14} strokeWidth={1.7} />,
+        danger: true,
+        dividerBefore: items.length > 0,
+        action: () => handleDeleteEquipment(eq),
+      });
+    }
+    return items;
   };
 
   // Get status color & label
@@ -1020,15 +1127,15 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
+              <table className="w-full min-w-[740px] text-left border-collapse">
                 <thead>
                   <tr className="bg-slate-50/60 border-b border-slate-200/70">
-                    <th className="px-3.5 py-2 text-[12px] font-medium text-[#64748B]">Equipamento / Código</th>
-                    <th className="px-3.5 py-2 text-[12px] font-medium text-[#64748B]">Categoria</th>
-                    <th className="px-3.5 py-2 text-[12px] font-medium text-[#64748B]">Desgaste / Manut.</th>
-                    <th className="px-3.5 py-2 text-[12px] font-medium text-[#64748B]">Vida útil & Uso</th>
-                    <th className="px-3.5 py-2 text-[12px] font-medium text-[#64748B] text-center">Status</th>
-                    <th className="px-3.5 py-2 text-[12px] font-medium text-[#64748B] text-right">Ações</th>
+                    <th className="px-3.5 py-2 text-[12px] font-medium text-[#64748B] whitespace-nowrap">Equipamento / Código</th>
+                    <th className="px-3.5 py-2 text-[12px] font-medium text-[#64748B] whitespace-nowrap">Categoria</th>
+                    <th className="px-3.5 py-2 text-[12px] font-medium text-[#64748B] whitespace-nowrap w-[1%]">Desgaste / Manut.</th>
+                    <th className="px-3.5 py-2 text-[12px] font-medium text-[#64748B] whitespace-nowrap w-[1%]">Vida útil & Uso</th>
+                    <th className="px-3.5 py-2 text-[12px] font-medium text-[#64748B] text-center whitespace-nowrap w-[1%]">Status</th>
+                    <th className="px-3 py-2 text-[12px] font-medium text-[#64748B] text-right whitespace-nowrap w-[56px]">Ações</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -1036,6 +1143,7 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                     const unitMeta = getEquipmentUsageUnitMeta(eq.usageUnit);
                     const statusMeta = getEquipmentStatusMeta(eq.status);
                     const catLabel = [eq.category, eq.subcategory].filter(Boolean).join(" › ");
+                    const equipmentMenuItems = getEquipmentActionMenuItems(eq);
 
                     return (
                       <tr
@@ -1043,13 +1151,13 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                         onClick={() => setSelectedEquipment(eq)}
                         className="hover:bg-slate-50/70 cursor-pointer transition-colors"
                       >
-                        <td className="px-3.5 py-2.5">
+                        <td className="px-3.5 py-2.5 min-w-[200px]">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="font-semibold text-[13px] text-[#1B2537]">
                               {eq.name}
                             </span>
                             {eq.code && (
-                              <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-100 text-[#475569]">
+                              <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-100 text-[#475569] whitespace-nowrap">
                                 {eq.code}
                               </span>
                             )}
@@ -1060,26 +1168,26 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                             </span>
                           )}
                         </td>
-                        <td className="px-3.5 py-2.5 text-[12px] text-[#475569]">
+                        <td className="px-3.5 py-2.5 text-[12px] text-[#475569] min-w-[120px]">
                           {catLabel || "---"}
                         </td>
-                        <td className="px-3.5 py-2.5">
-                          <span className="font-mono text-[12px] font-semibold text-[#0F2C59] block tabular-nums">
-                            Desgaste: {formatUnitCost(metrics.wearRatePerUnit)}/{unitMeta.shortLabel}
+                        <td className="px-3.5 py-2.5 whitespace-nowrap">
+                          <span className="font-mono text-[12px] font-semibold text-[#0F2C59] block tabular-nums whitespace-nowrap">
+                            Desgaste: {formatUnitCost(metrics.wearRatePerUnit, 2)}/{unitMeta.shortLabel}
                           </span>
-                          <span className="font-mono text-[11px] text-[#64748B] block tabular-nums">
-                            Manut.: {formatUnitCost(metrics.maintenanceRatePerUnit)}/{unitMeta.shortLabel}
+                          <span className="font-mono text-[11px] text-[#64748B] block tabular-nums whitespace-nowrap">
+                            Manut.: {formatUnitCost(metrics.maintenanceRatePerUnit, 2)}/{unitMeta.shortLabel}
                           </span>
                         </td>
-                        <td className="px-3.5 py-2.5">
-                          <div className="flex items-center justify-between text-[11.5px] font-mono tabular-nums mb-1 gap-2">
+                        <td className="px-3.5 py-2.5 whitespace-nowrap">
+                          <div className="flex items-center justify-between text-[11.5px] font-mono tabular-nums mb-1 gap-3 whitespace-nowrap">
                             <span className="text-[#1B2537]">
                               {formatMeasureQuantity(metrics.accumulatedUsage)} /{" "}
                               {formatMeasureQuantity(metrics.estimatedUsefulLife)} {unitMeta.shortLabel}
                             </span>
                             <span className="text-[#64748B]">{metrics.usefulLifeUsedPercent}%</span>
                           </div>
-                          <div className="w-full max-w-[180px] h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                          <div className="w-full min-w-[130px] max-w-[180px] h-1.5 bg-slate-100 rounded-full overflow-hidden">
                             <div
                               className={`h-full rounded-full ${
                                 metrics.usefulLifeUsedPercent >= 90
@@ -1093,7 +1201,7 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                           </div>
                           {metrics.maintenanceAlertMessage && (
                             <span
-                              className={`inline-block mt-1 text-[11px] font-medium ${
+                              className={`inline-block mt-1 text-[11px] font-medium whitespace-nowrap ${
                                 metrics.maintenanceAlertLevel === "overdue"
                                   ? "text-rose-700"
                                   : "text-amber-700"
@@ -1103,64 +1211,24 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                             </span>
                           )}
                         </td>
-                        <td className="px-3.5 py-2.5 text-center">
+                        <td className="px-3.5 py-2.5 text-center whitespace-nowrap">
                           <span
-                            className={`px-2 py-0.5 rounded-full text-[11px] font-medium border inline-flex items-center gap-1.5 ${statusMeta.badgeClass}`}
+                            className={`px-2 py-0.5 rounded-full text-[11px] font-medium border inline-flex items-center gap-1.5 whitespace-nowrap ${statusMeta.badgeClass}`}
                           >
-                            <span className={`w-1.5 h-1.5 rounded-full ${statusMeta.dotClass}`} />
+                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusMeta.dotClass}`} />
                             {statusMeta.label}
                           </span>
                         </td>
-                        <td className="px-3.5 py-2.5 text-right" onClick={(e) => e.stopPropagation()}>
-                          <div className="flex items-center justify-end gap-1.5">
-                            {onRegisterEquipmentMaintenance && (
-                              <button
-                                type="button"
-                                onClick={() => setMaintenanceTarget(eq)}
-                                title="Registrar Manutenção"
-                                className="h-8 px-2 rounded-[8px] inline-flex items-center gap-1 bg-indigo-50 hover:bg-indigo-100 text-[#0F2C59] border border-indigo-200/70 text-[11px] font-medium cursor-pointer"
-                              >
-                                <Wrench size={13} />
-                                <span className="hidden lg:inline">Manutenção</span>
-                              </button>
-                            )}
-                            {onRecordEquipmentManualUsage && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setManualUsageTarget(eq);
-                                  setManualUsageDeltaStr("1");
-                                }}
-                                title="Registrar Uso Manual"
-                                className="w-8 h-8 rounded-[8px] inline-flex items-center justify-center bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200/60 cursor-pointer"
-                              >
-                                <Gauge size={14} />
-                              </button>
-                            )}
-                            {onSaveEquipment && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingEquipment(eq);
-                                  setIsEquipmentModalOpen(true);
-                                }}
-                                title="Editar Equipamento"
-                                className="w-8 h-8 rounded-[8px] inline-flex items-center justify-center bg-slate-50 hover:bg-slate-100 text-[#0F2C59] border border-slate-200/70 cursor-pointer"
-                              >
-                                <Edit size={15} />
-                              </button>
-                            )}
-                            {onDeleteEquipment && (
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteEquipment(eq)}
-                                title="Excluir Equipamento"
-                                className="w-8 h-8 rounded-[8px] inline-flex items-center justify-center bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200/50 cursor-pointer"
-                              >
-                                <Trash2 size={15} />
-                              </button>
-                            )}
-                          </div>
+                        <td className="px-3 py-2.5 text-right whitespace-nowrap w-[56px]" onClick={(e) => e.stopPropagation()}>
+                          {equipmentMenuItems.length > 0 && (
+                            <div className="inline-flex items-center justify-end">
+                              <OrderActionMenu
+                                items={equipmentMenuItems}
+                                ariaLabel={`Ações de ${eq.name}`}
+                                title="Ações"
+                              />
+                            </div>
+                          )}
                         </td>
                       </tr>
                     );
@@ -1209,7 +1277,7 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                         {item.name}
                       </span>
                       {item.code && (
-                        <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-100 text-[#475569]">
+                        <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-100 text-[#475569] whitespace-nowrap">
                           {item.code}
                         </span>
                       )}
@@ -1223,111 +1291,51 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                       {categoryPath ? ` · ${categoryPath}` : ""}
                     </p>
                   </div>
-                  <span
-                    className={`px-2 py-0.5 rounded-full text-[11px] font-medium border flex items-center gap-1 shrink-0 ${statusInfo.color}`}
-                  >
-                    <span className={`w-1.5 h-1.5 rounded-full ${statusInfo.led}`} />
-                    {statusInfo.label}
-                  </span>
+                  <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-medium border inline-flex items-center gap-1 shrink-0 whitespace-nowrap ${statusInfo.color}`}
+                    >
+                      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusInfo.led}`} />
+                      {statusInfo.label}
+                    </span>
+                    <OrderActionMenu
+                      items={getItemActionMenuItems(item)}
+                      ariaLabel={`Ações de ${item.name}`}
+                      title="Ações"
+                    />
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100 text-[12px]">
-                  <div>
+                  <div className="min-w-0">
                     <span className="text-[#64748B] block">Custo</span>
-                    <span className="font-mono font-semibold text-[#1B2537] tabular-nums">
-                      {formatUnitCost(unitCostVal)}/{unitShort}
+                    <span className="font-mono font-semibold text-[#1B2537] tabular-nums whitespace-nowrap">
+                      {formatUnitCost(unitCostVal, 2)}/{unitShort}
                     </span>
                   </div>
                   {isManufactured && prodMode === "sob_encomenda" ? (
                     <div className="col-span-2 text-right">
                       <span className="text-[#64748B] block">Rendimento</span>
-                      <span className="font-mono font-medium text-[#8B6B1E] tabular-nums">
-                        {formatMeasureQuantity(asNumber(item.recipeYield, 1))} {unitShort} / receita
+                      <span className="font-mono font-medium text-[#8B6B1E] tabular-nums whitespace-nowrap">
+                        Receita ({formatMeasureQuantity(asNumber(item.recipeYield, 1))} {unitShort})
                       </span>
                     </div>
                   ) : (
                     <>
-                      <div>
+                      <div className="min-w-0">
                         <span className="text-[#64748B] block">Atual</span>
-                        <span className="font-mono font-semibold text-[#1B2537] tabular-nums">
+                        <span className="font-mono font-semibold text-[#1B2537] tabular-nums whitespace-nowrap">
                           {formatMeasureQuantity(item.quantity)} {unitShort}
                         </span>
                       </div>
-                      <div className="text-right">
+                      <div className="text-right min-w-0">
                         <span className="text-[#64748B] block">Mínimo</span>
-                        <span className="font-mono text-[#475569] tabular-nums">
+                        <span className="font-mono text-[#475569] tabular-nums whitespace-nowrap">
                           {formatMeasureQuantity(item.minQuantity)} {unitShort}
                         </span>
                       </div>
                     </>
                   )}
-                </div>
-
-                <div
-                  className="flex items-center justify-end gap-1.5 pt-2 border-t border-slate-100"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  {isItemActive && !(isManufactured && prodMode === "sob_encomenda") && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => setQuickAction({ type: "entrada", item })}
-                        title="Registrar Entrada"
-                        className="h-9 w-9 rounded-[10px] inline-flex items-center justify-center bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/50 cursor-pointer"
-                      >
-                        <ArrowUpRight size={16} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setQuickAction({ type: "saida", item })}
-                        title="Registrar Saída"
-                        className="h-9 w-9 rounded-[10px] inline-flex items-center justify-center bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200/50 cursor-pointer"
-                      >
-                        <ArrowDownLeft size={16} />
-                      </button>
-                    </>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsDuplicatingComponente(false);
-                      setEditingComponente(item);
-                      setIsModalOpen(true);
-                    }}
-                    title="Editar Dados"
-                    className="h-9 w-9 rounded-[10px] inline-flex items-center justify-center bg-slate-50 hover:bg-slate-100 text-[#0F2C59] border border-slate-200/70 cursor-pointer"
-                  >
-                    <Edit size={16} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDuplicateItem(item)}
-                    title="Duplicar"
-                    aria-label="Duplicar"
-                    className="h-9 w-9 rounded-[10px] inline-flex items-center justify-center bg-slate-50 hover:bg-slate-100 text-[#64748B] hover:text-[#0F2C59] border border-slate-200/70 cursor-pointer"
-                  >
-                    <Copy size={16} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleToggleActive(item)}
-                    title={isItemActive ? "Inativar" : "Reativar"}
-                    className={`h-9 w-9 rounded-[10px] inline-flex items-center justify-center border cursor-pointer ${
-                      isItemActive
-                        ? "bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-200/50"
-                        : "bg-teal-50 hover:bg-teal-100 text-teal-700 border-teal-200/50"
-                    }`}
-                  >
-                    {isItemActive ? <Power size={16} /> : <RotateCcw size={16} />}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteItem(item)}
-                    title="Excluir"
-                    className="h-9 w-9 rounded-[10px] inline-flex items-center justify-center bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200/50 cursor-pointer"
-                  >
-                    <Trash2 size={16} />
-                  </button>
                 </div>
               </div>
             );
@@ -1338,17 +1346,17 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
       {/* DESKTOP TABLE */}
       <div className="hidden md:block admin-glass-surface rounded-[12px] overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+          <table className="w-full min-w-[820px] text-left border-collapse">
             <thead>
               <tr className="bg-slate-50/85 border-b border-slate-200/80">
-                <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B]">Item / Código</th>
-                <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B]">Tipo</th>
-                <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B]">Categoria</th>
-                <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B]">Custo / Consumo</th>
-                <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B] text-center">Qtd Atual</th>
-                <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B] text-center">Qtd Mínima</th>
-                <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B] text-center">Status</th>
-                <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B] text-right">Ações</th>
+                <th className="px-3.5 py-2.5 text-[12px] font-medium text-[#64748B] whitespace-nowrap">Item / Código</th>
+                <th className="px-3 py-2.5 text-[12px] font-medium text-[#64748B] whitespace-nowrap w-[1%]">Tipo</th>
+                <th className="px-3 py-2.5 text-[12px] font-medium text-[#64748B] whitespace-nowrap">Categoria</th>
+                <th className="px-3 py-2.5 text-[12px] font-medium text-[#64748B] whitespace-nowrap w-[1%]">Custo / Consumo</th>
+                <th className="px-3 py-2.5 text-[12px] font-medium text-[#64748B] text-center whitespace-nowrap w-[1%]">Qtd Atual</th>
+                <th className="px-3 py-2.5 text-[12px] font-medium text-[#64748B] text-center whitespace-nowrap w-[1%]">Qtd Mínima</th>
+                <th className="px-3 py-2.5 text-[12px] font-medium text-[#64748B] text-center whitespace-nowrap w-[1%]">Status</th>
+                <th className="px-3 py-2.5 text-[12px] font-medium text-[#64748B] text-right whitespace-nowrap w-[56px]">Ações</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -1382,21 +1390,21 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                       }`}
                     >
                       {/* Name / SKU */}
-                      <td className="px-3.5 py-2.5">
+                      <td className="px-3.5 py-2.5 min-w-[230px]">
                         <div>
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="font-semibold text-[13px] text-[#1B2537] hover:text-[#0F2C59] transition-colors">
                               {item.name}
                             </span>
                             {isManufactured && (
-                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[6px] bg-[#0F2C59]/8 text-[#0F2C59] border border-[#0F2C59]/15 text-[11px] font-medium">
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[6px] bg-[#0F2C59]/8 text-[#0F2C59] border border-[#0F2C59]/15 text-[11px] font-medium whitespace-nowrap">
                                 {prodMode === "sob_encomenda" ? "Sob encomenda" : "Estoque"}
                                 {compCount > 0 ? ` • ${compCount} ${compCount === 1 ? "item" : "itens"}` : ""}
                               </span>
                             )}
                             {item.availableAsAddon && (
-                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[6px] bg-[#D4AF37]/15 text-[#8B6B1E] border border-[#D4AF37]/30 text-[11px] font-medium">
-                                <Sparkles size={11} />
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[6px] bg-[#D4AF37]/15 text-[#8B6B1E] border border-[#D4AF37]/30 text-[11px] font-medium whitespace-nowrap">
+                                <Sparkles size={11} className="shrink-0" />
                                 Adicional {formatCurrency(item.addonSalePrice || 0)}
                               </span>
                             )}
@@ -1407,7 +1415,7 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                             </span>
                           )}
                           {item.code && (
-                            <span className="block font-mono text-[11px] text-[#64748B] mt-0.5">
+                            <span className="block font-mono text-[11px] text-[#64748B] mt-0.5 whitespace-nowrap">
                               {item.code}
                             </span>
                           )}
@@ -1415,9 +1423,9 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                       </td>
 
                       {/* Tipo badge */}
-                      <td className="px-3.5 py-2.5">
+                      <td className="px-3 py-2.5 whitespace-nowrap w-[1%]">
                         <span
-                          className={`px-2 py-0.5 rounded-[8px] text-[11px] font-medium whitespace-nowrap ${
+                          className={`inline-block px-2 py-0.5 rounded-[8px] text-[11px] font-medium whitespace-nowrap ${
                             isManufactured
                               ? "bg-[#0F2C59]/8 text-[#0F2C59] border border-[#0F2C59]/20"
                               : item.classification === "componente"
@@ -1430,32 +1438,32 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                       </td>
 
                       {/* Category > Subcategory */}
-                      <td className="px-3.5 py-2.5">
+                      <td className="px-3 py-2.5 min-w-[130px] max-w-[220px]">
                         <span className="text-[12px] text-[#475569]">{categoryPath || "---"}</span>
                       </td>
 
                       {/* Unit Cost / Consumption Unit */}
-                      <td className="px-3.5 py-2.5">
-                        <span className="font-mono text-[13px] font-semibold text-[#1B2537] tabular-nums">
-                          {formatUnitCost(unitCostVal)}
+                      <td className="px-3 py-2.5 whitespace-nowrap w-[1%]">
+                        <span className="font-mono text-[13px] font-semibold text-[#1B2537] tabular-nums whitespace-nowrap">
+                          {formatUnitCost(unitCostVal, 2)}
                           <span className="text-[#64748B] font-normal">/{unitShort}</span>
                         </span>
                       </td>
 
                       {/* Quantity */}
-                      <td className="px-3.5 py-2.5 text-center">
+                      <td className="px-3 py-2.5 text-center whitespace-nowrap w-[1%]">
                         {isManufactured && prodMode === "sob_encomenda" ? (
-                          <span className="text-[12px] font-medium text-[#8B6B1E]">
+                          <span className="text-[12px] font-medium text-[#8B6B1E] whitespace-nowrap">
                             Receita ({formatMeasureQuantity(asNumber(item.recipeYield, 1))} {unitShort})
                           </span>
                         ) : (
                           <>
-                            <span className="font-mono text-[13px] font-semibold text-[#1B2537] block tabular-nums">
+                            <span className="font-mono text-[13px] font-semibold text-[#1B2537] block tabular-nums whitespace-nowrap">
                               {formatMeasureQuantity(item.quantity)}{" "}
                               <span className="text-[11px] text-[#64748B] font-normal">{unitShort}</span>
                             </span>
                             {asNumber(item.reservedQuantity, 0) > 0 && (
-                              <span className="inline-block mt-0.5 text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 font-mono">
+                              <span className="inline-block mt-0.5 text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 font-mono whitespace-nowrap">
                                 Res: {formatMeasureQuantity(asNumber(item.reservedQuantity, 0))} • Livre:{" "}
                                 {formatMeasureQuantity(
                                   Math.max(0, asNumber(item.quantity, 0) - asNumber(item.reservedQuantity, 0))
@@ -1467,8 +1475,8 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                       </td>
 
                       {/* Min Quantity */}
-                      <td className="px-3.5 py-2.5 text-center">
-                        <span className="font-mono text-[12px] text-[#64748B] tabular-nums">
+                      <td className="px-3 py-2.5 text-center whitespace-nowrap w-[1%]">
+                        <span className="font-mono text-[12px] text-[#64748B] tabular-nums whitespace-nowrap">
                           {isManufactured && prodMode === "sob_encomenda"
                             ? "—"
                             : formatMeasureQuantity(item.minQuantity)}
@@ -1476,86 +1484,25 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                       </td>
 
                       {/* Status */}
-                      <td className="px-3.5 py-2.5 text-center">
+                      <td className="px-3 py-2.5 text-center whitespace-nowrap w-[1%]">
                         <div className="flex items-center justify-center">
                           <span
-                            className={`px-2 py-0.5 rounded-full text-[11px] font-medium border flex items-center gap-1.5 ${statusInfo.color}`}
+                            className={`px-2 py-0.5 rounded-full text-[11px] font-medium border inline-flex items-center gap-1.5 whitespace-nowrap ${statusInfo.color}`}
                           >
-                            <span className={`w-1.5 h-1.5 rounded-full ${statusInfo.led}`} />
+                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusInfo.led}`} />
                             {statusInfo.label}
                           </span>
                         </div>
                       </td>
 
                       {/* Actions */}
-                      <td className="px-3.5 py-2.5 text-right" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center justify-end gap-1.5">
-                          {isItemActive && !(isManufactured && prodMode === "sob_encomenda") && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => setQuickAction({ type: "entrada", item })}
-                                title="Registrar Entrada"
-                                className="w-8 h-8 rounded-[8px] inline-flex items-center justify-center bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/50 transition-colors cursor-pointer"
-                              >
-                                <ArrowUpRight size={15} />
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => setQuickAction({ type: "saida", item })}
-                                title="Registrar Saída"
-                                className="w-8 h-8 rounded-[8px] inline-flex items-center justify-center bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200/50 transition-colors cursor-pointer"
-                              >
-                                <ArrowDownLeft size={15} />
-                              </button>
-                            </>
-                          )}
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setIsDuplicatingComponente(false);
-                              setEditingComponente(item);
-                              setIsModalOpen(true);
-                            }}
-                            title="Editar Dados"
-                            className="w-8 h-8 rounded-[8px] inline-flex items-center justify-center bg-slate-50 hover:bg-slate-100 text-[#0F2C59] border border-slate-200/70 transition-colors cursor-pointer"
-                          >
-                            <Edit size={15} />
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleDuplicateItem(item)}
-                            title="Duplicar"
-                            aria-label="Duplicar"
-                            className="w-8 h-8 rounded-[8px] inline-flex items-center justify-center bg-slate-50 hover:bg-slate-100 text-[#64748B] hover:text-[#0F2C59] border border-slate-200/70 transition-colors cursor-pointer"
-                          >
-                            <Copy size={15} />
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleToggleActive(item)}
-                            title={isItemActive ? "Inativar" : "Reativar"}
-                            className={`w-8 h-8 rounded-[8px] inline-flex items-center justify-center border transition-colors cursor-pointer ${
-                              isItemActive
-                                ? "bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-200/50"
-                                : "bg-teal-50 hover:bg-teal-100 text-teal-700 border-teal-200/50"
-                            }`}
-                          >
-                            {isItemActive ? <Power size={15} /> : <RotateCcw size={15} />}
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteItem(item)}
-                            title="Excluir"
-                            className="w-8 h-8 rounded-[8px] inline-flex items-center justify-center bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200/50 transition-colors cursor-pointer"
-                          >
-                            <Trash2 size={15} />
-                          </button>
+                      <td className="px-3 py-2.5 text-right whitespace-nowrap w-[56px]" onClick={(e) => e.stopPropagation()}>
+                        <div className="inline-flex items-center justify-end">
+                          <OrderActionMenu
+                            items={getItemActionMenuItems(item)}
+                            ariaLabel={`Ações de ${item.name}`}
+                            title="Ações"
+                          />
                         </div>
                       </td>
                     </tr>

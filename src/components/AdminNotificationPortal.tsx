@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { useAdminOrchestrator } from './AdminOrchestratorSystem';
 import { eventBus } from '../services/eventBus';
 import { showToast, ToastVariant } from './ui/ToastNotification';
+import { formatCurrency } from '../lib/currencyUtils';
 
 /**
  * Headless event bridge for the Admin panel.
@@ -15,10 +16,7 @@ export const AdminNotificationPortal: React.FC = () => {
 
   useEffect(() => {
     const unsubCreated = eventBus.on('ORDER_CREATED', ({ order }) => {
-      const totalFormatted = new Intl.NumberFormat('pt-BR', {
-        style: 'currency',
-        currency: 'BRL',
-      }).format(order.total);
+      const totalFormatted = formatCurrency(order.total);
       showToast({
         title: 'Novo pedido recebido',
         message: `${order.code ? `#${order.code} · ` : ''}${order.customerName} · ${totalFormatted}`,
