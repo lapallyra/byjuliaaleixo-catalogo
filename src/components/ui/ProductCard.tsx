@@ -59,11 +59,11 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     return (
       <div className="w-full h-full flex flex-col rounded-2xl overflow-hidden bg-white animate-pulse border border-[#E8E0D1]">
         <div className="aspect-[4/3] w-full bg-[#F3ECDF]/60" />
-        <div className="p-3 sm:p-3.5 flex flex-col gap-2 flex-1">
+        <div className="p-2.5 sm:p-3 flex flex-col gap-1.5">
           <div className="w-2/3 h-2.5 bg-[#E8E0D1] rounded" />
           <div className="w-full h-4 bg-[#E8E0D1] rounded" />
-          <div className="w-1/2 h-5 bg-[#E8E0D1] rounded mt-1" />
-          <div className="w-full h-9 bg-[#E8E0D1] rounded-xl mt-auto" />
+          <div className="w-1/2 h-5 bg-[#E8E0D1] rounded" />
+          <div className="w-full h-9 bg-[#E8E0D1] rounded-xl mt-0.5" />
         </div>
       </div>
     );
@@ -119,29 +119,31 @@ export const ProductCard: React.FC<ProductCardProps> = ({
         </div>
 
         {/* Clean Card Body */}
-        <div className="flex-1 flex flex-col p-3 sm:p-3.5 bg-[#FCF9F3] border-t border-[#ECE4D6]/80">
-          {/* Quiet unboxed metadata line: category and sale mode (when relevant) */}
-          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10.5px] leading-tight text-[#1B2537]/55 mb-1 min-w-0 min-h-[1rem]">
-            {categoryLabel && <span className="truncate max-w-full">{categoryLabel}</span>}
-            {categoryLabel && saleModeLabel && (
-              <span aria-hidden="true" className="hidden sm:inline">
-                ·
-              </span>
-            )}
-            {saleModeLabel && (
-              <span className="text-[#A88334] font-semibold whitespace-nowrap shrink-0">
-                {saleModeLabel}
-              </span>
-            )}
-          </div>
+        <div className="flex-1 flex flex-col p-2.5 sm:p-3 bg-[#FCF9F3] border-t border-[#ECE4D6]/80">
+          {/* Quiet unboxed metadata line: category and sale mode (only rendered when present) */}
+          {(categoryLabel || saleModeLabel) && (
+            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10.5px] leading-tight text-[#1B2537]/55 mb-1 min-w-0">
+              {categoryLabel && <span className="truncate max-w-full">{categoryLabel}</span>}
+              {categoryLabel && saleModeLabel && (
+                <span aria-hidden="true" className="hidden sm:inline">
+                  ·
+                </span>
+              )}
+              {saleModeLabel && (
+                <span className="text-[#A88334] font-semibold whitespace-nowrap shrink-0">
+                  {saleModeLabel}
+                </span>
+              )}
+            </div>
+          )}
 
           {/* Product Name */}
-          <h3 className="text-[13px] sm:text-[14px] font-semibold text-[#0F2C59] leading-snug line-clamp-2 min-h-[2.6em] mb-2">
+          <h3 className="text-[13px] sm:text-[14px] font-semibold text-[#0F2C59] leading-snug line-clamp-2 mb-1.5">
             {product.product_name}
           </h3>
 
-          {/* Pricing Block (Retail vs. Progressive Wholesale) — aligned baseline across siblings */}
-          <div className="mt-auto pt-1 pb-2.5 flex flex-col justify-end gap-0.5 min-h-[3.5rem]">
+          {/* Pricing Block (Retail vs. Progressive Wholesale) */}
+          <div className="flex flex-col gap-0.5 mb-2">
             {pricing.isStartingFromPrice ? (
               <>
                 <span className="text-[11px] font-medium text-[#A88334] leading-tight">
