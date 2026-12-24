@@ -40,6 +40,12 @@ import { formatCurrency } from "../../lib/currencyUtils";
 import { addBusinessDays, formatOrderDateBR } from "../../lib/dateUtils";
 import { formatPhone, formatCPFOrCNPJ } from "../../utils/masks";
 import {
+  buildOrderCustomerIdentificationSnapshot,
+  getCustomerDisplayName,
+  inferCustomerPersonType,
+  onlyDigits,
+} from "../../utils/customerStatus";
+import {
   CheckCircle,
   Trash2,
   Plus,
@@ -333,10 +339,20 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
     const q = customerSearch.toLowerCase().trim();
     return list
       .filter((c) => {
-        const name = String(c.name || c.legalName || c.tradeName || "").toLowerCase();
+        const displayName = getCustomerDisplayName(c).toLowerCase();
+        const name = String(c.name || "").toLowerCase();
+        const legalName = String(c.legalName || "").toLowerCase();
+        const tradeName = String(c.tradeName || "").toLowerCase();
         const doc = String(c.cpfCnpj || "").toLowerCase();
         const phone = String(c.phone || c.contact || "").toLowerCase();
-        return name.includes(q) || doc.includes(q) || phone.includes(q);
+        return (
+          displayName.includes(q) ||
+          name.includes(q) ||
+          legalName.includes(q) ||
+          tradeName.includes(q) ||
+          doc.includes(q) ||
+          phone.includes(q)
+        );
       })
       .slice(0, 8);
   }, [propCustomers, customerSearch]);
@@ -369,7 +385,7 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
 
   const handleSelectRegisteredCustomer = (c: Customer) => {
     setCustomerId(c.id || "");
-    const resolvedName = asString(c.name || c.tradeName || c.legalName);
+    const resolvedName = asString(getCustomerDisplayName(c) || c.name || c.legalName);
     if (resolvedName) setCustomerName(resolvedName);
     const resolvedPhone = asString(c.phone || c.contact);
     if (resolvedPhone) setContact(formatPhone(resolvedPhone));
@@ -652,8 +668,48 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
       const cleanInternalObservations = internalObservations.trim();
       const invalidateMp = shouldInvalidatePendingMpPreference(editingOrder, totalWithShipping);
 
+      const resolvedCustomerId = customerId || editingOrder?.customerId || undefined;
+      const matchedPropCustomer = resolvedCustomerId
+        ? propCustomers.find((c) => c.id === resolvedCustomerId)
+        : undefined;
+      const formDocDigits = onlyDigits(cpfCnpj);
+      const custDocDigits = onlyDigits(matchedPropCustomer?.cpfCnpj);
+      const existingHasSnapshot = Boolean(
+        editingOrder?.customerPersonType ||
+          editingOrder?.customerLegalName ||
+          editingOrder?.customerTradeName ||
+          editingOrder?.customerResponsibleName ||
+          editingOrder?.customerResponsibleContact
+      );
+      const customerSnapshot =
+        editingOrder &&
+        resolvedCustomerId === editingOrder.customerId &&
+        existingHasSnapshot &&
+        (!formDocDigits || formDocDigits === onlyDigits(editingOrder.customerCpfCnpj))
+          ? {
+              ...(editingOrder.customerPersonType
+                ? { customerPersonType: editingOrder.customerPersonType }
+                : {}),
+              ...(editingOrder.customerLegalName
+                ? { customerLegalName: editingOrder.customerLegalName }
+                : {}),
+              ...(editingOrder.customerTradeName
+                ? { customerTradeName: editingOrder.customerTradeName }
+                : {}),
+              ...(editingOrder.customerResponsibleName
+                ? { customerResponsibleName: editingOrder.customerResponsibleName }
+                : {}),
+              ...(editingOrder.customerResponsibleContact
+                ? { customerResponsibleContact: editingOrder.customerResponsibleContact }
+                : {}),
+            }
+          : matchedPropCustomer &&
+              (!formDocDigits || !custDocDigits || formDocDigits === custDocDigits)
+            ? buildOrderCustomerIdentificationSnapshot(matchedPropCustomer)
+            : {};
+
       await onSave({
-        customerId: customerId || editingOrder?.customerId || undefined,
+        customerId: resolvedCustomerId,
         customerName: resolvedCustomerName,
         operationType,
         investmentPurpose: isInvestment
@@ -661,6 +717,7 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
           : undefined,
         contact,
         customerCpfCnpj: cpfCnpj,
+        ...customerSnapshot,
         address: isPickup
           ? `Retirada no ateliê - ${formatPickupDateBR(retiradaDate)} às ${retiradaTime}`
           : finalFullAddress,
@@ -951,7 +1008,12 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                     </p>
                   ) : (
                     filteredRegisteredCustomers.map((c) => {
-                      const label = asString(c.name || c.tradeName || c.legalName);
+                      const label = asString(getCustomerDisplayName(c) || c.name || c.legalName);
+                      const isPJ = inferCustomerPersonType(c) === "PJ";
+                      const secondaryParts = [
+                        isPJ && c.tradeName && (c.legalName || c.name) ? asString(c.legalName || c.name) : "",
+                        c.cpfCnpj ? formatCPFOrCNPJ(c.cpfCnpj) : "",
+                      ].filter(Boolean);
                       const phone = asString(c.phone || c.contact);
                       const addr = extractCustomerStructuredAddress(c);
                       const addrShort = [addr.street, addr.number, addr.city].filter(Boolean).join(", ");
@@ -972,8 +1034,10 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                               </span>
                             )}
                           </div>
-                          {addrShort && (
-                            <p className="text-[11px] text-[#64748B] truncate mt-0.5">{addrShort}</p>
+                          {(secondaryParts.length > 0 || addrShort) && (
+                            <p className="text-[11px] text-[#64748B] truncate mt-0.5 tabular-nums">
+                              {[...secondaryParts, addrShort].filter(Boolean).join(" · ")}
+                            </p>
                           )}
                         </button>
                       );

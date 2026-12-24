@@ -1,7 +1,7 @@
 import React from 'react';
 import { useCustomer } from '../../hooks/useCustomer';
 import { useProducts } from '../../hooks/useProducts';
-import { updateCustomer } from '../../services/firebaseService';
+import { updateMyCustomerProfile } from '../../services/firebaseService';
 import { Heart, Trash2, Package } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { formatCurrency } from '../../lib/currencyUtils';
@@ -24,7 +24,7 @@ export const MeusFavoritosPage: React.FC = () => {
   const removeFavorite = async (productId: string) => {
     if (!customer) return;
     const updatedIds = (customer.favoriteProductIds || []).filter(id => id !== productId);
-    await updateCustomer(customer.id, { ...customer, favoriteProductIds: updatedIds });
+    await updateMyCustomerProfile(customer.id, { favoriteProductIds: updatedIds });
   };
 
   return (

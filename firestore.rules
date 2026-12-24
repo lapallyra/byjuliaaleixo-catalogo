@@ -39,13 +39,39 @@ service cloud.firestore {
     }
 
     function isCustomerOwner(customerId) {
-      return request.auth != null && 
-             exists(/databases/$(database)/documents/customers/$(customerId)) &&
-             get(/databases/$(database)/documents/customers/$(customerId)).data.email.lower() == request.auth.token.email.lower();
+      return request.auth != null &&
+             request.auth.token.email_verified == true &&
+             isValidId(customerId) &&
+             exists(/databases/$(database)/documents/customers/$(customerId)) && (
+               (
+                 'authUid' in get(/databases/$(database)/documents/customers/$(customerId)).data &&
+                 get(/databases/$(database)/documents/customers/$(customerId)).data.authUid is string &&
+                 get(/databases/$(database)/documents/customers/$(customerId)).data.authUid.size() > 0 &&
+                 get(/databases/$(database)/documents/customers/$(customerId)).data.authUid == request.auth.uid
+               ) || (
+                 (
+                   !('authUid' in get(/databases/$(database)/documents/customers/$(customerId)).data) ||
+                   !(get(/databases/$(database)/documents/customers/$(customerId)).data.authUid is string) ||
+                   get(/databases/$(database)/documents/customers/$(customerId)).data.authUid.size() == 0
+                 ) &&
+                 'email' in get(/databases/$(database)/documents/customers/$(customerId)).data &&
+                 get(/databases/$(database)/documents/customers/$(customerId)).data.email is string &&
+                 get(/databases/$(database)/documents/customers/$(customerId)).data.email.size() > 0 &&
+                 'email' in request.auth.token &&
+                 request.auth.token.email is string &&
+                 get(/databases/$(database)/documents/customers/$(customerId)).data.email.lower() == request.auth.token.email.lower()
+               )
+             );
     }
 
     function isEmailOwner(email) {
-      return request.auth != null && email != null && email.lower() == request.auth.token.email.lower();
+      return request.auth != null &&
+             request.auth.token.email_verified == true &&
+             email is string &&
+             email.size() > 0 &&
+             'email' in request.auth.token &&
+             request.auth.token.email is string &&
+             email.lower() == request.auth.token.email.lower();
     }
 
     function incoming() { return request.resource.data; }
@@ -178,20 +204,61 @@ service cloud.firestore {
     }
 
     // ----------------------------------------------------
-    // CUSTOMERS
+    // CUSTOMERS (RESTRICTIVE — BACKEND ADMIN SDK ONLY FOR ALL WRITES)
+    // Validated in Firebase Firestore Emulator. NOT published/deployed yet.
     // ----------------------------------------------------
     match /customers/{customerId} {
-      allow get: if isStaff() || (exists(/databases/$(database)/documents/customers/$(customerId)) && isEmailOwner(existing().email));
-      allow list: if isStaff(); 
-      allow create: if true; 
-      allow update: if isStaff() || (
-        isEmailOwner(existing().email) &&
-        incoming().diff(existing()).affectedKeys().hasOnly([
-          'totalSpent', 'ordersCount', 'name', 'cpfCnpj', 'email', 'phone',
-          'address', 'city', 'state', 'zipCode', 'number', 'neighborhood', 'addresses'
-        ])
-      );
-      allow delete: if isStaff();
+      function isVerifiedCustomerStaff() {
+        return request.auth != null &&
+               request.auth.token.email_verified == true &&
+               isStaff();
+      }
+
+      function isVerifiedCustomerDocOwner() {
+        return request.auth != null &&
+               request.auth.token.email_verified == true &&
+               resource != null && (
+                 (
+                   'authUid' in existing() &&
+                   existing().authUid is string &&
+                   existing().authUid.size() > 0 &&
+                   existing().authUid == request.auth.uid
+                 ) || (
+                   (
+                     !('authUid' in existing()) ||
+                     !(existing().authUid is string) ||
+                     existing().authUid.size() == 0
+                   ) &&
+                   'email' in existing() &&
+                   existing().email is string &&
+                   existing().email.size() > 0 &&
+                   'email' in request.auth.token &&
+                   request.auth.token.email is string &&
+                   existing().email.lower() == request.auth.token.email.lower()
+                 )
+               );
+      }
+
+      // ALL writes (create, update, delete) are exclusively performed by the authenticated backend Admin SDK.
+      // This guarantees:
+      //  - Public PF registration & guest checkout go through backend validation/deduplication.
+      //  - PJ creation and new departments sharing a CNPJ are restricted to authorized Admins.
+      //  - Financial fields (totalSpent, ordersCount, ticketMedio, pendingBalance) are strictly server-reserved.
+      //  - Customers can only update allowlisted registration fields via PATCH /api/customer/me.
+      allow create: if false;
+      allow update: if false;
+      allow delete: if false;
+
+      // Single-document read limited to verified staff or strictly verified owner (isolated by authUid / customerId).
+      allow get: if isValidId(customerId) && (isVerifiedCustomerStaff() || isVerifiedCustomerDocOwner());
+
+      // Collection listing restricted strictly to verified staff (prevents PII & cross-department enumeration).
+      allow list: if isVerifiedCustomerStaff();
+
+      // Any subcollection under customers is strictly denied from client SDKs.
+      match /{subcollection=**} {
+        allow read, write: if false;
+      }
     }
 
     // ----------------------------------------------------

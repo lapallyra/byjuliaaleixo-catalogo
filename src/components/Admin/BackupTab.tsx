@@ -205,9 +205,29 @@ export const BackupTab: React.FC = () => {
         }
       }
 
-      // 4. Restore remaining non-orders collections directly
+      const customersDocs = Array.isArray(backupRecord.customers)
+        ? (backupRecord.customers as Record<string, unknown>[])
+        : null;
+
+      if (customersDocs && customersDocs.length > 0) {
+        const custRestoreRes = await fetch("/api/admin/customers/restore", {
+          method: "POST",
+          headers: authHeaders,
+          body: JSON.stringify({
+            customers: customersDocs,
+            confirmRestore: true,
+            confirmationText: "RESTAURAR",
+          }),
+        });
+        const custRestoreJson = await custRestoreRes.json().catch(() => null);
+        if (!custRestoreRes.ok || !custRestoreJson?.success) {
+          throw new Error(custRestoreJson?.error || "Falha na restauração dos clientes no servidor.");
+        }
+      }
+
+      // 4. Restore remaining non-orders/non-customers collections directly
       for (const colName of targetCollections) {
-        if (colName === "orders") continue;
+        if (colName === "orders" || colName === "customers") continue;
 
         const docs = backupRecord[colName] as Array<Record<string, any>>;
         let batch = writeBatch(db);

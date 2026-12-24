@@ -297,6 +297,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
     | "confirmed_clear"
     | "ownership_verification_required"
     | "awaiting_cpf_confirmation"
+    | "ambiguous_department_review"
     | "no_match"
   >("idle");
   const [pendingOrders, setPendingOrders] = useState<PendingOrderBalanceItem[]>([]);
@@ -4040,6 +4041,16 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                     <span>
                       {pendingLookupMessage ||
                         "Encontramos um cadastro com nome ou WhatsApp semelhante. Informe seu CPF/CNPJ para validar sua titularidade com segurança."}
+                    </span>
+                  </div>
+                )}
+
+                {!pendingLookupLoading && pendingLookupStatus === "ambiguous_department_review" && (
+                  <div className="mt-5 p-3.5 rounded-2xl bg-[#FAF8F5] border border-[#0F2C59]/25 flex items-start gap-2.5 text-xs text-[#1B2537]">
+                    <ShieldCheck size={16} className="text-[#0F2C59] shrink-0 mt-0.5" />
+                    <span>
+                      {pendingLookupMessage ||
+                        "Este CNPJ possui mais de uma secretaria ou departamento cadastrado. Seu pedido seguirá normalmente para conferência administrativa do vínculo — nenhuma pendência de outra unidade será cobrada automaticamente."}
                     </span>
                   </div>
                 )}

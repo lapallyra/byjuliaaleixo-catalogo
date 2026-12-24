@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { useCustomer } from '../../hooks/useCustomer';
-import { updateCustomer } from '../../services/firebaseService';
+import { updateMyCustomerProfile } from '../../services/firebaseService';
 import { CustomerAddress } from '../../types';
 import { MapPin, Plus, Trash2, Edit2, CheckCircle, Loader2, Search, X, Save } from 'lucide-react';
 import { appConfirm, appToast } from '../AppDialogProvider';
@@ -82,8 +82,7 @@ export const MeusEnderecosPage: React.FC = () => {
   const handleUpdate = async (updatedAddresses: CustomerAddress[]) => {
     if (!customer) return;
     const mainAddr = updatedAddresses.find((a) => a.isMain) || updatedAddresses[0];
-    await updateCustomer(customer.id, {
-      ...customer,
+    await updateMyCustomerProfile(customer.id, {
       addresses: updatedAddresses,
       ...(mainAddr
         ? {

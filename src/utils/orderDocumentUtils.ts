@@ -1,8 +1,14 @@
-import type { Order, SiteSettings } from "../types";
+import type { Customer, Order, SiteSettings } from "../types";
 import { OFFICIAL_COMPANY_NAME } from "../config/company";
 import { formatCurrency } from "../lib/currencyUtils";
 import { formatOrderDateBR, safeFormat, safeFormatISO } from "../lib/dateUtils";
 import { computeOrderItemTotals } from "./addons";
+import {
+  extractCustomerMainResponsibleAndContact,
+  inferCustomerPersonType,
+  onlyDigits,
+} from "./customerStatus";
+import { formatCNPJ } from "./masks";
 import {
   computeOrderFinancials,
   resolveBatchStatusLabelPT,
@@ -53,6 +59,158 @@ export interface OrderFinancialsSummary {
   paidAmount: number;
   remainingAmount: number;
   isPickup: boolean;
+}
+
+export interface OrderCustomerDocumentInfo {
+  isPJ: boolean;
+  /** Used for PF or fallback header when PJ has neither legalName nor tradeName */
+  displayName: string;
+  /** Razão social (only when actually registered — never invented) */
+  legalName: string;
+  /** Nome fantasia / departamento (only when actually registered — never invented) */
+  tradeName: string;
+  /** Formatted CNPJ (XX.XXX.XXX/XXXX-XX) — only for PJ when present */
+  formattedCnpj: string;
+  /** Responsável — only when actually registered */
+  responsibleName: string;
+  /** Contato / telefone — only when actually registered */
+  contact: string;
+  /** True when the order has a saved identification snapshot */
+  hasSnapshot: boolean;
+  /** True when legacy data was safely recovered by exact customerId match */
+  recoveredByCustomerId: boolean;
+}
+
+/**
+ * Checks whether an order already stores a documentary customer identification snapshot.
+ */
+export function hasOrderIdentificationSnapshot(
+  order: Partial<Order> | null | undefined
+): boolean {
+  if (!order) return false;
+  return Boolean(
+    order.customerPersonType ||
+      String(order.customerLegalName || "").trim() ||
+      String(order.customerTradeName || "").trim() ||
+      String(order.customerResponsibleName || "").trim() ||
+      String(order.customerResponsibleContact || "").trim()
+  );
+}
+
+/**
+ * Resolves customer identification for print documents (Orçamento A4, Cupom 58×210 mm, Etiqueta A6).
+ * - Prioritizes the immutable snapshot stored on the order.
+ * - For legacy orders lacking a snapshot, recovers data strictly from `linkedCustomer`
+ *   ONLY when `linkedCustomer.id === order.customerId` (and document digits do not conflict).
+ * - Never matches by CNPJ, never mixes departments sharing the same CNPJ, and never invents missing info.
+ */
+export function resolveOrderCustomerDocumentInfo(
+  order: Partial<Order> | null | undefined,
+  linkedCustomer?: Partial<Customer> | null
+): OrderCustomerDocumentInfo {
+  const orderCustomerId = String(order?.customerId || "").trim();
+  const linkedCustomerId = String(linkedCustomer?.id || "").trim();
+  const orderDocDigits = onlyDigits(order?.customerCpfCnpj);
+  const linkedDocDigits = onlyDigits(linkedCustomer?.cpfCnpj);
+
+  const isExactCustomerMatch =
+    Boolean(orderCustomerId) &&
+    Boolean(linkedCustomer) &&
+    linkedCustomerId === orderCustomerId &&
+    (!orderDocDigits || !linkedDocDigits || orderDocDigits === linkedDocDigits);
+
+  const matchedCustomer = isExactCustomerMatch ? linkedCustomer : null;
+  const hasSnapshot = hasOrderIdentificationSnapshot(order);
+  const orderFallbackName = String(
+    order?.customerName ||
+      (order as any)?.companyName ||
+      (order as any)?.razaoSocial ||
+      "Cliente não informado"
+  ).trim();
+  const orderContact = String(
+    order?.contact || (order as any)?.customerPhone || ""
+  ).trim();
+
+  const isPJ = hasSnapshot
+    ? order?.customerPersonType === "PJ" ||
+      Boolean(
+        String(order?.customerLegalName || "").trim() ||
+          String(order?.customerTradeName || "").trim()
+      ) ||
+      orderDocDigits.length === 14
+    : matchedCustomer
+      ? inferCustomerPersonType(matchedCustomer) === "PJ" ||
+        orderDocDigits.length === 14
+      : orderDocDigits.length === 14;
+
+  if (!isPJ) {
+    return {
+      isPJ: false,
+      displayName: orderFallbackName || "Cliente não informado",
+      legalName: "",
+      tradeName: "",
+      formattedCnpj: "",
+      responsibleName: "",
+      contact: orderContact,
+      hasSnapshot,
+      recoveredByCustomerId: false,
+    };
+  }
+
+  let legalName = "";
+  let tradeName = "";
+  let responsibleName = "";
+  let contact = orderContact;
+  let recoveredByCustomerId = false;
+
+  const rawCnpj =
+    String(order?.customerCpfCnpj || "").trim() ||
+    (!hasSnapshot && matchedCustomer ? String(matchedCustomer.cpfCnpj || "").trim() : "");
+  const cnpjDigits = onlyDigits(rawCnpj);
+  const formattedCnpj =
+    cnpjDigits.length === 14 ? formatCNPJ(cnpjDigits) : rawCnpj;
+
+  if (hasSnapshot) {
+    legalName = String(order?.customerLegalName || "").trim();
+    tradeName = String(order?.customerTradeName || "").trim();
+    responsibleName = String(
+      order?.customerResponsibleName || order?.responsible || ""
+    ).trim();
+    contact = String(
+      order?.customerResponsibleContact || orderContact
+    ).trim();
+  } else if (matchedCustomer) {
+    const main = extractCustomerMainResponsibleAndContact(matchedCustomer);
+    legalName = String(matchedCustomer.legalName || "").trim();
+    tradeName = String(matchedCustomer.tradeName || "").trim();
+    responsibleName = String(order?.responsible || main.responsibleName || "").trim();
+    contact = String(orderContact || main.contact || "").trim();
+    recoveredByCustomerId = true;
+  } else {
+    // Legacy order without snapshot and without exact customerId match: never guess or invent
+    legalName = "";
+    tradeName = "";
+    responsibleName = String(order?.responsible || "").trim();
+    contact = orderContact;
+  }
+
+  const displayName =
+    String(order?.customerName || "").trim() ||
+    tradeName ||
+    legalName ||
+    "Cliente não informado";
+
+  return {
+    isPJ: true,
+    displayName,
+    legalName,
+    tradeName,
+    formattedCnpj,
+    responsibleName,
+    contact,
+    hasSnapshot,
+    recoveredByCustomerId,
+  };
 }
 
 export function resolveOrderCode(order: Partial<Order> | null | undefined): string {
@@ -518,13 +676,57 @@ export function buildA6OrderRows(order: Partial<Order>): A6OrderItemRow[] {
 export const A6_PAGE1_TABLE_BODY_HEIGHT_MM = 40;
 export const A6_CONT_TABLE_BODY_HEIGHT_MM = 114;
 
-export function paginateA6OrderRows(rows: A6OrderItemRow[]): A6OrderItemRow[][] {
+/**
+ * Computes a conservative page-1 table body height limit (mm) for A6 labels.
+ * Keeps PF orders strictly at 40 mm; reduces space slightly when PJ identification
+ * has extra lines (Razão social, Fantasia/Depto, CNPJ, Responsável/Contato) so rows
+ * paginate cleanly onto a continuation sheet without clipping.
+ */
+export function estimateA6Page1TableBodyLimitMm(
+  clientInfo: OrderCustomerDocumentInfo
+): number {
+  if (!clientInfo.isPJ) return A6_PAGE1_TABLE_BODY_HEIGHT_MM;
+
+  let linesHeightMm = 0;
+  if (clientInfo.tradeName) {
+    linesHeightMm += Math.min(2, estimateWrappedLines(clientInfo.tradeName, 44)) * 3.6;
+  } else if (clientInfo.legalName) {
+    linesHeightMm += Math.min(2, estimateWrappedLines(clientInfo.legalName, 44)) * 3.6;
+  } else {
+    linesHeightMm += Math.min(2, estimateWrappedLines(clientInfo.displayName, 44)) * 3.6;
+  }
+
+  if (clientInfo.tradeName && clientInfo.legalName) {
+    linesHeightMm += Math.min(2, estimateWrappedLines(`Razão: ${clientInfo.legalName}`, 52)) * 3.1;
+  }
+  if (clientInfo.formattedCnpj) {
+    linesHeightMm += 3.1;
+  }
+  const respContactLine = [
+    clientInfo.responsibleName ? `Resp.: ${clientInfo.responsibleName}` : "",
+    clientInfo.contact || "",
+  ]
+    .filter(Boolean)
+    .join(" • ");
+  if (respContactLine) {
+    linesHeightMm += Math.min(2, estimateWrappedLines(respContactLine, 52)) * 3.1;
+  }
+
+  const pfBaselineMm = 7.9;
+  const extraMm = Math.max(0, linesHeightMm - pfBaselineMm);
+  return Math.max(18, A6_PAGE1_TABLE_BODY_HEIGHT_MM - extraMm);
+}
+
+export function paginateA6OrderRows(
+  rows: A6OrderItemRow[],
+  page1LimitMm: number = A6_PAGE1_TABLE_BODY_HEIGHT_MM
+): A6OrderItemRow[][] {
   if (rows.length === 0) return [[]];
 
   const pages: A6OrderItemRow[][] = [];
   let current: A6OrderItemRow[] = [];
   let used = 0;
-  let limit = A6_PAGE1_TABLE_BODY_HEIGHT_MM;
+  let limit = page1LimitMm;
 
   for (const row of rows) {
     const needed = row.estimatedHeightMm;

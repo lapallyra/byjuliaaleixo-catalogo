@@ -21,6 +21,7 @@ import {
   roundCurrency2,
 } from "../../utils/pendingBalances.js";
 import {
+  persistLegacyMatchReviewAlert,
   resolveCustomerPendingBalancesFromDb,
   revalidateOrderPendingBalances,
   syncCustomerPendingBalanceAfterSettlement,
@@ -877,7 +878,7 @@ export async function applyApprovedMercadoPagoPayment({
     // Recompute customer's live pendingBalance field after settlement
     if (outcomeOrder.customerCpfCnpj || outcomeOrder.customerId || outcomeOrder.pendingBalanceCustomerId) {
       await syncCustomerPendingBalanceAfterSettlement({
-        customerId: outcomeOrder.pendingBalanceCustomerId || outcomeOrder.customerId,
+        customerId: outcomeOrder.customerId || outcomeOrder.pendingBalanceCustomerId,
         cpfCnpj: outcomeOrder.customerCpfCnpj,
       });
     }
@@ -1101,6 +1102,11 @@ export const paymentController = {
             typeof req.body?.ownershipVerificationToken === "string"
               ? req.body.ownershipVerificationToken.trim().slice(0, 1024)
               : "";
+          const boundOrderCustomerId =
+            typeof orderData.customerId === "string" && orderData.customerId.trim()
+              ? orderData.customerId.trim()
+              : null;
+          const paymentVerifiedCaller = access.role === "customer_owner" ? access.caller || null : null;
           let strongOwnershipVerified = orderData.pendingBalanceOwnershipConfirmed === true;
           if (!strongOwnershipVerified && orderData.customerCpfCnpj) {
             const preCheck = await resolveCustomerPendingBalancesFromDb({
@@ -1110,6 +1116,8 @@ export const paymentController = {
               currentOrderId: orderDocId,
               currentOrderCode: orderCode,
               strongOwnershipVerified: false,
+              trustedCustomerId: boundOrderCustomerId,
+              verifiedCaller: paymentVerifiedCaller,
             });
             if (preCheck.hasPendingBalances) {
               const proof = await verifyStrongOwnershipForRequest({
@@ -1128,6 +1136,7 @@ export const paymentController = {
 
           const revalidated = await revalidateOrderPendingBalances(orderDocId, orderData, {
             strongOwnershipVerified,
+            verifiedCaller: paymentVerifiedCaller,
           });
           if (revalidated.requiresOwnershipVerification && !(await isRequestVerifiedAdmin(req))) {
             res.status(403).json({
@@ -1137,6 +1146,28 @@ export const paymentController = {
                 "Confirme sua titularidade (conta autenticada vinculada ou código/link enviado ao contato previamente cadastrado) antes de gerar o pagamento com pendências em aberto.",
             });
             return;
+          }
+          if (
+            revalidated.requiresAdminDepartmentReview &&
+            Array.isArray(revalidated.possibleLegacyMatches) &&
+            revalidated.possibleLegacyMatches.length > 0
+          ) {
+            try {
+              const flag = await persistLegacyMatchReviewAlert({
+                companyId: orderData.companyId || OFFICIAL_COMPANY_ID,
+                checkoutOrderId: orderDocId,
+                checkoutOrderCode: orderCode,
+                checkoutCustomerName: String(orderData.customerName || "").trim(),
+                checkoutCustomerCpfCnpj: String(orderData.customerCpfCnpj || "").trim(),
+                checkoutCustomerPhone: String(orderData.contact || "").trim(),
+                legacyMatches: revalidated.possibleLegacyMatches,
+              });
+              if (flag) {
+                orderUpdatePatch.possibleLegacyMatchAlert = flag;
+              }
+            } catch (alertErr) {
+              console.warn("[paymentController.createPreference] Non-blocking ambiguous CNPJ alert error:", alertErr);
+            }
           }
           currentOrderTotal = revalidated.currentOrderTotal;
           pendingBalanceAmount = revalidated.pendingBalanceAmount;

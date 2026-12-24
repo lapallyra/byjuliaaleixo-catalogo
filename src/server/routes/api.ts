@@ -8,6 +8,7 @@ import { productController } from "../controllers/productController.js";
 import { productionController } from "../controllers/productionController.js";
 import { trackableLinkController } from "../controllers/trackableLinkController.js";
 import { customerCompletionController } from "../controllers/customerCompletionController.js";
+import { customerController } from "../controllers/customerController.js";
 import { trackingController } from "../controllers/trackingController.js";
 import { orderReviewController } from "../controllers/orderReviewController.js";
 import { personalizationFileController } from "../controllers/personalizationFileController.js";
@@ -47,6 +48,21 @@ apiRouter.get("/admin/links", requireAdminAuth, trackableLinkController.listLink
 apiRouter.post("/admin/links", requireAdminAuth, trackableLinkController.createLink);
 apiRouter.patch("/admin/links/:code", requireAdminAuth, trackableLinkController.updateLink);
 apiRouter.get("/admin/links/:code/events", requireAdminAuth, trackableLinkController.getLinkEvents);
+
+// Protected Customer Self-Service & Admin Customer Management Routes
+apiRouter.get("/customer/me", customerController.getMyProfile);
+apiRouter.post("/customer/register", customerController.registerCustomer);
+apiRouter.patch("/customer/me", customerController.updateMyProfile);
+apiRouter.post("/admin/customers", requireAdminAuth, customerController.createAdminCustomer);
+apiRouter.patch("/admin/customers/:id", requireAdminAuth, customerController.updateAdminCustomer);
+apiRouter.delete("/admin/customers/:id", requireAdminAuth, customerController.deleteAdminCustomer);
+apiRouter.post("/admin/customers/restore", requireAdminAuth, customerController.restoreCustomers);
+apiRouter.post("/admin/customers/batch-delete", requireAdminAuth, customerController.batchDeleteCustomers);
+apiRouter.post(
+  "/admin/customers/:id/recalculate-indicators",
+  requireAdminAuth,
+  customerController.recalculateCustomerIndicators
+);
 
 // Customer Registration Completion Link (Admin generation + Public token redemption)
 apiRouter.post(

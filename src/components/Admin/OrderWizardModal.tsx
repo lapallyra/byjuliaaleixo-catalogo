@@ -73,7 +73,12 @@ import { formatCurrency } from "../../lib/currencyUtils";
 import { formatPhone } from "../../utils/masks";
 import { OFFICIAL_COMPANY_ID } from "../../config/company";
 import { computeOrderFinancials } from "../../utils/orderRules";
-import { calculateCustomerStatus } from "../../utils/customerStatus";
+import {
+  buildOrderCustomerIdentificationSnapshot,
+  calculateCustomerStatus,
+  getCustomerDisplayName,
+  inferCustomerPersonType,
+} from "../../utils/customerStatus";
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
 import { useAuth } from "../AuthProvider";
 import { useRegisterAdminFormFocus, focusFirstFormError } from "./AdminFormPageShell";
@@ -285,7 +290,10 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
     return allCustomers
       .filter(
         (c) =>
+          getCustomerDisplayName(c).toLowerCase().includes(q) ||
           (c.name || "").toLowerCase().includes(q) ||
+          (c.legalName || "").toLowerCase().includes(q) ||
+          (c.tradeName || "").toLowerCase().includes(q) ||
           (c.cpfCnpj && c.cpfCnpj.toLowerCase().includes(q)) ||
           (c.contact && c.contact.toLowerCase().includes(q))
       )
@@ -350,7 +358,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
   useEffect(() => {
     if (selectedCustomer) {
       if (!customerSearch) {
-        setCustomerSearch(selectedCustomer.name || "");
+        setCustomerSearch(getCustomerDisplayName(selectedCustomer) || selectedCustomer.name || "");
       }
       if (!deliveryStreet.trim() && !deliveryCity.trim() && !deliveryCep.trim()) {
         applyCustomerAddressToForm(selectedCustomer);
@@ -922,9 +930,10 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
           ? investmentPurpose.trim() || "Divulgação / Parceria"
           : undefined,
         customerId: selectedCustomer?.id || undefined,
-        customerName: selectedCustomer?.name || customerSearch.trim() || "",
+        customerName: selectedCustomer ? (getCustomerDisplayName(selectedCustomer) || selectedCustomer.name) : customerSearch.trim() || "",
         customerCpfCnpj: selectedCustomer?.cpfCnpj || "",
         contact: selectedCustomer?.contact || selectedCustomer?.phone || "",
+        ...(selectedCustomer ? buildOrderCustomerIdentificationSnapshot(selectedCustomer) : {}),
         deliveryType,
         address: isPickup
           ? `Retirada no ateliê - ${formatPickupDateBR(retiradaDate)} às ${retiradaTime}`
@@ -1185,7 +1194,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                         type="button"
                         onClick={() => {
                           setSelectedCustomerId(c.id!);
-                          setCustomerSearch(c.name);
+                          setCustomerSearch(getCustomerDisplayName(c) || c.name);
                           applyCustomerAddressToForm(c);
                           setFormError(null);
                           setFieldErrors((prev) => ({ ...prev, customer: undefined }));
@@ -1195,9 +1204,12 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                       >
                         <div className="min-w-0">
                           <p className="text-[13px] font-medium text-[#1E293B] truncate">
-                            {c.name}
+                            {getCustomerDisplayName(c) || c.name}
                           </p>
                           <p className="text-[12px] text-[#64748B] truncate tabular-nums">
+                            {inferCustomerPersonType(c) === "PJ" && c.tradeName && (c.legalName || c.name)
+                              ? `${c.legalName || c.name} · `
+                              : ""}
                             {c.contact ? formatPhone(c.contact) : c.email || "Sem contato"}
                             {c.city ? ` · ${c.city}` : ""}
                           </p>
@@ -1240,7 +1252,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-[13px] font-semibold text-[#1E293B] truncate">
-                        {selectedCustomer.name}
+                        {getCustomerDisplayName(selectedCustomer) || selectedCustomer.name}
                       </span>
                       <span className="text-[11px] font-medium text-emerald-700 inline-flex items-center gap-1">
                         <Check size={12} strokeWidth={2} />
@@ -2789,7 +2801,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
             <div className="flex items-center justify-between gap-3">
               <span className="text-[#64748B]">Cliente</span>
               <span className="font-medium text-[#1E293B] truncate text-right">
-                {selectedCustomer?.name || "Não selecionado"}
+                {selectedCustomer ? (getCustomerDisplayName(selectedCustomer) || selectedCustomer.name) : "Não selecionado"}
               </span>
             </div>
             <div className="flex items-center justify-between gap-3">

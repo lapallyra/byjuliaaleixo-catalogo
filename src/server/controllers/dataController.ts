@@ -142,8 +142,8 @@ export const dataController = {
       return;
     }
     try {
-      const customersSnap = await dbAdmin.collection("customers").where("cpfCnpj", "==", cpf).get();
-      if (customersSnap.empty) {
+      const customersSnap = await dbAdmin.collection("customers").where("cpfCnpj", "==", cpf).limit(2).get();
+      if (customersSnap.empty || customersSnap.size > 1) {
         res.json({ success: true, customer: null });
         return;
       }
@@ -155,24 +155,93 @@ export const dataController = {
   },
 
   syncCustomer: async (req: Request, res: Response): Promise<void> => {
-    const { data } = req.body;
+    const { data } = req.body || {};
+    if (!data || typeof data !== "object") {
+      res.status(400).json({ success: false, error: "Dados de cliente inválidos." });
+      return;
+    }
     try {
+      const rawDoc = String(data?.cpfCnpj || "").replace(/\D/g, "");
+      const isPJ = data?.personType === "PJ" || rawDoc.length === 14;
       const customersRef = dbAdmin.collection("customers");
-      const snap = await customersRef.where("contact", "==", data.contact).limit(1).get();
+      const contactStr = typeof data?.contact === "string" ? data.contact.trim() : "";
+      const snap = contactStr
+        ? await customersRef.where("contact", "==", contactStr).limit(2).get()
+        : null;
 
-      if (!snap.empty) {
+      if (snap && !snap.empty) {
+        // Never overwrite or pick arbitrarily when multiple records share the contact
+        if (snap.size > 1) {
+          res.json({ success: true, customer: null });
+          return;
+        }
         const doc = snap.docs[0];
         const existingData = doc.data();
-        const updateData: any = {};
-        if (data.name && !existingData.name) updateData.name = data.name;
-        if (data.cpfCnpj && !existingData.cpfCnpj) updateData.cpfCnpj = data.cpfCnpj;
-        if (data.email && !existingData.email) updateData.email = data.email;
+        const existingDocDigits = String(existingData?.cpfCnpj || "").replace(/\D/g, "");
+        const existingIsPJ = existingData?.personType === "PJ" || existingDocDigits.length === 14;
+        if (isPJ || existingIsPJ || (rawDoc && existingDocDigits && rawDoc !== existingDocDigits)) {
+          res.json({ success: true, customer: { id: doc.id, ...existingData } });
+          return;
+        }
+        const updateData: Record<string, any> = {};
+        if (typeof data.name === "string" && data.name.trim() && !existingData.name) {
+          updateData.name = data.name.trim().slice(0, 160);
+        }
+        if (typeof data.cpfCnpj === "string" && data.cpfCnpj.trim() && !existingData.cpfCnpj) {
+          updateData.cpfCnpj = data.cpfCnpj.trim().slice(0, 30);
+        }
+        if (typeof data.email === "string" && data.email.trim() && !existingData.email) {
+          updateData.email = data.email.trim().toLowerCase().slice(0, 160);
+        }
         if (Object.keys(updateData).length > 0) {
+          updateData.updatedAt = new Date();
           await doc.ref.update(updateData);
         }
-        res.json({ success: true, customer: doc.data() });
+        res.json({ success: true, customer: { id: doc.id, ...existingData, ...updateData } });
       } else {
-        const newCustomerData = { ...data, companyId: OFFICIAL_COMPANY_ID, createdAt: new Date() };
+        // New PJ records/departments sharing a CNPJ are authorized exclusively via Admin endpoint
+        if (isPJ) {
+          res.status(403).json({
+            success: false,
+            error: "Cadastro de pessoa jurídica e novos departamentos devem ser feitos pelo Admin.",
+          });
+          return;
+        }
+        if (rawDoc.length === 11) {
+          const dupSnap = await customersRef.limit(2000).get();
+          const hasDupCpf = dupSnap.docs.some(
+            (d) => String(d.data()?.cpfCnpj || "").replace(/\D/g, "") === rawDoc
+          );
+          if (hasDupCpf) {
+            res.status(409).json({
+              success: false,
+              error: "Este CPF já está cadastrado.",
+            });
+            return;
+          }
+        }
+        const newCustomerData: Record<string, any> = {
+          companyId: OFFICIAL_COMPANY_ID,
+          personType: "PF",
+          name: typeof data.name === "string" ? data.name.trim().slice(0, 160) : "Cliente",
+          contact: contactStr.slice(0, 40),
+          phone: contactStr.slice(0, 40),
+          email: typeof data.email === "string" ? data.email.trim().toLowerCase().slice(0, 160) : "",
+          cpfCnpj: typeof data.cpfCnpj === "string" ? data.cpfCnpj.trim().slice(0, 30) : "",
+          address: typeof data.address === "string" ? data.address.trim().slice(0, 200) : "",
+          number: typeof data.number === "string" ? data.number.trim().slice(0, 30) : "",
+          neighborhood: typeof data.neighborhood === "string" ? data.neighborhood.trim().slice(0, 120) : "",
+          city: typeof data.city === "string" ? data.city.trim().slice(0, 120) : "",
+          state: typeof data.state === "string" ? data.state.trim().toUpperCase().slice(0, 2) : "",
+          zipCode: typeof data.zipCode === "string" ? data.zipCode.trim().slice(0, 20) : "",
+          // Strictly server-reserved financial fields always initialized to zero
+          totalSpent: 0,
+          ordersCount: 0,
+          ticketMedio: 0,
+          pendingBalance: 0,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        };
         const docRef = await customersRef.add(newCustomerData);
         res.json({ success: true, customer: { id: docRef.id, ...newCustomerData } });
       }

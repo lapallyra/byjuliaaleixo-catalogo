@@ -988,25 +988,35 @@ async function syncExistingCustomerFromReview(
       const byFormatted = await dbAdmin
         .collection(COLLECTION_CUSTOMERS)
         .where("cpfCnpj", "==", updatedFields.cpfCnpj)
-        .limit(1)
+        .limit(2)
         .get();
-      if (!byFormatted.empty) customerDoc = byFormatted.docs[0];
+      // Only link automatically if unambiguous (single customer for this CPF/CNPJ)
+      if (byFormatted.size === 1) {
+        customerDoc = byFormatted.docs[0];
+      } else if (byFormatted.size > 1) {
+        return linkedId || null;
+      }
     }
 
     if (!customerDoc && (cpfDigits || phoneDigits)) {
       const scanSnap = await dbAdmin.collection(COLLECTION_CUSTOMERS).limit(300).get();
+      const cpfMatches: FirebaseFirestore.DocumentSnapshot[] = [];
+      const phoneMatches: FirebaseFirestore.DocumentSnapshot[] = [];
       for (const docSnap of scanSnap.docs) {
         const d = docSnap.data() as Record<string, any>;
         const dCpf = onlyDigits(String(d.cpfCnpj || d.cpf || ""));
         const dPhone = onlyDigits(String(d.contact || d.phone || ""));
         if (cpfDigits && dCpf && dCpf === cpfDigits) {
-          customerDoc = docSnap;
-          break;
+          cpfMatches.push(docSnap);
         }
         if (!cpfDigits && phoneDigits && dPhone && dPhone === phoneDigits) {
-          customerDoc = docSnap;
-          break;
+          phoneMatches.push(docSnap);
         }
+      }
+      if (cpfDigits) {
+        if (cpfMatches.length === 1) customerDoc = cpfMatches[0];
+      } else if (phoneMatches.length === 1) {
+        customerDoc = phoneMatches[0];
       }
     }
 
@@ -1559,6 +1569,7 @@ async function handleCustomerMutation(
         currentOrderCode: existingOrder.code || orderDoc.id,
         // Individual cryptographically signed review link issued directly to this customer
         strongOwnershipVerified: true,
+        trustedCustomerId: typeof existingOrder.customerId === "string" ? existingOrder.customerId.trim() : null,
       });
 
       if (pendingLookup.status === "confirmed_with_pending" && pendingLookup.ownershipConfirmed) {
@@ -1978,6 +1989,7 @@ export const orderReviewController = {
             currentOrderCode: orderData.code || orderDoc.id,
             // Individual cryptographically signed review link issued directly to this customer
             strongOwnershipVerified: true,
+            trustedCustomerId: typeof orderData.customerId === "string" ? orderData.customerId.trim() : null,
           });
           if (lookup.status === "confirmed_with_pending" && lookup.ownershipConfirmed) {
             pendingInfo = {

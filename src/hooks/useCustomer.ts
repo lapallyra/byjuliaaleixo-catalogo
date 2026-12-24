@@ -1,6 +1,6 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../components/AuthProvider';
-import { customersMultiplexer } from '../services/firebaseService';
+import { getMyCustomerProfiles } from '../services/firebaseService';
 import { Customer } from '../types';
 
 export const useCustomer = () => {
@@ -8,41 +8,40 @@ export const useCustomer = () => {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    if (authLoading) return;
-    if (!user) {
+  const loadProfiles = useCallback(async () => {
+    if (!user || user.isAnonymous) {
       setCustomers([]);
       setLoading(false);
       return;
     }
     setLoading(true);
-    const unsubscribe = customersMultiplexer.subscribe((data) => {
-      setCustomers(data);
+    try {
+      const list = await getMyCustomerProfiles();
+      setCustomers(list);
+    } catch {
+      setCustomers([]);
+    } finally {
       setLoading(false);
-    });
-    return unsubscribe;
-  }, [authLoading, user]);
+    }
+  }, [user]);
 
-  const customer = useMemo(() => {
-    if (!user || customers.length === 0) return null;
+  useEffect(() => {
+    if (authLoading) return;
+    void loadProfiles();
+  }, [authLoading, loadProfiles]);
 
-    const userEmail = user.email?.toLowerCase();
-    const isSpecial = user.isAnonymous || user.displayName === 'Júlia Aleixo' || userEmail?.includes('byjuliaaleixo');
-
-    return customers.find(c => {
-      const cEmail = c.email?.toLowerCase();
-      if (userEmail && (cEmail === userEmail || c.contacts?.some(cnt => cnt.email?.toLowerCase() === userEmail))) {
-        return true;
-      }
-      if (isSpecial && (cEmail === 'byjuliaaleixo@gmail.com' || cEmail === 'byjuliaaleixo@atelie.com')) {
-        return true;
-      }
-      return false;
-    });
-  }, [user, customers]);
+  useEffect(() => {
+    const handler = () => {
+      void loadProfiles();
+    };
+    window.addEventListener('customer-profile-updated', handler);
+    return () => window.removeEventListener('customer-profile-updated', handler);
+  }, [loadProfiles]);
 
   return {
-    customer,
+    customer: customers[0] || null,
+    customers,
     loading: authLoading || loading,
+    refresh: loadProfiles,
   };
 };

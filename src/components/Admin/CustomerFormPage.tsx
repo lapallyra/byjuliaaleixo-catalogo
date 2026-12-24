@@ -14,7 +14,8 @@ import { OFFICIAL_COMPANY_ID } from "../../config/company";
 import { formatCNPJ, formatCPF } from "../../utils/masks";
 import {
   calculateCustomerStatus,
-  findDuplicateCustomerByDocument,
+  evaluateDocumentDuplicate,
+  getCustomerDisplayName,
   onlyDigits,
   validateAdminCustomerInput,
 } from "../../utils/customerStatus";
@@ -64,10 +65,15 @@ export const CustomerFormPage: React.FC<CustomerFormPageProps> = ({
     notes: "",
   });
 
-  const duplicateCustomer = useMemo(
-    () => findDuplicateCustomerByDocument(existingCustomers, formData.cpfCnpj),
-    [existingCustomers, formData.cpfCnpj]
+  const documentDuplicateEval = useMemo(
+    () =>
+      evaluateDocumentDuplicate(existingCustomers, formData.cpfCnpj, {
+        personType: formData.personType,
+        tradeName: formData.tradeName,
+      }),
+    [existingCustomers, formData.cpfCnpj, formData.personType, formData.tradeName]
   );
+  const duplicateCustomer = documentDuplicateEval.blockingDuplicate;
 
   const {
     cepLoading: isSearchingCep,
@@ -111,11 +117,15 @@ export const CustomerFormPage: React.FC<CustomerFormPageProps> = ({
     });
 
     const nextErrors: Record<string, string> = { ...validation.errors };
-    if (!nextErrors.cpfCnpj && duplicateCustomer) {
+    if (!nextErrors.cpfCnpj && documentDuplicateEval.blockingDuplicate) {
+      const targetField = documentDuplicateEval.errorField || "cpfCnpj";
+      const dup = documentDuplicateEval.blockingDuplicate;
       const docLabel = formData.personType === "PJ" ? "CNPJ" : "CPF";
-      nextErrors.cpfCnpj = `Este ${docLabel} já está cadastrado para ${duplicateCustomer.name}${
-        duplicateCustomer.code ? ` (Cód. ${duplicateCustomer.code})` : ""
-      }.`;
+      nextErrors[targetField] =
+        documentDuplicateEval.message ||
+        `Este ${docLabel} já está cadastrado para ${getCustomerDisplayName(dup) || dup.name}${
+          dup.code ? ` (Cód. ${dup.code})` : ""
+        }.`;
     }
 
     if (Object.keys(nextErrors).length > 0) {
@@ -231,6 +241,9 @@ export const CustomerFormPage: React.FC<CustomerFormPageProps> = ({
             values={formData}
             errors={errors}
             duplicateCustomer={duplicateCustomer}
+            sameDocumentCustomers={documentDuplicateEval.sameDocumentCustomers}
+            requiresTradeName={documentDuplicateEval.requiresTradeName}
+            duplicateField={documentDuplicateEval.errorField}
             onClearError={clearError}
             onChange={(patch) =>
               setFormData((prev) => ({ ...prev, ...patch }))

@@ -24,6 +24,7 @@ import {
   normalizeProductionStage,
 } from "../../utils/orderMaterials.js";
 import { formatCurrency } from "../../lib/currencyUtils.js";
+import { buildOrderCustomerIdentificationSnapshot } from "../../utils/customerStatus.js";
 import {
   appendOrderChangeHistory,
   computeOrderChangeEntries,
@@ -949,14 +950,57 @@ export const orderController = {
 
       const batch = dbAdmin.batch();
       let updatedCount = 0;
+      const customerDocCache = new Map<
+        string,
+        { exists: boolean; cpfDigits: string; snapshot: Record<string, any> }
+      >();
+
       for (const link of validLinks) {
-        batch.update(dbAdmin.collection("orders").doc(link.orderId), {
+        let custInfo = customerDocCache.get(link.customerId);
+        if (!custInfo) {
+          const custSnap = await dbAdmin.collection("customers").doc(link.customerId).get();
+          const custData = custSnap.exists ? (custSnap.data() as any) : null;
+          const rawDoc = custData ? String(custData.cpfCnpj || "") : "";
+          custInfo = {
+            exists: custSnap.exists,
+            cpfDigits: rawDoc.replace(/\D/g, ""),
+            snapshot: custData
+              ? (buildOrderCustomerIdentificationSnapshot({
+                  id: custSnap.id,
+                  ...custData,
+                }) as Record<string, any>)
+              : {},
+          };
+          customerDocCache.set(link.customerId, custInfo);
+        }
+        if (!custInfo.exists) continue;
+
+        const orderSnap = await dbAdmin.collection("orders").doc(link.orderId).get();
+        if (!orderSnap.exists) continue;
+        const existingOrderData = (orderSnap.data() as any) || {};
+        const orderDocDigits = String(existingOrderData.customerCpfCnpj || "").replace(/\D/g, "");
+        if (orderDocDigits && custInfo.cpfDigits && orderDocDigits !== custInfo.cpfDigits) {
+          continue;
+        }
+
+        const alreadyHasSnapshot = Boolean(
+          existingOrderData.customerPersonType ||
+            String(existingOrderData.customerLegalName || "").trim() ||
+            String(existingOrderData.customerTradeName || "").trim() ||
+            String(existingOrderData.customerResponsibleName || "").trim() ||
+            String(existingOrderData.customerResponsibleContact || "").trim()
+        );
+
+        batch.update(orderSnap.ref, {
           customerId: link.customerId,
+          ...(!alreadyHasSnapshot ? custInfo.snapshot : {}),
           updatedAt: new Date(),
         });
         updatedCount++;
       }
-      await batch.commit();
+      if (updatedCount > 0) {
+        await batch.commit();
+      }
 
       const adminInfo = await resolveAdminDirectoryAndName(req);
       await writeAdminAuditLogServer({

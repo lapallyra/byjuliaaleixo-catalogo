@@ -953,15 +953,33 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                 <AlertTriangle size={16} className="text-amber-700 shrink-0 mt-0.5" />
                 <div className="space-y-1">
                   <p className="font-semibold">
-                    Possível vínculo com cadastro antigo sem CPF/CNPJ (não cobrado automaticamente)
+                    {order.possibleLegacyMatchAlert.matchedBy === "shared_cnpj_ambiguous"
+                      ? "CNPJ compartilhado entre múltiplas secretarias (aguardando vínculo manual)"
+                      : "Possível vínculo com cadastro antigo sem CPF/CNPJ (não cobrado automaticamente)"}
                   </p>
                   <p>
-                    Cadastro legado: <strong>{order.possibleLegacyMatchAlert.matchedCustomerName}</strong> ·{" "}
-                    <strong className="tabular-nums">
-                      {formatCurrency(order.possibleLegacyMatchAlert.pendingTotalAmount)}
-                    </strong>{" "}
-                    em aberto ({order.possibleLegacyMatchAlert.pendingOrderCodes.map((c) => `#${c}`).join(", ")}).
-                    Verifique manualmente a titularidade antes de realizar qualquer cobrança.
+                    {order.possibleLegacyMatchAlert.matchedBy === "shared_cnpj_ambiguous" ? (
+                      <>
+                        Referência: <strong>{order.possibleLegacyMatchAlert.matchedCustomerName}</strong> ·{" "}
+                        <strong className="tabular-nums">
+                          {formatCurrency(order.possibleLegacyMatchAlert.pendingTotalAmount)}
+                        </strong>{" "}
+                        em aberto no CNPJ
+                        {order.possibleLegacyMatchAlert.pendingOrderCodes.length > 0
+                          ? ` (${order.possibleLegacyMatchAlert.pendingOrderCodes.map((c) => `#${c}`).join(", ")})`
+                          : ""}
+                        . Nenhuma pendência de outra unidade foi cobrada — confira e vincule este pedido à secretaria correta.
+                      </>
+                    ) : (
+                      <>
+                        Cadastro legado: <strong>{order.possibleLegacyMatchAlert.matchedCustomerName}</strong> ·{" "}
+                        <strong className="tabular-nums">
+                          {formatCurrency(order.possibleLegacyMatchAlert.pendingTotalAmount)}
+                        </strong>{" "}
+                        em aberto ({order.possibleLegacyMatchAlert.pendingOrderCodes.map((c) => `#${c}`).join(", ")}).
+                        Verifique manualmente a titularidade antes de realizar qualquer cobrança.
+                      </>
+                    )}
                   </p>
                 </div>
               </div>

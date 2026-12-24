@@ -11,6 +11,8 @@ import {
   resolvePaymentMethodLabelPT,
 } from "../../utils/orderRules.js";
 import { formatCurrency } from "../../lib/currencyUtils.js";
+import { buildOrderCustomerIdentificationSnapshot } from "../../utils/customerStatus.js";
+import { syncGuestCustomerOnServer } from "./customerController.js";
 import { formatSafeISODate } from "../../utils/safeData.js";
 import { getStoreCheckoutConfig } from "../utils/orderPaymentRules.js";
 import { OFFICIAL_COMPANY_ID, isAuthorizedCompanyId } from "../../config/company.js";
@@ -565,6 +567,9 @@ export const checkoutController = {
           ? ownershipVerificationToken.trim().slice(0, 1024)
           : "";
 
+      // Never trust client-supplied customerId on public lookup — only server-verified Firebase session
+      const verifiedCaller = await extractVerifiedFirebaseCaller(req);
+
       // Step 1: Identify customer & inspect whether open pending balances exist (never disclosing amounts yet)
       let lookup = await resolveCustomerPendingBalancesFromDb({
         cpfCnpj: safeCpf,
@@ -573,6 +578,7 @@ export const checkoutController = {
         currentOrderId: safeOrderId,
         currentOrderCode: safeOrderCode,
         strongOwnershipVerified: false,
+        verifiedCaller,
       });
 
       let verificationMethod: string | undefined;
@@ -601,12 +607,17 @@ export const checkoutController = {
             currentOrderId: safeOrderId,
             currentOrderCode: safeOrderCode,
             strongOwnershipVerified: true,
+            trustedCustomerId: lookup.matchedCustomerId || null,
+            verifiedCaller,
           });
         }
       }
 
-      // Flag legacy (no-CPF) possible matches for Admin review ONLY — never charge automatically
-      if (lookup.possibleLegacyMatches.length > 0 && (safeCpf.replace(/\D/g, "").length === 11 || safeCpf.replace(/\D/g, "").length === 14)) {
+      // Flag legacy (no-CPF) or ambiguous shared-CNPJ matches for Admin review ONLY — never charge automatically
+      if (
+        lookup.possibleLegacyMatches.length > 0 &&
+        (safeCpf.replace(/\D/g, "").length === 11 || safeCpf.replace(/\D/g, "").length === 14)
+      ) {
         try {
           await persistLegacyMatchReviewAlert({
             companyId: OFFICIAL_COMPANY_ID,
@@ -631,6 +642,7 @@ export const checkoutController = {
             : lookup.status,
         ownershipConfirmed: lookup.ownershipConfirmed,
         hasPendingBalances: lookup.hasPendingBalances,
+        requiresAdminReview: Boolean(lookup.requiresAdminReview),
         maskedCustomerName: lookup.maskedCustomerName || "",
         pendingOrders: lookup.ownershipConfirmed ? lookup.pendingOrders : [],
         pendingTotalAmount: lookup.ownershipConfirmed ? lookup.pendingTotalAmount : 0,
@@ -671,6 +683,7 @@ export const checkoutController = {
       const safeChannel: OwnershipChallengeChannel =
         channel === "email" ? "email" : "whatsapp";
 
+      const verifiedCaller = await extractVerifiedFirebaseCaller(req);
       const lookup = await resolveCustomerPendingBalancesFromDb({
         cpfCnpj: safeCpf,
         name: safeName,
@@ -678,7 +691,18 @@ export const checkoutController = {
         currentOrderId: typeof currentOrderId === "string" ? currentOrderId.slice(0, 80) : "",
         currentOrderCode: typeof currentOrderCode === "string" ? currentOrderCode.slice(0, 80) : "",
         strongOwnershipVerified: false,
+        verifiedCaller,
       });
+
+      if (lookup.status === "ambiguous_department_review") {
+        res.status(409).json({
+          success: false,
+          code: "AMBIGUOUS_DEPARTMENT_REVIEW",
+          error:
+            "Este CNPJ possui múltiplos departamentos cadastrados. Por segurança, o vínculo e eventuais pendências serão conferidos manualmente pelo ateliê.",
+        });
+        return;
+      }
 
       if (!lookup.hasPendingBalances) {
         res.status(200).json({
@@ -1148,8 +1172,25 @@ export const checkoutController = {
             ? addProductionBusinessDaysISO(todayBrazilIso, recalculated.leadTime.days)
             : "";
 
-      // Authoritative server-side customer identification & pending balances calculation
-      // Stage 1: check if CPF/CNPJ has open pending balances
+      // Authoritative server-side customer identification & pending balances calculation.
+      // NEVER trust client-supplied customerId from public checkout; allow ONLY verified Admin to specify it.
+      let adminTrustedCustomerId: string | null = null;
+      const requestedAdminCustomerId =
+        isCallerAdmin && typeof req.body?.customerId === "string"
+          ? req.body.customerId.trim()
+          : "";
+      if (requestedAdminCustomerId && /^[A-Za-z0-9_-]{1,120}$/.test(requestedAdminCustomerId)) {
+        const custSnap = await dbAdmin.collection("customers").doc(requestedAdminCustomerId).get();
+        if (custSnap.exists) {
+          const custDocDigits = normalizeCpfCnpjDigits((custSnap.data() as any)?.cpfCnpj);
+          const reqDocDigits = normalizeCpfCnpjDigits(customerCpfCnpj);
+          if (!custDocDigits || !reqDocDigits || custDocDigits === reqDocDigits) {
+            adminTrustedCustomerId = custSnap.id;
+          }
+        }
+      }
+
+      // Stage 1: check if CPF/CNPJ (or Admin-bound customerId) has open pending balances
       let pendingLookup = await resolveCustomerPendingBalancesFromDb({
         cpfCnpj: customerCpfCnpj,
         name: customerName,
@@ -1157,6 +1198,8 @@ export const checkoutController = {
         currentOrderId: orderCode,
         currentOrderCode: orderCode,
         strongOwnershipVerified: false,
+        trustedCustomerId: adminTrustedCustomerId,
+        verifiedCaller: callerUser,
       });
 
       // Stage 2: ONLY if open pending balances exist, enforce strong ownership proof
@@ -1191,6 +1234,8 @@ export const checkoutController = {
           currentOrderId: orderCode,
           currentOrderCode: orderCode,
           strongOwnershipVerified: true,
+          trustedCustomerId: adminTrustedCustomerId || pendingLookup.matchedCustomerId || null,
+          verifiedCaller: callerUser,
         });
       }
 
@@ -1221,6 +1266,30 @@ export const checkoutController = {
         }
       }
 
+      // Preserve documentary PJ/PF identification snapshot ONLY from the exact verified customerId.
+      let customerIdentificationSnapshot: Record<string, any> = {};
+      if (pendingLookup.matchedCustomerId) {
+        try {
+          const matchedSnap = await dbAdmin
+            .collection("customers")
+            .doc(pendingLookup.matchedCustomerId)
+            .get();
+          if (matchedSnap.exists) {
+            const matchedData = (matchedSnap.data() as any) || {};
+            const matchedDocDigits = normalizeCpfCnpjDigits(matchedData.cpfCnpj);
+            const orderDocDigits = normalizeCpfCnpjDigits(customerCpfCnpj);
+            if (!matchedDocDigits || !orderDocDigits || matchedDocDigits === orderDocDigits) {
+              customerIdentificationSnapshot = buildOrderCustomerIdentificationSnapshot({
+                id: matchedSnap.id,
+                ...matchedData,
+              }) as Record<string, any>;
+            }
+          }
+        } catch (snapErr) {
+          console.warn("[checkoutController.createOrder] Non-blocking snapshot error:", snapErr);
+        }
+      }
+
       // Official 100% full-payment policy: NO signal/deposit allowed on any new order.
       const orderData: Omit<Order, "id"> & Record<string, any> = {
         code: orderCode,
@@ -1232,6 +1301,7 @@ export const checkoutController = {
         contact: contact.trim(),
         customerEmail: customerEmail || "",
         ...(pendingLookup.matchedCustomerId ? { customerId: pendingLookup.matchedCustomerId } : {}),
+        ...customerIdentificationSnapshot,
         items: recalculated.items,
         productsTotal: recalculated.subtotal,
         subtotal: recalculated.subtotal,
@@ -1319,6 +1389,36 @@ export const checkoutController = {
       console.log(
         `[checkoutController.createOrder] Created validated 100%-payment order successfully. ID: ${orderCode}, ProductsTotal: R$ ${recalculated.subtotal}, Discount: R$ ${recalculated.discount}, Shipping: R$ ${recalculated.shippingCost}, PickupFee: R$ ${recalculated.pickupFee}, Total: R$ ${recalculated.total}, PendingBalance: R$ ${resolvedPendingAmount}, ConsolidatedTotal: R$ ${resolvedConsolidatedTotal}`
       );
+
+      // Server-side safe PF guest customer registration (never creates PJ departments or merges ambiguous records)
+      if (!pendingLookup.matchedCustomerId && effectiveSource !== "admin") {
+        void syncGuestCustomerOnServer({
+          customerName: customerName.trim(),
+          contact: contact.trim(),
+          customerCpfCnpj: customerCpfCnpj.trim(),
+          customerEmail: customerEmail || "",
+          personType: req.body?.personType === "PJ" ? "PJ" : "PF",
+          address: isPickup ? "" : address,
+          customerNumber: isPickup ? "" : customerNumber,
+          customerNeighborhood: isPickup ? "" : customerNeighborhood,
+          customerCity: isPickup ? "" : customerCity,
+          customerState: isPickup ? "" : customerState,
+          customerCep: isPickup ? "" : customerCep,
+          customerComplement: isPickup ? "" : customerComplement,
+          ...(callerUser?.uid && callerUser.emailVerified ? { authUid: callerUser.uid } : {}),
+        })
+          .then(async (syncRes) => {
+            if (syncRes.customerId) {
+              await orderRef.update({ customerId: syncRes.customerId });
+            }
+          })
+          .catch((syncErr) => {
+            console.warn(
+              "[checkoutController.createOrder] Non-blocking guest customer sync warning:",
+              (syncErr as any)?.message || syncErr
+            );
+          });
+      }
 
       void dispatchTelegramMessage({
         type: "new_order",
@@ -1750,6 +1850,30 @@ export const checkoutController = {
         const nextName = sanitizedPatch.customerName ?? existingData.customerName ?? "";
         const nextContact = sanitizedPatch.contact ?? existingData.contact ?? "";
         const nextOrderTotal = Number(sanitizedPatch.total ?? existingData.total ?? 0);
+        const boundCustomerId =
+          typeof existingData.customerId === "string" && existingData.customerId.trim()
+            ? existingData.customerId.trim()
+            : null;
+        const verifiedCallerForUpdate = await extractVerifiedFirebaseCaller(req);
+
+        // Prevent non-admins from switching CPF/CNPJ on an order already linked to a specific customerId
+        const existingCpfDigits = normalizeCpfCnpjDigits(existingData.customerCpfCnpj);
+        const nextCpfDigits = normalizeCpfCnpjDigits(nextCpf);
+        if (
+          !isCallerAdmin &&
+          boundCustomerId &&
+          existingCpfDigits &&
+          nextCpfDigits &&
+          existingCpfDigits !== nextCpfDigits
+        ) {
+          res.status(403).json({
+            success: false,
+            code: "BOUND_CUSTOMER_IMMUTABLE",
+            error:
+              "Este pedido já está vinculado a uma unidade cadastrada. Para alterar o CPF/CNPJ ou o departamento, solicite ao ateliê.",
+          });
+          return;
+        }
 
         let pendingLookup = await resolveCustomerPendingBalancesFromDb({
           cpfCnpj: nextCpf,
@@ -1758,16 +1882,18 @@ export const checkoutController = {
           currentOrderId: orderId,
           currentOrderCode: existingData.code || orderId,
           strongOwnershipVerified: false,
+          trustedCustomerId: boundCustomerId,
+          verifiedCaller: verifiedCallerForUpdate,
         });
 
         if (pendingLookup.hasPendingBalances) {
           const isCallerAdminForPending = await isRequestVerifiedAdmin(req);
-          const alreadyVerifiedSameCpf =
+          const alreadyVerifiedSameCustomer =
             existingData.pendingBalanceOwnershipConfirmed === true &&
-            String(existingData.customerCpfCnpj || "").replace(/\D/g, "") ===
-              String(nextCpf || "").replace(/\D/g, "");
+            existingCpfDigits === nextCpfDigits &&
+            (!boundCustomerId || existingData.pendingBalanceCustomerId === boundCustomerId);
 
-          const strongProof = alreadyVerifiedSameCpf
+          const strongProof = alreadyVerifiedSameCustomer
             ? { verified: true }
             : await verifyStrongOwnershipForRequest({
                 req,
@@ -1795,6 +1921,8 @@ export const checkoutController = {
             currentOrderId: orderId,
             currentOrderCode: existingData.code || orderId,
             strongOwnershipVerified: true,
+            trustedCustomerId: boundCustomerId || pendingLookup.matchedCustomerId || null,
+            verifiedCaller: verifiedCallerForUpdate,
           });
         }
 

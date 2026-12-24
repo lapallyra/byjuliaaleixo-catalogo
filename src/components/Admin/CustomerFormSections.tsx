@@ -49,6 +49,9 @@ interface CustomerIdentityFieldsProps {
   values: CustomerIdentityValues;
   errors: Record<string, string>;
   duplicateCustomer?: Customer | null;
+  sameDocumentCustomers?: Customer[];
+  requiresTradeName?: boolean;
+  duplicateField?: 'cpfCnpj' | 'tradeName';
   onChange: (patch: Partial<CustomerIdentityValues>) => void;
   onClearError: (field: string) => void;
 }
@@ -58,10 +61,16 @@ export const CustomerIdentityFields: React.FC<CustomerIdentityFieldsProps> = ({
   values,
   errors,
   duplicateCustomer,
+  sameDocumentCustomers = [],
+  requiresTradeName = false,
+  duplicateField,
   onChange,
   onClearError,
 }) => {
   const isPJ = values.personType === 'PJ';
+  const hasSharedCnpj = isPJ && sameDocumentCustomers.length > 0;
+  const cnpjHasBlockingError = Boolean(errors.cpfCnpj || (duplicateCustomer && duplicateField !== 'tradeName'));
+  const tradeNameHasBlockingError = Boolean(errors.tradeName || (duplicateCustomer && duplicateField === 'tradeName'));
 
   const handleSelectPersonType = (nextType: 'PF' | 'PJ') => {
     if (nextType === values.personType) return;
@@ -297,23 +306,37 @@ export const CustomerIdentityFields: React.FC<CustomerIdentityFieldsProps> = ({
               type="text"
               inputMode="numeric"
               maxLength={18}
-              aria-invalid={Boolean(errors.cpfCnpj || duplicateCustomer)}
+              aria-invalid={cnpjHasBlockingError}
               placeholder="00.000.000/0000-00"
               className={`admin-form-input tabular-nums ${
-                errors.cpfCnpj || duplicateCustomer ? 'admin-form-input-error' : ''
+                cnpjHasBlockingError ? 'admin-form-input-error' : ''
               }`}
               value={values.cpfCnpj}
-              onChange={(e) => handleDocChange(e.target.value)}
+              onChange={(e) => {
+                onClearError('tradeName');
+                handleDocChange(e.target.value);
+              }}
             />
             {errors.cpfCnpj ? (
               <p className="text-[12px] text-rose-600 mt-1">{errors.cpfCnpj}</p>
-            ) : duplicateCustomer ? (
+            ) : duplicateCustomer && duplicateField !== 'tradeName' ? (
               <p className="text-[12px] text-rose-600 mt-1 flex items-start gap-1">
                 <AlertCircle size={13} className="shrink-0 mt-0.5" />
                 <span>
                   CNPJ já cadastrado para{' '}
-                  <strong>{duplicateCustomer.name}</strong>
+                  <strong>{duplicateCustomer.tradeName || duplicateCustomer.legalName || duplicateCustomer.name}</strong>
                   {duplicateCustomer.code ? ` (Cód. ${duplicateCustomer.code})` : ''}.
+                </span>
+              </p>
+            ) : hasSharedCnpj ? (
+              <p className="text-[12px] text-[#0F2C59] mt-1 flex items-start gap-1">
+                <AlertCircle size={13} className="shrink-0 mt-0.5 text-[#A88334]" />
+                <span>
+                  CNPJ já vinculado a {sameDocumentCustomers.length}{' '}
+                  {sameDocumentCustomers.length === 1 ? 'cadastro' : 'cadastros'}.{' '}
+                  {duplicateCustomer
+                    ? 'Informe um nome fantasia distinto (secretaria ou departamento) para criar uma nova unidade independente.'
+                    : 'Esta nova unidade será salva com ID, contato e endereço independentes.'}
                 </span>
               </p>
             ) : null}
@@ -321,16 +344,38 @@ export const CustomerIdentityFields: React.FC<CustomerIdentityFieldsProps> = ({
 
           <div>
             <label htmlFor={`${idPrefix}-trade-name`} className="admin-form-label">
-              Nome fantasia
+              Nome fantasia{hasSharedCnpj || requiresTradeName ? <span className="text-rose-500"> *</span> : null}
             </label>
             <input
               id={`${idPrefix}-trade-name`}
               type="text"
-              placeholder="Nome comercial da empresa"
-              className="admin-form-input"
+              aria-invalid={tradeNameHasBlockingError}
+              placeholder={
+                hasSharedCnpj
+                  ? 'Ex.: Secretaria de Saúde, Depto. de Compras'
+                  : 'Nome comercial ou departamento'
+              }
+              className={`admin-form-input ${
+                tradeNameHasBlockingError ? 'admin-form-input-error' : ''
+              }`}
               value={values.tradeName}
-              onChange={(e) => onChange({ tradeName: e.target.value })}
+              onChange={(e) => {
+                onClearError('tradeName');
+                onChange({ tradeName: e.target.value });
+              }}
             />
+            {errors.tradeName ? (
+              <p className="text-[12px] text-rose-600 mt-1">{errors.tradeName}</p>
+            ) : duplicateCustomer && duplicateField === 'tradeName' ? (
+              <p className="text-[12px] text-rose-600 mt-1 flex items-start gap-1">
+                <AlertCircle size={13} className="shrink-0 mt-0.5" />
+                <span>
+                  {requiresTradeName
+                    ? 'Informe um nome fantasia distinto para diferenciar esta unidade/departamento.'
+                    : `Já existe um cadastro com este CNPJ e nome fantasia (${duplicateCustomer.tradeName || duplicateCustomer.legalName || duplicateCustomer.name}).`}
+                </span>
+              </p>
+            ) : null}
           </div>
 
           <div>

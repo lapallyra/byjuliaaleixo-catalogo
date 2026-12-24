@@ -26,7 +26,7 @@ import {
   signInAnonymously
 } from 'firebase/auth';
 import { auth } from '../../lib/firebase';
-import { saveCustomer } from '../../services/firebaseService';
+import { saveCustomer, registerMyCustomerProfile } from '../../services/firebaseService';
 import { appAlert, appToast } from '../AppDialogProvider';
 import { buildWhatsappUrl } from '../../lib/whatsapp';
 
@@ -186,15 +186,15 @@ export const ClienteAuthPage: React.FC<ClienteAuthPageProps> = ({
         displayName: registerName.trim()
       });
 
-      // Save Customer record in Firestore
-      await saveCustomer({
+      // Register Customer record via protected backend API (requires verified token for Firestore persistence)
+      const idToken = await user.getIdToken();
+      await registerMyCustomerProfile({
         name: registerName.trim(),
-        email: registerEmail.trim().toLowerCase(),
         phone: registerPhone.trim(),
-        contacts: [
-          { id: '1', phone: registerPhone.trim(), email: registerEmail.trim().toLowerCase(), type: 'Principal', isMain: true }
-        ],
+        contact: registerPhone.trim(),
         notes: 'Cadastro criado via Portal de Clientes'
+      }, idToken).catch(() => {
+        // Newly created accounts without verified email complete server persistence once e-mail is verified
       });
 
       setSuccessMsg('Conta criada com sucesso! Redirecionando...');

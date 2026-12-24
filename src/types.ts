@@ -720,6 +720,12 @@ export interface Order {
   atelier?: string;
   batchId?: string;
   customerId?: string;
+  // Documentary customer identification snapshot (preserves historical PJ/PF identification on print documents)
+  customerPersonType?: 'PF' | 'PJ';
+  customerLegalName?: string;
+  customerTradeName?: string;
+  customerResponsibleName?: string;
+  customerResponsibleContact?: string;
   // Pending balances consolidation & settlement fields (server-authoritative)
   pendingBalanceAmount?: number;
   pendingBalanceOrders?: PendingOrderBalanceItem[];
@@ -802,7 +808,7 @@ export interface LegacyMatchOrderFlag {
   matchedCustomerId?: string;
   matchedCustomerName: string;
   matchedCustomerPhone?: string;
-  matchedBy: 'phone' | 'name' | 'phone_and_name';
+  matchedBy: 'phone' | 'name' | 'phone_and_name' | 'shared_cnpj_ambiguous';
   pendingOrdersCount: number;
   pendingTotalAmount: number;
   pendingOrderCodes: string[];
@@ -821,7 +827,7 @@ export interface PendingDebtReviewAlert {
   matchedCustomerId?: string;
   matchedCustomerName: string;
   matchedCustomerPhone?: string;
-  matchedBy: 'phone' | 'name' | 'phone_and_name';
+  matchedBy: 'phone' | 'name' | 'phone_and_name' | 'shared_cnpj_ambiguous';
   reason: string;
   pendingOrders: PendingOrderBalanceItem[];
   pendingTotalAmount: number;

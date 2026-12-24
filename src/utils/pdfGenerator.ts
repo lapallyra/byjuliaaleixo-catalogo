@@ -1,7 +1,7 @@
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import QRCode from "qrcode";
-import { Order, SiteSettings } from "../types";
+import { Customer, Order, SiteSettings } from "../types";
 import { formatCurrency } from "../lib/currencyUtils";
 import { formatOrderDateBR, safeFormat, safeFormatISO } from "../lib/dateUtils";
 import { openExternalUrl } from "../lib/openExternal";
@@ -29,10 +29,12 @@ import {
   buildOrderQuoteFilename,
   buildOrderThermalFilename,
   collectItemCustomizationLines,
+  estimateA6Page1TableBodyLimitMm,
   paginateA6OrderRows,
   resolveA6CompanyBrandInfo,
   resolveOrderCode,
   resolveOrderCreatedDateLabel,
+  resolveOrderCustomerDocumentInfo,
   resolveOrderDeliveryInfo,
   resolveOrderFinancials,
   resolveOrderPaymentStatusInfo,
@@ -505,7 +507,8 @@ function resolveQuoteTermsAndValidity(settings: Partial<SiteSettings>): {
  */
 export const buildOrderQuotePDF = async (
   order: Order,
-  settings: Partial<SiteSettings> = {}
+  settings: Partial<SiteSettings> = {},
+  linkedCustomer?: Partial<Customer> | null
 ): Promise<{ doc: jsPDF; blob: Blob; filename: string }> => {
   const doc = new jsPDF({
     orientation: "portrait",
@@ -727,8 +730,7 @@ export const buildOrderQuotePDF = async (
   // =========================================================================
   // 2. DADOS DO PEDIDO (editorial limpo — sem cards do painel admin)
   // =========================================================================
-  const clientName = String(order.customerName || "Cliente não informado").trim();
-  const clientContact = String(order.contact || (order as any).customerPhone || "").trim();
+  const clientDoc = resolveOrderCustomerDocumentInfo(order, linkedCustomer);
   const clientAddress = deliveryInfo.isPickup
     ? "Retirada no ateliê"
     : String(deliveryInfo.addressLine || "").trim();
@@ -747,7 +749,7 @@ export const buildOrderQuotePDF = async (
     doc.setTextColor(textDark);
     const valueLines = doc.splitTextToSize(value, Math.max(24, detailLeftMaxW - labelW)) as string[];
     valueLines.forEach((line, i) => {
-      doc.text(line, i === 0 ? mainLeft + labelW : mainLeft + labelW, startY + i * 4.4);
+      doc.text(line, mainLeft + labelW, startY + i * 4.4);
     });
     return startY + Math.max(1, valueLines.length) * 4.4 + 1.0;
   };
@@ -776,9 +778,30 @@ export const buildOrderQuotePDF = async (
   }
 
   // Left-aligned customer fields
-  y = drawLabeledRow("Cliente", clientName, y);
-  if (clientContact) {
-    y = drawLabeledRow("Contato", clientContact, y);
+  if (clientDoc.isPJ) {
+    if (clientDoc.legalName) {
+      y = drawLabeledRow("Razão social", clientDoc.legalName, y);
+    }
+    if (clientDoc.tradeName) {
+      y = drawLabeledRow("Fantasia / Depto", clientDoc.tradeName, y);
+    }
+    if (!clientDoc.legalName && !clientDoc.tradeName) {
+      y = drawLabeledRow("Cliente", clientDoc.displayName, y);
+    }
+    if (clientDoc.formattedCnpj) {
+      y = drawLabeledRow("CNPJ", clientDoc.formattedCnpj, y);
+    }
+    if (clientDoc.responsibleName) {
+      y = drawLabeledRow("Responsável", clientDoc.responsibleName, y);
+    }
+    if (clientDoc.contact) {
+      y = drawLabeledRow("Contato", clientDoc.contact, y);
+    }
+  } else {
+    y = drawLabeledRow("Cliente", clientDoc.displayName, y);
+    if (clientDoc.contact) {
+      y = drawLabeledRow("Contato", clientDoc.contact, y);
+    }
   }
   if (clientAddress) {
     y = drawLabeledRow("Endereço", clientAddress, y);
@@ -1261,9 +1284,10 @@ export const buildOrderQuotePDF = async (
  */
 export const exportOrderReceiptPDF = async (
   order: Order,
-  settings: Partial<SiteSettings> = {}
+  settings: Partial<SiteSettings> = {},
+  linkedCustomer?: Partial<Customer> | null
 ): Promise<{ blob: Blob; filename: string }> => {
-  const { blob, filename } = await buildOrderQuotePDF(order, settings);
+  const { blob, filename } = await buildOrderQuotePDF(order, settings, linkedCustomer);
   if (typeof document !== "undefined") {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -1282,9 +1306,10 @@ export const exportOrderReceiptPDF = async (
  */
 export const previewOrderQuotePDF = async (
   order: Order,
-  settings: Partial<SiteSettings> = {}
+  settings: Partial<SiteSettings> = {},
+  linkedCustomer?: Partial<Customer> | null
 ): Promise<string> => {
-  const { blob, filename } = await buildOrderQuotePDF(order, settings);
+  const { blob, filename } = await buildOrderQuotePDF(order, settings, linkedCustomer);
   const url = URL.createObjectURL(blob);
   openExternalUrl(url, filename);
   setTimeout(() => URL.revokeObjectURL(url), 120_000);
@@ -1296,6 +1321,7 @@ export interface ThermalReceiptPDFOptions {
   pixQrCode?: string | null;
   pixQrDataUrl?: string | null;
   pixAmount?: number | null;
+  linkedCustomer?: Partial<Customer> | null;
 }
 
 const sanitizeThermalPdfText = (value: unknown): string =>
@@ -1631,15 +1657,65 @@ export const buildOrderThermalReceiptPDF = async (
     // ------------------------------------------------------------------
     // CUSTOMER
     // ------------------------------------------------------------------
+    const thermalClientDoc = resolveOrderCustomerDocumentInfo(order, options.linkedCustomer);
     writeWrapped("CLIENTE", { size: 12, style: "bold", lineHeight: 4.8 });
-    writeWrapped(String(order?.customerName || "Cliente"), {
-      size: 10,
-      style: "bold",
-      lineHeight: 4.3,
-    });
-    const customerPhone = String(order?.contact || (order as any)?.customerPhone || "").trim();
-    if (customerPhone) {
-      writeWrapped(`TEL: ${customerPhone}`, { size: 10, style: "normal", lineHeight: 4.2 });
+    if (thermalClientDoc.isPJ) {
+      writeWrapped(
+        thermalClientDoc.tradeName ||
+          thermalClientDoc.legalName ||
+          thermalClientDoc.displayName,
+        {
+          size: 10,
+          style: "bold",
+          lineHeight: 4.3,
+        }
+      );
+      if (thermalClientDoc.tradeName && thermalClientDoc.legalName) {
+        writeWrapped(`Razão: ${thermalClientDoc.legalName}`, {
+          size: 9,
+          style: "normal",
+          lineHeight: 3.9,
+        });
+      }
+      if (thermalClientDoc.formattedCnpj) {
+        writeWrapped(`CNPJ: ${thermalClientDoc.formattedCnpj}`, {
+          size: 9,
+          style: "normal",
+          lineHeight: 3.9,
+        });
+      }
+      if (thermalClientDoc.responsibleName) {
+        writeWrapped(`Resp.: ${thermalClientDoc.responsibleName}`, {
+          size: 9,
+          style: "normal",
+          lineHeight: 3.9,
+        });
+      }
+      if (thermalClientDoc.contact) {
+        writeWrapped(`TEL: ${thermalClientDoc.contact}`, {
+          size: 9,
+          style: "normal",
+          lineHeight: 3.9,
+        });
+      }
+    } else {
+      writeWrapped(
+        thermalClientDoc.displayName === "Cliente não informado"
+          ? "Cliente"
+          : thermalClientDoc.displayName,
+        {
+          size: 10,
+          style: "bold",
+          lineHeight: 4.3,
+        }
+      );
+      if (thermalClientDoc.contact) {
+        writeWrapped(`TEL: ${thermalClientDoc.contact}`, {
+          size: 10,
+          style: "normal",
+          lineHeight: 4.2,
+        });
+      }
     }
     y += 1.2;
     drawDashedDivider(y);
@@ -2059,6 +2135,11 @@ export interface OrderLabelPdfOptions {
   /** Kept optional only for call-site compatibility; format is strictly A6 (105 × 148 mm). */
   heightMm?: number;
   units?: OrderLabelUnit[];
+  linkedCustomer?: Partial<Customer> | null;
+}
+
+export interface ActiveOrdersVerificationPDFOptions {
+  customersById?: Record<string, Partial<Customer> | null | undefined>;
 }
 
 function drawA6TableHeader(
@@ -2099,7 +2180,8 @@ function renderOrderA6PagesToDoc(
   brand: A6CompanyBrandInfo,
   assets: { logo: LoadedLogoAsset | null; isotipo: LoadedLogoAsset | null },
   bodyFont: string,
-  addLeadingPage: boolean
+  addLeadingPage: boolean,
+  linkedCustomer?: Partial<Customer> | null
 ): void {
   const navy = "#0F2C59";
   const gold = "#D4AF37";
@@ -2117,15 +2199,19 @@ function renderOrderA6PagesToDoc(
 
   const orderCode = resolveOrderCode(order);
   const financials = resolveOrderFinancials(order);
-  const customerName = String(
-    order?.customerName || (order as any)?.companyName || (order as any)?.razaoSocial || "Cliente não informado"
-  ).trim();
-  const customerPhone = String(order?.contact || (order as any)?.customerPhone || "").trim();
+  const clientDoc = resolveOrderCustomerDocumentInfo(order, linkedCustomer);
+  const pjRespContactLine = [
+    clientDoc.responsibleName ? `Resp.: ${clientDoc.responsibleName}` : "",
+    clientDoc.contact || "",
+  ]
+    .filter(Boolean)
+    .join(" • ");
   const shippingAmount = financials.isPickup ? financials.pickupFee : financials.shipping;
   const shippingLabel = financials.isPickup ? "Retirada" : "Frete";
 
   const rows = buildA6OrderRows(order);
-  const itemPages = paginateA6OrderRows(rows);
+  const page1Limit = estimateA6Page1TableBodyLimitMm(clientDoc);
+  const itemPages = paginateA6OrderRows(rows, page1Limit);
   const totalOrderPages = itemPages.length;
 
   const money = (v: number) => formatCurrency(Number(v) || 0);
@@ -2281,19 +2367,70 @@ function renderOrderA6PagesToDoc(
       doc.text("DADOS DO CLIENTE", pad, y + 3.2);
       y += 4.4;
 
-      doc.setFont(bodyFont, "normal");
-      doc.setFontSize(10);
-      doc.setTextColor(textDark);
-      const clientLines = (doc.splitTextToSize(customerName, contentW) as string[]).slice(0, 2);
-      for (const line of clientLines) {
-        doc.text(line, pad, y + 3.2);
-        y += 4.1;
-      }
-      if (customerPhone) {
-        doc.setFontSize(9);
-        doc.setTextColor(textMuted);
-        doc.text(customerPhone, pad, y + 2.9);
-        y += 3.8;
+      if (clientDoc.isPJ) {
+        const primaryPjName =
+          clientDoc.tradeName || clientDoc.legalName || clientDoc.displayName;
+        doc.setFont(bodyFont, "bold");
+        doc.setFontSize(9.2);
+        doc.setTextColor(textDark);
+        const primaryLines = (
+          doc.splitTextToSize(primaryPjName, contentW) as string[]
+        ).slice(0, 2);
+        for (const line of primaryLines) {
+          doc.text(line, pad, y + 2.9);
+          y += 3.6;
+        }
+
+        if (clientDoc.tradeName && clientDoc.legalName) {
+          doc.setFont(bodyFont, "normal");
+          doc.setFontSize(8);
+          doc.setTextColor(textDark);
+          const razaoLines = (
+            doc.splitTextToSize(`Razão: ${clientDoc.legalName}`, contentW) as string[]
+          ).slice(0, 2);
+          for (const line of razaoLines) {
+            doc.text(line, pad, y + 2.5);
+            y += 3.1;
+          }
+        }
+
+        if (clientDoc.formattedCnpj) {
+          doc.setFont(bodyFont, "normal");
+          doc.setFontSize(8);
+          doc.setTextColor(textMuted);
+          doc.text(`CNPJ: ${clientDoc.formattedCnpj}`, pad, y + 2.5);
+          y += 3.1;
+        }
+
+        if (pjRespContactLine) {
+          doc.setFont(bodyFont, "normal");
+          doc.setFontSize(8);
+          doc.setTextColor(textMuted);
+          const respLines = (
+            doc.splitTextToSize(pjRespContactLine, contentW) as string[]
+          ).slice(0, 2);
+          for (const line of respLines) {
+            doc.text(line, pad, y + 2.5);
+            y += 3.1;
+          }
+        }
+      } else {
+        doc.setFont(bodyFont, "normal");
+        doc.setFontSize(10);
+        doc.setTextColor(textDark);
+        const clientLines = (
+          doc.splitTextToSize(clientDoc.displayName, contentW) as string[]
+        ).slice(0, 2);
+        for (const line of clientLines) {
+          doc.text(line, pad, y + 3.2);
+          y += 4.1;
+        }
+        if (clientDoc.contact) {
+          doc.setFontSize(9);
+          doc.setTextColor(textMuted);
+          doc.text(clientDoc.contact, pad, y + 2.9);
+          y += 3.8;
+        }
       }
 
       y += 1.6;
@@ -2467,7 +2604,7 @@ function renderOrderA6PagesToDoc(
 export const buildOrderLabelPDF = async (
   order: Partial<Order>,
   settings: Partial<SiteSettings> = {},
-  _options: OrderLabelPdfOptions = {}
+  options: OrderLabelPdfOptions = {}
 ): Promise<{ doc: jsPDF; blob: Blob; filename: string; pageCount: number }> => {
   const doc = new jsPDF({
     orientation: "portrait",
@@ -2483,7 +2620,15 @@ export const buildOrderLabelPDF = async (
     loadImageAsDataUrl(brand.isotipoUrl, { preserveTransparency: true, maxDim: 720, timeoutMs: 3000 }),
   ]);
 
-  renderOrderA6PagesToDoc(doc, order, brand, { logo, isotipo }, fonts.bodyFamily, false);
+  renderOrderA6PagesToDoc(
+    doc,
+    order,
+    brand,
+    { logo, isotipo },
+    fonts.bodyFamily,
+    false,
+    options.linkedCustomer
+  );
 
   const filename = buildOrderLabelFilename(order);
   const blob = doc.output("blob");
@@ -2508,7 +2653,8 @@ export const exportOrderLabelPDF = async (
 export const buildActiveOrdersVerificationPDF = async (
   orders: Order[],
   companyId: string,
-  settings: Partial<SiteSettings> = {}
+  settings: Partial<SiteSettings> = {},
+  options: ActiveOrdersVerificationPDFOptions = {}
 ): Promise<{ doc: jsPDF; blob: Blob; filename: string; pageCount: number }> => {
   const doc = new jsPDF({
     orientation: "portrait",
@@ -2538,7 +2684,17 @@ export const buildActiveOrdersVerificationPDF = async (
     doc.text("Nenhum pedido ativo para conferência.", A6_WIDTH_MM / 2, 75, { align: "center" });
   } else {
     validOrders.forEach((order, idx) => {
-      renderOrderA6PagesToDoc(doc, order, brand, { logo, isotipo }, fonts.bodyFamily, idx > 0);
+      const cid = String(order?.customerId || "").trim();
+      const linkedCustomer = cid ? options.customersById?.[cid] || null : null;
+      renderOrderA6PagesToDoc(
+        doc,
+        order,
+        brand,
+        { logo, isotipo },
+        fonts.bodyFamily,
+        idx > 0,
+        linkedCustomer
+      );
     });
   }
 
@@ -2559,12 +2715,14 @@ export const buildActiveOrdersVerificationPDF = async (
 export const exportActiveOrdersVerificationPDF = async (
   orders: Order[],
   companyId: string,
-  settings: Partial<SiteSettings> = {}
+  settings: Partial<SiteSettings> = {},
+  options: ActiveOrdersVerificationPDFOptions = {}
 ): Promise<{ pageCount: number; filename: string; blob: Blob }> => {
   const { doc, blob, filename, pageCount } = await buildActiveOrdersVerificationPDF(
     orders,
     companyId,
-    settings
+    settings,
+    options
   );
   doc.save(filename);
   return { pageCount, filename, blob };

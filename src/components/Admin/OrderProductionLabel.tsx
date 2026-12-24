@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import type { Order, SiteSettings } from "../../types";
+import type { Customer, Order, SiteSettings } from "../../types";
 import { formatCurrency } from "../../lib/currencyUtils";
 import {
   A6_COL_WIDTHS_MM,
@@ -9,15 +9,19 @@ import {
   A6_WIDTH_MM,
   A6OrderItemRow,
   buildA6OrderRows,
+  estimateA6Page1TableBodyLimitMm,
   paginateA6OrderRows,
   resolveA6CompanyBrandInfo,
   resolveOrderCode,
+  resolveOrderCustomerDocumentInfo,
   resolveOrderFinancials,
 } from "../../utils/orderDocumentUtils";
 
 export interface OrderProductionLabelProps {
   order: Order;
   settings?: Partial<SiteSettings> | null;
+  /** Optional legacy customer doc fetched strictly by order.customerId */
+  linkedCustomer?: Partial<Customer> | null;
   /** Optional legacy overrides kept for backwards compatibility */
   logoUrl?: string;
   storeName?: string;
@@ -36,6 +40,7 @@ export interface OrderProductionLabelProps {
 export const OrderProductionLabel: React.FC<OrderProductionLabelProps> = ({
   order,
   settings,
+  linkedCustomer,
   logoUrl,
   storeName,
   rows,
@@ -48,12 +53,13 @@ export const OrderProductionLabel: React.FC<OrderProductionLabelProps> = ({
   const resolvedStoreName = storeName || brand.storeName;
   const orderCode = resolveOrderCode(order);
   const financials = resolveOrderFinancials(order);
-  const customerName = String(
-    order?.customerName || (order as any)?.companyName || (order as any)?.razaoSocial || "Cliente não informado"
-  ).trim();
-  const customerPhone = String(
-    order?.contact || (order as any)?.customerPhone || ""
-  ).trim();
+  const clientDoc = resolveOrderCustomerDocumentInfo(order, linkedCustomer);
+  const pjRespContactLine = [
+    clientDoc.responsibleName ? `Resp.: ${clientDoc.responsibleName}` : "",
+    clientDoc.contact || "",
+  ]
+    .filter(Boolean)
+    .join(" • ");
 
   const [isotipoError, setIsotipoError] = useState(false);
   const [logoError, setLogoError] = useState(false);
@@ -163,19 +169,56 @@ export const OrderProductionLabel: React.FC<OrderProductionLabelProps> = ({
             >
               Dados do Cliente
             </h3>
-            <p
-              className="text-[#1B2537] leading-[1.28] break-words"
-              style={{ fontSize: "10pt" }}
-            >
-              {customerName}
-            </p>
-            {customerPhone && (
-              <p
-                className="text-[#475569] leading-[1.28] break-words"
-                style={{ fontSize: "9pt" }}
-              >
-                {customerPhone}
-              </p>
+            {clientDoc.isPJ ? (
+              <div className="space-y-[0.35mm]">
+                <p
+                  className="font-bold text-[#1B2537] leading-[1.2] break-words"
+                  style={{ fontSize: "9.2pt" }}
+                >
+                  {clientDoc.tradeName || clientDoc.legalName || clientDoc.displayName}
+                </p>
+                {clientDoc.tradeName && clientDoc.legalName && (
+                  <p
+                    className="text-[#1B2537] leading-[1.2] break-words"
+                    style={{ fontSize: "8pt" }}
+                  >
+                    Razão: {clientDoc.legalName}
+                  </p>
+                )}
+                {clientDoc.formattedCnpj && (
+                  <p
+                    className="text-[#475569] leading-[1.2] break-words"
+                    style={{ fontSize: "8pt" }}
+                  >
+                    CNPJ: {clientDoc.formattedCnpj}
+                  </p>
+                )}
+                {pjRespContactLine && (
+                  <p
+                    className="text-[#475569] leading-[1.2] break-words"
+                    style={{ fontSize: "8pt" }}
+                  >
+                    {pjRespContactLine}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <>
+                <p
+                  className="text-[#1B2537] leading-[1.28] break-words"
+                  style={{ fontSize: "10pt" }}
+                >
+                  {clientDoc.displayName}
+                </p>
+                {clientDoc.contact && (
+                  <p
+                    className="text-[#475569] leading-[1.28] break-words"
+                    style={{ fontSize: "9pt" }}
+                  >
+                    {clientDoc.contact}
+                  </p>
+                )}
+              </>
             )}
           </section>
 
@@ -337,6 +380,11 @@ export const OrderProductionLabel: React.FC<OrderProductionLabelProps> = ({
   );
 };
 
-export function splitOrderIntoA6Pages(order: Order): A6OrderItemRow[][] {
-  return paginateA6OrderRows(buildA6OrderRows(order));
+export function splitOrderIntoA6Pages(
+  order: Order,
+  linkedCustomer?: Partial<Customer> | null
+): A6OrderItemRow[][] {
+  const clientDoc = resolveOrderCustomerDocumentInfo(order, linkedCustomer);
+  const page1Limit = estimateA6Page1TableBodyLimitMm(clientDoc);
+  return paginateA6OrderRows(buildA6OrderRows(order), page1Limit);
 }

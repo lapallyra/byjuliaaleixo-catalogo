@@ -60,7 +60,8 @@ import { calculateCustomerMetrics } from "../../utils/customerMetrics";
 import {
   buildCustomerStatusMap,
   calculateCustomerStatus,
-  findDuplicateCustomerByDocument,
+  evaluateDocumentDuplicate,
+  getCustomerDisplayName,
   inferCustomerPersonType,
   onlyDigits,
   validateAdminCustomerInput,
@@ -341,15 +342,16 @@ export const ClientsTab: React.FC<ClientsTabProps> = React.memo(({
     commercialNotes: [] as CustomerNote[],
   });
 
-  const duplicateCustomerInForm = useMemo(
+  const documentDuplicateEval = useMemo(
     () =>
-      findDuplicateCustomerByDocument(
-        customers,
-        formData.cpfCnpj,
-        activeCustomer?.id || null
-      ),
-    [customers, formData.cpfCnpj, activeCustomer?.id]
+      evaluateDocumentDuplicate(customers, formData.cpfCnpj, {
+        excludeCustomerId: activeCustomer?.id || null,
+        personType: formData.personType,
+        tradeName: formData.tradeName,
+      }),
+    [customers, formData.cpfCnpj, formData.personType, formData.tradeName, activeCustomer?.id]
   );
+  const duplicateCustomerInForm = documentDuplicateEval.blockingDuplicate;
 
   // Sync internal notes text when selected customer changes
   useEffect(() => {
@@ -660,8 +662,8 @@ export const ClientsTab: React.FC<ClientsTabProps> = React.memo(({
   const customerOrders = useMemo(() => {
     if (!activeCustomer) return [];
     
-    return sales.filter((o) => isOrderFromCustomer(o, activeCustomer));
-  }, [sales, activeCustomer]);
+    return sales.filter((o) => isOrderFromCustomer(o, activeCustomer, customers));
+  }, [sales, activeCustomer, customers]);
 
   // Get most bought products for this client
   const customerProducts = useMemo(() => {
@@ -977,11 +979,15 @@ export const ClientsTab: React.FC<ClientsTabProps> = React.memo(({
     });
 
     const nextErrors: Record<string, string> = { ...validation.errors };
-    if (!nextErrors.cpfCnpj && duplicateCustomerInForm) {
+    if (!nextErrors.cpfCnpj && documentDuplicateEval.blockingDuplicate) {
+      const targetField = documentDuplicateEval.errorField || "cpfCnpj";
+      const dup = documentDuplicateEval.blockingDuplicate;
       const docLabel = formData.personType === "PJ" ? "CNPJ" : "CPF";
-      nextErrors.cpfCnpj = `Este ${docLabel} já está cadastrado para ${duplicateCustomerInForm.name}${
-        duplicateCustomerInForm.code ? ` (Cód. ${duplicateCustomerInForm.code})` : ""
-      }.`;
+      nextErrors[targetField] =
+        documentDuplicateEval.message ||
+        `Este ${docLabel} já está cadastrado para ${getCustomerDisplayName(dup) || dup.name}${
+          dup.code ? ` (Cód. ${dup.code})` : ""
+        }.`;
     }
 
     if (Object.keys(nextErrors).length > 0) {
@@ -1217,6 +1223,9 @@ Histórico de Compras Confirmadas:
               values={formData}
               errors={formErrors}
               duplicateCustomer={duplicateCustomerInForm}
+              sameDocumentCustomers={documentDuplicateEval.sameDocumentCustomers}
+              requiresTradeName={documentDuplicateEval.requiresTradeName}
+              duplicateField={documentDuplicateEval.errorField}
               onClearError={(field) => {
                 if (formErrors[field]) {
                   setFormErrors((prev) => {
@@ -1830,13 +1839,15 @@ Histórico de Compras Confirmadas:
                             </td>
                             <td className="py-2.5 px-1 2xl:px-2 max-w-[130px] 2xl:max-w-[180px]">
                               <div className="flex items-center gap-1.5 2xl:gap-2 min-w-0">
-                                {renderAvatar(c.name, c.avatarUrl, "sm")}
+                                {renderAvatar(getCustomerDisplayName(c) || c.name, c.avatarUrl, "sm")}
                                 <div className="min-w-0">
                                   <span className="font-semibold text-[#1B2537] group-hover:text-[#0F2C59] transition-colors truncate block">
-                                    {c.name}
+                                    {getCustomerDisplayName(c) || c.name}
                                   </span>
                                   <span className="text-[10.5px] xl:text-[11px] text-[#64748B] truncate block">
-                                    {c.email || "Sem e-mail"}
+                                    {inferCustomerPersonType(c) === "PJ" && c.tradeName && (c.legalName || c.name)
+                                      ? c.legalName || c.name
+                                      : c.email || "Sem e-mail"}
                                   </span>
                                 </div>
                               </div>
@@ -1966,7 +1977,7 @@ Histórico de Compras Confirmadas:
                               #{c.code || "---"}
                             </span>
                             <span className="font-semibold text-[13.5px] text-[#1B2537] truncate">
-                              {c.name}
+                              {getCustomerDisplayName(c) || c.name}
                             </span>
                             <span
                               className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[6px] text-[10.5px] font-medium shrink-0 border ${statusMeta.textClass} ${statusMeta.subtleBgClass}`}

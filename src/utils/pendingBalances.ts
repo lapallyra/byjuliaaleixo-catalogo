@@ -210,6 +210,20 @@ export function extractCustomerPhones(customer: Partial<Customer> | null | undef
   );
 }
 
+export function extractCustomerEmails(customer: Partial<Customer> | null | undefined): string[] {
+  if (!customer) return [];
+  const raw: string[] = [];
+  if (customer.email) raw.push(customer.email);
+  if (Array.isArray(customer.contacts)) {
+    for (const c of customer.contacts) {
+      if (c?.email) raw.push(c.email);
+    }
+  }
+  return Array.from(
+    new Set(raw.map((e) => normalizeEmailAddress(e)).filter(Boolean))
+  );
+}
+
 export function normalizeEmailAddress(value?: string | null): string {
   const clean = String(value || "").trim().toLowerCase();
   if (!clean || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) return "";
@@ -438,7 +452,7 @@ export interface LegacyPossibleMatchCandidate {
   customerId?: string;
   customerName: string;
   customerPhone?: string;
-  matchedBy: "phone" | "name" | "phone_and_name";
+  matchedBy: "phone" | "name" | "phone_and_name" | "shared_cnpj_ambiguous";
   pendingOrders: PendingOrderBalanceItem[];
   pendingTotalAmount: number;
 }
@@ -449,7 +463,8 @@ export type CustomerPendingLookupStatus =
   | "ownership_verification_required"
   | "confirmed_clear"
   | "confirmed_with_pending"
-  | "legacy_match_admin_review";
+  | "legacy_match_admin_review"
+  | "ambiguous_department_review";
 
 export interface CustomerPendingLookupVerificationHints {
   hasRegisteredEmail: boolean;
@@ -463,6 +478,8 @@ export interface CustomerPendingLookupResult {
   status: CustomerPendingLookupStatus;
   ownershipConfirmed: boolean;
   hasPendingBalances: boolean;
+  requiresAdminReview?: boolean;
+  isSharedDocument?: boolean;
   matchedCustomerId?: string;
   matchedCustomerName?: string;
   maskedCustomerName?: string;
@@ -477,16 +494,55 @@ export interface CustomerPendingLookupResult {
   message?: string;
 }
 
+export interface TrustedVerifiedCallerIdentity {
+  uid: string;
+  email: string;
+  emailVerified: boolean;
+}
+
+function getCustomerDisplayLabel(customer?: Partial<Customer> | null): string {
+  if (!customer) return "";
+  const trade = String(customer.tradeName || "").trim();
+  const legal = String(customer.legalName || "").trim();
+  const name = String(customer.name || "").trim();
+  if (customer.personType === "PJ" || trade || legal) {
+    return trade || legal || name;
+  }
+  return name || legal || trade;
+}
+
+function doesCustomerMatchVerifiedCaller(
+  customer: Partial<Customer> & { id: string },
+  caller?: TrustedVerifiedCallerIdentity | null
+): boolean {
+  if (!caller || !caller.emailVerified) return false;
+  const authUid = String((customer as any).authUid || (customer as any).uid || "").trim();
+  if (caller.uid && authUid && caller.uid === authUid) {
+    return true;
+  }
+  const callerEmail = normalizeEmailAddress(caller.email);
+  if (!callerEmail) return false;
+  return extractCustomerEmails(customer).includes(callerEmail);
+}
+
 /**
  * Pure matching & pending-balance identification engine used by both Backend API and tests.
  *
- * Reinforced ownership rules:
- * 1. CPF/CNPJ (digits only) is the primary identifier.
- * 2. Name abbreviations / minor spelling differences are tolerated (e.g. "Dani Siqueira" vs "Daniela Silva Siqueira").
+ * Reinforced ownership & multi-department PJ rules:
+ * 1. When a CNPJ has multiple registered departments (`cpfMatchedCustomers.length > 1`),
+ *    `customerId` is the individual department identifier:
+ *    - `trustedCustomerId` MUST come strictly from server-verified context (existing order binding,
+ *      verified Admin request, or unique authenticated Firebase session) — NEVER from untrusted guest input.
+ *    - Debts, orders, paid amounts, and verification contacts are strictly isolated per `customerId`.
+ *    - One department is NEVER blocked or charged for another department's debt.
+ *    - Legacy orders sharing that CNPJ without `customerId` are flagged for Admin review (never auto-charged).
+ *    - If an unauthenticated/guest lookup provides a shared CNPJ without a resolved department,
+ *      return `ambiguous_department_review` (zero debt/contact disclosure, no auto-linking, Admin review alert).
+ * 2. For PF (CPF) and single-PJ CNPJs, existing ownership confirmation rules remain intact.
  * 3. Customers WITHOUT open pending balances proceed normally with ZERO login or verification required.
  * 4. Before revealing or charging ANY pending balance, strong ownership confirmation MUST be established
  *    via either an authenticated session linked to the customer OR a verification code/link sent to the
- *    previously registered contact (never via phone last-4 digits or form field matching alone).
+ *    previously registered contact of THAT specific customer record.
  * 5. If CPF/CNPJ is DIFFERENT from the registered customer's CPF/CNPJ, NEVER associate debts,
  *    even when name and/or phone are identical.
  * 6. If an old Admin customer / legacy order has NO CPF/CNPJ and matches by name/phone,
@@ -499,6 +555,8 @@ export function identifyCustomerAndPendingBalances({
   currentOrderId,
   currentOrderCode,
   strongOwnershipVerified = false,
+  trustedCustomerId,
+  verifiedCaller,
 }: {
   input: {
     cpfCnpj?: string | null;
@@ -510,11 +568,16 @@ export function identifyCustomerAndPendingBalances({
   currentOrderId?: string | null;
   currentOrderCode?: string | null;
   strongOwnershipVerified?: boolean;
+  /** Strictly server-resolved customerId (existing order or verified Admin). NEVER pass raw guest body! */
+  trustedCustomerId?: string | null;
+  /** Strictly server-verified Firebase Auth caller. */
+  verifiedCaller?: TrustedVerifiedCallerIdentity | null;
 }): CustomerPendingLookupResult {
   const inputCpf = normalizeCpfCnpjDigits(input.cpfCnpj);
   const hasCompleteCpf = inputCpf.length === 11 || inputCpf.length === 14;
   const inputPhone = normalizePhoneDigits(input.contact);
   const inputName = String(input.name || "").trim();
+  const safeTrustedCustomerId = String(trustedCustomerId || "").trim();
 
   const normalizedCurrentOrderId = String(currentOrderId || "").trim();
   const normalizedCurrentOrderCode = String(currentOrderCode || "").trim().toUpperCase();
@@ -574,8 +637,9 @@ export function identifyCustomerAndPendingBalances({
       const custPhones = extractCustomerPhones(cust);
       const phoneMatched =
         inputPhone.length >= 8 && custPhones.some((p) => phonesMatch(inputPhone, p));
+      const custLabel = getCustomerDisplayLabel(cust) || cust.name || "";
       const nameStrength =
-        inputName.length >= 3 ? evaluateNameMatch(inputName, cust.name) : "mismatch";
+        inputName.length >= 3 ? evaluateNameMatch(inputName, custLabel) : "mismatch";
       const nameMatched = nameStrength !== "mismatch";
 
       if (!phoneMatched && !nameMatched) continue;
@@ -589,7 +653,7 @@ export function identifyCustomerAndPendingBalances({
         if (e.orderCpf.length === 0) {
           const ordPhoneMatchesCust =
             e.orderPhone.length >= 8 && custPhones.some((p) => phonesMatch(e.orderPhone, p));
-          const ordNameMatchesCust = evaluateNameMatch(e.order.customerName, cust.name) !== "mismatch";
+          const ordNameMatchesCust = evaluateNameMatch(e.order.customerName, custLabel) !== "mismatch";
           if (ordPhoneMatchesCust || ordNameMatchesCust) return true;
         }
         return false;
@@ -605,7 +669,7 @@ export function identifyCustomerAndPendingBalances({
 
       candidates.push({
         customerId: cust.id,
-        customerName: String(cust.name || "Cadastro sem nome"),
+        customerName: String(custLabel || "Cadastro sem nome"),
         customerPhone: custPhones[0] || cust.contact || cust.phone || "",
         matchedBy: phoneMatched && nameMatched ? "phone_and_name" : phoneMatched ? "phone" : "name",
         pendingOrders: pendingItems,
@@ -652,135 +716,91 @@ export function identifyCustomerAndPendingBalances({
     return candidates;
   };
 
-  // CASE 1: Customer has provided a complete CPF/CNPJ (primary identifier)
-  if (hasCompleteCpf) {
-    const cpfMatchedCustomers = (customers || []).filter(
-      (c) => normalizeCpfCnpjDigits(c.cpfCnpj) === inputCpf
-    );
-    const matchedCustomerIds = new Set(cpfMatchedCustomers.map((c) => c.id));
+  // Helper to evaluate a single resolved customer strictly by its customerId
+  const buildSingleCustomerEvaluation = (params: {
+    targetCustomer?: Partial<Customer> & { id: string };
+    strictlyScopedOrders: typeof eligiblePendingOrders;
+    legacyMatches: LegacyPossibleMatchCandidate[];
+    isSharedDocument: boolean;
+  }): CustomerPendingLookupResult => {
+    const { targetCustomer, strictlyScopedOrders, legacyMatches, isSharedDocument } = params;
 
-    // All eligible pending orders strictly belonging to this CPF/CNPJ (or matched customerId without conflicting CPF)
-    const cpfPendingEntries = eligiblePendingOrders.filter((e) => {
-      if (e.orderCpf === inputCpf) return true;
-      if (
-        e.order.customerId &&
-        matchedCustomerIds.has(e.order.customerId) &&
-        (e.orderCpf === "" || e.orderCpf === inputCpf)
-      ) {
-        return true;
-      }
-      return false;
-    });
+    // Gather known names, phones, emails, and auth UIDs strictly from THIS customer record
+    const candidateNames = new Set<string>();
+    const registeredPhonesSet = new Set<string>();
+    const registeredEmailsSet = new Set<string>();
+    const registeredAuthUidsSet = new Set<string>();
 
-    const primaryCustomer = cpfMatchedCustomers[0];
-    const hasCpfRecord = Boolean(primaryCustomer) || cpfPendingEntries.length > 0;
+    if (targetCustomer) {
+      const displayLabel = getCustomerDisplayLabel(targetCustomer);
+      if (displayLabel) candidateNames.add(displayLabel);
+      if (targetCustomer.name) candidateNames.add(targetCustomer.name);
+      if (targetCustomer.legalName) candidateNames.add(targetCustomer.legalName);
+      if (targetCustomer.tradeName) candidateNames.add(targetCustomer.tradeName);
+      for (const p of extractCustomerPhones(targetCustomer)) registeredPhonesSet.add(p);
+      for (const em of extractCustomerEmails(targetCustomer)) registeredEmailsSet.add(em);
+      const authUid = String((targetCustomer as any).authUid || (targetCustomer as any).uid || "").trim();
+      if (authUid) registeredAuthUidsSet.add(authUid);
+    }
 
-    // Also inspect legacy customers/orders WITHOUT CPF/CNPJ for Admin review (never auto-charged)
-    const legacyMatches = findLegacyMatchesWithoutCpf();
-
-    if (hasCpfRecord) {
-      // Gather known names, phones, emails, and auth UIDs strictly from previously registered records
-      const candidateNames = new Set<string>();
-      const registeredPhonesSet = new Set<string>();
-      const registeredEmailsSet = new Set<string>();
-      const registeredAuthUidsSet = new Set<string>();
-
-      for (const c of cpfMatchedCustomers) {
-        if (c.name) candidateNames.add(c.name);
-        for (const p of extractCustomerPhones(c)) registeredPhonesSet.add(p);
-        const normEmail = normalizeEmailAddress(c.email);
-        if (normEmail) registeredEmailsSet.add(normEmail);
-        const authUid = String((c as any).authUid || (c as any).uid || "").trim();
-        if (authUid) registeredAuthUidsSet.add(authUid);
-      }
-      for (const e of cpfPendingEntries) {
-        if (e.order.customerName) candidateNames.add(e.order.customerName);
+    // Only supplement contacts from orders when there is NO linked customer record or no channel registered on it
+    for (const e of strictlyScopedOrders) {
+      if (e.order.customerName) candidateNames.add(e.order.customerName);
+      if (!targetCustomer || registeredPhonesSet.size === 0) {
         if (e.orderPhone && e.orderPhone.length >= 10) registeredPhonesSet.add(e.orderPhone);
+      }
+      if (!targetCustomer || registeredEmailsSet.size === 0) {
         const ordEmail = normalizeEmailAddress(e.order.customerEmail);
         if (ordEmail) registeredEmailsSet.add(ordEmail);
       }
+    }
 
-      const nameCompatible =
-        candidateNames.size === 0 ||
-        (inputName.length >= 2 &&
-          Array.from(candidateNames).some((n) => evaluateNameMatch(inputName, n) !== "mismatch"));
+    const nameCompatible =
+      candidateNames.size === 0 ||
+      (inputName.length >= 2 &&
+        Array.from(candidateNames).some((n) => evaluateNameMatch(inputName, n) !== "mismatch"));
 
-      const bestName =
-        primaryCustomer?.name ||
-        cpfPendingEntries[0]?.order.customerName ||
-        inputName;
+    const bestName =
+      getCustomerDisplayLabel(targetCustomer) ||
+      targetCustomer?.name ||
+      strictlyScopedOrders[0]?.order.customerName ||
+      inputName;
 
-      // Sort pending orders oldest-first for transparent checkout display
-      const pendingItems = cpfPendingEntries
-        .map(toPendingItem)
-        .sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
+    const pendingItems = strictlyScopedOrders
+      .map(toPendingItem)
+      .sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
 
-      const pendingTotalAmount = roundCurrency2(
-        pendingItems.reduce((sum, item) => sum + item.remainingAmount, 0)
-      );
+    const pendingTotalAmount = roundCurrency2(
+      pendingItems.reduce((sum, item) => sum + item.remainingAmount, 0)
+    );
 
-      const registeredEmails = Array.from(registeredEmailsSet);
-      const registeredPhones = Array.from(registeredPhonesSet);
-      const registeredAuthUids = Array.from(registeredAuthUidsSet);
+    const registeredEmails = Array.from(registeredEmailsSet);
+    const registeredPhones = Array.from(registeredPhonesSet);
+    const registeredAuthUids = Array.from(registeredAuthUidsSet);
 
-      const verificationHints: CustomerPendingLookupVerificationHints = {
-        hasRegisteredEmail: registeredEmails.length > 0,
-        maskedEmail: registeredEmails[0] ? maskEmailAddress(registeredEmails[0]) : "",
-        hasRegisteredPhone: registeredPhones.length > 0,
-        maskedPhone: registeredPhones[0] ? maskPhoneNumber(registeredPhones[0]) : "",
-        nameCompatible,
-      };
+    const verificationHints: CustomerPendingLookupVerificationHints = {
+      hasRegisteredEmail: registeredEmails.length > 0,
+      maskedEmail: registeredEmails[0] ? maskEmailAddress(registeredEmails[0]) : "",
+      hasRegisteredPhone: registeredPhones.length > 0,
+      maskedPhone: registeredPhones[0] ? maskPhoneNumber(registeredPhones[0]) : "",
+      nameCompatible,
+    };
 
-      // Customers WITHOUT pending balances proceed normally — NO login or ownership challenge required!
-      if (pendingItems.length === 0 || pendingTotalAmount <= 0.01) {
-        return {
-          status: legacyMatches.length > 0 ? "legacy_match_admin_review" : "confirmed_clear",
-          ownershipConfirmed: true,
-          hasPendingBalances: false,
-          matchedCustomerId: primaryCustomer?.id,
-          matchedCustomerName: bestName,
-          maskedCustomerName: maskCustomerName(bestName),
-          pendingOrders: [],
-          pendingTotalAmount: 0,
-          possibleLegacyMatches: legacyMatches,
-          verificationHints,
-          registeredEmails,
-          registeredPhones,
-          registeredAuthUids,
-        };
-      }
+    const hasAmbiguousReview = legacyMatches.length > 0;
 
-      // Customer HAS open pending balances -> REQUIRE strong ownership confirmation
-      // (authenticated session linked to customer OR verified code/link sent to previously registered contact).
-      if (!strongOwnershipVerified) {
-        return {
-          status: "ownership_verification_required",
-          ownershipConfirmed: false,
-          hasPendingBalances: true,
-          matchedCustomerId: primaryCustomer?.id,
-          matchedCustomerName: bestName,
-          maskedCustomerName: maskCustomerName(bestName),
-          pendingOrders: [],
-          pendingTotalAmount: 0,
-          possibleLegacyMatches: legacyMatches,
-          verificationHints,
-          registeredEmails,
-          registeredPhones,
-          registeredAuthUids,
-          message:
-            "Para sua segurança, confirme a titularidade deste CPF/CNPJ entrando na sua conta vinculada ou validando o código/link enviado ao seu contato previamente cadastrado antes de visualizar e somar pendências financeiras.",
-        };
-      }
-
+    // Customers WITHOUT pending balances proceed normally — NO login or ownership challenge required!
+    if (pendingItems.length === 0 || pendingTotalAmount <= 0.01) {
       return {
-        status: "confirmed_with_pending",
+        status: hasAmbiguousReview ? "legacy_match_admin_review" : "confirmed_clear",
         ownershipConfirmed: true,
-        hasPendingBalances: true,
-        matchedCustomerId: primaryCustomer?.id,
+        hasPendingBalances: false,
+        requiresAdminReview: hasAmbiguousReview,
+        isSharedDocument,
+        matchedCustomerId: targetCustomer?.id,
         matchedCustomerName: bestName,
         maskedCustomerName: maskCustomerName(bestName),
-        pendingOrders: pendingItems,
-        pendingTotalAmount,
+        pendingOrders: [],
+        pendingTotalAmount: 0,
         possibleLegacyMatches: legacyMatches,
         verificationHints,
         registeredEmails,
@@ -789,14 +809,216 @@ export function identifyCustomerAndPendingBalances({
       };
     }
 
+    // Customer HAS open pending balances -> REQUIRE strong ownership confirmation
+    if (!strongOwnershipVerified) {
+      return {
+        status: "ownership_verification_required",
+        ownershipConfirmed: false,
+        hasPendingBalances: true,
+        requiresAdminReview: hasAmbiguousReview,
+        isSharedDocument,
+        matchedCustomerId: targetCustomer?.id,
+        matchedCustomerName: bestName,
+        maskedCustomerName: maskCustomerName(bestName),
+        pendingOrders: [],
+        pendingTotalAmount: 0,
+        possibleLegacyMatches: legacyMatches,
+        verificationHints,
+        registeredEmails,
+        registeredPhones,
+        registeredAuthUids,
+        message: isSharedDocument
+          ? "Para sua segurança, confirme a titularidade desta unidade/secretaria entrando na conta vinculada ou validando o código/link enviado ao contato previamente cadastrado."
+          : "Para sua segurança, confirme a titularidade deste CPF/CNPJ entrando na sua conta vinculada ou validando o código/link enviado ao seu contato previamente cadastrado antes de visualizar e somar pendências financeiras.",
+      };
+    }
+
+    return {
+      status: "confirmed_with_pending",
+      ownershipConfirmed: true,
+      hasPendingBalances: true,
+      requiresAdminReview: hasAmbiguousReview,
+      isSharedDocument,
+      matchedCustomerId: targetCustomer?.id,
+      matchedCustomerName: bestName,
+      maskedCustomerName: maskCustomerName(bestName),
+      pendingOrders: pendingItems,
+      pendingTotalAmount,
+      possibleLegacyMatches: legacyMatches,
+      verificationHints,
+      registeredEmails,
+      registeredPhones,
+      registeredAuthUids,
+    };
+  };
+
+  // CASE 0: Server-trusted customerId already bound (e.g., Admin-created order or existing order update)
+  if (safeTrustedCustomerId) {
+    const trustedCustomer = (customers || []).find((c) => c.id === safeTrustedCustomerId);
+    if (trustedCustomer) {
+      const trustedCpf = normalizeCpfCnpjDigits(trustedCustomer.cpfCnpj);
+      const effectiveDoc = trustedCpf || inputCpf;
+      const sameDocCustomers = effectiveDoc
+        ? (customers || []).filter((c) => normalizeCpfCnpjDigits(c.cpfCnpj) === effectiveDoc)
+        : [trustedCustomer];
+      const isSharedDocument = sameDocCustomers.length > 1;
+
+      const strictlyScopedOrders = eligiblePendingOrders.filter((e) => {
+        if (e.order.customerId) {
+          return e.order.customerId === trustedCustomer.id;
+        }
+        // Only include unlinked orders when the document is NOT shared across multiple departments
+        if (!isSharedDocument && effectiveDoc && e.orderCpf === effectiveDoc) {
+          return true;
+        }
+        return false;
+      });
+
+      const legacyMatches = findLegacyMatchesWithoutCpf();
+      if (isSharedDocument && effectiveDoc) {
+        const ambiguousUnlinkedOrders = eligiblePendingOrders.filter(
+          (e) => !e.order.customerId && e.orderCpf === effectiveDoc
+        );
+        if (ambiguousUnlinkedOrders.length > 0) {
+          const items = ambiguousUnlinkedOrders.map(toPendingItem);
+          const totalAmt = roundCurrency2(items.reduce((sum, it) => sum + it.remainingAmount, 0));
+          legacyMatches.push({
+            customerName: `${getCustomerDisplayLabel(trustedCustomer) || trustedCustomer.name || "Departamento PJ"} (pedidos legados sem vínculo)`,
+            matchedBy: "shared_cnpj_ambiguous",
+            pendingOrders: items,
+            pendingTotalAmount: totalAmt,
+          });
+        }
+      }
+
+      return buildSingleCustomerEvaluation({
+        targetCustomer: trustedCustomer,
+        strictlyScopedOrders,
+        legacyMatches,
+        isSharedDocument,
+      });
+    }
+  }
+
+  // CASE 1: Customer has provided a complete CPF/CNPJ (primary identifier)
+  if (hasCompleteCpf) {
+    const cpfMatchedCustomers = (customers || []).filter(
+      (c) => normalizeCpfCnpjDigits(c.cpfCnpj) === inputCpf
+    );
+    const legacyMatches = findLegacyMatchesWithoutCpf();
+
+    // SUBCASE 1A: Shared CNPJ with multiple registered departments (secretarias)
+    if (cpfMatchedCustomers.length > 1) {
+      // Only resolve automatically if a verified Firebase Auth caller uniquely identifies ONE department
+      const callerMatchedDepts = verifiedCaller
+        ? cpfMatchedCustomers.filter((c) => doesCustomerMatchVerifiedCaller(c, verifiedCaller))
+        : [];
+
+      if (callerMatchedDepts.length === 1) {
+        const targetDept = callerMatchedDepts[0];
+        const deptPendingOrders = eligiblePendingOrders.filter(
+          (e) => e.order.customerId === targetDept.id
+        );
+        const ambiguousUnlinkedOrders = eligiblePendingOrders.filter(
+          (e) => !e.order.customerId && e.orderCpf === inputCpf
+        );
+        const combinedAlerts = [...legacyMatches];
+        if (ambiguousUnlinkedOrders.length > 0) {
+          const items = ambiguousUnlinkedOrders.map(toPendingItem);
+          combinedAlerts.push({
+            customerName: `${getCustomerDisplayLabel(targetDept) || "CNPJ compartilhado"} (pedidos legados sem vínculo)`,
+            matchedBy: "shared_cnpj_ambiguous",
+            pendingOrders: items,
+            pendingTotalAmount: roundCurrency2(items.reduce((sum, it) => sum + it.remainingAmount, 0)),
+          });
+        }
+
+        return buildSingleCustomerEvaluation({
+          targetCustomer: targetDept,
+          strictlyScopedOrders: deptPendingOrders,
+          legacyMatches: combinedAlerts,
+          isSharedDocument: true,
+        });
+      }
+
+      // Ambiguous shared CNPJ: DO NOT leak any department's debt/contacts, DO NOT auto-link,
+      // DO NOT block checkout — flag cleanly for Admin conference.
+      const sharedPendingOrders = eligiblePendingOrders.filter(
+        (e) =>
+          e.orderCpf === inputCpf ||
+          (e.order.customerId && cpfMatchedCustomers.some((c) => c.id === e.order.customerId))
+      );
+      const pendingItems = sharedPendingOrders.map(toPendingItem);
+      const deptLabels = cpfMatchedCustomers
+        .map((c) => getCustomerDisplayLabel(c))
+        .filter(Boolean)
+        .slice(0, 4)
+        .join(", ");
+
+      const ambiguousAlerts: LegacyPossibleMatchCandidate[] = [
+        {
+          customerName: deptLabels
+            ? `CNPJ compartilhado (${cpfMatchedCustomers.length} departamentos: ${deptLabels})`
+            : `CNPJ compartilhado (${cpfMatchedCustomers.length} departamentos)`,
+          matchedBy: "shared_cnpj_ambiguous",
+          pendingOrders: pendingItems,
+          pendingTotalAmount: roundCurrency2(
+            pendingItems.reduce((sum, item) => sum + item.remainingAmount, 0)
+          ),
+        },
+        ...legacyMatches,
+      ];
+
+      return {
+        status: "ambiguous_department_review",
+        ownershipConfirmed: false,
+        hasPendingBalances: false,
+        requiresAdminReview: true,
+        isSharedDocument: true,
+        matchedCustomerId: undefined,
+        matchedCustomerName: undefined,
+        maskedCustomerName: "",
+        pendingOrders: [],
+        pendingTotalAmount: 0,
+        possibleLegacyMatches: ambiguousAlerts,
+        registeredEmails: [],
+        registeredPhones: [],
+        registeredAuthUids: [],
+        message:
+          "Este CNPJ possui mais de uma secretaria ou departamento cadastrado. Seu pedido seguirá normalmente para conferência administrativa do vínculo — nenhuma pendência de outra unidade será cobrada automaticamente.",
+      };
+    }
+
+    // SUBCASE 1B: Single customer record (PF or single-PJ) or orders with CPF/CNPJ and no customer record yet
+    const primaryCustomer = cpfMatchedCustomers[0];
+    const cpfPendingEntries = eligiblePendingOrders.filter((e) => {
+      if (primaryCustomer) {
+        if (e.order.customerId) {
+          return e.order.customerId === primaryCustomer.id;
+        }
+        return e.orderCpf === inputCpf;
+      }
+      return e.orderCpf === inputCpf;
+    });
+
+    const hasCpfRecord = Boolean(primaryCustomer) || cpfPendingEntries.length > 0;
+    if (hasCpfRecord) {
+      return buildSingleCustomerEvaluation({
+        targetCustomer: primaryCustomer,
+        strictlyScopedOrders: cpfPendingEntries,
+        legacyMatches,
+        isSharedDocument: false,
+      });
+    }
+
     // Input CPF/CNPJ did NOT match any registered CPF/CNPJ.
     // Rule: If a registered customer has a DIFFERENT CPF/CNPJ, NEVER associate debts even if name/phone match!
-    // Only flag customers/orders that have NO CPF/CNPJ for Admin review (without charging automatically).
     if (legacyMatches.length > 0) {
       return {
         status: "legacy_match_admin_review",
         ownershipConfirmed: false,
         hasPendingBalances: false,
+        requiresAdminReview: true,
         pendingOrders: [],
         pendingTotalAmount: 0,
         possibleLegacyMatches: legacyMatches,
@@ -821,21 +1043,26 @@ export function identifyCustomerAndPendingBalances({
 
     for (const cust of customers || []) {
       const custPhones = extractCustomerPhones(cust);
+      const custLabel = getCustomerDisplayLabel(cust) || cust.name || "";
       const phoneMatched =
         inputPhone.length >= 10 && custPhones.some((p) => phonesMatch(inputPhone, p));
       const nameMatched =
-        inputName.length >= 4 && evaluateNameMatch(inputName, cust.name) !== "mismatch";
+        inputName.length >= 4 && evaluateNameMatch(inputName, custLabel) !== "mismatch";
       if (!phoneMatched && !nameMatched) continue;
 
       const custCpf = normalizeCpfCnpjDigits(cust.cpfCnpj);
+      const isSharedDoc =
+        custCpf.length === 14 &&
+        (customers || []).filter((c) => normalizeCpfCnpjDigits(c.cpfCnpj) === custCpf).length > 1;
+
       const hasPending = eligiblePendingOrders.some(
         (e) =>
           (e.order.customerId && e.order.customerId === cust.id) ||
-          (custCpf.length > 0 && e.orderCpf === custCpf) ||
+          (!isSharedDoc && custCpf.length > 0 && !e.order.customerId && e.orderCpf === custCpf) ||
           (custCpf.length === 0 &&
             e.orderCpf === "" &&
             ((e.orderPhone && custPhones.some((p) => phonesMatch(e.orderPhone, p))) ||
-              evaluateNameMatch(e.order.customerName, cust.name) !== "mismatch"))
+              evaluateNameMatch(e.order.customerName, custLabel) !== "mismatch"))
       );
       if (hasPending) {
         foundAnyCandidateWithPending = true;

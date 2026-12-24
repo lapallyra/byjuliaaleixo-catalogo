@@ -14,8 +14,12 @@ import {
   Phone,
   Globe,
 } from "lucide-react";
-import { Order, SiteSettings } from "../../types";
-import { getAdminGlobalSettings, getAdminSiteSettings } from "../../services/firebaseService";
+import { Customer, Order, SiteSettings } from "../../types";
+import {
+  getAdminGlobalSettings,
+  getAdminSiteSettings,
+  getCustomerById,
+} from "../../services/firebaseService";
 import { formatOrderDateBR, safeFormat } from "../../lib/dateUtils";
 import { formatCurrency } from "../../lib/currencyUtils";
 import { ImageWithFallback } from "../ImageWithFallback";
@@ -42,8 +46,10 @@ import { computeOrderItemTotals } from "../../utils/addons";
 import {
   buildQuoteShareText,
   collectItemCustomizationLines,
+  hasOrderIdentificationSnapshot,
   resolveOrderCode,
   resolveOrderCreatedDateLabel,
+  resolveOrderCustomerDocumentInfo,
   resolveOrderDeliveryInfo,
   resolveOrderFinancials,
   resolveOrderPaymentStatusInfo,
@@ -65,6 +71,7 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
 }) => {
   const [settings, setSettings] = useState<Partial<SiteSettings>>({});
   const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [linkedCustomer, setLinkedCustomer] = useState<Customer | null>(null);
   const viewMode: "quote" | "coupon" = initialView ?? (autoPrint ? "coupon" : "quote");
   const [copies, setCopies] = useState<1 | 2>(() => getThermalPrintConfig().copies);
   const [thermalLogoError, setThermalLogoError] = useState(false);
@@ -98,6 +105,10 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
   const paymentInfo = useMemo(() => resolveOrderPaymentStatusInfo(order), [order]);
   const deliveryInfo = useMemo(() => resolveOrderDeliveryInfo(order), [order]);
   const financials = useMemo(() => resolveOrderFinancials(order), [order]);
+  const clientDoc = useMemo(
+    () => resolveOrderCustomerDocumentInfo(order, linkedCustomer),
+    [order, linkedCustomer]
+  );
   const safeItems = useMemo(() => (Array.isArray(order?.items) ? order.items : []), [order]);
   const storeName = settings.store_name || OFFICIAL_COMPANY_NAME;
   const storeCnpj = String(settings.store_cnpj || "").trim();
@@ -201,6 +212,34 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
     };
   }, [order?.companyId, order?.id, order?.code]);
 
+  // For legacy orders lacking a saved identification snapshot, fetch ONLY by exact customerId.
+  useEffect(() => {
+    const cid = String(order?.customerId || "").trim();
+    if (!cid || hasOrderIdentificationSnapshot(order)) {
+      setLinkedCustomer(null);
+      return;
+    }
+    let active = true;
+    getCustomerById(cid)
+      .then((customer) => {
+        if (!active) return;
+        setLinkedCustomer(customer && customer.id === cid ? customer : null);
+      })
+      .catch(() => {
+        if (active) setLinkedCustomer(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    order?.customerId,
+    order?.customerPersonType,
+    order?.customerLegalName,
+    order?.customerTradeName,
+    order?.customerResponsibleName,
+    order?.customerResponsibleContact,
+  ]);
+
   const triggerBrowserPrint = (isAuto = false) => {
     try {
       setHasPrintedOnce(true);
@@ -259,7 +298,7 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
     setPdfError(null);
     setPdfAction("download");
     try {
-      await exportOrderReceiptPDF(order, settings);
+      await exportOrderReceiptPDF(order, settings, linkedCustomer);
       appToast(`PDF do orçamento #${orderCode} gerado para download.`, "success");
     } catch (err: any) {
       console.error("[OrderReceiptModal] Erro ao baixar PDF:", err);
@@ -277,6 +316,7 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
     try {
       const { pageCount } = await exportOrderThermalReceiptPDF(order, settings, {
         copies,
+        linkedCustomer,
       });
       appToast(
         `PDF térmico 58×210mm (#${orderCode}) gerado (${pageCount} ${
@@ -298,7 +338,7 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
     setPdfError(null);
     setPdfAction("share");
     try {
-      const { blob, filename } = await buildOrderQuotePDF(order, settings);
+      const { blob, filename } = await buildOrderQuotePDF(order, settings, linkedCustomer);
       const shareText = buildQuoteShareText(order, settings);
       const file =
         typeof File !== "undefined"
@@ -359,6 +399,7 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
     try {
       const { blob, filename } = await buildOrderThermalReceiptPDF(order, settings, {
         copies,
+        linkedCustomer,
       });
       const shareText = buildQuoteShareText(order, settings).replace(
         "ORÇAMENTO — DOCUMENTO SEM VALOR FISCAL",
@@ -494,13 +535,43 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
         <p className="font-bold uppercase leading-tight" style={{ fontSize: "12pt" }}>
           CLIENTE
         </p>
-        <p className="font-bold leading-snug" style={{ fontSize: "10pt" }}>
-          {order?.customerName || "Cliente"}
-        </p>
-        {(order?.contact || (order as any)?.customerPhone) && (
-          <p className="leading-snug" style={{ fontSize: "10pt" }}>
-            TEL: {order?.contact || (order as any)?.customerPhone}
-          </p>
+        {clientDoc.isPJ ? (
+          <>
+            <p className="font-bold leading-snug" style={{ fontSize: "10pt" }}>
+              {clientDoc.tradeName || clientDoc.legalName || clientDoc.displayName}
+            </p>
+            {clientDoc.tradeName && clientDoc.legalName && (
+              <p className="leading-snug" style={{ fontSize: "9pt" }}>
+                Razão: {clientDoc.legalName}
+              </p>
+            )}
+            {clientDoc.formattedCnpj && (
+              <p className="leading-snug" style={{ fontSize: "9pt" }}>
+                CNPJ: {clientDoc.formattedCnpj}
+              </p>
+            )}
+            {clientDoc.responsibleName && (
+              <p className="leading-snug" style={{ fontSize: "9pt" }}>
+                Resp.: {clientDoc.responsibleName}
+              </p>
+            )}
+            {clientDoc.contact && (
+              <p className="leading-snug" style={{ fontSize: "9pt" }}>
+                TEL: {clientDoc.contact}
+              </p>
+            )}
+          </>
+        ) : (
+          <>
+            <p className="font-bold leading-snug" style={{ fontSize: "10pt" }}>
+              {clientDoc.displayName === "Cliente não informado" ? "Cliente" : clientDoc.displayName}
+            </p>
+            {clientDoc.contact && (
+              <p className="leading-snug" style={{ fontSize: "10pt" }}>
+                TEL: {clientDoc.contact}
+              </p>
+            )}
+          </>
         )}
       </div>
 
@@ -995,15 +1066,58 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
                 {/* Order Details (clean editorial layout — no admin cards) */}
                 <section className="flex items-start justify-between gap-[5mm] mt-[4.5mm]">
                   <div className="min-w-0 flex-1 space-y-[1mm] text-[9pt] leading-[1.32] text-[#1B2537]">
-                    <p className="break-words">
-                      <span className="font-bold text-[#0F2C59]">Cliente:</span>{" "}
-                      {order?.customerName || "Cliente não informado"}
-                    </p>
-                    {(order?.contact || (order as any)?.customerPhone) && (
-                      <p className="break-words">
-                        <span className="font-bold text-[#0F2C59]">Contato:</span>{" "}
-                        {order?.contact || (order as any)?.customerPhone}
-                      </p>
+                    {clientDoc.isPJ ? (
+                      <>
+                        {clientDoc.legalName && (
+                          <p className="break-words">
+                            <span className="font-bold text-[#0F2C59]">Razão social:</span>{" "}
+                            {clientDoc.legalName}
+                          </p>
+                        )}
+                        {clientDoc.tradeName && (
+                          <p className="break-words">
+                            <span className="font-bold text-[#0F2C59]">Fantasia / Depto:</span>{" "}
+                            {clientDoc.tradeName}
+                          </p>
+                        )}
+                        {!clientDoc.legalName && !clientDoc.tradeName && (
+                          <p className="break-words">
+                            <span className="font-bold text-[#0F2C59]">Cliente:</span>{" "}
+                            {clientDoc.displayName}
+                          </p>
+                        )}
+                        {clientDoc.formattedCnpj && (
+                          <p className="break-words">
+                            <span className="font-bold text-[#0F2C59]">CNPJ:</span>{" "}
+                            {clientDoc.formattedCnpj}
+                          </p>
+                        )}
+                        {clientDoc.responsibleName && (
+                          <p className="break-words">
+                            <span className="font-bold text-[#0F2C59]">Responsável:</span>{" "}
+                            {clientDoc.responsibleName}
+                          </p>
+                        )}
+                        {clientDoc.contact && (
+                          <p className="break-words">
+                            <span className="font-bold text-[#0F2C59]">Contato:</span>{" "}
+                            {clientDoc.contact}
+                          </p>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <p className="break-words">
+                          <span className="font-bold text-[#0F2C59]">Cliente:</span>{" "}
+                          {clientDoc.displayName}
+                        </p>
+                        {clientDoc.contact && (
+                          <p className="break-words">
+                            <span className="font-bold text-[#0F2C59]">Contato:</span>{" "}
+                            {clientDoc.contact}
+                          </p>
+                        )}
+                      </>
                     )}
                     {(deliveryInfo.isPickup || deliveryInfo.addressLine) && (
                       <p className="break-words">

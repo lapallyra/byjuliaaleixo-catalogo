@@ -277,9 +277,7 @@ export const CSVHandler: React.FC<CSVHandlerProps> = ({ moduleName, data, fields
             };
 
             await updateCustomer(existingId, updatedData);
-
-            const custRef = doc(db, 'customers', existingId);
-            await recalculateCustomerIndicators(custRef, targetCompanyId);
+            await recalculateCustomerIndicators(existingId, targetCompanyId);
 
             successUpdated++;
           } else {
@@ -297,16 +295,13 @@ export const CSVHandler: React.FC<CSVHandlerProps> = ({ moduleName, data, fields
                 zipCode: row.zipCode || '',
                 status: autoStatus,
                 notes: row.notes || '',
-                totalSpent: parseFloat(row.totalSpent) || 0,
-                ordersCount: parseInt(row.ordersCount) || 0,
                 companyId: targetCompanyId
-              },
+              } as any,
               { bypassCpfCheck: true }
             );
 
             if (newCustId) {
-              const custRef = doc(db, 'customers', newCustId);
-              await recalculateCustomerIndicators(custRef, targetCompanyId);
+              await recalculateCustomerIndicators(newCustId, targetCompanyId);
             }
             successCreated++;
           }
@@ -325,16 +320,13 @@ export const CSVHandler: React.FC<CSVHandlerProps> = ({ moduleName, data, fields
               zipCode: row.zipCode || '',
               status: autoStatus,
               notes: row.notes || '',
-              totalSpent: parseFloat(row.totalSpent) || 0,
-              ordersCount: parseInt(row.ordersCount) || 0,
               companyId: targetCompanyId
-            },
+            } as any,
             { bypassCpfCheck: true }
           );
 
           if (newCustId) {
-            const custRef = doc(db, 'customers', newCustId);
-            await recalculateCustomerIndicators(custRef, targetCompanyId);
+            await recalculateCustomerIndicators(newCustId, targetCompanyId);
           }
           successCreated++;
         }

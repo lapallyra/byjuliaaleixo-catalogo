@@ -176,7 +176,8 @@ export function issueOwnershipVerificationToken(params: {
 
 export function verifyOwnershipVerificationToken(
   token: string | null | undefined,
-  expectedCpfCnpj: string | null | undefined
+  expectedCpfCnpj: string | null | undefined,
+  expectedCustomerId?: string | null
 ):
   | { valid: true; method: OwnershipVerificationMethod; customerId?: string; challengeId?: string }
   | { valid: false; reason: string } {
@@ -219,6 +220,13 @@ export function verifyOwnershipVerificationToken(
   const expectedHash = hashLookupValue(expectedCpf);
   if (!timingSafeHexEquals(parsed.cpfHash, expectedHash)) {
     return { valid: false, reason: "cpf_mismatch" };
+  }
+
+  const safeExpectedCustomerId = String(expectedCustomerId || "").trim();
+  if (safeExpectedCustomerId) {
+    if (!parsed.customerId || parsed.customerId !== safeExpectedCustomerId) {
+      return { valid: false, reason: "customer_mismatch" };
+    }
   }
 
   return {
@@ -310,11 +318,12 @@ export async function verifyStrongOwnershipForRequest(params: {
     return { verified: false };
   }
 
-  // 1. Check signed ownership token first
+  // 1. Check signed ownership token first (bound strictly to CPF/CNPJ and, when known, customerId)
   if (params.ownershipVerificationToken) {
     const tokenCheck = verifyOwnershipVerificationToken(
       params.ownershipVerificationToken,
-      cpfDigits
+      cpfDigits,
+      params.matchedCustomerId || null
     );
     if (tokenCheck.valid) {
       return {
@@ -530,9 +539,12 @@ export async function createOwnershipVerificationChallenge(params: {
     };
   }
 
+  const rateScopeKey = params.matchedCustomerId
+    ? `cust:${params.matchedCustomerId}`
+    : `cpf:${cpfHash}`;
   const cpfLimit = checkRateBucket(
     challengeRequestBuckets,
-    `cpf:${cpfHash}`,
+    rateScopeKey,
     5,
     15 * 60 * 1000,
     RESEND_COOLDOWN_MS
@@ -678,6 +690,7 @@ export async function verifyOwnershipChallengeCode(params: {
   challengeId: string;
   code: string;
   cpfCnpj: string;
+  expectedCustomerId?: string | null;
 }): Promise<
   | { ok: true; ownershipVerificationToken: string; expiresAt: string }
   | { ok: false; statusCode: number; error: string }
@@ -715,6 +728,10 @@ export async function verifyOwnershipChallengeCode(params: {
   const data = snap.data() as Record<string, any>;
   if (!timingSafeHexEquals(String(data.cpfHash || ""), hashLookupValue(cpfDigits))) {
     return { ok: false, statusCode: 403, error: "Este código não pertence ao CPF/CNPJ informado." };
+  }
+  const safeExpectedCustomerId = String(params.expectedCustomerId || "").trim();
+  if (safeExpectedCustomerId && String(data.customerId || "").trim() !== safeExpectedCustomerId) {
+    return { ok: false, statusCode: 403, error: "Este código não pertence à secretaria/unidade vinculada a este pedido." };
   }
 
   if (Date.now() > Number(data.expiresAtMs || 0)) {
@@ -872,6 +889,7 @@ export async function pollOwnershipChallengeStatus(params: {
   challengeId: string;
   pollSecret: string;
   cpfCnpj: string;
+  expectedCustomerId?: string | null;
 }): Promise<
   | { ok: true; verified: true; ownershipVerificationToken: string; expiresAt: string }
   | { ok: true; verified: false; status: "pending" | "expired" | "locked" }
@@ -900,6 +918,10 @@ export async function pollOwnershipChallengeStatus(params: {
     !timingSafeHexEquals(String(data.cpfHash || ""), hashLookupValue(cpfDigits))
   ) {
     return { ok: false, statusCode: 403, error: "Sessão de verificação inválida." };
+  }
+  const safeExpectedCustomerId = String(params.expectedCustomerId || "").trim();
+  if (safeExpectedCustomerId && String(data.customerId || "").trim() !== safeExpectedCustomerId) {
+    return { ok: false, statusCode: 403, error: "Sessão de verificação não corresponde à unidade vinculada." };
   }
 
   if (Date.now() > Number(data.expiresAtMs || 0)) {

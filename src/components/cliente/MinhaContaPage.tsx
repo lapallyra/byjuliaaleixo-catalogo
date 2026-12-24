@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useCustomer } from '../../hooks/useCustomer';
-import { updateCustomer, saveCustomer } from '../../services/firebaseService';
+import { updateMyCustomerProfile, registerMyCustomerProfile } from '../../services/firebaseService';
 import { useAuth } from '../AuthProvider';
 import { 
   User, 
@@ -174,26 +174,25 @@ export const MinhaContaPage: React.FC = () => {
       }
 
       if (customer?.id) {
-        await updateCustomer(customer.id, {
-          ...customer,
+        const editablePatch: any = {
           name: trimmedName,
           phone: formData.phone.trim(),
           contact: formData.phone.trim(),
-          cpfCnpj: formData.cpfCnpj.trim(),
-          cpf: formData.cpfCnpj.trim(),
           birthDate: formData.birthDate,
           notes: formData.notes,
           ...addressPatch,
           ...(existingAddresses.length > 0 ? { addresses: existingAddresses } : {}),
-        } as any);
+        };
+        if (!customer.cpfCnpj && formData.cpfCnpj.trim()) {
+          editablePatch.cpfCnpj = formData.cpfCnpj.trim();
+        }
+        await updateMyCustomerProfile(customer.id, editablePatch);
       } else if (user?.email) {
-        await saveCustomer({
+        await registerMyCustomerProfile({
           name: trimmedName || user.displayName || 'Cliente',
-          email: user.email,
           phone: formData.phone.trim(),
           contact: formData.phone.trim(),
           cpfCnpj: formData.cpfCnpj.trim(),
-          cpf: formData.cpfCnpj.trim(),
           birthDate: formData.birthDate,
           notes: formData.notes,
           ...addressPatch,

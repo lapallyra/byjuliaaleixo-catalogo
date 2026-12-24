@@ -256,27 +256,244 @@ export function inferCustomerPersonType(
 }
 
 /**
- * Finds an existing customer with the same normalized CPF or CNPJ (digits only).
- * Optionally excludes a specific customer ID (e.g., the record currently being edited).
+ * Normalizes a PJ trade name (secretaria/departamento) for accent- and case-insensitive uniqueness checks.
  */
-export function findDuplicateCustomerByDocument(
+export function normalizeTradeNameKey(raw?: string | null): string {
+  return String(raw || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Returns the preferred display label for a customer in Admin lists and selectors.
+ * For PJ, prioritizes tradeName (nome fantasia), falling back to legalName and name.
+ */
+export function getCustomerDisplayName(
+  customer: Partial<Customer> | null | undefined
+): string {
+  if (!customer) return "";
+  const isPJ = inferCustomerPersonType(customer) === "PJ";
+  if (isPJ) {
+    return (
+      String(customer.tradeName || "").trim() ||
+      String(customer.legalName || "").trim() ||
+      String(customer.name || "").trim()
+    );
+  }
+  return (
+    String(customer.name || "").trim() ||
+    String(customer.legalName || "").trim() ||
+    String(customer.tradeName || "").trim()
+  );
+}
+
+/**
+ * Extracts the main responsible name and contact phone from a Customer record
+ * without inventing missing data.
+ */
+export function extractCustomerMainResponsibleAndContact(
+  customer?: Partial<Customer> | null
+): { responsibleName: string; contact: string } {
+  if (!customer) return { responsibleName: "", contact: "" };
+
+  const contacts = Array.isArray(customer.contacts) ? customer.contacts : [];
+  const mainContact =
+    contacts.find((c) => Boolean(c?.isMain)) ||
+    contacts.find((c) => c?.type === "Principal") ||
+    contacts.find((c) => String(c?.name || "").trim() || String(c?.phone || "").trim()) ||
+    null;
+
+  const responsibleName =
+    String(customer.responsibleName || "").trim() ||
+    String(mainContact?.name || "").trim();
+
+  const contact =
+    String(customer.phone || "").trim() ||
+    String(customer.contact || "").trim() ||
+    String(mainContact?.phone || "").trim();
+
+  return { responsibleName, contact };
+}
+
+/**
+ * Builds an immutable documentary identification snapshot from a Customer record
+ * to be persisted on new or newly linked orders. Omits empty optional fields so
+ * missing data is never invented.
+ */
+export function buildOrderCustomerIdentificationSnapshot(
+  customer?: Partial<Customer> | null
+): Partial<
+  Pick<
+    Order,
+    | "customerPersonType"
+    | "customerLegalName"
+    | "customerTradeName"
+    | "customerResponsibleName"
+    | "customerResponsibleContact"
+  >
+> {
+  if (!customer) return {};
+  const personType = inferCustomerPersonType(customer);
+  if (personType !== "PJ") {
+    return { customerPersonType: "PF" };
+  }
+
+  const legalName = String(customer.legalName || "").trim();
+  const tradeName = String(customer.tradeName || "").trim();
+  const { responsibleName, contact } = extractCustomerMainResponsibleAndContact(customer);
+
+  return {
+    customerPersonType: "PJ",
+    ...(legalName ? { customerLegalName: legalName } : {}),
+    ...(tradeName ? { customerTradeName: tradeName } : {}),
+    ...(responsibleName ? { customerResponsibleName: responsibleName } : {}),
+    ...(contact ? { customerResponsibleContact: contact } : {}),
+  };
+}
+
+/**
+ * Returns all existing customers matching the normalized CPF or CNPJ (digits only).
+ */
+export function getCustomersByDocument(
   customers: Customer[] | undefined | null,
   rawDoc?: string | null,
   excludeCustomerId?: string | null
-): Customer | null {
+): Customer[] {
   const targetDigits = onlyDigits(rawDoc);
-  if (targetDigits.length !== 11 && targetDigits.length !== 14) return null;
-  if (!Array.isArray(customers) || customers.length === 0) return null;
+  if (targetDigits.length !== 11 && targetDigits.length !== 14) return [];
+  if (!Array.isArray(customers) || customers.length === 0) return [];
 
+  const matches: Customer[] = [];
   for (const customer of customers) {
     if (!customer) continue;
     if (excludeCustomerId && customer.id === excludeCustomerId) continue;
     const customerDigits = onlyDigits(getRawCpfCnpj(customer));
     if (customerDigits && customerDigits === targetDigits) {
-      return customer;
+      matches.push(customer);
     }
   }
-  return null;
+  return matches;
+}
+
+export interface DocumentDuplicateEvaluation {
+  blockingDuplicate: Customer | null;
+  sameDocumentCustomers: Customer[];
+  requiresTradeName: boolean;
+  errorField?: "cpfCnpj" | "tradeName";
+  message?: string;
+}
+
+/**
+ * Evaluates CPF/CNPJ uniqueness rules:
+ * - PF (CPF, 11 digits): strictly blocks any duplicate CPF.
+ * - PJ (CNPJ, 14 digits): allows multiple records sharing the same CNPJ ONLY when
+ *   each record has a non-empty, distinct tradeName (nome fantasia / secretaria / departamento).
+ */
+export function evaluateDocumentDuplicate(
+  customers: Customer[] | undefined | null,
+  rawDoc?: string | null,
+  options?: {
+    excludeCustomerId?: string | null;
+    personType?: "PF" | "PJ";
+    tradeName?: string | null;
+  }
+): DocumentDuplicateEvaluation {
+  const targetDigits = onlyDigits(rawDoc);
+  if (targetDigits.length !== 11 && targetDigits.length !== 14) {
+    return {
+      blockingDuplicate: null,
+      sameDocumentCustomers: [],
+      requiresTradeName: false,
+    };
+  }
+
+  const sameDoc = getCustomersByDocument(
+    customers,
+    rawDoc,
+    options?.excludeCustomerId || null
+  );
+
+  if (sameDoc.length === 0) {
+    return {
+      blockingDuplicate: null,
+      sameDocumentCustomers: [],
+      requiresTradeName: false,
+    };
+  }
+
+  // PF (CPF) stays strictly blocked
+  if (targetDigits.length === 11 || options?.personType === "PF") {
+    const first = sameDoc[0];
+    const display = getCustomerDisplayName(first) || first.name;
+    return {
+      blockingDuplicate: first,
+      sameDocumentCustomers: sameDoc,
+      requiresTradeName: false,
+      errorField: "cpfCnpj",
+      message: `Este CPF já está cadastrado para ${display}${
+        first.code ? ` (Cód. ${first.code})` : ""
+      }.`,
+    };
+  }
+
+  // PJ (CNPJ): allow distinct departments/secretarias via distinct tradeName
+  const tradeKey = normalizeTradeNameKey(options?.tradeName);
+  if (!tradeKey) {
+    const first = sameDoc[0];
+    return {
+      blockingDuplicate: first,
+      sameDocumentCustomers: sameDoc,
+      requiresTradeName: true,
+      errorField: "tradeName",
+      message:
+        "Este CNPJ já possui cadastro. Informe um Nome fantasia (secretaria ou departamento) distinto para cadastrar uma nova unidade.",
+    };
+  }
+
+  const exactTradeMatch = sameDoc.find(
+    (c) => normalizeTradeNameKey(c.tradeName) === tradeKey
+  );
+  if (exactTradeMatch) {
+    const display = getCustomerDisplayName(exactTradeMatch) || exactTradeMatch.name;
+    return {
+      blockingDuplicate: exactTradeMatch,
+      sameDocumentCustomers: sameDoc,
+      requiresTradeName: false,
+      errorField: "tradeName",
+      message: `Já existe um cadastro com este CNPJ e nome fantasia (${display}${
+        exactTradeMatch.code ? ` · Cód. ${exactTradeMatch.code}` : ""
+      }).`,
+    };
+  }
+
+  return {
+    blockingDuplicate: null,
+    sameDocumentCustomers: sameDoc,
+    requiresTradeName: false,
+  };
+}
+
+/**
+ * Finds an existing customer blocking the given CPF or CNPJ (digits only).
+ * For PJ, pass `options.tradeName` to permit distinct departments under the same CNPJ.
+ */
+export function findDuplicateCustomerByDocument(
+  customers: Customer[] | undefined | null,
+  rawDoc?: string | null,
+  excludeCustomerId?: string | null,
+  options?: { personType?: "PF" | "PJ"; tradeName?: string | null }
+): Customer | null {
+  if (!options) {
+    return getCustomersByDocument(customers, rawDoc, excludeCustomerId)[0] || null;
+  }
+  return evaluateDocumentDuplicate(customers, rawDoc, {
+    excludeCustomerId,
+    personType: options.personType,
+    tradeName: options.tradeName,
+  }).blockingDuplicate;
 }
 
 /**
@@ -592,7 +809,9 @@ export function calculateCustomerStatus(
 
 /**
  * O(N + M) batch calculation for all customers using already-loaded Firestore collections.
- * Avoids repetitive individual queries while matching orders by customerId, phone, CPF/CNPJ, email, or name.
+ * Strictly isolates orders by `customerId` whenever present so PJ departments sharing a CNPJ
+ * never mix histories, paid values, or automatic status. Legacy orders without `customerId`
+ * are matched ONLY when unambiguous (exactly 1 customer matches).
  */
 export function buildCustomerStatusMap(
   customers: Customer[],
@@ -600,65 +819,82 @@ export function buildCustomerStatusMap(
   referenceDate: Date = new Date()
 ): Map<string, CustomerStatusResult & { matchedOrders: Order[] }> {
   const result = new Map<string, CustomerStatusResult & { matchedOrders: Order[] }>();
+  const matchedOrdersByCustomerId = new Map<string, Order[]>();
+  const customersById = new Map<string, Customer>();
+  const customersByPhone = new Map<string, Customer[]>();
+  const customersByCpf = new Map<string, Customer[]>();
+  const customersByEmail = new Map<string, Customer[]>();
+  const customersByName = new Map<string, Customer[]>();
 
-  const ordersByCustomerId = new Map<string, Order[]>();
-  const ordersByPhone = new Map<string, Order[]>();
-  const ordersByCpf = new Map<string, Order[]>();
-  const ordersByEmail = new Map<string, Order[]>();
-  const ordersByName = new Map<string, Order[]>();
-
-  const pushTo = (map: Map<string, Order[]>, key: string, order: Order) => {
+  const pushCustomer = (map: Map<string, Customer[]>, key: string, customer: Customer) => {
     if (!key) return;
     const list = map.get(key);
-    if (list) list.push(order);
-    else map.set(key, [order]);
+    if (list) list.push(customer);
+    else map.set(key, [customer]);
+  };
+
+  for (const customer of customers) {
+    if (!customer?.id) continue;
+    customersById.set(customer.id, customer);
+    matchedOrdersByCustomerId.set(customer.id, []);
+
+    const email = getPrimaryEmail(customer).toLowerCase().trim();
+    if (email) pushCustomer(customersByEmail, email, customer);
+
+    const cpf = onlyDigits(getRawCpfCnpj(customer));
+    if (cpf.length >= 11) pushCustomer(customersByCpf, cpf, customer);
+
+    const phone = onlyDigits(getPrimaryContactPhone(customer));
+    if (phone.length >= 8) pushCustomer(customersByPhone, phone, customer);
+
+    const nameKeys = new Set<string>();
+    const rawName = (customer.name || "").toLowerCase().trim();
+    const rawTrade = (customer.tradeName || "").toLowerCase().trim();
+    const rawLegal = (customer.legalName || "").toLowerCase().trim();
+    if (rawName) nameKeys.add(rawName);
+    if (rawTrade) nameKeys.add(rawTrade);
+    if (rawLegal) nameKeys.add(rawLegal);
+    nameKeys.forEach((nk) => pushCustomer(customersByName, nk, customer));
+  }
+
+  const resolveUnique = (map: Map<string, Customer[]>, key: string): Customer | undefined => {
+    if (!key) return undefined;
+    const list = map.get(key);
+    return list && list.length === 1 ? list[0] : undefined;
   };
 
   for (const order of orders) {
-    const orderCustomerId = (order as any).customerId;
-    if (orderCustomerId) pushTo(ordersByCustomerId, String(orderCustomerId), order);
+    if (!order) continue;
+    const orderCustomerId = String((order as any).customerId || "").trim();
 
-    const orderPhone = onlyDigits(order.contact);
-    if (orderPhone.length >= 8) pushTo(ordersByPhone, orderPhone, order);
+    if (orderCustomerId) {
+      // Strictly isolated by customerId — never fall back to CNPJ/email/phone/name
+      if (customersById.has(orderCustomerId)) {
+        matchedOrdersByCustomerId.get(orderCustomerId)!.push(order);
+      }
+      continue;
+    }
 
-    const orderCpf = onlyDigits(order.customerCpfCnpj);
-    if (orderCpf.length >= 11) pushTo(ordersByCpf, orderCpf, order);
-
+    // Legacy order without customerId: attribute ONLY if match is unambiguous
     const orderEmail = (order.customerEmail || "").toLowerCase().trim();
-    if (orderEmail) pushTo(ordersByEmail, orderEmail, order);
-
+    const orderCpf = onlyDigits(order.customerCpfCnpj);
+    const orderPhone = onlyDigits(order.contact);
     const orderName = (order.customerName || "").toLowerCase().trim();
-    if (orderName) pushTo(ordersByName, orderName, order);
+
+    const matched =
+      (orderEmail ? resolveUnique(customersByEmail, orderEmail) : undefined) ||
+      (orderCpf.length >= 11 ? resolveUnique(customersByCpf, orderCpf) : undefined) ||
+      (orderPhone.length >= 8 ? resolveUnique(customersByPhone, orderPhone) : undefined) ||
+      (orderName ? resolveUnique(customersByName, orderName) : undefined);
+
+    if (matched?.id && matchedOrdersByCustomerId.has(matched.id)) {
+      matchedOrdersByCustomerId.get(matched.id)!.push(order);
+    }
   }
 
   for (const customer of customers) {
-    const matchedSet = new Set<Order>();
-
-    if (customer.id && ordersByCustomerId.has(customer.id)) {
-      ordersByCustomerId.get(customer.id)!.forEach((o) => matchedSet.add(o));
-    }
-
-    const phone = onlyDigits(getPrimaryContactPhone(customer));
-    if (phone.length >= 8 && ordersByPhone.has(phone)) {
-      ordersByPhone.get(phone)!.forEach((o) => matchedSet.add(o));
-    }
-
-    const cpf = onlyDigits(getRawCpfCnpj(customer));
-    if (cpf.length >= 11 && ordersByCpf.has(cpf)) {
-      ordersByCpf.get(cpf)!.forEach((o) => matchedSet.add(o));
-    }
-
-    const email = getPrimaryEmail(customer).toLowerCase();
-    if (email && ordersByEmail.has(email)) {
-      ordersByEmail.get(email)!.forEach((o) => matchedSet.add(o));
-    }
-
-    const name = (customer.name || "").toLowerCase().trim();
-    if (name && ordersByName.has(name)) {
-      ordersByName.get(name)!.forEach((o) => matchedSet.add(o));
-    }
-
-    const matchedOrders = Array.from(matchedSet);
+    if (!customer?.id) continue;
+    const matchedOrders = matchedOrdersByCustomerId.get(customer.id) || [];
     const computed = calculateCustomerStatus(customer, matchedOrders, referenceDate);
     result.set(customer.id, { ...computed, matchedOrders });
   }

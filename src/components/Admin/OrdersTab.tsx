@@ -967,7 +967,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
                 {legacyAlerts.length === 1 ? "alerta" : "alertas"})
               </span>
               <span className="text-[12px] text-amber-800 hidden sm:inline">
-                · Cadastros antigos sem CPF/CNPJ não são cobrados automaticamente no checkout
+                · Cadastros antigos ou CNPJs compartilhados não são vinculados/cobrados automaticamente no checkout
               </span>
             </div>
             <button
@@ -993,13 +993,30 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
                       {alert.checkoutOrderCode ? ` · Pedido #${alert.checkoutOrderCode}` : ""}
                     </p>
                     <p className="text-amber-900">
-                      Possível vínculo com cadastro antigo sem CPF:{" "}
-                      <strong>{alert.matchedCustomerName}</strong>
-                      {alert.matchedCustomerPhone ? ` (${alert.matchedCustomerPhone})` : ""} —{" "}
-                      <strong className="tabular-nums">
-                        {formatCurrency(alert.pendingTotalAmount)}
-                      </strong>{" "}
-                      em aberto ({(alert.pendingOrders || []).map((p) => `#${p.code}`).join(", ")})
+                      {alert.matchedBy === "shared_cnpj_ambiguous" ? (
+                        <>
+                          Vínculo ambíguo:{" "}
+                          <strong>{alert.matchedCustomerName}</strong> —{" "}
+                          <strong className="tabular-nums">
+                            {formatCurrency(alert.pendingTotalAmount)}
+                          </strong>{" "}
+                          em aberto no CNPJ{" "}
+                          {(alert.pendingOrders || []).length > 0
+                            ? `(${(alert.pendingOrders || []).map((p) => `#${p.code}`).join(", ")})`
+                            : ""}
+                          . Vincule manualmente à secretaria correta.
+                        </>
+                      ) : (
+                        <>
+                          Possível vínculo com cadastro antigo sem CPF:{" "}
+                          <strong>{alert.matchedCustomerName}</strong>
+                          {alert.matchedCustomerPhone ? ` (${alert.matchedCustomerPhone})` : ""} —{" "}
+                          <strong className="tabular-nums">
+                            {formatCurrency(alert.pendingTotalAmount)}
+                          </strong>{" "}
+                          em aberto ({(alert.pendingOrders || []).map((p) => `#${p.code}`).join(", ")})
+                        </>
+                      )}
                     </p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">

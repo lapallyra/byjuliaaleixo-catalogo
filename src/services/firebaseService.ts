@@ -31,6 +31,7 @@ import { Product, SaleNotification, CheckoutData, CompanyId, Order, CartItem, In
 import { eventBus } from './eventBus';
 import { normalizeCustomerAddresses, syncAddressesToLegacy } from '../lib/addressUtils';
 import { normalizePhone, isOrderFromCustomer } from '../utils/customerUtils';
+import { evaluateDocumentDuplicate, onlyDigits } from '../utils/customerStatus';
 import { getCurrentAdminDisplayName, resolveActorDisplayName } from '../utils/actorDisplay';
 import { matchesAtelierScope } from './atelierScopePolicy';
 import {
@@ -1843,78 +1844,25 @@ export const findMatchingCustomer = async (orderData: Partial<Order>, _companyId
   return null;
 };
 
-export const recalculateCustomerIndicators = async (customerRef: any, _companyId?: string) => {
+export const recalculateCustomerIndicators = async (customerRefOrId: any, _companyId?: string) => {
   try {
-    const custSnap = await getDoc(customerRef);
-    if (!custSnap.exists()) return;
-    const customerId = customerRef.id;
-    const customer = custSnap.data() as Customer;
+    const customerId = typeof customerRefOrId === 'string'
+      ? customerRefOrId.trim()
+      : String(customerRefOrId?.id || '').trim();
+    if (!customerId) return;
 
-    const custPhone = normalizePhone(customer.contact);
-    const custCpf = normalizePhone(customer.cpfCnpj);
-    const custEmail = customer.email?.toLowerCase().trim();
-
-    // 1. Optimized Query: Consolidated across all historical orders of this customer
-    const conditions = [
-      where('customerId', '==', customerId)
-    ];
-
-    if (custEmail) conditions.push(where('customerEmail', '==', custEmail));
-    if (custPhone) conditions.push(where('contact', '==', custPhone));
-    if (custCpf) conditions.push(where('customerCpfCnpj', '==', custCpf));
-
-    const qOrders = conditions.length === 1
-      ? query(collection(db, 'orders'), conditions[0])
-      : query(collection(db, 'orders'), or(...conditions));
-
-    const ordersSnap = await getDocs(qOrders);
-
-    let totalSpent = 0;
-    let ordersCount = 0;
-    const pendingLinks: Array<{ orderId: string; customerId: string }> = [];
-
-    for (const orderDoc of ordersSnap.docs) {
-      const o = orderDoc.data() as Order;
-      
-      // Use centralized matching logic
-      if (isOrderFromCustomer(o, { ...customer, id: customerId })) {
-        // Queue customerId link to authenticated backend (no direct frontend write to orders)
-        if (!o.customerId) {
-          pendingLinks.push({ orderId: orderDoc.id, customerId });
-        }
-
-        const status = o.status ? normalizeStatus(o.status) : '';
-        if (status !== 'cancelled' && status !== 'quote') {
-          totalSpent += Number(o.total) || 0;
-          ordersCount += 1;
-        }
-      }
-    }
-
-    if (pendingLinks.length > 0) {
-      try {
-        await fetch('/api/admin/orders/link-customer', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(await getAdminAuthHeaders(true)),
-          },
-          body: JSON.stringify({ links: pendingLinks.slice(0, 400) }),
-        });
-      } catch (linkErr) {
-        console.warn('Non-blocking backend order-customer link warning:', linkErr);
-      }
-    }
-
-    const ticketMedio = ordersCount > 0 ? totalSpent / ordersCount : 0;
-
-    await updateDoc(customerRef, {
-      totalSpent,
-      ordersCount,
-      ticketMedio
+    const headers = await getAdminAuthHeaders(true);
+    const res = await fetch(`/api/admin/customers/${encodeURIComponent(customerId)}/recalculate-indicators`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...headers,
+      },
     });
-
-    console.log(`Updated customer ${customer.name} indicators: totalSpent=${totalSpent}, ordersCount=${ordersCount}, ticketMedio=${ticketMedio}`);
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => null);
+      console.warn('Server recalculateCustomerIndicators warning:', errBody?.error || res.status);
+    }
   } catch (err) {
     console.error("Error recalculating customer indicators:", err);
   }
@@ -1926,44 +1874,17 @@ export const syncCustomerIndicatorsForOrder = async (
   previousOrderData?: Partial<Order>
 ) => {
   try {
-    if (previousOrderData) {
-      const prevCustomerDoc = await findMatchingCustomer(previousOrderData, companyId);
-      if (prevCustomerDoc) {
-        await recalculateCustomerIndicators(prevCustomerDoc.ref, companyId);
-      }
+    if (previousOrderData?.customerId) {
+      await recalculateCustomerIndicators(previousOrderData.customerId, companyId);
+    }
+    if (orderData.customerId) {
+      await recalculateCustomerIndicators(orderData.customerId, companyId);
+      return;
     }
 
-    let currentCustomerDoc = await findMatchingCustomer(orderData, companyId);
-
-    if (!currentCustomerDoc) {
-      if (orderData.customerName && companyId) {
-        const customerCode = (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substring(2, 10)).slice(0, 8).toUpperCase();
-        const newCustomerData = sanitize({
-          code: customerCode,
-          name: orderData.customerName,
-          contact: orderData.contact || 'S/C',
-          cpfCnpj: orderData.customerCpfCnpj || '',
-          totalSpent: 0,
-          ordersCount: 0,
-          companyId: companyId,
-          createdAt: serverTimestamp(),
-          birthDate: '',
-          address: '',
-          city: '',
-          state: '',
-          zipCode: ''
-        });
-        const docRef = await addDoc(collection(db, 'customers'), newCustomerData);
-        currentCustomerDoc = { ref: docRef, data: () => newCustomerData } as any;
-
-        try {
-          sendTelegramNotification('new_client', `👤 NOVO CLIENTE\n\nNome:\n${orderData.customerName || 'Cliente sem nome'}\n\nContato:\n${orderData.contact || 'Não informado'}`);
-        } catch(e){}
-      }
-    }
-
-    if (currentCustomerDoc) {
-      await recalculateCustomerIndicators(currentCustomerDoc.ref, companyId);
+    const currentCustomerDoc = await findMatchingCustomer(orderData, companyId);
+    if (currentCustomerDoc?.id) {
+      await recalculateCustomerIndicators(currentCustomerDoc.id, companyId);
     }
   } catch (err) {
     console.error("Error syncing customer indicators for order:", err);
@@ -2084,229 +2005,251 @@ export const updateCheckoutOrderClient = async (orderId: string, updateData: Par
   return result.order;
 };
 
-export const syncCustomerFromCheckout = async (companyId: CompanyId, data: Partial<Customer>) => {
-  const path = 'customers';
-  try {
-    if (!data.contact && !data.name) return;
+const stripServerReservedCustomerFields = (data: Record<string, any>): Record<string, any> => {
+  const copy = { ...data };
+  delete copy.totalSpent;
+  delete copy.ordersCount;
+  delete copy.ticketMedio;
+  delete copy.pendingBalance;
+  delete copy.authUid;
+  delete copy.code;
+  delete copy.createdAt;
+  return copy;
+};
 
-    // Non-staff / guest checkouts cannot list `/customers` or write `audit_logs` per firestore.rules.
-    // Create customer document safely when permitted (`allow create: if true;`), or query only when authenticated.
-    if (auth.currentUser && data.contact) {
-      try {
-        const q = query(
-          collection(db, path),
-          where('contact', '==', data.contact),
-          where('companyId', '==', companyId)
-        );
-        const snapshot = await getDocs(q);
+const getCurrentUserIdToken = async (): Promise<string> => {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('Autenticação obrigatória para acessar seu cadastro.');
+  }
+  return user.getIdToken();
+};
 
-        if (!snapshot.empty) {
-          const customerDoc = snapshot.docs[0];
-          const existingData = customerDoc.data();
-
-          const updateData: any = {};
-          if (data.name && !existingData.name) updateData.name = data.name;
-          if (data.personType && !existingData.personType) updateData.personType = data.personType;
-          if (data.legalName && !existingData.legalName) updateData.legalName = data.legalName;
-          if (data.tradeName && !existingData.tradeName) updateData.tradeName = data.tradeName;
-          if (data.responsibleName && !existingData.responsibleName) updateData.responsibleName = data.responsibleName;
-          if (data.cpfCnpj && !existingData.cpfCnpj) updateData.cpfCnpj = data.cpfCnpj;
-          if (data.email && !existingData.email) updateData.email = data.email;
-          if (data.address && !existingData.address) updateData.address = data.address;
-          if (data.city && !existingData.city) updateData.city = data.city;
-          if (data.state && !existingData.state) updateData.state = data.state;
-          if (data.zipCode && !existingData.zipCode) updateData.zipCode = data.zipCode;
-          if (data.number && !existingData.number) updateData.number = data.number;
-          if (data.neighborhood && !existingData.neighborhood) updateData.neighborhood = data.neighborhood;
-
-          if (Object.keys(updateData).length > 0) {
-            await updateDoc(customerDoc.ref, sanitize(updateData));
-          }
-          return;
-        }
-      } catch (lookupErr) {
-        console.warn('Customer lookup skipped (non-staff permissions), creating record safely:', lookupErr);
-      }
-    }
-
-    if (data.name) {
-      const customerCode = Array.from({ length: 7 }, () => Math.floor(Math.random() * 10)).join('');
-      const baseCustomer: any = {
-        name: data.name,
-        ...(data.personType ? { personType: data.personType } : {}),
-        ...(data.legalName ? { legalName: data.legalName } : {}),
-        ...(data.tradeName ? { tradeName: data.tradeName } : {}),
-        ...(data.responsibleName ? { responsibleName: data.responsibleName } : {}),
-        contact: data.contact || '',
-        companyId: companyId,
-        cpfCnpj: data.cpfCnpj || '',
-        email: data.email || '',
-        address: data.address || '',
-        city: data.city || '',
-        state: data.state || '',
-        zipCode: data.zipCode || '',
-        number: data.number || '',
-        neighborhood: data.neighborhood || '',
-        totalSpent: 0,
-        ordersCount: 0,
-        birthDate: '',
-      };
-      const addresses = normalizeCustomerAddresses(baseCustomer as Customer);
-      const legacy = syncAddressesToLegacy(addresses);
-
-      await addDoc(collection(db, path), sanitize({
-        ...baseCustomer,
-        ...legacy,
-        addresses,
-        code: customerCode,
-        createdAt: serverTimestamp(),
-      }));
-    }
-  } catch (error) {
-    console.warn('Non-blocking customer sync warning from checkout:', error);
+const notifyCustomerProfileUpdated = () => {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('customer-profile-updated'));
   }
 };
-export const addCustomer = async (data: Omit<Customer, 'id' | 'code' | 'createdAt'>, options?: { bypassCpfCheck?: boolean }) => {
+
+export const getMyCustomerProfiles = async (): Promise<Customer[]> => {
+  const token = await getCurrentUserIdToken();
+  const res = await fetch('/api/customer/me', {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  const result = await res.json().catch(() => null);
+  if (!res.ok || !result?.success) {
+    throw new Error(result?.error || 'Não foi possível carregar seu cadastro.');
+  }
+  return Array.isArray(result.customers)
+    ? (result.customers as Customer[])
+    : result.customer
+      ? [result.customer as Customer]
+      : [];
+};
+
+export const registerMyCustomerProfile = async (
+  data: Partial<Customer>,
+  explicitIdToken?: string
+): Promise<Customer> => {
+  const token = explicitIdToken || (await getCurrentUserIdToken());
+  const payload = stripServerReservedCustomerFields({
+    name: data.name,
+    phone: data.phone || data.contact,
+    contact: data.contact || data.phone,
+    cpfCnpj: data.cpfCnpj,
+    birthDate: data.birthDate,
+    notes: data.notes,
+    address: data.address,
+    number: data.number,
+    complement: data.complement,
+    neighborhood: data.neighborhood,
+    city: data.city,
+    state: data.state,
+    zipCode: data.zipCode,
+    addresses: data.addresses,
+    favoriteProductIds: data.favoriteProductIds,
+    personType: data.personType,
+  });
+
+  const res = await fetch('/api/customer/register', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(sanitize(payload)),
+  });
+  const result = await res.json().catch(() => null);
+  if (!res.ok || !result?.success || !result?.customer) {
+    throw new Error(result?.error || 'Não foi possível concluir seu cadastro.');
+  }
+  notifyCustomerProfileUpdated();
+  return result.customer as Customer;
+};
+
+export const updateMyCustomerProfile = async (
+  customerId: string,
+  updates: Partial<Customer>
+): Promise<Customer> => {
+  const token = await getCurrentUserIdToken();
+  const safeUpdates = stripServerReservedCustomerFields(updates as Record<string, any>);
+  delete safeUpdates.id;
+  delete safeUpdates.email;
+  delete safeUpdates.personType;
+  delete safeUpdates.legalName;
+  delete safeUpdates.tradeName;
+  delete safeUpdates.companyId;
+  delete safeUpdates.status;
+  delete safeUpdates.internalNotes;
+  delete safeUpdates.commercialNotes;
+  delete safeUpdates.interactions;
+  delete safeUpdates.cpf;
+
+  const res = await fetch('/api/customer/me', {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      customerId,
+      updates: sanitize(safeUpdates),
+    }),
+  });
+  const result = await res.json().catch(() => null);
+  if (!res.ok || !result?.success || !result?.customer) {
+    throw new Error(result?.error || 'Não foi possível atualizar seu cadastro.');
+  }
+  notifyCustomerProfileUpdated();
+  return result.customer as Customer;
+};
+
+/**
+ * Guest checkout customer registration is handled strictly on the backend inside
+ * `POST /api/checkout/create-order` (never creates PJ departments or writes directly from browser).
+ */
+export const syncCustomerFromCheckout = async (_companyId: CompanyId, _data: Partial<Customer>) => {
+  return;
+};
+
+export const addCustomer = async (
+  data: Omit<Customer, 'id' | 'code' | 'createdAt'>,
+  options?: { bypassCpfCheck?: boolean }
+) => {
   const effectiveCompanyId: CompanyId = OFFICIAL_COMPANY_ID;
   const settings = await getCrmSettings(effectiveCompanyId);
-  
-  if (!options?.bypassCpfCheck && settings.requireCpf && (!data.cpfCnpj || data.cpfCnpj.length < 11)) {
-     throw new Error("CPF/CNPJ é obrigatório.");
-  }
-  
-  if (settings.usePhoneId && data.contact) {
-     const q = query(collection(db, 'customers'), where('contact', '==', data.contact), limit(1));
-     const snap = await getDocs(q);
-     if (!snap.empty) {
-        // If checking phone ID, return existing customer ID instead of breaking
-        return snap.docs[0].id;
-     }
+  const docDigits = onlyDigits(data.cpfCnpj);
+  const isPJ = data.personType === 'PJ' || docDigits.length === 14;
+
+  if (!options?.bypassCpfCheck && settings.requireCpf && (!data.cpfCnpj || docDigits.length < 11)) {
+    throw new Error('CPF/CNPJ é obrigatório.');
   }
 
-  const path = 'customers';
+  const safePayload = stripServerReservedCustomerFields(data as Record<string, any>);
+  safePayload.companyId = effectiveCompanyId;
+
+  const res = await fetch('/api/admin/customers', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(await getAdminAuthHeaders(true)),
+    },
+    body: JSON.stringify({ data: sanitize(safePayload) }),
+  });
+  const result = await res.json().catch(() => null);
+  if (!res.ok || !result?.success || !result?.id) {
+    throw new Error(result?.error || 'Erro ao cadastrar cliente.');
+  }
+
+  const auditLabel = isPJ ? (data.tradeName?.trim() || data.legalName?.trim() || data.name) : data.name;
+  await createAuditLog('Clientes', 'Criação', result.id, auditLabel, { newData: safePayload }, effectiveCompanyId).catch(() => {});
+
   try {
-    const customerCode = Array.from({ length: 7 }, () => Math.floor(Math.random() * 10)).join('');
-    const addresses = normalizeCustomerAddresses(data as Customer);
-    const legacy = syncAddressesToLegacy(addresses);
-    
-    const docRef = await addDoc(collection(db, path), sanitize({
-      ...data,
-      companyId: effectiveCompanyId,
-      ...legacy,
-      addresses,
-      code: customerCode,
-      createdAt: serverTimestamp(),
-      totalSpent: data.totalSpent || 0,
-      ordersCount: data.ordersCount || 0
-    }));
+    sendTelegramNotification('new_client', `👤 NOVO CLIENTE\n\nNome:\n${auditLabel || 'Cliente sem nome'}\n\nContato:\n${data.contact || 'Não informado'}`);
+  } catch {}
 
-    await createAuditLog('Clientes', 'Criação', docRef.id, data.name, { newData: data }, effectiveCompanyId);
-
-    try {
-      sendTelegramNotification('new_client', `👤 NOVO CLIENTE\n\nNome:\n${data.name || 'Cliente sem nome'}\n\nContato:\n${data.contact || 'Não informado'}`);
-    } catch(e){}
-
-    return docRef.id;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
-  }
+  return result.id as string;
 };
 
-export const saveCustomer = async (data: Partial<Customer>, options?: { bypassCpfCheck?: boolean }) => {
+export const saveCustomer = async (data: Partial<Customer>, _options?: { bypassCpfCheck?: boolean }) => {
   if (data.id) {
-    await updateCustomer(data.id, data);
+    await updateMyCustomerProfile(data.id, data);
     return data.id;
   }
-
-  // Check if a customer with the same email already exists in Firestore
-  if (data.email) {
-    try {
-      const q = query(collection(db, 'customers'), where('email', '==', data.email.toLowerCase().trim()));
-      const snap = await getDocs(q);
-      if (!snap.empty) {
-        const existingId = snap.docs[0].id;
-        await updateCustomer(existingId, data);
-        return existingId;
-      }
-    } catch (e) {
-      console.warn('Could not check existing customer by email:', e);
-    }
-  }
-
-  return addCustomer({
-    name: data.name || 'Cliente',
-    email: data.email ? data.email.toLowerCase().trim() : '',
-    contact: data.contact || data.phone || '',
-    phone: data.phone || data.contact || '',
-    cpfCnpj: data.cpfCnpj || '',
-    totalSpent: data.totalSpent || 0,
-    ordersCount: data.ordersCount || 0,
-    birthDate: data.birthDate || '',
-    ...data,
-    companyId: OFFICIAL_COMPANY_ID,
-  } as any, options);
+  const created = await registerMyCustomerProfile(data);
+  return created.id;
 };
 
 export const subscribeToCustomers = (callback: (customers: Customer[]) => void, companyId?: CompanyId) => {
   return customersMultiplexer.subscribe(callback, companyId, 'companyId');
 };
 
+export const getCustomerById = async (id: string): Promise<Customer | null> => {
+  const safeId = String(id || '').trim();
+  if (!safeId || safeId.includes('/')) return null;
+  try {
+    const snap = await getDoc(doc(db, 'customers', safeId));
+    if (!snap.exists()) return null;
+    return { id: snap.id, ...snap.data() } as Customer;
+  } catch (error) {
+    console.warn('[getCustomerById] Falha ao recuperar cliente por ID:', error);
+    return null;
+  }
+};
+
 export const updateCustomer = async (id: string, data: Partial<Customer>) => {
-  const path = `customers/${id}`;
-  
+  const safeId = String(id || '').trim();
+  if (!safeId) throw new Error('ID de cliente inválido.');
+
   let dataToUpdate = { ...data };
   if (dataToUpdate.addresses) {
     const legacy = syncAddressesToLegacy(dataToUpdate.addresses);
     dataToUpdate = { ...dataToUpdate, ...legacy };
   }
-  
+
   const { id: _, ...dataWithoutId } = dataToUpdate as any;
-  
-  try {
-    const custRef = doc(db, 'customers', id);
-    const snap = await getDoc(custRef);
-    const oldData = snap.exists() ? snap.data() : {};
-    
-    await updateDoc(custRef, sanitize(dataWithoutId));
-    
-    await createAuditLog(
-      'Clientes', 
-      'Alteração', 
-      id, 
-      (data.name || oldData.name || id), 
-      { oldData: oldData, newData: { ...oldData, ...dataWithoutId } }, 
-      (data.companyId || oldData.companyId)
-    );
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
+  const safePayload = stripServerReservedCustomerFields(dataWithoutId);
+
+  const res = await fetch(`/api/admin/customers/${encodeURIComponent(safeId)}`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(await getAdminAuthHeaders(true)),
+    },
+    body: JSON.stringify({ data: sanitize(safePayload) }),
+  });
+  const result = await res.json().catch(() => null);
+  if (!res.ok || !result?.success) {
+    throw new Error(result?.error || 'Erro ao atualizar cliente.');
   }
+
+  await createAuditLog(
+    'Clientes',
+    'Alteração',
+    safeId,
+    data.name || result.customer?.name || safeId,
+    { newData: safePayload },
+    data.companyId || result.customer?.companyId || OFFICIAL_COMPANY_ID
+  ).catch(() => {});
 };
 
 export const deleteCustomer = async (id: string) => {
-  const path = `customers/${id}`;
-  try {
-    const custRef = doc(db, 'customers', id);
-    const snap = await getDoc(custRef);
-    const oldData = snap.exists() ? snap.data() : {};
-    
-    // Delete related memories to prevent orphans
-    const memoriesQuery = query(collection(db, 'memories'), where('customerId', '==', id));
-    const memoriesSnap = await getDocs(memoriesQuery);
-    
-    if (!memoriesSnap.empty) {
-      const batch = writeBatch(db);
-      memoriesSnap.docs.forEach((memoryDoc) => {
-        batch.delete(memoryDoc.ref);
-      });
-      await batch.commit();
-    }
-    
-    await deleteDoc(custRef);
-    
-    await createAuditLog('Clientes', 'Exclusão Lógica', id, (oldData.name || id), { oldData: oldData }, oldData.companyId);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
+  const safeId = String(id || '').trim();
+  if (!safeId) throw new Error('ID de cliente inválido.');
+
+  const res = await fetch(`/api/admin/customers/${encodeURIComponent(safeId)}`, {
+    method: 'DELETE',
+    headers: await getAdminAuthHeaders(true),
+  });
+  const result = await res.json().catch(() => null);
+  if (!res.ok || !result?.success) {
+    throw new Error(result?.error || 'Erro ao excluir cliente.');
   }
+
+  await createAuditLog('Clientes', 'Exclusão Lógica', safeId, safeId, {}, OFFICIAL_COMPANY_ID).catch(() => {});
 };
 
 export const subscribeToFinance = (callback: (entries: FinanceEntry[]) => void, _companyId?: CompanyId) => {

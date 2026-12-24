@@ -259,15 +259,35 @@ async function doesCallerOwnOrder(
         const cust = custSnap.data() as Record<string, any>;
         if (cust.authUid && cust.authUid === caller.uid) return true;
         if (caller.email && normalizeEmailAddress(cust.email) === caller.email) return true;
+        if (
+          caller.email &&
+          Array.isArray(cust.contacts) &&
+          cust.contacts.some((c: any) => normalizeEmailAddress(c?.email) === caller.email)
+        ) {
+          return true;
+        }
       }
     } catch {
       // non-fatal
     }
+    // Strictly isolated: when an order is already bound to a specific customerId,
+    // NEVER fall through to matching by shared CNPJ/CPF!
+    return false;
   }
 
   const orderCpf = normalizeCpfCnpjDigits(orderData.customerCpfCnpj);
   if (orderCpf.length === 11 || orderCpf.length === 14) {
     try {
+      // If multiple departments share this CNPJ, never grant ownership based on CNPJ alone
+      if (orderCpf.length === 14) {
+        const custSnap = await dbAdmin
+          .collection("customers")
+          .where("cpfCnpj", "==", String(orderData.customerCpfCnpj || "").trim())
+          .limit(2)
+          .get();
+        if (custSnap.size > 1) return false;
+      }
+
       const byUidSnap = await dbAdmin
         .collection("customers")
         .where("authUid", "==", caller.uid)
@@ -611,51 +631,84 @@ async function resolveOrderRecoveryContacts(
   const hasCpfOnRecord = effectiveCpf.length === 11 || effectiveCpf.length === 14;
   const cpfMatched = hasCpfOnRecord && effectiveCpf === providedCpfDigits;
 
-  const emailSet = new Set<string>();
-  const phoneSet = new Set<string>();
+  const linkedEmailSet = new Set<string>();
+  const linkedPhoneSet = new Set<string>();
+  const orderEmailSet = new Set<string>();
+  const orderPhoneSet = new Set<string>();
 
-  const pushEmail = (val: unknown) => {
+  const pushEmailTo = (set: Set<string>, val: unknown) => {
     const clean = normalizeEmailAddress(typeof val === "string" ? val : "");
-    if (clean && clean.includes("@")) emailSet.add(clean);
+    if (clean && clean.includes("@")) set.add(clean);
   };
-  const pushPhone = (val: unknown) => {
+  const pushPhoneTo = (set: Set<string>, val: unknown) => {
     const clean = normalizePhoneDigits(typeof val === "string" ? val : "");
-    if (clean.length >= 10) phoneSet.add(clean);
+    if (clean.length >= 10) set.add(clean);
   };
 
-  pushEmail(orderData.customerEmail);
-  pushEmail(linkedCustomerData?.email);
-  pushPhone(orderData.contact);
-  pushPhone(linkedCustomerData?.contact);
+  if (linkedCustomerData) {
+    pushEmailTo(linkedEmailSet, linkedCustomerData.email);
+    pushPhoneTo(linkedPhoneSet, linkedCustomerData.contact);
+    pushPhoneTo(linkedPhoneSet, linkedCustomerData.phone);
+    if (Array.isArray(linkedCustomerData.contacts)) {
+      for (const c of linkedCustomerData.contacts) {
+        pushEmailTo(linkedEmailSet, c?.email);
+        pushPhoneTo(linkedPhoneSet, c?.phone);
+      }
+    }
+  }
 
-  // Also gather other customer records sharing the verified CPF so customer contacts are up to date
-  if (cpfMatched) {
+  pushEmailTo(orderEmailSet, orderData.customerEmail);
+  pushPhoneTo(orderPhoneSet, orderData.contact);
+
+  // Only fall back to CNPJ lookup when the order has NO customerId bound at all and match is unambiguous
+  if (cpfMatched && !customerId && !linkedCustomerDoc) {
     try {
       const custSnap = await dbAdmin
         .collection("customers")
         .where("cpfCnpj", "==", providedCpfDigits)
-        .limit(5)
+        .limit(2)
         .get();
-      for (const doc of custSnap.docs) {
+      if (custSnap.size === 1) {
+        const doc = custSnap.docs[0];
         const d = doc.data() as Record<string, any>;
-        pushEmail(d.email);
-        pushPhone(d.contact);
-        if (!linkedCustomerDoc) linkedCustomerDoc = doc;
+        pushEmailTo(linkedEmailSet, d.email);
+        pushPhoneTo(linkedPhoneSet, d.contact);
+        pushPhoneTo(linkedPhoneSet, d.phone);
+        if (Array.isArray(d.contacts)) {
+          for (const c of d.contacts) {
+            pushEmailTo(linkedEmailSet, c?.email);
+            pushPhoneTo(linkedPhoneSet, c?.phone);
+          }
+        }
+        linkedCustomerDoc = doc;
       }
     } catch {
       // non-fatal
     }
   }
 
+  // Restrict verification strictly to authorized contacts of the linked customer record
+  // (falling back to order contacts only when that linked record has none in that channel).
+  const registeredEmails = linkedEmailSet.size > 0
+    ? Array.from(linkedEmailSet)
+    : Array.from(orderEmailSet);
+  const registeredPhones = linkedPhoneSet.size > 0
+    ? Array.from(linkedPhoneSet)
+    : Array.from(orderPhoneSet);
+
   return {
     cpfMatched,
     hasCpfOnRecord,
-    matchedCustomerId: linkedCustomerDoc?.id,
+    matchedCustomerId: linkedCustomerDoc?.id || (customerId || undefined),
     matchedCustomerName: String(
-      orderData.customerName || linkedCustomerData?.name || "Cliente"
+      linkedCustomerData?.tradeName ||
+        linkedCustomerData?.legalName ||
+        linkedCustomerData?.name ||
+        orderData.customerName ||
+        "Cliente"
     ).trim(),
-    registeredEmails: Array.from(emailSet),
-    registeredPhones: Array.from(phoneSet),
+    registeredEmails,
+    registeredPhones,
   };
 }
 
@@ -929,6 +982,7 @@ export async function completeOrderLinkRecoveryWithCode(params: {
     challengeId: params.challengeId,
     code: params.code,
     cpfCnpj: cpfDigits,
+    expectedCustomerId: contactInfo.matchedCustomerId || null,
   });
   if (!verified.ok) {
     return verified;
@@ -972,6 +1026,7 @@ export async function pollOrderLinkRecovery(params: {
     challengeId: params.challengeId,
     pollSecret: params.pollSecret,
     cpfCnpj: cpfDigits,
+    expectedCustomerId: contactInfo.matchedCustomerId || null,
   });
   if (!polled.ok || !polled.verified) {
     return polled;

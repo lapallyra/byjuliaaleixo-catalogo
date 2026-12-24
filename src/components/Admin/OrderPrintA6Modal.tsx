@@ -1,13 +1,18 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Download, Loader2, Printer, Share2, Tag, X } from "lucide-react";
-import { CompanyId, Order, SiteSettings } from "../../types";
-import { getAdminGlobalSettings, getAdminSiteSettings } from "../../services/firebaseService";
+import { CompanyId, Customer, Order, SiteSettings } from "../../types";
+import {
+  getAdminGlobalSettings,
+  getAdminSiteSettings,
+  getCustomerById,
+} from "../../services/firebaseService";
 import { OFFICIAL_COMPANY_ID, OFFICIAL_COMPANY_NAME } from "../../config/company";
 import {
   A6_HEIGHT_MM,
   A6_WIDTH_MM,
   buildLabelShareText,
+  hasOrderIdentificationSnapshot,
   resolveOrderCode,
 } from "../../utils/orderDocumentUtils";
 import {
@@ -40,6 +45,7 @@ export const OrderPrintA6Modal: React.FC<OrderPrintA6ModalProps> = ({
   onClose,
 }) => {
   const [settings, setSettings] = useState<Partial<SiteSettings>>({});
+  const [customersById, setCustomersById] = useState<Record<string, Customer>>({});
   const [isExporting, setIsExporting] = useState(false);
   const [isSharing, setIsSharing] = useState(false);
 
@@ -54,11 +60,53 @@ export const OrderPrintA6Modal: React.FC<OrderPrintA6ModalProps> = ({
     [targetOrders]
   );
 
+  // For legacy orders lacking a saved identification snapshot, fetch ONLY by exact customerId.
+  const legacyCustomerIdsKey = useMemo(() => {
+    const ids = new Set<string>();
+    targetOrders.forEach((ord) => {
+      if (!hasOrderIdentificationSnapshot(ord)) {
+        const cid = String(ord?.customerId || "").trim();
+        if (cid) ids.add(cid);
+      }
+    });
+    return Array.from(ids).sort().join("|");
+  }, [targetOrders]);
+
+  useEffect(() => {
+    if (!legacyCustomerIdsKey) {
+      setCustomersById({});
+      return;
+    }
+    let active = true;
+    const ids = legacyCustomerIdsKey.split("|").filter(Boolean);
+    const loadCustomers = async () => {
+      const entries = await Promise.all(
+        ids.map(async (id) => {
+          const customer = await getCustomerById(id).catch(() => null);
+          return [id, customer] as const;
+        })
+      );
+      if (!active) return;
+      const nextMap: Record<string, Customer> = {};
+      entries.forEach(([id, customer]) => {
+        if (customer && customer.id === id) {
+          nextMap[id] = customer;
+        }
+      });
+      setCustomersById(nextMap);
+    };
+    void loadCustomers();
+    return () => {
+      active = false;
+    };
+  }, [legacyCustomerIdsKey]);
+
   // Pre-paginate every order into identical A6 sheets matching the exported PDF page-for-page
   const renderedPages = useMemo(() => {
     const pages: Array<{
       key: string;
       order: Order;
+      linkedCustomer: Customer | null;
       rows: ReturnType<typeof splitOrderIntoA6Pages>[number];
       pageIndex: number;
       totalPages: number;
@@ -66,12 +114,15 @@ export const OrderPrintA6Modal: React.FC<OrderPrintA6ModalProps> = ({
     }> = [];
 
     targetOrders.forEach((ord, orderIdx) => {
-      const orderPages = splitOrderIntoA6Pages(ord);
+      const cid = String(ord?.customerId || "").trim();
+      const linkedCustomer = cid ? customersById[cid] || null : null;
+      const orderPages = splitOrderIntoA6Pages(ord, linkedCustomer);
       const safeOrderKey = ord.id || ord.code || String(orderIdx);
       orderPages.forEach((rows, pageIdx) => {
         pages.push({
           key: `${safeOrderKey}-p${pageIdx}`,
           order: ord,
+          linkedCustomer,
           rows,
           pageIndex: pageIdx,
           totalPages: orderPages.length,
@@ -81,7 +132,7 @@ export const OrderPrintA6Modal: React.FC<OrderPrintA6ModalProps> = ({
     });
 
     return pages;
-  }, [targetOrders]);
+  }, [targetOrders, customersById]);
 
   useEffect(() => {
     let active = true;
@@ -129,14 +180,19 @@ export const OrderPrintA6Modal: React.FC<OrderPrintA6ModalProps> = ({
         const { pageCount } = await exportActiveOrdersVerificationPDF(
           targetOrders,
           companyId,
-          settings
+          settings,
+          { customersById }
         );
         appToast(
           `Conferência de Ativos A6 baixada (${pageCount} ${pageCount === 1 ? "página" : "páginas"}).`,
           "success"
         );
       } else if (targetOrders[0]) {
-        const { pageCount } = await exportOrderLabelPDF(targetOrders[0], settings);
+        const cid = String(targetOrders[0]?.customerId || "").trim();
+        const linkedCustomer = cid ? customersById[cid] || null : null;
+        const { pageCount } = await exportOrderLabelPDF(targetOrders[0], settings, {
+          linkedCustomer,
+        });
         appToast(
           `Etiqueta A6 (#${singleCode}) baixada (${pageCount} ${pageCount === 1 ? "página" : "páginas"}).`,
           "success"
@@ -153,10 +209,16 @@ export const OrderPrintA6Modal: React.FC<OrderPrintA6ModalProps> = ({
   const handleShare = async () => {
     setIsSharing(true);
     try {
+      const firstCid = String(targetOrders[0]?.customerId || "").trim();
+      const firstLinkedCustomer = firstCid ? customersById[firstCid] || null : null;
       const built = isBatch
-        ? await buildActiveOrdersVerificationPDF(targetOrders, companyId, settings)
+        ? await buildActiveOrdersVerificationPDF(targetOrders, companyId, settings, {
+            customersById,
+          })
         : targetOrders[0]
-          ? await buildOrderLabelPDF(targetOrders[0], settings)
+          ? await buildOrderLabelPDF(targetOrders[0], settings, {
+              linkedCustomer: firstLinkedCustomer,
+            })
           : null;
 
       if (!built) return;
@@ -291,6 +353,7 @@ export const OrderPrintA6Modal: React.FC<OrderPrintA6ModalProps> = ({
                 <OrderProductionLabel
                   order={pg.order}
                   settings={settings}
+                  linkedCustomer={pg.linkedCustomer}
                   rows={pg.rows}
                   pageIndex={pg.pageIndex}
                   totalPages={pg.totalPages}
