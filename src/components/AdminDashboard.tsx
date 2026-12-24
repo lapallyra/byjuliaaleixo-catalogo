@@ -1561,7 +1561,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                     <FunnelLogsTab events={checkoutEvents} />
                   )}
                   {activeTab === "integrations" && (
-                    <IntegrationsTab />
+                    <IntegrationsTab onNavigateTab={(tab) => handleSetTab(tab as TabType)} />
                   )}
                   {activeTab === "notifications" && (
                     <NotificationsTab />
