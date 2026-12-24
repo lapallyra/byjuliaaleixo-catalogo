@@ -1796,7 +1796,7 @@ Histórico de Compras Confirmadas:
                         <th className="py-2.5 px-1 2xl:px-2 whitespace-nowrap">Código</th>
                         <th className="py-2.5 px-1 2xl:px-2 min-w-[100px] 2xl:min-w-[145px]">Nome do cliente</th>
                         <th className="py-2.5 px-1 2xl:px-2 whitespace-nowrap">WhatsApp</th>
-                        <th className="py-2.5 px-1 2xl:px-2 leading-tight">Cidade / UF</th>
+                        <th className="py-2.5 px-1 2xl:px-2 leading-tight whitespace-nowrap">Cidade / UF</th>
                         <th className="py-2.5 px-1 2xl:px-2 leading-tight">Status automático</th>
                         <th className="py-2.5 px-1 2xl:px-2 text-center leading-tight">Compras confirmadas</th>
                         <th className="py-2.5 px-1 2xl:px-2 leading-tight">Última compra</th>
@@ -1837,20 +1837,10 @@ Histórico de Compras Confirmadas:
                             <td className="py-2.5 px-1 2xl:px-2 font-mono text-[11px] xl:text-[11.5px] 2xl:text-[12px] font-semibold text-[#A88334] whitespace-nowrap">
                               #{c.code || "---"}
                             </td>
-                            <td className="py-2.5 px-1 2xl:px-2 max-w-[130px] 2xl:max-w-[180px]">
-                              <div className="flex items-center gap-1.5 2xl:gap-2 min-w-0">
-                                {renderAvatar(getCustomerDisplayName(c) || c.name, c.avatarUrl, "sm")}
-                                <div className="min-w-0">
-                                  <span className="font-semibold text-[#1B2537] group-hover:text-[#0F2C59] transition-colors truncate block">
-                                    {getCustomerDisplayName(c) || c.name}
-                                  </span>
-                                  <span className="text-[10.5px] xl:text-[11px] text-[#64748B] truncate block">
-                                    {inferCustomerPersonType(c) === "PJ" && c.tradeName && (c.legalName || c.name)
-                                      ? c.legalName || c.name
-                                      : c.email || "Sem e-mail"}
-                                  </span>
-                                </div>
-                              </div>
+                            <td className="py-2.5 px-1 2xl:px-2 max-w-[140px] 2xl:max-w-[200px]">
+                              <span className="font-semibold text-[#1B2537] group-hover:text-[#0F2C59] transition-colors truncate block">
+                                {getCustomerDisplayName(c) || c.name}
+                              </span>
                             </td>
                             <td className="py-2.5 px-1 2xl:px-2 font-mono text-[11px] xl:text-[11.5px] 2xl:text-[12px] whitespace-nowrap">
                               <div className="inline-flex items-center gap-0.5 2xl:gap-1">
@@ -1872,7 +1862,7 @@ Histórico de Compras Confirmadas:
                                 )}
                               </div>
                             </td>
-                            <td className="py-2.5 px-1 2xl:px-2 text-[#475569] whitespace-nowrap max-w-[85px] 2xl:max-w-[130px] truncate">
+                            <td className="py-2.5 px-1 2xl:px-2 text-[#475569] min-w-[140px] 2xl:min-w-[180px] whitespace-nowrap">
                               {c.city ? `${c.city}${c.state ? ` / ${c.state}` : ""}` : "---"}
                             </td>
                             <td className="py-2.5 px-1 2xl:px-2 whitespace-nowrap">
@@ -1994,7 +1984,7 @@ Histórico de Compras Confirmadas:
                               {formatPhone(rawPhone) || "Sem WhatsApp"}
                             </span>
                             {c.city && (
-                              <span className="truncate">
+                              <span className="whitespace-nowrap">
                                 · {c.city}{c.state ? `/${c.state}` : ""}
                               </span>
                             )}

@@ -70,8 +70,6 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   }
 
   const pricing = getProductCardPricingSummary(product);
-  const categoryLabel = [product.category, product.productType].filter(Boolean)[0] || '';
-  const saleModeLabel = pricing.wholesaleBadgeLabel || null;
 
   return (
     <>
@@ -120,23 +118,6 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
         {/* Clean Card Body */}
         <div className="flex-1 flex flex-col p-2.5 sm:p-3 bg-[#FCF9F3] border-t border-[#ECE4D6]/80">
-          {/* Quiet unboxed metadata line: category and sale mode (only rendered when present) */}
-          {(categoryLabel || saleModeLabel) && (
-            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10.5px] leading-tight text-[#1B2537]/55 mb-1 min-w-0">
-              {categoryLabel && <span className="truncate max-w-full">{categoryLabel}</span>}
-              {categoryLabel && saleModeLabel && (
-                <span aria-hidden="true" className="hidden sm:inline">
-                  ·
-                </span>
-              )}
-              {saleModeLabel && (
-                <span className="text-[#A88334] font-semibold whitespace-nowrap shrink-0">
-                  {saleModeLabel}
-                </span>
-              )}
-            </div>
-          )}
-
           {/* Product Name */}
           <h3 className="text-[13px] sm:text-[14px] font-semibold text-[#0F2C59] leading-snug line-clamp-2 mb-1.5">
             {product.product_name}
@@ -157,20 +138,12 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                     /unid.
                   </span>
                 </div>
-                <span className="text-[10.5px] text-[#1B2537]/65 tabular-nums leading-tight">
-                  a partir de {pricing.minQtyForBestPrice} unid.
-                </span>
               </>
             ) : (
               <>
                 <span className="text-base sm:text-lg font-bold text-[#0F2C59] tabular-nums leading-tight">
                   {formatCurrency(pricing.displayPrice)}
                 </span>
-                {pricing.hasWholesale && pricing.minPurchaseQty > 1 && (
-                  <span className="text-[10.5px] text-[#A88334] font-medium tabular-nums leading-tight">
-                    Mínimo {pricing.minPurchaseQty} unid.
-                  </span>
-                )}
               </>
             )}
           </div>

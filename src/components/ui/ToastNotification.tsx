@@ -42,7 +42,9 @@ let seq = 0;
 
 function emit() {
   const snapshot = [...activeToasts];
-  listeners.forEach((listener) => listener(snapshot));
+  queueMicrotask(() => {
+    listeners.forEach((listener) => listener(snapshot));
+  });
 }
 
 function pruneRecentKeys(now: number) {
