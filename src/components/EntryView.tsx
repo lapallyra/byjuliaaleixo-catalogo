@@ -24,6 +24,7 @@ export const EntryView: React.FC<EntryViewProps> = ({ allProducts = [] }) => {
   const navigate = useNavigate();
   const {
     customSettings,
+    realFeedbacks,
     activeCampaigns,
     commemorativeDates
   } = useHomeData(allProducts);
@@ -193,7 +194,7 @@ export const EntryView: React.FC<EntryViewProps> = ({ allProducts = [] }) => {
       )}
 
       {/* 4. Faixas Editoriais da Marca (Linhas de Criação, Kits, Personalização, História, Depoimentos, Listas) */}
-      <HomeCompanyLanding customSettings={customSettings} />
+      <HomeCompanyLanding customSettings={customSettings} realFeedbacks={realFeedbacks} />
 
       {/* 5. FAQ Institucional da Marca */}
       <HomeFAQSection />

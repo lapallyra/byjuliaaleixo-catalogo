@@ -146,7 +146,7 @@ export const Footer: React.FC<FooterProps> = ({ config }) => {
       {/* FINAL LEGAL COMPACT FOOTER */}
       <div className="w-full border-t border-[#D4AF37]/20 pt-3 mt-3 text-center select-none">
         <p className="font-sans text-[11px] text-[#6d5443]/75 tracking-normal font-normal leading-tight">
-          © 2025 Presentes Personalizados by Julia Aleixo. Todos os direitos reservados. CNPJ 63.348.579/0001-06
+          © 2026 Madrinha dos Personalizados by Julia Aleixo. Todos os direitos reservados. CNPJ 63.348.579/0001-06
         </p>
       </div>
       </div>
