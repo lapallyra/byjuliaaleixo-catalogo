@@ -82,4 +82,43 @@ export const storageController = {
       res.status(500).json({ success: false, error: "Erro ao excluir arquivo." });
     }
   },
+
+  sanitizeStorage: async (_req: Request, res: Response): Promise<void> => {
+    try {
+      const bucket = storageAdmin.bucket(STORAGE_BUCKET_NAME);
+      const [files] = await bucket.getFiles();
+      
+      const legacyPrefixes = ["produtos/guennita/", "produtos/mimada/", "produtos/pallyra/", "pix/1779211108135"];
+      const deletedFiles: string[] = [];
+      const backedUpFiles: string[] = [];
+
+      for (const file of files) {
+        const name = file.name;
+        const isLegacy = legacyPrefixes.some(prefix => name.startsWith(prefix));
+        if (isLegacy) {
+          const backupPath = `private/storage_backup_legacy/${Date.now()}_${name.replace(/\//g, '_')}`;
+          try {
+            await file.copy(bucket.file(backupPath));
+            backedUpFiles.push(backupPath);
+          } catch (e) {
+            console.warn(`Could not backup file ${name}:`, e);
+          }
+
+          await file.delete({ ignoreNotFound: true });
+          deletedFiles.push(name);
+        }
+      }
+
+      res.status(200).json({
+        success: true,
+        message: "Saneamento definitivo do Storage executado com sucesso.",
+        deletedCount: deletedFiles.length,
+        deletedFiles,
+        backedUpFiles,
+      });
+    } catch (error: any) {
+      console.error("[storageController.sanitizeStorage] Error:", error?.message || error);
+      res.status(500).json({ success: false, error: "Erro ao executar saneamento do Storage." });
+    }
+  },
 };

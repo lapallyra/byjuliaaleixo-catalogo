@@ -256,5 +256,6 @@ apiRouter.post("/public/gift-lists/confirm-purchase", giftListController.confirm
 const storageRawParser = express.raw({ type: ["image/*", "application/octet-stream", "application/pdf"], limit: "25mb" });
 apiRouter.post("/admin/storage/upload", requireAdminAuth, storageRawParser, storageController.uploadFile);
 apiRouter.post("/admin/storage/delete", requireAdminAuth, storageController.deleteFile);
+apiRouter.post("/admin/storage/sanitize", requireAdminAuth, storageController.sanitizeStorage);
 
 export { apiRouter };
