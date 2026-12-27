@@ -15,8 +15,9 @@ export const Footer: React.FC<FooterProps> = ({ config }) => {
   const navigate = useNavigate();
 
   return (
-    <footer className="bg-[#FAF8F5] border-t border-[#D4AF37]/25 pt-8 pb-5 sm:pt-10 sm:pb-6 px-2 sm:px-3 font-sans overflow-hidden mt-auto select-none">
-      <div className="w-full grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-x-4 gap-y-6 sm:gap-8 mb-6">
+    <footer className="bg-[#FAF8F5] border-t border-[#D4AF37]/25 pt-8 pb-5 sm:pt-10 sm:pb-6 font-sans overflow-hidden mt-auto select-none">
+      <div className="public-container">
+        <div className="w-full grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-x-4 gap-y-6 sm:gap-8 mb-6">
         
         {/* Col 1: Bio & Quick Icons */}
         <div className="col-span-2 sm:col-span-1 lg:col-span-1 min-w-0 flex flex-col items-start text-left">
@@ -147,6 +148,7 @@ export const Footer: React.FC<FooterProps> = ({ config }) => {
         <p className="font-sans text-[11px] text-[#6d5443]/75 tracking-normal font-normal leading-tight">
           © 2025 Presentes Personalizados by Julia Aleixo. Todos os direitos reservados. CNPJ 63.348.579/0001-06
         </p>
+      </div>
       </div>
     </footer>
   );

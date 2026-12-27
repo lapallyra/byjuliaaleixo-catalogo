@@ -5,6 +5,11 @@ html {
   scroll-behavior: smooth;
   background-color: #FAF8F5;
   overflow-x: clip;
+  box-sizing: border-box;
+}
+
+*, *:before, *:after {
+  box-sizing: border-box;
 }
 
 body {
@@ -13,6 +18,26 @@ body {
   padding: 0;
   font-family: var(--font-sans);
   overflow-x: clip;
+}
+
+.public-container {
+  width: 100%;
+  max-width: 1360px;
+  margin-inline: auto;
+  box-sizing: border-box;
+  padding-inline: 16px;
+}
+
+@media (min-width: 640px) {
+  .public-container {
+    padding-inline: 24px;
+  }
+}
+
+@media (min-width: 768px) {
+  .public-container {
+    padding-inline: 38px;
+  }
 }
 
 @theme {

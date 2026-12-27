@@ -96,8 +96,8 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({ cartCount = 0, onCartCli
       <div className="absolute inset-0 bg-[radial-gradient(ellipse_60%_80%_at_50%_0%,rgba(212,175,55,0.10)_0%,rgba(250,248,245,0)_75%)] pointer-events-none" />
 
       {/* HEADER SUPERIOR NOBRE EM TONS PRÓXIMOS AO CORPO */}
-      <div className="w-full py-2 sm:py-3.5 px-2 sm:px-3 relative">
-        <div className="w-full grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-3 relative z-10">
+      <div className="w-full py-2 sm:py-3.5 relative">
+        <div className="public-container grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-3 relative z-10">
           {/* Busca Rápida no Topo (Esquerda) */}
           <div className="flex items-center justify-start min-w-0">
             {/* Mobile compact trigger */}
@@ -231,8 +231,9 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({ cartCount = 0, onCartCli
       </div>
 
       {/* BARRA DE NAVEGAÇÃO INTEGRADA AO CORPO DO SITE */}
-      <nav className={`w-full ${currentPath === '/' ? 'border-b-0' : 'border-b border-[#E8E2D5]/70'} px-2 sm:px-3 pt-0.5 pb-2.5 overflow-x-auto scrollbar-hide relative z-10`}>
-        <div className="w-max min-w-full flex items-center justify-center gap-1 sm:gap-3 md:gap-5 whitespace-nowrap mx-auto">
+      <nav className={`w-full ${currentPath === '/' ? 'border-b-0' : 'border-b border-[#E8E2D5]/70'} pt-0.5 pb-2.5 overflow-x-auto scrollbar-hide relative z-10`}>
+        <div className="public-container flex items-center justify-center">
+          <div className="w-max min-w-full flex items-center justify-center gap-1 sm:gap-3 md:gap-5 whitespace-nowrap mx-auto">
           {navLinks.map((link) => {
             const active = isLinkActive(link);
             return (
@@ -250,6 +251,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({ cartCount = 0, onCartCli
               </button>
             );
           })}
+          </div>
         </div>
       </nav>
     </header>

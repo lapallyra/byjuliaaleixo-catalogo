@@ -52,14 +52,14 @@ export const EntryView: React.FC<EntryViewProps> = ({ allProducts = [] }) => {
       />
 
       {/* 2. Hero Editorial de Luxo — Corpo Contínuo com o Header */}
-      <section className="w-full bg-[#FAF8F5] relative overflow-visible pt-3 pb-10 sm:pt-6 sm:pb-16 md:pt-8 md:pb-18 px-2 sm:px-3">
+      <section className="w-full bg-[#FAF8F5] relative overflow-visible pt-3 pb-10 sm:pt-6 sm:pb-16 md:pt-8 md:pb-18">
         {/* Aura champanhe extremamente sutil ao fundo */}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_60%_55%_at_50%_45%,rgba(212,175,55,0.06)_0%,rgba(250,248,245,0)_75%)]"
         />
 
-        <div className="relative z-10 w-full">
+        <div className="public-container relative z-10">
           <div className="w-full flex flex-col items-center text-center">
             <div className="inline-flex items-center gap-2 sm:gap-3 text-[9.5px] sm:text-[11px] font-semibold uppercase tracking-[0.22em] sm:tracking-[0.32em] text-[#0F2C59]/75 mb-4 sm:mb-7">
               <span className="w-4 sm:w-6 h-px bg-[#D4AF37]/80" />
@@ -113,8 +113,8 @@ export const EntryView: React.FC<EntryViewProps> = ({ allProducts = [] }) => {
 
       {/* 3. Vitrine Curada de Alta Conversão — Peças Mais Desejadas */}
       {featuredLuxuryProducts.length > 0 && (
-        <section className="w-full bg-[linear-gradient(180deg,#FAF8F5_0%,rgba(243,236,223,0.55)_50%,#FAF8F5_100%)] py-10 sm:py-14 px-2 sm:px-3">
-          <div className="w-full">
+        <section className="w-full bg-[linear-gradient(180deg,#FAF8F5_0%,rgba(243,236,223,0.55)_50%,#FAF8F5_100%)] py-10 sm:py-14">
+          <div className="public-container">
             <div className="text-center max-w-3xl mx-auto mb-7 sm:mb-10">
               <div className="inline-flex items-center gap-2.5 text-[10px] font-semibold uppercase tracking-[0.25em] sm:tracking-[0.3em] text-[#0F2C59]/75 mb-2.5 sm:mb-3">
                 <span className="w-5 h-px bg-[#D4AF37]/70" />

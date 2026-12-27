@@ -48,8 +48,8 @@ export const HomeCompanyLanding: React.FC<HomeCompanyLandingProps> = () => {
     <div className="w-full text-[#1B2537] select-none overflow-x-clip">
       
       {/* 4A. SEÇÃO EDITORIAL 1 (TEXTO + IMAGEM): MONTE SEU KIT */}
-      <section className="w-full bg-[linear-gradient(180deg,#FAF8F5_0%,rgba(244,237,225,0.48)_50%,#FAF8F5_100%)] px-3 sm:px-6 md:px-[2.5cm] py-10 sm:py-16">
-        <div className="w-full flex flex-col lg:flex-row items-center justify-between gap-6 lg:gap-8">
+      <section className="w-full bg-[linear-gradient(180deg,#FAF8F5_0%,rgba(244,237,225,0.48)_50%,#FAF8F5_100%)] py-10 sm:py-16">
+        <div className="public-container flex flex-col lg:flex-row items-center justify-between gap-6 lg:gap-8">
           <div className="w-full lg:flex-1 min-w-0 space-y-4 sm:space-y-5 text-left">
             <div className="inline-flex items-center gap-2.5 text-[10px] font-semibold uppercase tracking-[0.25em] sm:tracking-[0.3em] text-[#0F2C59]/75">
               <span className="w-5 h-px bg-[#D4AF37]" />
@@ -100,8 +100,8 @@ export const HomeCompanyLanding: React.FC<HomeCompanyLandingProps> = () => {
       </section>
 
       {/* 4B. SEÇÃO EDITORIAL 2 (IMAGEM + TEXTO): PERSONALIZAÇÃO DE ALTO PADRÃO */}
-      <section className="w-full bg-[#FAF8F5] px-3 sm:px-6 md:px-[2.5cm] py-10 sm:py-16">
-        <div className="w-full flex flex-col-reverse lg:flex-row items-center justify-between gap-6 lg:gap-8">
+      <section className="w-full bg-[#FAF8F5] py-10 sm:py-16">
+        <div className="public-container flex flex-col-reverse lg:flex-row items-center justify-between gap-6 lg:gap-8">
           <div className="shrink-0 w-full max-w-[235px] sm:max-w-[265px] flex justify-center">
             <div className="w-full p-[1.5px] rounded-3xl bg-[linear-gradient(145deg,rgba(212,175,55,0.42)_0%,rgba(250,248,245,0.65)_50%,rgba(212,175,55,0.30)_100%)] shadow-[0_6px_22px_rgba(15,44,89,0.03)] group">
               <div className="aspect-[4/5] w-full rounded-[22px] overflow-hidden bg-[#FAF8F5] relative">
@@ -161,8 +161,8 @@ export const HomeCompanyLanding: React.FC<HomeCompanyLandingProps> = () => {
       </section>
 
       {/* 4C. SEÇÃO EDITORIAL 3 (TEXTO + IMAGEM): POR TRÁS DA MADRINHA */}
-      <section className="w-full bg-[linear-gradient(180deg,#FAF8F5_0%,rgba(244,237,225,0.48)_50%,#FAF8F5_100%)] px-3 sm:px-6 md:px-[2.5cm] py-10 sm:py-16">
-        <div className="w-full flex flex-col lg:flex-row items-center justify-between gap-6 lg:gap-8">
+      <section className="w-full bg-[linear-gradient(180deg,#FAF8F5_0%,rgba(244,237,225,0.48)_50%,#FAF8F5_100%)] py-10 sm:py-16">
+        <div className="public-container flex flex-col lg:flex-row items-center justify-between gap-6 lg:gap-8">
           <div className="w-full lg:flex-1 min-w-0 space-y-4 sm:space-y-5 text-center lg:text-left">
             <div className="inline-flex items-center gap-2.5 text-[10px] font-semibold uppercase tracking-[0.25em] sm:tracking-[0.3em] text-[#0F2C59]/75">
               <span className="w-5 h-px bg-[#D4AF37]" />
@@ -216,17 +216,18 @@ export const HomeCompanyLanding: React.FC<HomeCompanyLandingProps> = () => {
       </section>
 
       {/* 4D. PROVA SOCIAL EDITORIAL: DEPOIMENTOS */}
-      <section className="w-full bg-[#FAF8F5] px-2 sm:px-3 py-10 sm:py-16">
-        <div className="text-center max-w-2xl mx-auto mb-8 sm:mb-10">
-          <div className="inline-flex items-center gap-2.5 text-[10px] font-semibold uppercase tracking-[0.25em] sm:tracking-[0.3em] text-[#0F2C59]/75 mb-3">
-            <span className="w-5 h-px bg-[#D4AF37]" />
-            <span>Experiências Reais</span>
-            <span className="w-5 h-px bg-[#D4AF37]" />
+      <section className="w-full bg-[#FAF8F5] py-10 sm:py-16">
+        <div className="public-container">
+          <div className="text-center max-w-2xl mx-auto mb-8 sm:mb-10">
+            <div className="inline-flex items-center gap-2.5 text-[10px] font-semibold uppercase tracking-[0.25em] sm:tracking-[0.3em] text-[#0F2C59]/75 mb-3">
+              <span className="w-5 h-px bg-[#D4AF37]" />
+              <span>Experiências Reais</span>
+              <span className="w-5 h-px bg-[#D4AF37]" />
+            </div>
+            <h2 className="whitespace-nowrap overflow-visible text-[clamp(1.25rem,4.2vw,2.95rem)] font-mea-culpa text-[#0F2C59] tracking-tight leading-[1.42] py-1 px-1.5">
+              Amor em Forma de Depoimentos
+            </h2>
           </div>
-          <h2 className="whitespace-nowrap overflow-visible text-[clamp(1.25rem,4.2vw,2.95rem)] font-mea-culpa text-[#0F2C59] tracking-tight leading-[1.42] py-1 px-1.5">
-            Amor em Forma de Depoimentos
-          </h2>
-        </div>
 
         <div className="w-full grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
           {feedbackTestimonials.map((fb, idx) => (
@@ -262,11 +263,12 @@ export const HomeCompanyLanding: React.FC<HomeCompanyLandingProps> = () => {
             <ArrowRight size={13} className="text-[#D4AF37]" />
           </button>
         </div>
+        </div>
       </section>
 
       {/* 4E. SEÇÃO EDITORIAL 4 (IMAGEM + TEXTO): LISTA DE PRESENTES AFETIVA */}
-      <section className="w-full bg-[linear-gradient(180deg,#FAF8F5_0%,rgba(244,237,225,0.48)_50%,#FAF8F5_100%)] px-3 sm:px-6 md:px-[2.5cm] py-10 sm:py-16">
-        <div className="w-full flex flex-col-reverse lg:flex-row items-center justify-between gap-6 lg:gap-8">
+      <section className="w-full bg-[linear-gradient(180deg,#FAF8F5_0%,rgba(244,237,225,0.48)_50%,#FAF8F5_100%)] py-10 sm:py-16">
+        <div className="public-container flex flex-col-reverse lg:flex-row items-center justify-between gap-6 lg:gap-8">
           <div className="shrink-0 w-full max-w-[235px] sm:max-w-[265px] flex justify-center">
             <div className="w-full p-[1.5px] rounded-3xl bg-[linear-gradient(145deg,rgba(212,175,55,0.42)_0%,rgba(250,248,245,0.65)_50%,rgba(212,175,55,0.30)_100%)] shadow-[0_6px_22px_rgba(15,44,89,0.03)] group">
               <div className="aspect-square w-full rounded-[22px] overflow-hidden bg-[#FAF8F5] relative">

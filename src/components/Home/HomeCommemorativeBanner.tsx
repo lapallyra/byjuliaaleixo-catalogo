@@ -90,12 +90,13 @@ export const HomeCommemorativeBanner: React.FC<HomeCommemorativeBannerProps> = (
   return (
     <section 
       id="home-commemorative-banner"
-      className="w-full px-2 sm:px-3 pt-2.5 sm:pt-4 pb-5 sm:pb-8 select-none"
+      className="w-full pt-2.5 sm:pt-4 pb-5 sm:pb-8 select-none"
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
     >
       {/* Faixa Horizontal Ampla e Delicada em Bege com Borda Dourada Fina */}
-      <div className="relative rounded-2xl bg-gradient-to-r from-[#FAF8F5] via-white/75 to-[#FAF8F5] border border-[#D4AF37]/30 px-4 py-5 sm:px-7 sm:py-7 overflow-visible transition-all duration-300">
+      <div className="public-container">
+        <div className="relative rounded-2xl bg-gradient-to-r from-[#FAF8F5] via-white/75 to-[#FAF8F5] border border-[#D4AF37]/30 px-4 py-5 sm:px-7 sm:py-7 overflow-visible transition-all duration-300">
         
         {/* Detalhes decorativos sutis em dourado nos quatro cantos */}
         <div className="absolute top-3 left-3 w-4 h-4 border-t border-l border-[#D4AF37]/60 pointer-events-none" />
@@ -178,8 +179,8 @@ export const HomeCommemorativeBanner: React.FC<HomeCommemorativeBannerProps> = (
             </motion.div>
           </AnimatePresence>
         </div>
-
       </div>
-    </section>
+    </div>
+  </section>
   );
 };
