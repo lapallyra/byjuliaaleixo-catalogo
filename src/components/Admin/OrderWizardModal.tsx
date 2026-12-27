@@ -1597,52 +1597,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
               )}
             </div>
 
-            {/* Quick Catalog Shelf */}
-            {catalogQuickProducts.length > 0 && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-                {catalogQuickProducts.map((product) => {
-                  const unitPrice = Number(
-                    product.current_price ?? product.retail_price ?? product.price ?? 0
-                  );
-                  return (
-                    <button
-                      key={product.id}
-                      type="button"
-                      onClick={() => handleAddProduct(product)}
-                      className="admin-wizard-option px-3 py-2 text-left flex items-center justify-between gap-3 cursor-pointer group"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        {product.image ? (
-                          <img
-                            src={product.image}
-                            alt={product.product_name}
-                            referrerPolicy="no-referrer"
-                            className="w-9 h-9 rounded-[9px] object-cover border border-slate-200/75 shrink-0"
-                          />
-                        ) : (
-                          <div className="w-9 h-9 rounded-[9px] bg-slate-50 border border-slate-200/75 flex items-center justify-center shrink-0">
-                            <Package size={16} strokeWidth={1.6} className="text-[#94A3B8]" />
-                          </div>
-                        )}
-                        <div className="min-w-0">
-                          <p className="text-[13px] font-medium text-[#1E293B] truncate">
-                            {product.product_name}
-                          </p>
-                          <p className="text-[12px] text-[#64748B] tabular-nums">
-                            {formatCurrency(unitPrice)}
-                          </p>
-                        </div>
-                      </div>
-                      <Plus
-                        size={16}
-                        strokeWidth={1.75}
-                        className="text-[#94A3B8] group-hover:text-pink-600 shrink-0 transition-colors"
-                      />
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+
 
             {/* Selected Order Items */}
             {items.length > 0 ? (

@@ -309,65 +309,250 @@ export const ServicePersonalizationGroupsEditor: React.FC<
     ? "h-[34px] px-2.5 rounded-[9px] border border-slate-200 bg-white hover:bg-slate-50 text-[#0F2C59] text-[12px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer"
     : "h-8 px-2.5 rounded-lg border border-[#D4AF37]/40 bg-white hover:bg-[#FAF8F5] text-[#0F2C59] text-xs font-medium inline-flex items-center gap-1 transition-colors cursor-pointer";
 
+  const [isCustomerSupplied, setIsCustomerSupplied] = useState<boolean>(() => {
+    return Boolean(
+      customerSuppliedProductName ||
+      customerSuppliedProductDescription ||
+      groups.length > 0
+    );
+  });
+
   return (
     <div className={containerCls}>
-      {/* Cabeçalho: Produto Fornecido pelo Cliente */}
-      <div className="space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      {/* 1. Identificação do Fornecimento: Produto fornecido pelo cliente? [ Sim ] [ Não ] */}
+      <div className="space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-[12px] border border-slate-200/80 bg-slate-50/60">
           <div className="flex items-center gap-2">
-            <Package
-              size={15}
-              className={isAdmin ? "text-[#0F2C59]" : "text-[#A88334]"}
-            />
-            <span
-              className={
-                isAdmin
-                  ? "text-[13px] font-semibold text-[#1E293B]"
-                  : "text-xs font-bold uppercase tracking-wider text-[#0F2C59]"
-              }
-            >
-              Produto físico fornecido pelo cliente
+            <Package size={16} className="text-[#0F2C59]" />
+            <span className="text-[13px] font-semibold text-[#1E293B]">
+              Produto fornecido pelo cliente?
             </span>
           </div>
-          {isAdmin && (
-            <span className="text-[11px] font-medium text-[#64748B]">
-              Serviço de personalização (sem movimentar estoque do item físico)
-            </span>
-          )}
+          <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
+            <button
+              type="button"
+              disabled={readOnly}
+              onClick={() => {
+                setIsCustomerSupplied(true);
+                if (!customerSuppliedProductName) {
+                  onCustomerSuppliedChange({ customerSuppliedProductName: "Produto fornecido" });
+                }
+              }}
+              className={`px-3 py-1 rounded-md text-[12px] font-semibold transition-colors cursor-pointer ${
+                isCustomerSupplied
+                  ? "bg-[#0F2C59] text-white shadow-xs"
+                  : "text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              Sim
+            </button>
+            <button
+              type="button"
+              disabled={readOnly}
+              onClick={() => {
+                setIsCustomerSupplied(false);
+                onCustomerSuppliedChange({
+                  customerSuppliedProductName: "",
+                  customerSuppliedProductDescription: "",
+                });
+              }}
+              className={`px-3 py-1 rounded-md text-[12px] font-semibold transition-colors cursor-pointer ${
+                !isCustomerSupplied
+                  ? "bg-slate-200 text-[#0F2C59]"
+                  : "text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              Não
+            </button>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <div>
-            <label className={labelCls}>Nome do produto fornecido</label>
-            <input
-              type="text"
-              readOnly={readOnly}
-              value={customerSuppliedProductName}
-              onChange={(e) =>
-                onCustomerSuppliedChange({
-                  customerSuppliedProductName: e.target.value,
-                })
-              }
-              placeholder="Ex: Abridor de garrafa, Copo térmico 473ml..."
-              className={`${inputCls} ${readOnly ? "bg-slate-50 text-slate-600" : ""}`}
-            />
+        {isCustomerSupplied && (
+          <div className="space-y-3 pt-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className={labelCls}>Produto fornecido</label>
+                <input
+                  type="text"
+                  readOnly={readOnly}
+                  value={customerSuppliedProductName}
+                  onChange={(e) =>
+                    onCustomerSuppliedChange({
+                      customerSuppliedProductName: e.target.value,
+                    })
+                  }
+                  placeholder="Ex: Copo térmico 473 ml, Abridor..."
+                  className={`${inputCls} ${readOnly ? "bg-slate-50 text-slate-600" : ""}`}
+                />
+              </div>
+              <div>
+                <label className={labelCls}>Observações do fornecimento</label>
+                <input
+                  type="text"
+                  readOnly={readOnly}
+                  value={customerSuppliedProductDescription}
+                  onChange={(e) =>
+                    onCustomerSuppliedChange({
+                      customerSuppliedProductDescription: e.target.value,
+                    })
+                  }
+                  placeholder="Ex: Cliente entregará na recepção do ateliê..."
+                  className={`${inputCls} ${readOnly ? "bg-slate-50 text-slate-600" : ""}`}
+                />
+              </div>
+            </div>
+
+            {/* Tabela Compacta e Editável: Produto | Modelo | Cor | Quantidade | Ações */}
+            <div className="rounded-[12px] border border-slate-200/95 bg-white overflow-hidden shadow-xs">
+              <div className="bg-[#0F2C59] px-3.5 py-2.5 flex items-center justify-between text-white">
+                <div className="flex items-center gap-2">
+                  <Layers size={15} className="text-[#D4AF37]" />
+                  <span className="text-[13px] font-semibold">
+                    Cadastro dos produtos e variações fornecidas ({groups.length})
+                  </span>
+                </div>
+                {!readOnly && !lockQuantities && (
+                  <button
+                    type="button"
+                    onClick={handleAddGroup}
+                    className="h-[32px] px-3 rounded-[8px] bg-[#D4AF37] hover:bg-[#c29d2f] text-[#0F2C59] text-[12px] font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Plus size={14} strokeWidth={2.5} />
+                    <span>Adicionar variação</span>
+                  </button>
+                )}
+              </div>
+
+              {groups.length === 0 ? (
+                <div className="p-6 text-center text-slate-500 text-[13px]">
+                  Nenhuma variação ou grupo cadastrado. Clique em <strong>+ Adicionar variação</strong> para incluir itens (ex: Copo térmico 473 ml — Preto — 60 un.).
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50/75 text-[11px] font-bold uppercase tracking-wider text-[#0F2C59]">
+                        <th className="py-2.5 px-3">Produto</th>
+                        <th className="py-2.5 px-3">Modelo</th>
+                        <th className="py-2.5 px-3">Cor</th>
+                        <th className="py-2.5 px-3 w-28">Quantidade</th>
+                        <th className="py-2.5 px-3 text-right w-20">Ações</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-[13px] text-[#1E293B]">
+                      {groups.map((group, gIdx) => (
+                        <tr key={group.id || gIdx} className="hover:bg-slate-50/60 transition-colors">
+                          <td className="py-2 px-3">
+                            <input
+                              type="text"
+                              readOnly={readOnly}
+                              value={group.title}
+                              onChange={(e) =>
+                                updateGroup(group.id, (g) => ({
+                                  ...g,
+                                  title: e.target.value,
+                                }))
+                              }
+                              placeholder="Ex: Copo térmico 473 ml"
+                              className="w-full h-8 px-2.5 rounded-lg border border-slate-200 bg-white text-[13px] font-medium text-[#0F2C59] outline-none focus:border-[#0F2C59]/50"
+                            />
+                          </td>
+                          <td className="py-2 px-3">
+                            <input
+                              type="text"
+                              readOnly={readOnly}
+                              value={group.collectiveText || ""}
+                              onChange={(e) =>
+                                updateGroup(group.id, (g) => ({
+                                  ...g,
+                                  collectiveText: e.target.value,
+                                }))
+                              }
+                              placeholder="Ex: 473 ml"
+                              className="w-full h-8 px-2.5 rounded-lg border border-slate-200 bg-white text-[13px] text-slate-700 outline-none focus:border-[#0F2C59]/50"
+                            />
+                          </td>
+                          <td className="py-2 px-3">
+                            <input
+                              type="text"
+                              readOnly={readOnly}
+                              value={group.notes || ""}
+                              onChange={(e) =>
+                                updateGroup(group.id, (g) => ({
+                                  ...g,
+                                  notes: e.target.value,
+                                }))
+                              }
+                              placeholder="Ex: Preto / Verde militar"
+                              className="w-full h-8 px-2.5 rounded-lg border border-slate-200 bg-white text-[13px] text-slate-700 outline-none focus:border-[#0F2C59]/50"
+                            />
+                          </td>
+                          <td className="py-2 px-3">
+                            <NumericInput
+                              readOnly={readOnly || lockQuantities}
+                              value={group.quantity || ""}
+                              onChange={(e) => {
+                                const val = Math.max(0, parseInt(e.target.value) || 0);
+                                updateGroup(group.id, (g) => ({
+                                  ...g,
+                                  quantity: val,
+                                }));
+                              }}
+                              placeholder="0"
+                              className="w-full h-8 px-2.5 rounded-lg border border-slate-200 bg-white text-[13px] font-semibold text-[#0F2C59] tabular-nums outline-none focus:border-[#0F2C59]/50"
+                            />
+                          </td>
+                          <td className="py-2 px-3 text-right">
+                            {!readOnly && !lockQuantities && (
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveGroup(group.id)}
+                                title="Remover variação"
+                                className="h-8 w-8 rounded-lg border border-slate-200 bg-white text-slate-400 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 inline-flex items-center justify-center transition-colors cursor-pointer"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {/* Total & Divergence Indicator */}
+              {groups.length > 0 && (
+                <div className="px-3.5 py-2.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2">
+                    {divergence.status === "matched" ? (
+                      <CheckCircle2 size={15} className="text-emerald-600" />
+                    ) : (
+                      <AlertTriangle size={15} className="text-amber-600" />
+                    )}
+                    <span className="font-semibold text-slate-700">
+                      Total fornecido: <strong className="text-[#0F2C59]">{divergence.totalAllocated} unidades</strong>
+                    </span>
+                    {contractedQuantity > 0 && (
+                      <span className="text-slate-500">
+                        (Contratado: {contractedQuantity} un.)
+                      </span>
+                    )}
+                  </div>
+                  {divergence.hasDivergence && onContractedQuantityChange && !readOnly && !lockQuantities && (
+                    <button
+                      type="button"
+                      onClick={() => onContractedQuantityChange(divergence.totalAllocated)}
+                      className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-[11px] font-semibold text-[#0F2C59] hover:bg-amber-100/60 transition-colors cursor-pointer"
+                    >
+                      Ajustar total contratado para {divergence.totalAllocated} un.
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
-          <div>
-            <label className={labelCls}>Descrição / detalhes do item físico</label>
-            <input
-              type="text"
-              readOnly={readOnly}
-              value={customerSuppliedProductDescription}
-              onChange={(e) =>
-                onCustomerSuppliedChange({
-                  customerSuppliedProductDescription: e.target.value,
-                })
-              }
-              placeholder="Ex: Alumínio com tampa inox, cliente entregará no ateliê..."
-              className={`${inputCls} ${readOnly ? "bg-slate-50 text-slate-600" : ""}`}
-            />
-          </div>
-        </div>
+        )}
       </div>
 
       {/* Grupos de Personalização */}
