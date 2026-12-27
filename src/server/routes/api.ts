@@ -13,6 +13,8 @@ import { trackingController } from "../controllers/trackingController.js";
 import { orderReviewController } from "../controllers/orderReviewController.js";
 import { personalizationFileController } from "../controllers/personalizationFileController.js";
 import { telegramController } from "../controllers/telegramController.js";
+import { giftListController } from "../controllers/giftListController.js";
+import { storageController } from "../controllers/storageController.js";
 import {
   createAdminSessionHandler,
   getAdminSessionHandler,
@@ -241,5 +243,18 @@ apiRouter.post("/telegram/test", requireAdminAuth, telegramController.testConnec
 apiRouter.post("/telegram/send", requireAdminAuth, telegramController.send);
 apiRouter.post("/telegram/resend/:logId", requireAdminAuth, telegramController.resend);
 apiRouter.get("/telegram/logs", requireAdminAuth, telegramController.getLogs);
+
+// Gift Lists Routes (Public read/status update via backend, Admin management via backend Admin SDK)
+apiRouter.get("/public/gift-lists/:code", giftListController.getByCode);
+apiRouter.post("/public/gift-lists/:code/status", giftListController.updateItemStatus);
+apiRouter.get("/admin/gift-lists", requireAdminAuth, giftListController.list);
+apiRouter.post("/admin/gift-lists", requireAdminAuth, giftListController.save);
+apiRouter.delete("/admin/gift-lists/:code", requireAdminAuth, giftListController.delete);
+apiRouter.post("/public/gift-lists/confirm-purchase", giftListController.confirmPurchase);
+
+// Centralized Admin Storage Routes
+const storageRawParser = express.raw({ type: ["image/*", "application/octet-stream", "application/pdf"], limit: "25mb" });
+apiRouter.post("/admin/storage/upload", requireAdminAuth, storageRawParser, storageController.uploadFile);
+apiRouter.post("/admin/storage/delete", requireAdminAuth, storageController.deleteFile);
 
 export { apiRouter };

@@ -654,35 +654,21 @@ export function isConfirmedPurchaseOrder(order: Partial<Order> | null | undefine
 
   const status = String(order.status || "").toLowerCase().trim();
   const paymentStatus = String(order.paymentStatus || "").toLowerCase().trim();
+  const prodStage = String(order.productionStage || "").toLowerCase().trim();
 
   if (EXCLUDED_ORDER_STATUSES.has(status)) return false;
   if (paymentStatus === "cancelled" || paymentStatus === "refunded" || paymentStatus === "pending") {
     return false;
   }
 
-  // Explicitly confirmed payment
-  if (paymentStatus === "paid" || paymentStatus === "partial") {
-    return true;
-  }
+  // Rule: Payment/revenue only counts when delivered or fully paid
+  const isDeliveredOrPaid =
+    ["delivered", "entregue", "concluido", "finalizado", "paid", "fully_paid"].includes(status) ||
+    prodStage === "entregue" ||
+    paymentStatus === "paid" ||
+    paymentStatus === "fully_paid";
 
-  // Check if order has concrete recorded payments
-  const hasRecordedPayment =
-    (Array.isArray(order.payments) &&
-      order.payments.some((p) => Number(p?.amount) > 0)) ||
-    Number(order.paidAmount || 0) > 0 ||
-    (Boolean(order.hasSignal) && Number(order.signalValue || 0) > 0);
-
-  if (hasRecordedPayment) {
-    return true;
-  }
-
-  // For legacy orders without paymentStatus field: allow confirmed workflow statuses
-  // (production, delivered, fully_paid, finalized, etc.), while excluding unconfirmed "novo pedido" / "approval"
-  if (CONFIRMED_ORDER_STATUSES.has(status)) {
-    return true;
-  }
-
-  return false;
+  return isDeliveredOrPaid;
 }
 
 /**

@@ -63,15 +63,29 @@ export const AuditTimelineTab: React.FC<{ companyId?: CompanyId, auditLogs: Audi
     return () => unsubscribe();
   }, [moduleFilter, actionFilter, dateStart, dateEnd]);
 
+  const getSafeObservations = (obs: any): string => {
+    if (!obs) return '';
+    if (typeof obs === 'string') return obs;
+    if (typeof obs === 'object') {
+      try {
+        return obs.observations || obs.text || obs.description || JSON.stringify(obs);
+      } catch {
+        return String(obs);
+      }
+    }
+    return String(obs);
+  };
+
   const filteredLogs = useMemo(() => {
     if (!searchTerm) return logs;
     const term = searchTerm.toLowerCase();
-    return logs.filter(log =>
-      log.resourceName.toLowerCase().includes(term) ||
-      resolveLogActor(log).toLowerCase().includes(term) ||
-      log.resourceId.toLowerCase().includes(term) ||
-      (log.details?.observations || '').toLowerCase().includes(term)
-    );
+    return logs.filter(log => {
+      const resName = String(log.resourceName || '').toLowerCase();
+      const actorName = resolveLogActor(log).toLowerCase();
+      const resId = String(log.resourceId || '').toLowerCase();
+      const obsText = getSafeObservations(log.details?.observations).toLowerCase();
+      return resName.includes(term) || actorName.includes(term) || resId.includes(term) || obsText.includes(term);
+    });
   }, [logs, searchTerm, adminUsers]);
 
   const getModuleIcon = (module: AuditModule) => {
@@ -220,7 +234,7 @@ export const AuditTimelineTab: React.FC<{ companyId?: CompanyId, auditLogs: Audi
                             {log.module}
                           </span>
                           <span className="text-[12px] font-mono text-[#64748B] bg-slate-50 px-2 py-0.5 rounded-[8px] border border-slate-200/80">
-                            #{log.resourceId.substring(0, 8)}
+                            #{String(log.resourceId || '').substring(0, 8)}
                           </span>
                         </div>
 
@@ -230,7 +244,7 @@ export const AuditTimelineTab: React.FC<{ companyId?: CompanyId, auditLogs: Audi
 
                         {log.details?.observations && (
                           <p className="text-[12px] text-amber-800 bg-amber-50 px-2.5 py-1.5 rounded-[8px] border border-amber-200/70">
-                            {log.details.observations}
+                            {getSafeObservations(log.details.observations)}
                           </p>
                         )}
                       </div>

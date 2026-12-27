@@ -608,7 +608,7 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
     doc.setFont("Helvetica", "bold");
     doc.setFontSize(11);
     doc.setTextColor("#2c3e50");
-    doc.text(`CÓD: #${prd.code || prd.id.substring(0,6).toUpperCase()}`, 195, y, { align: "right" });
+    doc.text(`CÓD: #${prd.code || String(prd.id || '').substring(0,6).toUpperCase()}`, 195, y, { align: "right" });
     
     doc.setFont("Helvetica", "normal");
     doc.setFontSize(8);
@@ -675,7 +675,7 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
     y += 6;
     doc.setTextColor("#4a4444");
     costDetails.items.forEach(item => {
-      doc.text(item.name.substring(0, 30), 18, y + 4.5);
+      doc.text(String(item.name || '').substring(0, 30), 18, y + 4.5);
       doc.text(item.unit.toUpperCase(), 78, y + 4.5);
       doc.text(Number(item.reqQty || 0).toLocaleString('pt-BR'), 108, y + 4.5);
       doc.text(formatCurrency(item.unitCost), 138, y + 4.5);

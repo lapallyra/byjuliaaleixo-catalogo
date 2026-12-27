@@ -32,7 +32,8 @@ import {
   PlusCircle,
   MinusCircle
 } from "lucide-react";
-import { subscribeToGiftLists, OperationType, handleFirestoreError } from "../../services/firebaseService";
+import { subscribeToGiftLists, saveGiftList, OperationType, handleFirestoreError } from "../../services/firebaseService";
+import { getAdminAuthHeaders } from "../../utils/adminAuthHeader";
 import { db } from "../../lib/firebase";
 import { doc, setDoc, deleteDoc, updateDoc } from "firebase/firestore";
 import { Product } from "../../types";
@@ -376,7 +377,6 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
 
     const path = `giftLists/${codeUpper}`;
     try {
-      const docRef = doc(db, "giftLists", codeUpper);
       const isNew = !isEditMode;
 
       const payload: Partial<GiftList> = {
@@ -400,10 +400,12 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
         companyId: isNew ? "madrinha" : (formData.companyId || "madrinha")
       };
 
-      await setDoc(docRef, payload, { merge: true });
+      const success = await saveGiftList(payload as any);
+      if (!success) throw new Error("Erro ao salvar lista via API.");
+
       setIsFormOpen(false);
       appToast(isEditMode ? "Lista atualizada com sucesso!" : "Lista criada com sucesso!", "success");
-    } catch (err) {
+    } catch (err: any) {
       console.error("Erro ao salvar lista de presentes:", err);
       orchestrator.dispatchEvent({
       type: 'FEEDBACK',
@@ -426,7 +428,6 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
     const path = `giftLists/${newCode}`;
 
     try {
-      const docRef = doc(db, "giftLists", newCode);
       const newHistoryEntry: GiftListHistoryEntry = {
         id: safeRandomUUID(),
         type: "created",
@@ -444,7 +445,9 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
         history: [newHistoryEntry, ...(list.history || [])]
       };
 
-      await setDoc(docRef, payload);
+      const success = await saveGiftList(payload as any);
+      if (!success) throw new Error("Erro ao duplicar lista via API.");
+
       orchestrator.dispatchEvent({
       type: 'FEEDBACK',
       message: `Lista duplicada com sucesso! Novo Código: ${newCode}`,
@@ -454,7 +457,7 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
       companyId: 'madrinha',
       data: { success: true, title: 'Sucesso' }
     });
-    } catch (err) {
+    } catch (err: any) {
       console.error("Erro ao duplicar lista:", err);
       handleFirestoreError(err, OperationType.WRITE, path);
     }
@@ -463,7 +466,6 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
   const handleArchive = async (list: GiftList) => {
     const path = `giftLists/${list.code}`;
     try {
-      const docRef = doc(db, "giftLists", list.code);
       const newHistoryEntry: GiftListHistoryEntry = {
         id: safeRandomUUID(),
         type: "archived",
@@ -471,10 +473,14 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
         description: "A lista foi movida para os arquivos do painel administrativo.",
         timestamp: new Date().toISOString()
       };
-      await updateDoc(docRef, { 
+      const payload = {
+        ...list,
         status: "archived",
         history: [newHistoryEntry, ...(list.history || [])]
-      });
+      };
+      const success = await saveGiftList(payload as any);
+      if (!success) throw new Error("Erro ao arquivar lista via API.");
+
       orchestrator.dispatchEvent({
       type: 'FEEDBACK',
       message: `Lista ${list.code} arquivada com sucesso.`,
@@ -484,7 +490,7 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
       companyId: 'madrinha',
       data: { success: true, title: 'Sucesso' }
     });
-    } catch (err) {
+    } catch (err: any) {
       console.error("Erro ao arquivar lista:", err);
       handleFirestoreError(err, OperationType.UPDATE, path);
     }
@@ -493,7 +499,6 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
   const handleEnd = async (list: GiftList) => {
     const path = `giftLists/${list.code}`;
     try {
-      const docRef = doc(db, "giftLists", list.code);
       const newHistoryEntry: GiftListHistoryEntry = {
         id: safeRandomUUID(),
         type: "ended",
@@ -501,10 +506,14 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
         description: "A lista de presentes foi finalizada e dada como encerrada.",
         timestamp: new Date().toISOString()
       };
-      await updateDoc(docRef, { 
+      const payload = {
+        ...list,
         status: "ended",
         history: [newHistoryEntry, ...(list.history || [])]
-      });
+      };
+      const success = await saveGiftList(payload as any);
+      if (!success) throw new Error("Erro ao encerrar lista via API.");
+
       orchestrator.dispatchEvent({
       type: 'FEEDBACK',
       message: `Lista ${list.code} encerrada com sucesso.`,
@@ -514,7 +523,7 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
       companyId: 'madrinha',
       data: { success: true, title: 'Sucesso' }
     });
-    } catch (err) {
+    } catch (err: any) {
       console.error("Erro ao encerrar lista:", err);
       handleFirestoreError(err, OperationType.UPDATE, path);
     }
@@ -529,7 +538,14 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
     })) {
       const path = `giftLists/${list.code}`;
       try {
-        await deleteDoc(doc(db, "giftLists", list.code));
+        const res = await fetch(`/api/admin/gift-lists/${encodeURIComponent(list.code)}`, {
+          method: "DELETE",
+          headers: await getAdminAuthHeaders(true),
+        });
+        const data = await res.json();
+        if (!data.success) {
+          throw new Error(data.error || "Erro ao excluir lista.");
+        }
         appToast("Lista excluída com sucesso.", "success");
         orchestrator.dispatchEvent({
       type: 'FEEDBACK',
@@ -543,7 +559,7 @@ export const GiftListsTab: React.FC<GiftListsTabProps> = React.memo(({
         if (selectedList?.id === list.id) {
           setSelectedList(null);
         }
-      } catch (err) {
+      } catch (err: any) {
         console.error("Erro ao excluir lista:", err);
         handleFirestoreError(err, OperationType.DELETE, path);
       }

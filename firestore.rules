@@ -513,12 +513,28 @@ service cloud.firestore {
     }
 
     // ----------------------------------------------------
-    // GIFT LISTS 
+    // GIFT LISTS (RESTRICTIVE — BACKEND ADMIN SDK ONLY FOR ALL WRITES)
     // ----------------------------------------------------
     match /giftLists/{listId} {
-      allow get, list, create: if true;
-      allow update: if true; // Needed for item status updates by customers
-      allow delete: if isStaff();
+      function isVerifiedGiftListStaff() {
+        return request.auth != null &&
+               request.auth.token.email_verified == true &&
+               isStaff();
+      }
+
+      // ALL writes (create, update, delete) are exclusively performed by the authenticated backend Admin SDK.
+      allow create: if false;
+      allow update: if false;
+      allow delete: if false;
+
+      // Direct client reads and lists are restricted strictly to verified staff.
+      // Public guest queries and owner management operate through protected backend API routes.
+      allow get: if isValidId(listId) && isVerifiedGiftListStaff();
+      allow list: if isVerifiedGiftListStaff();
+
+      match /{subcollection=**} {
+        allow read, write: if false;
+      }
     }
 
     // ----------------------------------------------------

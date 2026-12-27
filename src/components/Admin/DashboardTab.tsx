@@ -33,6 +33,7 @@ import { OFFICIAL_COMPANY_ID, isOfficialOperationRecord } from "../../config/com
 import { DashboardQuickActions } from "./DashboardQuickActions";
 import { computeOrderFinancials } from "../../utils/orderRules";
 import { resolveOrderStatusLabelPT } from "../../utils/orderDocumentUtils";
+import { isConfirmedPurchaseOrder } from "../../utils/customerStatus";
 
 interface DashboardTabProps {
   orders: Order[];
@@ -301,13 +302,33 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       return isWithinInterval(refDate, { start, end });
     }).length;
 
-    const reached = monthOrders.reduce((sum, o) => sum + computeOrderFinancials(o).total, 0);
+    const reached = filteredOrders
+      .filter((o) => {
+        const status = String(o.status || "").toLowerCase().trim();
+        const prodStage = String(o.productionStage || "").toLowerCase().trim();
+        const deliveryStatus = String(o.deliveryStatus || "").toLowerCase().trim();
+        const isDone =
+          ["delivered", "entregue", "concluido", "finalizado"].includes(status) ||
+          prodStage === "entregue" ||
+          deliveryStatus === "entregue";
+        if (!isDone) return false;
+        const refDate =
+          toValidDate((o as any).productionStatusUpdatedAt) ||
+          toValidDate(o.updatedAt) ||
+          toValidDate(o.createdAt);
+        if (!refDate) return false;
+        return isWithinInterval(refDate, { start, end });
+      })
+      .reduce((sum, o) => sum + computeOrderFinancials(o).total, 0);
+
+    const receivables = activeOrders.reduce((sum, o) => sum + computeOrderFinancials(o).total, 0);
+
     const goal = configuredGoal > 0 ? configuredGoal : DEFAULT_MONTHLY_GOAL;
     const percent = Math.min(100, (reached / goal) * 100);
     const remaining = Math.max(0, goal - reached);
 
-    return { reached, goal, percent, remaining, completedThisMonth };
-  }, [filteredOrders, configuredGoal]);
+    return { reached, receivables, goal, percent, remaining, completedThisMonth };
+  }, [filteredOrders, activeOrders, configuredGoal]);
 
   const totalPages = Math.max(1, Math.ceil(activeOrders.length / ORDERS_PAGE_SIZE));
   const safePage = Math.min(currentPage, totalPages);
@@ -670,13 +691,21 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               />
             </div>
 
-            <p className="text-[12px] text-[#64748B] tabular-nums">
-              {monthlyMetrics.remaining > 0 ? (
-                <>Restam <span className="font-medium text-[#1E293B]">{formatCurrency(monthlyMetrics.remaining)}</span></>
-              ) : (
-                <span className="font-medium text-emerald-600">Meta mensal atingida</span>
+            <div className="text-[12px] text-[#64748B] tabular-nums space-y-1">
+              <p>
+                {monthlyMetrics.remaining > 0 ? (
+                  <>Restam <span className="font-medium text-[#1E293B]">{formatCurrency(monthlyMetrics.remaining)}</span> para a meta</>
+                ) : (
+                  <span className="font-medium text-emerald-600">Meta mensal atingida</span>
+                )}
+              </p>
+              {monthlyMetrics.receivables > 0 && (
+                <p className="text-amber-700 font-medium pt-1 border-t border-slate-100 flex items-center justify-between">
+                  <span>A receber (abertos):</span>
+                  <span className="font-mono font-semibold">{formatCurrency(monthlyMetrics.receivables)}</span>
+                </p>
               )}
-            </p>
+            </div>
           </div>
 
           {/* CARD INFERIOR — CHECKLIST TODAY */}

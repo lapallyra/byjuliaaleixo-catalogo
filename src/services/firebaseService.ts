@@ -3043,18 +3043,17 @@ export const subscribeToAppConfig = (callback: (config: AppConfig) => void) => {
   };
 };
 
-export const saveGiftList = async (list: { code: string; items: Product[]; companyId: string }) => {
-  const path = 'giftLists';
+export const saveGiftList = async (list: { code: string; items: Product[]; companyId: string; [key: string]: any }) => {
   try {
-    const payload = sanitize({
-      ...list,
-      createdAt: serverTimestamp()
+    const res = await fetch('/api/admin/gift-lists', {
+      method: 'POST',
+      headers: await getAdminAuthHeaders(true),
+      body: JSON.stringify(list),
     });
-    await setDoc(doc(db, path, list.code), payload);
-    return true;
+    const data = await res.json();
+    return data.success === true;
   } catch (error) {
-    console.error('Failed to save gift list:', error);
-    handleFirestoreError(error, OperationType.WRITE, path);
+    console.error('Failed to save gift list via API:', error);
     return false;
   }
 };
@@ -3065,65 +3064,30 @@ export const updateGiftListItemStatusByCode = async (
   status: 'disponivel' | 'reservado' | 'presenteado',
   name?: string
 ) => {
-  const path = `giftLists/${code}`;
   try {
-    const docRef = doc(db, 'giftLists', code);
-    const docSnap = await getDoc(docRef);
-    if (docSnap.exists()) {
-      const data = docSnap.data();
-      const updatedItems = (data.items || []).map((item: any) => {
-        if (item.id === itemId) {
-          return {
-            ...item,
-            status,
-            reservedBy: status === 'reservado' ? (name || null) : (status === 'disponivel' ? null : (item.reservedBy || null)),
-            giftedBy: status === 'presenteado' ? (name || null) : (status === 'disponivel' ? null : (item.giftedBy || null))
-          };
-        }
-        return item;
-      });
-      await updateDoc(docRef, { items: updatedItems });
-      return true;
-    }
-    return false;
+    const res = await fetch(`/api/public/gift-lists/${encodeURIComponent(code)}/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ itemId, status, name }),
+    });
+    const data = await res.json();
+    return data.success === true;
   } catch (error) {
-    console.error('Failed to update gift list item:', error);
-    handleFirestoreError(error, OperationType.UPDATE, path);
+    console.error('Failed to update gift list item status via API:', error);
     return false;
   }
 };
 
 export const getGiftList = async (code: string) => {
-  const path = `giftLists/${code}`;
   try {
-    const docSnap = await getDoc(doc(db, 'giftLists', code));
-    if (docSnap.exists()) {
-      const data = docSnap.data();
-      // Check if list is older than 60 days
-      if (data.createdAt) {
-        let createdAt: Date;
-        if (data.createdAt.toDate && typeof data.createdAt.toDate === 'function') {
-           createdAt = data.createdAt.toDate();
-        } else if (data.createdAt.seconds) {
-           createdAt = new Date(data.createdAt.seconds * 1000);
-        } else if (data.createdAt instanceof Date) {
-           createdAt = data.createdAt;
-        } else {
-           createdAt = new Date(data.createdAt);
-        }
-        
-        const now = new Date();
-        const diffInMs = now.getTime() - createdAt.getTime();
-        const sixtyDaysInMs = 60 * 24 * 60 * 60 * 1000;
-        if (diffInMs > sixtyDaysInMs) {
-          return null; // Expired
-        }
-      }
-      return data;
+    const res = await fetch(`/api/public/gift-lists/${encodeURIComponent(code)}`);
+    const data = await res.json();
+    if (data.success && data.status === 'found') {
+      return data.data;
     }
     return null;
   } catch (error) {
-    handleFirestoreError(error, OperationType.GET, path);
+    console.error('Failed to get gift list via API:', error);
     return null;
   }
 };
@@ -3164,36 +3128,16 @@ export const getCustomerByCpf = async (cpf: string, _companyId?: string): Promis
 };
 
 export const getGiftListWithStatus = async (code: string): Promise<{ data: any | null, status: 'found' | 'expired' | 'not_found' }> => {
-  const path = `giftLists/${code}`;
   try {
-    const docSnap = await getDoc(doc(db, 'giftLists', code));
-    if (docSnap.exists()) {
-      const data = docSnap.data();
-      // Check if list is older than 60 days
-      if (data.createdAt) {
-        let createdAt: Date;
-        if (data.createdAt.toDate && typeof data.createdAt.toDate === 'function') {
-           createdAt = data.createdAt.toDate();
-        } else if (data.createdAt.seconds) {
-           createdAt = new Date(data.createdAt.seconds * 1000);
-        } else if (data.createdAt instanceof Date) {
-           createdAt = data.createdAt;
-        } else {
-           createdAt = new Date(data.createdAt);
-        }
-        
-        const now = new Date();
-        const diffInMs = now.getTime() - createdAt.getTime();
-        const sixtyDaysInMs = 60 * 24 * 60 * 60 * 1000;
-        if (diffInMs > sixtyDaysInMs) {
-          return { data: null, status: 'expired' };
-        }
-      }
-      return { data, status: 'found' };
+    const res = await fetch(`/api/public/gift-lists/${encodeURIComponent(code)}`);
+    const data = await res.json();
+    if (data.success) {
+      if (data.status === 'expired') return { data: null, status: 'expired' };
+      if (data.status === 'found') return { data: data.data, status: 'found' };
     }
     return { data: null, status: 'not_found' };
   } catch (error) {
-    handleFirestoreError(error, OperationType.GET, path);
+    console.error('Failed to get gift list with status via API:', error);
     return { data: null, status: 'not_found' };
   }
 };
