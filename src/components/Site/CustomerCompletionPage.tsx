@@ -361,7 +361,7 @@ export const CustomerCompletionPage: React.FC = () => {
 
   const getFieldClass = (key: string) => {
     if (fieldErrors[key]) {
-      return `${inputBaseClass} border-rose-400 bg-rose-50/30`;
+      return `${inputBaseClass} border-[#A88334] bg-[#FAF8F5]`;
     }
     if (isFieldPending(key)) {
       return `${inputBaseClass} border-[#D4AF37]/70 bg-[#FCF9F3]`;
@@ -448,7 +448,7 @@ export const CustomerCompletionPage: React.FC = () => {
                 ) : loadError.code === "TOKEN_EXPIRED" ? (
                   <Clock className="w-7 h-7" />
                 ) : (
-                  <AlertCircle className="w-7 h-7 text-rose-600" />
+                  <AlertCircle className="w-7 h-7 text-[#A88334]" />
                 )}
               </div>
               <div className="space-y-2">
@@ -516,9 +516,9 @@ export const CustomerCompletionPage: React.FC = () => {
               {submitError && (
                 <div
                   role="alert"
-                  className="bg-rose-50 border border-rose-200 text-rose-800 rounded-xl px-4 py-3 text-sm flex items-start gap-2.5"
+                  className="bg-[#FAF8F5] border border-[#A88334]/50 text-[#0F2C59] rounded-xl px-4 py-3 text-sm flex items-start gap-2.5"
                 >
-                  <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-rose-600" />
+                  <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-[#A88334]" />
                   <span>{submitError}</span>
                 </div>
               )}
@@ -536,7 +536,7 @@ export const CustomerCompletionPage: React.FC = () => {
                   <div className="md:col-span-2 space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <label htmlFor="completion-name" className="text-sm font-medium text-[#1B2537]">
-                        Nome completo <span className="text-rose-600">*</span>
+                        Nome completo <span className="text-[#A88334]">*</span>
                       </label>
                       {isFieldPending("name") && (
                         <span className="text-xs font-medium text-[#A88334]">Pendente</span>
@@ -553,7 +553,7 @@ export const CustomerCompletionPage: React.FC = () => {
                       className={getFieldClass("name")}
                     />
                     {fieldErrors.name && (
-                      <p className="text-xs text-rose-600">{fieldErrors.name}</p>
+                      <p className="text-xs text-[#A88334]">{fieldErrors.name}</p>
                     )}
                   </div>
 
@@ -561,7 +561,7 @@ export const CustomerCompletionPage: React.FC = () => {
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <label htmlFor="completion-contact" className="text-sm font-medium text-[#1B2537]">
-                        WhatsApp <span className="text-rose-600">*</span>
+                        WhatsApp <span className="text-[#A88334]">*</span>
                       </label>
                       {isFieldPending("contact") && (
                         <span className="text-xs font-medium text-[#A88334]">Pendente</span>
@@ -579,14 +579,14 @@ export const CustomerCompletionPage: React.FC = () => {
                       className={getFieldClass("contact")}
                     />
                     {fieldErrors.contact && (
-                      <p className="text-xs text-rose-600">{fieldErrors.contact}</p>
+                      <p className="text-xs text-[#A88334]">{fieldErrors.contact}</p>
                     )}
                   </div>
 
                   {/* Tipo de pessoa */}
                   <div className="space-y-1.5">
                     <span className="text-sm font-medium text-[#1B2537] block">
-                      Tipo de pessoa <span className="text-rose-600">*</span>
+                      Tipo de pessoa <span className="text-[#A88334]">*</span>
                     </span>
                     <div
                       role="radiogroup"
@@ -628,7 +628,7 @@ export const CustomerCompletionPage: React.FC = () => {
                       <label htmlFor="completion-cpfCnpj" className="text-sm font-medium text-[#1B2537]">
                         {values.personType === "PJ" ? "CNPJ" : "CPF"}{" "}
                         {!sessionInfo?.prefill.hasValidDocumentOnFile && (
-                          <span className="text-rose-600">*</span>
+                          <span className="text-[#A88334]">*</span>
                         )}
                       </label>
                       {isFieldPending("cpfCnpj") ? (
@@ -660,7 +660,7 @@ export const CustomerCompletionPage: React.FC = () => {
                       </p>
                     )}
                     {fieldErrors.cpfCnpj && (
-                      <p className="text-xs text-rose-600">{fieldErrors.cpfCnpj}</p>
+                      <p className="text-xs text-[#A88334]">{fieldErrors.cpfCnpj}</p>
                     )}
                   </div>
 
@@ -668,7 +668,7 @@ export const CustomerCompletionPage: React.FC = () => {
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <label htmlFor="completion-email" className="text-sm font-medium text-[#1B2537]">
-                        E-mail <span className="text-rose-600">*</span>
+                        E-mail <span className="text-[#A88334]">*</span>
                       </label>
                       {isFieldPending("email") && (
                         <span className="text-xs font-medium text-[#A88334]">Pendente</span>
@@ -685,7 +685,7 @@ export const CustomerCompletionPage: React.FC = () => {
                       className={getFieldClass("email")}
                     />
                     {fieldErrors.email && (
-                      <p className="text-xs text-rose-600">{fieldErrors.email}</p>
+                      <p className="text-xs text-[#A88334]">{fieldErrors.email}</p>
                     )}
                   </div>
 
@@ -706,7 +706,7 @@ export const CustomerCompletionPage: React.FC = () => {
                       className={getFieldClass("birthDate")}
                     />
                     {fieldErrors.birthDate && (
-                      <p className="text-xs text-rose-600">{fieldErrors.birthDate}</p>
+                      <p className="text-xs text-[#A88334]">{fieldErrors.birthDate}</p>
                     )}
                   </div>
                 </div>
@@ -729,7 +729,7 @@ export const CustomerCompletionPage: React.FC = () => {
                   <div className="sm:col-span-2 space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <label htmlFor="completion-zipCode" className="text-sm font-medium text-[#1B2537]">
-                        CEP <span className="text-rose-600">*</span>
+                        CEP <span className="text-[#A88334]">*</span>
                       </label>
                       {isFieldPending("zipCode") && (
                         <span className="text-xs font-medium text-[#A88334]">Pendente</span>
@@ -753,7 +753,7 @@ export const CustomerCompletionPage: React.FC = () => {
                       )}
                     </div>
                     {fieldErrors.zipCode && (
-                      <p className="text-xs text-rose-600">{fieldErrors.zipCode}</p>
+                      <p className="text-xs text-[#A88334]">{fieldErrors.zipCode}</p>
                     )}
                     {cepNotice && !fieldErrors.zipCode && (
                       <p className="text-xs text-[#A88334]">{cepNotice}</p>
@@ -764,7 +764,7 @@ export const CustomerCompletionPage: React.FC = () => {
                   <div className="sm:col-span-4 space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <label htmlFor="completion-address" className="text-sm font-medium text-[#1B2537]">
-                        Rua / Logradouro <span className="text-rose-600">*</span>
+                        Rua / Logradouro <span className="text-[#A88334]">*</span>
                       </label>
                       {isFieldPending("address") && (
                         <span className="text-xs font-medium text-[#A88334]">Pendente</span>
@@ -781,7 +781,7 @@ export const CustomerCompletionPage: React.FC = () => {
                       className={getFieldClass("address")}
                     />
                     {fieldErrors.address && (
-                      <p className="text-xs text-rose-600">{fieldErrors.address}</p>
+                      <p className="text-xs text-[#A88334]">{fieldErrors.address}</p>
                     )}
                   </div>
 
@@ -789,7 +789,7 @@ export const CustomerCompletionPage: React.FC = () => {
                   <div className="sm:col-span-2 space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <label htmlFor="completion-number" className="text-sm font-medium text-[#1B2537]">
-                        Número <span className="text-rose-600">*</span>
+                        Número <span className="text-[#A88334]">*</span>
                       </label>
                       {isFieldPending("number") && (
                         <span className="text-xs font-medium text-[#A88334]">Pendente</span>
@@ -806,7 +806,7 @@ export const CustomerCompletionPage: React.FC = () => {
                       className={getFieldClass("number")}
                     />
                     {fieldErrors.number && (
-                      <p className="text-xs text-rose-600">{fieldErrors.number}</p>
+                      <p className="text-xs text-[#A88334]">{fieldErrors.number}</p>
                     )}
                   </div>
 
@@ -832,7 +832,7 @@ export const CustomerCompletionPage: React.FC = () => {
                   <div className="sm:col-span-2 space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <label htmlFor="completion-neighborhood" className="text-sm font-medium text-[#1B2537]">
-                        Bairro <span className="text-rose-600">*</span>
+                        Bairro <span className="text-[#A88334]">*</span>
                       </label>
                       {isFieldPending("neighborhood") && (
                         <span className="text-xs font-medium text-[#A88334]">Pendente</span>
@@ -848,7 +848,7 @@ export const CustomerCompletionPage: React.FC = () => {
                       className={getFieldClass("neighborhood")}
                     />
                     {fieldErrors.neighborhood && (
-                      <p className="text-xs text-rose-600">{fieldErrors.neighborhood}</p>
+                      <p className="text-xs text-[#A88334]">{fieldErrors.neighborhood}</p>
                     )}
                   </div>
 
@@ -856,7 +856,7 @@ export const CustomerCompletionPage: React.FC = () => {
                   <div className="sm:col-span-3 space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <label htmlFor="completion-city" className="text-sm font-medium text-[#1B2537]">
-                        Cidade <span className="text-rose-600">*</span>
+                        Cidade <span className="text-[#A88334]">*</span>
                       </label>
                       {isFieldPending("city") && (
                         <span className="text-xs font-medium text-[#A88334]">Pendente</span>
@@ -873,7 +873,7 @@ export const CustomerCompletionPage: React.FC = () => {
                       className={getFieldClass("city")}
                     />
                     {fieldErrors.city && (
-                      <p className="text-xs text-rose-600">{fieldErrors.city}</p>
+                      <p className="text-xs text-[#A88334]">{fieldErrors.city}</p>
                     )}
                   </div>
 
@@ -881,7 +881,7 @@ export const CustomerCompletionPage: React.FC = () => {
                   <div className="sm:col-span-1 space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <label htmlFor="completion-state" className="text-sm font-medium text-[#1B2537]">
-                        UF <span className="text-rose-600">*</span>
+                        UF <span className="text-[#A88334]">*</span>
                       </label>
                       {isFieldPending("state") && (
                         <span className="text-xs font-medium text-[#A88334]">Pendente</span>
@@ -902,7 +902,7 @@ export const CustomerCompletionPage: React.FC = () => {
                       ))}
                     </select>
                     {fieldErrors.state && (
-                      <p className="text-xs text-rose-600">{fieldErrors.state}</p>
+                      <p className="text-xs text-[#A88334]">{fieldErrors.state}</p>
                     )}
                   </div>
                 </div>

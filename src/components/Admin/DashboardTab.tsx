@@ -34,6 +34,10 @@ import { DashboardQuickActions } from "./DashboardQuickActions";
 import { computeOrderFinancials } from "../../utils/orderRules";
 import { resolveOrderStatusLabelPT } from "../../utils/orderDocumentUtils";
 import { isConfirmedPurchaseOrder } from "../../utils/customerStatus";
+import {
+  hasOrderDeliveryReschedule,
+  resolveOrderActiveDeliveryDate,
+} from "../../utils/deliveryReschedule";
 
 interface DashboardTabProps {
   orders: Order[];
@@ -84,13 +88,11 @@ function toValidDate(value: any): Date | null {
   return null;
 }
 
-function formatDeadline(order: Order): { label: string; isOverdue: boolean } {
-  const raw =
-    order.deliveryType === "retirada" && order.retiradaDate
-      ? order.retiradaDate
-      : order.deliveryDate || (order as any).estimatedDelivery;
+function formatDeadline(order: Order): { label: string; isOverdue: boolean; isRescheduled: boolean } {
+  const raw = resolveOrderActiveDeliveryDate(order);
+  const isRescheduled = hasOrderDeliveryReschedule(order);
   const date = toValidDate(raw);
-  if (!date) return { label: "—", isOverdue: false };
+  if (!date) return { label: "—", isOverdue: false, isRescheduled };
 
   const day = String(date.getDate()).padStart(2, "0");
   const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -104,6 +106,7 @@ function formatDeadline(order: Order): { label: string; isOverdue: boolean } {
   return {
     label: `${day}/${month}/${year}`,
     isOverdue: target.getTime() < today.getTime(),
+    isRescheduled,
   };
 }
 
@@ -379,7 +382,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       title: "Pedidos ativos",
       value: String(activeOrders.length),
       icon: ShoppingBag,
-      iconBg: "bg-pink-50 text-[#DB2777]",
+      iconBg: "bg-[#0F2C59]/8 text-[#0F2C59]",
       cardClass: "dashboard-kpi-rose",
       onClick: () => onAction("orders"),
     },
@@ -388,7 +391,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       title: "Em produção",
       value: String(inProductionCount),
       icon: Sparkles,
-      iconBg: "bg-violet-50 text-[#7C3AED]",
+      iconBg: "bg-[#D4AF37]/15 text-[#A88334]",
       cardClass: "dashboard-kpi-lilac",
       onClick: () => onAction("orders"),
     },
@@ -397,7 +400,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       title: "Concluídos no mês",
       value: String(monthlyMetrics.completedThisMonth),
       icon: CheckCircle2,
-      iconBg: "bg-sky-50 text-[#0284C7]",
+      iconBg: "bg-[#0F2C59]/8 text-[#0F2C59]",
       cardClass: "dashboard-kpi-sky",
       onClick: () => onAction("orders"),
     },
@@ -406,7 +409,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       title: "Faturamento mensal",
       value: formatCurrency(monthlyMetrics.reached),
       icon: Wallet,
-      iconBg: "bg-fuchsia-50 text-[#C026D3]",
+      iconBg: "bg-[#D4AF37]/15 text-[#A88334]",
       cardClass: "dashboard-kpi-pink",
       onClick: () => onAction("finance"),
     },
@@ -419,7 +422,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     <div className="w-full space-y-4 pb-4 overflow-x-clip">
       {/* 1. CABEÇALHO DO DASHBOARD */}
       <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 w-full">
-        <h1 className="whitespace-nowrap text-[clamp(1.125rem,2vw,1.25rem)] font-semibold text-[#1E293B] tracking-[-0.02em] leading-tight">
+        <h1 className="whitespace-nowrap text-[clamp(1.125rem,2vw,1.25rem)] font-semibold text-[#0F2C59] tracking-[-0.02em] leading-tight">
           Olá, {firstName}!
         </h1>
         <DashboardQuickActions onSelect={(actionId) => onAction(actionId)} />
@@ -434,7 +437,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               key={card.id}
               type="button"
               onClick={card.onClick}
-              className={`dashboard-glass-card ${card.cardClass} h-full min-h-[74px] p-3 sm:p-4 rounded-[12px] flex items-center gap-3 text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-300/60`}
+              className={`dashboard-glass-card ${card.cardClass} h-full min-h-[76px] p-4 rounded-[12px] flex items-center gap-3 text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F2C59]/25`}
             >
               <div className={`w-9 h-9 rounded-[10px] flex items-center justify-center shrink-0 ${card.iconBg}`}>
                 <Icon size={16} strokeWidth={1.6} />
@@ -443,7 +446,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 <p className="text-[12px] font-medium text-[#64748B] truncate leading-snug">
                   {card.title}
                 </p>
-                <p className="text-[18px] sm:text-[20px] font-semibold text-[#1E293B] tabular-nums tracking-[-0.02em] leading-tight truncate mt-0.5">
+                <p className="text-[18px] sm:text-[20px] font-semibold text-[#1B2537] tabular-nums tracking-[-0.02em] leading-tight truncate mt-0.5">
                   {card.value}
                 </p>
               </div>
@@ -456,9 +459,9 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       <section className="grid grid-cols-1 lg:grid-cols-[minmax(0,65fr)_minmax(0,35fr)] gap-4 items-start w-full">
         {/* COLUNA ESQUERDA — 65% — LISTA DE PEDIDOS ATIVOS */}
         <div className="dashboard-glass-card rounded-[12px] w-full overflow-hidden">
-          <div className="flex items-center justify-between gap-2 px-3 sm:px-4 py-3 border-b border-slate-100">
+          <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-100">
             <div className="flex items-center gap-2 min-w-0">
-              <h2 className="whitespace-nowrap text-[16px] font-semibold text-[#1E293B] tracking-[-0.01em]">
+              <h2 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59] tracking-[-0.01em]">
                 Pedidos ativos
               </h2>
               <span className="text-[12px] font-medium text-[#94A3B8] tabular-nums">
@@ -468,7 +471,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
             <button
               type="button"
               onClick={() => onAction("orders")}
-              className="admin-btn-compact inline-flex items-center gap-1 text-[12px] font-medium text-[#64748B] hover:text-[#DB2777] transition-colors cursor-pointer whitespace-nowrap px-2 py-1 rounded-lg bg-transparent border-0 shadow-none"
+              className="admin-btn-compact inline-flex items-center gap-1 text-[12px] font-medium text-[#64748B] hover:text-[#0F2C59] transition-colors cursor-pointer whitespace-nowrap px-2 py-1 rounded-lg bg-transparent border-0 shadow-none"
             >
               <span>Ver todos</span>
               <ChevronRight size={14} strokeWidth={1.6} />
@@ -483,9 +486,9 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               <button
                 type="button"
                 onClick={() => onAction("new_order")}
-                className="dashboard-action-btn dashboard-action-rose h-[38px] px-3.5 rounded-[10px] inline-flex items-center gap-2 text-[13px] font-medium text-[#1E293B] cursor-pointer"
+                className="dashboard-action-btn dashboard-action-rose h-[38px] px-3.5 rounded-[10px] inline-flex items-center gap-2 text-[13px] font-medium text-[#0F2C59] cursor-pointer"
               >
-                <Plus size={16} strokeWidth={2} className="text-[#DB2777]" />
+                <Plus size={16} strokeWidth={2} className="text-[#0F2C59]" />
                 <span>Criar primeiro pedido</span>
               </button>
             </div>
@@ -534,7 +537,12 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                                 : "text-[#64748B]"
                             }`}
                           >
-                            {deadline.label}
+                            <span>{deadline.label}</span>
+                            {deadline.isRescheduled && (
+                              <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded-[5px] bg-[#FAF8F5] border border-[#D4AF37]/55 text-[9.5px] font-semibold text-[#0F2C59]">
+                                Reagendada
+                              </span>
+                            )}
                           </td>
                           <td className="py-2.5 px-2">
                             <span className={`inline-flex items-center gap-1.5 text-[12px] font-medium whitespace-nowrap ${status.textColor}`}>
@@ -595,11 +603,16 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                         <p className="text-[13px] font-medium text-[#1E293B] truncate">
                           {order.customerName || "Cliente"}
                         </p>
-                        <p className="text-[12px] text-[#64748B] truncate">
-                          {productSummary}
+                        <p className="text-[12px] text-[#64748B] truncate flex items-center gap-1.5">
+                          <span className="truncate">{productSummary}</span>
                           {deadline.label !== "—" && (
-                            <span className={deadline.isOverdue ? " text-rose-600 font-medium" : ""}>
-                              {" "}· {deadline.label}
+                            <span className={deadline.isOverdue ? "text-rose-600 font-medium shrink-0" : "shrink-0"}>
+                              · {deadline.label}
+                            </span>
+                          )}
+                          {deadline.isRescheduled && (
+                            <span className="shrink-0 rounded-full bg-[#FCF9F3] border border-[#D4AF37]/50 px-1.5 py-px text-[10px] font-semibold text-[#A88334]">
+                              Reagendada
                             </span>
                           )}
                         </p>

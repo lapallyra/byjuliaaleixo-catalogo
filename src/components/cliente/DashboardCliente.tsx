@@ -148,7 +148,7 @@ export const DashboardCliente: React.FC = () => {
               <div className="bg-stone-50 text-stone-700 text-[10px] font-bold py-2 px-3 rounded-xl border border-stone-200 flex items-center justify-center gap-1">
                 <span className="text-blue-600 font-extrabold">G</span> Pay
               </div>
-              <div className="bg-stone-50 text-rose-700 text-[10px] font-bold py-2 px-3 rounded-xl border border-stone-200 flex items-center justify-center gap-1">
+              <div className="bg-[#FAF8F5] text-[#A88334] text-[10px] font-bold py-2 px-3 rounded-xl border border-[#D4AF37]/30 flex items-center justify-center gap-1">
                 <span>MasterCard</span>
               </div>
               <div className="bg-stone-50 text-blue-900 text-[10px] font-black italic py-2 px-3 rounded-xl border border-stone-200 flex items-center justify-center gap-1">

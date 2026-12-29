@@ -894,7 +894,7 @@ export const OrderReviewPage: React.FC = () => {
     return (
       <div className="min-h-screen w-full bg-[#FAF8F5] text-[#1B2537] flex items-center justify-center px-3 py-10">
         <div className="bg-white/95 backdrop-blur-md border border-[#D4AF37]/30 rounded-2xl p-6 text-center space-y-4 shadow-sm max-w-lg w-full">
-          <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
+          <div className="w-12 h-12 rounded-2xl bg-[#FAF8F5] border border-[#D4AF37]/40 text-[#A88334] flex items-center justify-center mx-auto">
             <AlertCircle className="w-6 h-6" />
           </div>
           <h1 className="text-[clamp(1.05rem,3vw,1.35rem)] font-semibold text-[#0F2C59] whitespace-nowrap">
@@ -931,7 +931,7 @@ export const OrderReviewPage: React.FC = () => {
   const inputCls = (errKey?: string) =>
     `w-full h-[42px] px-3 rounded-xl bg-white border text-sm text-[#1B2537] outline-none transition-colors ${
       errKey && fieldErrors[errKey]
-        ? "border-rose-400 focus:border-rose-500"
+        ? "border-[#A88334] focus:border-[#0F2C59]"
         : "border-[#D4AF37]/30 focus:border-[#0F2C59]"
     }`;
 
@@ -1051,9 +1051,9 @@ export const OrderReviewPage: React.FC = () => {
         {actionError && (
           <div
             role="alert"
-            className="w-full rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 flex items-start gap-2.5 text-sm text-rose-800"
+            className="w-full rounded-xl bg-[#FAF8F5] border border-[#A88334]/50 px-3.5 py-2.5 flex items-start gap-2.5 text-sm text-[#0F2C59]"
           >
-            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <AlertCircle className="w-4 h-4 text-[#A88334] shrink-0 mt-0.5" />
             <span>{actionError}</span>
           </div>
         )}
@@ -1084,7 +1084,7 @@ export const OrderReviewPage: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-[#1B2537] block">
-                    Nome completo <span className="text-rose-600">*</span>
+                    Nome completo <span className="text-[#A88334]">*</span>
                   </label>
                   <input
                     type="text"
@@ -1097,13 +1097,13 @@ export const OrderReviewPage: React.FC = () => {
                     placeholder="Seu nome completo"
                   />
                   {fieldErrors.customerName && (
-                    <p className="text-xs text-rose-600">{fieldErrors.customerName}</p>
+                    <p className="text-xs text-[#A88334]">{fieldErrors.customerName}</p>
                   )}
                 </div>
 
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-[#1B2537] block">
-                    CPF ou CNPJ <span className="text-rose-600">*</span>
+                    CPF ou CNPJ <span className="text-[#A88334]">*</span>
                   </label>
                   <input
                     ref={cpfInputRef}
@@ -1119,7 +1119,7 @@ export const OrderReviewPage: React.FC = () => {
                     placeholder="000.000.000-00"
                   />
                   {fieldErrors.customerCpfCnpj ? (
-                    <p className="text-xs text-rose-600">{fieldErrors.customerCpfCnpj}</p>
+                    <p className="text-xs text-[#A88334]">{fieldErrors.customerCpfCnpj}</p>
                   ) : !validateCpfOrCnpj(customerCpfCnpj).valid ? (
                     <p className="text-xs text-[#A88334]">
                       Obrigatório informar um CPF ou CNPJ válido para confirmar o pedido.
@@ -1129,7 +1129,7 @@ export const OrderReviewPage: React.FC = () => {
 
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-[#1B2537] block">
-                    WhatsApp / Telefone <span className="text-rose-600">*</span>
+                    WhatsApp / Telefone <span className="text-[#A88334]">*</span>
                   </label>
                   <input
                     type="tel"
@@ -1143,7 +1143,7 @@ export const OrderReviewPage: React.FC = () => {
                     placeholder="(00) 00000-0000"
                   />
                   {fieldErrors.contact && (
-                    <p className="text-xs text-rose-600">{fieldErrors.contact}</p>
+                    <p className="text-xs text-[#A88334]">{fieldErrors.contact}</p>
                   )}
                 </div>
 
@@ -1350,7 +1350,7 @@ export const OrderReviewPage: React.FC = () => {
                                               isSelected
                                                 ? "text-white/80"
                                                 : stockBadge?.isOut
-                                                  ? "text-rose-600"
+                                                  ? "text-[#A88334]"
                                                   : "text-[#1B2537]/65"
                                             }`}
                                           >
@@ -1637,7 +1637,7 @@ export const OrderReviewPage: React.FC = () => {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <label className="text-xs font-medium text-[#1B2537] block">
-                        Data de retirada <span className="text-rose-600">*</span>
+                        Data de retirada <span className="text-[#A88334]">*</span>
                       </label>
                       <input
                         type="date"
@@ -1655,7 +1655,7 @@ export const OrderReviewPage: React.FC = () => {
                     </div>
                     <div className="space-y-1">
                       <label className="text-xs font-medium text-[#1B2537] block">
-                        Horário (18h às 21h) <span className="text-rose-600">*</span>
+                        Horário (18h às 21h) <span className="text-[#A88334]">*</span>
                       </label>
                       <select
                         value={retiradaTime}
@@ -1685,7 +1685,7 @@ export const OrderReviewPage: React.FC = () => {
                     </p>
                   )}
                   {fieldErrors.pickup && (
-                    <p className="text-xs text-rose-600">{fieldErrors.pickup}</p>
+                    <p className="text-xs text-[#A88334]">{fieldErrors.pickup}</p>
                   )}
                 </div>
               ) : (
@@ -1716,7 +1716,7 @@ export const OrderReviewPage: React.FC = () => {
 
                   <div className="sm:col-span-4 space-y-1">
                     <label className="text-xs font-medium text-[#1B2537] block">
-                      Rua / Endereço <span className="text-rose-600">*</span>
+                      Rua / Endereço <span className="text-[#A88334]">*</span>
                     </label>
                     <input
                       type="text"
@@ -1729,7 +1729,7 @@ export const OrderReviewPage: React.FC = () => {
                       className={inputCls("address")}
                     />
                     {fieldErrors.address && (
-                      <p className="text-xs text-rose-600">{fieldErrors.address}</p>
+                      <p className="text-xs text-[#A88334]">{fieldErrors.address}</p>
                     )}
                   </div>
 
@@ -1769,7 +1769,7 @@ export const OrderReviewPage: React.FC = () => {
 
                   <div className="sm:col-span-4 space-y-1">
                     <label className="text-xs font-medium text-[#1B2537] block">
-                      Cidade <span className="text-rose-600">*</span>
+                      Cidade <span className="text-[#A88334]">*</span>
                     </label>
                     <input
                       type="text"
@@ -1782,7 +1782,7 @@ export const OrderReviewPage: React.FC = () => {
                       className={inputCls("customerCity")}
                     />
                     {fieldErrors.customerCity && (
-                      <p className="text-xs text-rose-600">{fieldErrors.customerCity}</p>
+                      <p className="text-xs text-[#A88334]">{fieldErrors.customerCity}</p>
                     )}
                   </div>
 
@@ -1876,23 +1876,23 @@ export const OrderReviewPage: React.FC = () => {
               {/* Pendência financeira confirmada (Neon Red Border Card) */}
               {!isFinanciallyLocked && liveCalc.pendingBalanceAmount > 0 && (
                 <div
-                  className="rounded-xl bg-rose-50/90 p-3 space-y-1.5 border-2 border-[#FF1744] shadow-[0_0_12px_rgba(255,23,68,0.28)]"
+                  className="rounded-xl bg-[#FAF8F5] p-3 space-y-1.5 border-2 border-[#D4AF37] shadow-[0_0_14px_rgba(212,175,55,0.28)]"
                   role="alert"
                 >
-                  <div className="flex items-start gap-2 text-rose-800">
-                    <AlertTriangle className="w-4 h-4 text-[#FF1744] shrink-0 mt-0.5" />
+                  <div className="flex items-start gap-2 text-[#0F2C59]">
+                    <AlertTriangle className="w-4 h-4 text-[#A88334] shrink-0 mt-0.5" />
                     <p className="text-xs font-semibold leading-snug">
                       Esse valor consta em aberto e será somado nessa compra atual.
                     </p>
                   </div>
-                  <div className="flex items-center justify-between text-xs text-rose-900 pt-1">
+                  <div className="flex items-center justify-between text-xs text-[#0F2C59] pt-1">
                     <span>Valor pendente anterior</span>
                     <strong className="tabular-nums">
                       {formatCurrency(liveCalc.pendingBalanceAmount)}
                     </strong>
                   </div>
                   {data.order.pendingBalanceOrders.length > 0 && (
-                    <p className="text-[11px] text-rose-800/85">
+                    <p className="text-[11px] text-[#A88334]">
                       Pedidos em aberto:{" "}
                       {data.order.pendingBalanceOrders.map((p) => `#${p.code}`).join(", ")}
                     </p>

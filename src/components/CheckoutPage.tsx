@@ -2293,7 +2293,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                 {!readonly && (
                   <button 
                     onClick={() => handleRemoveItem(item.id)}
-                    className="p-2 text-rose-300 hover:text-rose-500 transition-colors opacity-0 group-hover:opacity-100"
+                    className="p-2 text-[#A88334]/70 hover:text-[#0F2C59] transition-colors opacity-0 group-hover:opacity-100"
                   >
                     <Trash2 size={16} />
                   </button>
@@ -2409,8 +2409,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
             </div>
             {discount > 0 && (
               <div className="space-y-1">
-                <label className="text-[10px] font-black text-rose-400 uppercase tracking-widest leading-none">Desconto</label>
-                <div className="text-[14px] font-black text-rose-500">
+                <label className="text-[10px] font-black text-[#A88334] uppercase tracking-widest leading-none">Desconto</label>
+                <div className="text-[14px] font-black text-[#0F2C59]">
                   - {formatCurrency(discount)}
                 </div>
               </div>
@@ -2598,7 +2598,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                     <button 
                       onClick={() => setIsCreatingCustomer(!isCreatingCustomer)}
                       className={`text-[9px] font-black uppercase tracking-widest px-4 py-2 rounded-xl transition-all ${
-                        isCreatingCustomer ? "bg-rose-50 text-rose-500" : "bg-lilac/5 text-lilac hover:bg-lilac/10"
+                        isCreatingCustomer ? "bg-[#FAF8F5] text-[#A88334] border border-[#D4AF37]/30" : "bg-[#FAF8F5] text-[#0F2C59] hover:bg-[#D4AF37]/15"
                       }`}
                     >
                       {isCreatingCustomer ? "Cancelar" : "+ Novo Cliente"}
@@ -2800,9 +2800,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                       {step1Error && (
                         <div
                           role="alert"
-                          className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center gap-2.5"
+                          className="p-4 rounded-2xl bg-[#FAF8F5] border border-[#A88334]/50 text-[#0F2C59] text-xs font-semibold flex items-center gap-2.5"
                         >
-                          <AlertCircle size={16} className="text-rose-600 shrink-0" />
+                          <AlertCircle size={16} className="text-[#A88334] shrink-0" />
                           <span>{step1Error}</span>
                         </div>
                       )}
@@ -2833,20 +2833,20 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                             <button
                               type="button"
                               onClick={() => setIsAdjusting(true)}
-                              className="flex-1 py-5 bg-white border border-rose-200 text-rose-500 hover:bg-rose-50 rounded-2xl text-[10px] font-black uppercase tracking-widest flex items-center justify-center gap-2 transition-all shadow-sm cursor-pointer"
+                              className="flex-1 py-5 bg-[#FFFFFF] border border-[#D4AF37]/40 text-[#0F2C59] hover:bg-[#FAF8F5] rounded-2xl text-[10px] font-black uppercase tracking-widest flex items-center justify-center gap-2 transition-all shadow-sm cursor-pointer"
                             >
-                              <AlertCircle size={16} /> Solicitar Ajustes de Arte
+                              <AlertCircle size={16} className="text-[#A88334]" /> Solicitar Ajustes de Arte
                             </button>
                           </div>
 
                           {isAdjusting && (
-                            <div className="bg-[#FFF8F8] border border-rose-100 p-6 rounded-3xl space-y-4 animate-in slide-in-from-top-4 duration-300">
-                              <label className="text-[9px] font-black text-rose-400 uppercase tracking-widest block">Descreva os Ajustes Desejados:</label>
+                            <div className="bg-[#FAF8F5] border border-[#D4AF37]/35 p-6 rounded-3xl space-y-4 animate-in slide-in-from-top-4 duration-300">
+                              <label className="text-[9px] font-black text-[#A88334] uppercase tracking-widest block">Descreva os Ajustes Desejados:</label>
                               <textarea
                                 value={adjustmentComment}
                                 onChange={(e) => setAdjustmentComment(e.target.value)}
                                 rows={4}
-                                className="w-full bg-white border border-rose-100 rounded-2xl p-4 text-xs font-semibold outline-none focus:border-rose-350"
+                                className="w-full bg-[#FFFFFF] border border-[#D4AF37]/30 rounded-2xl p-4 text-xs font-semibold outline-none focus:border-[#0F2C59]"
                                 placeholder="Por favor, detalhe o que deseja mudar na arte..."
                               />
                               <div className="flex gap-4">
@@ -2898,7 +2898,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                                       setSaving(false);
                                     }
                                   }}
-                                  className="px-6 py-3 bg-rose-500 text-white rounded-xl text-xs font-bold hover:bg-rose-600 disabled:opacity-50 transition-colors cursor-pointer"
+                                  className="px-6 py-3 bg-[#0F2C59] text-[#FFFFFF] rounded-xl text-xs font-bold hover:bg-[#0F2C59]/90 disabled:opacity-50 transition-colors cursor-pointer border border-[#D4AF37]/30"
                                 >
                                   Enviar Solicitação
                                 </button>
@@ -3181,7 +3181,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                                                       isSelected
                                                         ? "text-white/80"
                                                         : stockBadge?.isOut
-                                                        ? "text-rose-600"
+                                                        ? "text-[#A88334]"
                                                         : "text-[#1B2537]/65"
                                                     }`}
                                                   >
@@ -3197,7 +3197,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                                     );
                                   })}
                                   {!currentVarResolution.isAvailable && currentVarResolution.unavailableReason && (
-                                    <p className="text-xs font-semibold text-rose-600">
+                                    <p className="text-xs font-semibold text-[#A88334]">
                                       {currentVarResolution.unavailableReason}
                                     </p>
                                   )}
@@ -3280,7 +3280,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                                   {itemPersonalizations.map((field) => (
                                     <div key={field.id} className="space-y-2">
                                       <label className="text-[10px] font-bold text-[#0F2C59] uppercase tracking-wider block">
-                                        {field.label} {field.isRequired && <span className="text-rose-500">*</span>}
+                                        {field.label} {field.isRequired && <span className="text-[#A88334]">*</span>}
                                       </label>
                                       {field.type === "select" && field.options && field.options.length > 0 ? (
                                         <div className="space-y-2">
@@ -3386,7 +3386,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                                                           )
                                                         );
                                                       }}
-                                                      className="absolute top-1 right-1 p-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg shadow-sm flex items-center justify-center transition-colors cursor-pointer"
+                                                      className="absolute top-1 right-1 p-1 bg-[#0F2C59] hover:bg-[#A88334] text-[#FFFFFF] rounded-lg shadow-sm flex items-center justify-center transition-colors cursor-pointer"
                                                     >
                                                       <X size={10} />
                                                     </button>
@@ -3585,9 +3585,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                     {step1Error && (
                       <div
                         role="alert"
-                        className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center gap-2.5"
+                        className="p-4 rounded-2xl bg-[#FAF8F5] border border-[#A88334]/50 text-[#0F2C59] text-xs font-semibold flex items-center gap-2.5"
                       >
-                        <AlertCircle size={16} className="text-rose-600 shrink-0" />
+                        <AlertCircle size={16} className="text-[#A88334] shrink-0" />
                         <span>{step1Error}</span>
                       </div>
                     )}
@@ -3746,7 +3746,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                   <div className="space-y-5">
                     <div className="space-y-1.5">
                       <span className="text-[10px] font-bold text-[#0F2C59]/80 uppercase tracking-wider ml-1 block">
-                        Tipo de Pessoa <span className="text-rose-500">*</span>
+                        Tipo de Pessoa <span className="text-[#A88334]">*</span>
                       </span>
                       <div
                         role="radiogroup"
@@ -3801,7 +3801,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                     </div>
                     <div className="space-y-1.5">
                       <label className="text-[10px] font-bold text-[#0F2C59]/80 uppercase tracking-wider ml-1">
-                        {customerForm.personType === "PJ" ? "Razão Social" : "Nome Completo"} <span className="text-rose-500">*</span>
+                        {customerForm.personType === "PJ" ? "Razão Social" : "Nome Completo"} <span className="text-[#A88334]">*</span>
                       </label>
                       <input 
                         type="text"
@@ -3816,7 +3816,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                     </div>
                     <div className="space-y-1.5">
                       <label className="text-[10px] font-bold text-[#0F2C59]/80 uppercase tracking-wider ml-1">
-                        WhatsApp <span className="text-rose-500">*</span>
+                        WhatsApp <span className="text-[#A88334]">*</span>
                       </label>
                       <input 
                         type="tel"
@@ -3831,7 +3831,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                     </div>
                     <div className="space-y-1.5">
                       <label className="text-[10px] font-bold text-[#0F2C59]/80 uppercase tracking-wider ml-1">
-                        {customerForm.personType === "PJ" ? "CNPJ" : "CPF"} <span className="text-rose-500">*</span>
+                        {customerForm.personType === "PJ" ? "CNPJ" : "CPF"} <span className="text-[#A88334]">*</span>
                       </label>
                       <input 
                         type="text"
@@ -3873,7 +3873,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                       <div className="grid grid-cols-3 gap-3">
                         <div className="col-span-2 space-y-1.5">
                           <label className="text-[10px] font-bold text-[#0F2C59]/80 uppercase tracking-wider ml-1 flex items-center gap-1.5">
-                            <MapPin size={12} className="text-[#A88334]" /> CEP {customerForm.entrega !== "pickup" && <span className="text-rose-500">*</span>}
+                            <MapPin size={12} className="text-[#A88334]" /> CEP {customerForm.entrega !== "pickup" && <span className="text-[#A88334]">*</span>}
                           </label>
                           <div className="flex gap-2">
                             <input 
@@ -3915,7 +3915,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                         </div>
                         <div className="space-y-1.5">
                           <label className="text-[10px] font-bold text-[#0F2C59]/80 uppercase tracking-wider ml-1">
-                            UF {customerForm.entrega !== "pickup" && <span className="text-rose-500">*</span>}
+                            UF {customerForm.entrega !== "pickup" && <span className="text-[#A88334]">*</span>}
                           </label>
                           <input 
                             type="text"
@@ -3938,7 +3938,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                       {cepFeedback && !cepLoading && (
                         <p
                           className={`text-[11px] font-semibold ml-1 ${
-                            cepFeedback.type === "success" ? "text-emerald-700" : "text-rose-600"
+                            cepFeedback.type === "success" ? "text-emerald-700" : "text-[#A88334]"
                           }`}
                         >
                           {cepFeedback.text}
@@ -3948,7 +3948,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
 
                     <div className="space-y-1.5">
                       <label className="text-[10px] font-bold text-[#0F2C59]/80 uppercase tracking-wider ml-1">
-                        Endereço (Rua / Avenida) {customerForm.entrega !== "pickup" && <span className="text-rose-500">*</span>}
+                        Endereço (Rua / Avenida) {customerForm.entrega !== "pickup" && <span className="text-[#A88334]">*</span>}
                       </label>
                       <input 
                         type="text"
@@ -3965,7 +3965,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                     <div className="grid grid-cols-2 gap-3">
                       <div className="space-y-1.5">
                         <label className="text-[10px] font-bold text-[#0F2C59]/80 uppercase tracking-wider ml-1">
-                          Número {customerForm.entrega !== "pickup" && <span className="text-rose-500">*</span>}
+                          Número {customerForm.entrega !== "pickup" && <span className="text-[#A88334]">*</span>}
                         </label>
                         <input 
                           ref={numberInputRef}
@@ -3997,7 +3997,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                     <div className="grid grid-cols-2 gap-3">
                       <div className="space-y-1.5">
                         <label className="text-[10px] font-bold text-[#0F2C59]/80 uppercase tracking-wider ml-1">
-                          Cidade {customerForm.entrega !== "pickup" && <span className="text-rose-500">*</span>}
+                          Cidade {customerForm.entrega !== "pickup" && <span className="text-[#A88334]">*</span>}
                         </label>
                         <input 
                           type="text"
@@ -4165,7 +4165,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                         </div>
                         {!pendingVerificationHints?.hasRegisteredPhone &&
                           !pendingVerificationHints?.hasRegisteredEmail && (
-                            <p className="text-[11px] text-rose-700 font-semibold">
+                            <p className="text-[11px] text-[#A88334] font-semibold">
                               Nenhum contato verificado foi encontrado no cadastro anterior. Fale com o ateliê pelo WhatsApp para atualizar seu cadastro.
                             </p>
                           )}
@@ -4229,7 +4229,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                     )}
 
                     {ownershipVerifyError && (
-                      <p className="text-xs font-semibold text-rose-700">{ownershipVerifyError}</p>
+                      <p className="text-xs font-semibold text-[#A88334]">{ownershipVerifyError}</p>
                     )}
                   </div>
                 )}
@@ -4350,7 +4350,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
 
                     <div className="space-y-2.5">
                       <label className="text-[10px] font-bold text-[#0F2C59]/80 uppercase tracking-wider block">
-                        Selecione a Data no Calendário <span className="text-rose-500">*</span>
+                        Selecione a Data no Calendário <span className="text-[#A88334]">*</span>
                       </label>
                       <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
                         <input
@@ -4440,7 +4440,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
 
                     <div className="space-y-2">
                       <label className="text-[10px] font-bold text-[#0F2C59]/80 uppercase tracking-wider block">
-                        Selecione o Horário (18h às 21h) <span className="text-rose-500">*</span>
+                        Selecione o Horário (18h às 21h) <span className="text-[#A88334]">*</span>
                       </label>
                       <div className="flex flex-wrap gap-2">
                         {availablePickupHours.map((hour) => {
@@ -4491,9 +4491,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                   <div
                     ref={step2ErrorRef}
                     role="alert"
-                    className="mt-6 p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center gap-2.5"
+                    className="mt-6 p-4 rounded-2xl bg-[#FAF8F5] border border-[#A88334]/50 text-[#0F2C59] text-xs font-semibold flex items-center gap-2.5"
                   >
-                    <AlertCircle size={16} className="text-rose-600 shrink-0" />
+                    <AlertCircle size={16} className="text-[#A88334] shrink-0" />
                     <span>{step2Error}</span>
                   </div>
                 )}

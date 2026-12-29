@@ -1,478 +1,483 @@
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useMemo, useState } from "react";
 import {
-  Clock,
-  ArrowRight,
-  Package,
-  Search,
-  CheckCircle2,
-  Zap,
-  MoreVertical,
   AlertTriangle,
   ArrowUpRight,
+  Calendar,
+  CalendarClock,
+  CheckCircle2,
+  Clock,
+  Flame,
+  Gauge,
+  ListOrdered,
+  Package,
+  Search,
+  Sparkles,
 } from "lucide-react";
-import { Order, CompanyId } from "../../types";
-import { HorizontalScroll } from "../shared/HorizontalScroll";
-import { db, auth } from "../../lib/firebase";
-import { handleFirestoreError, OperationType } from "../../services/firebaseService";
-import { collection, query, where, onSnapshot, limit } from "firebase/firestore";
-import { getAdminAuthHeaders } from "../../utils/adminAuthHeader";
-import { formatDistanceToNow } from "date-fns";
-import { ptBR } from "date-fns/locale";
-import { calculateOrderPriority, getPriorityStyles, PriorityResult } from "../../utils/priorityUtils";
+import { CompanyId, Order } from "../../types";
 import { formatCurrency } from "../../lib/currencyUtils";
+import { getPriorityStyles } from "../../utils/priorityUtils";
+import {
+  CANONICAL_STAGE_LABELS,
+  classifyOperationalOrders,
+  type ClassifiedOperationalOrder,
+} from "../../utils/operationalClassification";
 
 interface OrderControlCenterTabProps {
   companyId?: CompanyId;
+  orders?: Order[];
   onOpenOrder: (order: Order) => void;
   onViewProductionPlan?: () => void;
 }
 
-const STAGES = [
-  {
-    id: "pending_prod",
-    label: "Aguardando produção",
-    statuses: ["waiting_payment", "novo pedido", "pending", "approval", "waiting_production"],
-    dotClass: "bg-orange-500",
-  },
-  {
-    id: "in_production",
-    label: "Em produção",
-    statuses: ["production"],
-    dotClass: "bg-blue-500",
-  },
-  {
-    id: "finishing",
-    label: "Em acabamento",
-    statuses: ["assembly", "conferencing", "packaging"],
-    dotClass: "bg-indigo-500",
-  },
-  {
-    id: "ready",
-    label: "Pronto",
-    statuses: ["ready"],
-    dotClass: "bg-amber-500",
-  },
-  {
-    id: "waiting_delivery",
-    label: "Aguardando retirada / envio",
-    statuses: ["waiting_delivery_release", "delivery"],
-    dotClass: "bg-emerald-500",
-  },
+const MAX_ITEMS_PER_CARD = 6;
+
+const STAGE_BAR_ITEMS = [
+  { key: "waiting_production" as const, label: "Aguardando", color: "bg-amber-500" },
+  { key: "production" as const, label: "Em produção", color: "bg-[#0F2C59]" },
+  { key: "conferencing" as const, label: "Acabamento", color: "bg-indigo-500" },
+  { key: "ready" as const, label: "Pronto", color: "bg-emerald-500" },
+  { key: "handoff" as const, label: "Retirada / Envio", color: "bg-[#D4AF37]" },
 ];
 
-const STATUS_FLOW: Record<string, string> = {
-  waiting_payment: "waiting_production",
-  "novo pedido": "waiting_production",
-  pending: "waiting_production",
-  approval: "waiting_production",
-  waiting_production: "production",
-  production: "assembly",
-  assembly: "ready",
-  conferencing: "ready",
-  packaging: "ready",
-  ready: "waiting_delivery_release",
-  waiting_delivery_release: "delivery",
-  delivery: "delivered",
-};
-
 export const OrderControlCenterTab: React.FC<OrderControlCenterTabProps> = React.memo(
-  ({ onOpenOrder, onViewProductionPlan }) => {
-    const [orders, setOrders] = useState<(Order & { priorityInfo: PriorityResult })[]>([]);
+  ({ orders = [], onOpenOrder, onViewProductionPlan }) => {
     const [searchTerm, setSearchTerm] = useState("");
 
-    useEffect(() => {
-      if (!auth.currentUser) {
-        return;
-      }
-      const q = query(
-        collection(db, "orders"),
-        where("status", "not-in", ["delivered", "cancelled"]),
-        limit(200)
-      );
+    // Single source of truth classification synchronized with Produção & Eficiência Operacional
+    const fullSummary = useMemo(() => classifyOperationalOrders(orders), [orders]);
 
-      const unsub = onSnapshot(
-        q,
-        (snap) => {
-          const ordersData = snap.docs.map((docSnap) => {
-            const data = { id: docSnap.id, ...docSnap.data() } as Order;
-            return {
-              ...data,
-              priorityInfo: calculateOrderPriority(data),
-            };
-          });
-          setOrders(ordersData);
-        },
-        (error) => {
-          handleFirestoreError(error, OperationType.LIST, "orders", false);
-        }
-      );
+    const filteredOrders = useMemo(() => {
+      const term = searchTerm.trim().toLowerCase();
+      if (!term) return orders;
+      return orders.filter((o) => {
+        const codeMatch = String(o.code || "").toLowerCase().includes(term);
+        const nameMatch = String(o.customerName || "").toLowerCase().includes(term);
+        const itemMatch = Array.isArray(o.items)
+          ? o.items.some((item) => String(item?.product_name || "").toLowerCase().includes(term))
+          : false;
+        return codeMatch || nameMatch || itemMatch;
+      });
+    }, [orders, searchTerm]);
 
-      return () => unsub();
-    }, []);
-
-    const handleMoveStatus = async (order: Order) => {
-      const nextStatus = STATUS_FLOW[order.status];
-      if (!nextStatus) return;
-
-      try {
-        await fetch(`/api/orders/${order.id}/update`, {
-          method: "POST",
-          headers: await getAdminAuthHeaders(true),
-          body: JSON.stringify({
-            updateData: {
-              status: nextStatus as any,
-              updatedAt: new Date(),
-              history: {
-                status: nextStatus,
-                timestamp: new Date(),
-                description: `Movimentação rápida via Centro de Controle`,
-              },
-            },
-          }),
-        });
-      } catch (error) {
-        console.error("Error moving order:", error);
-      }
-    };
-
-    const filteredOrders = orders.filter(
-      (o) =>
-        o.code?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        o.customerName?.toLowerCase().includes(searchTerm.toLowerCase())
+    const summary = useMemo(
+      () => (searchTerm.trim() ? classifyOperationalOrders(filteredOrders) : fullSummary),
+      [searchTerm, filteredOrders, fullSummary]
     );
 
-    const recommendedProductionOrder = useMemo(() => {
-      return [...orders]
-        .filter((o) => ["waiting_production", "production", "assembly"].includes(o.status))
-        .sort((a, b) => b.priorityInfo.score - a.priorityInfo.score)
-        .slice(0, 5);
-    }, [orders]);
+    const activeQueueCount =
+      fullSummary.stageCounts.waiting_production +
+      fullSummary.stageCounts.production +
+      fullSummary.stageCounts.conferencing;
 
-    const urgentAlerts = useMemo(() => {
-      return orders.filter(
-        (o) =>
-          o.priorityInfo.priority === "URGENTE" &&
-          ["waiting_production", "pending"].includes(o.status)
+    const renderOrderRow = (
+      entry: ClassifiedOperationalOrder,
+      options?: { rank?: number; emphasis?: "danger" | "today" | "tomorrow" | "default" }
+    ) => {
+      const priorityStyle = getPriorityStyles(entry.priorityInfo.priority);
+      const emphasis = options?.emphasis || "default";
+
+      return (
+        <button
+          key={entry.order.id}
+          type="button"
+          onClick={() => onOpenOrder(entry.order)}
+          className="w-full text-left p-2.5 rounded-[10px] bg-white border border-slate-200/80 hover:border-[#0F2C59]/40 hover:bg-[#FCF9F3]/60 transition-colors cursor-pointer flex items-start gap-2.5 group"
+        >
+          {typeof options?.rank === "number" && (
+            <span className="w-5 h-5 rounded-full bg-[#0F2C59] text-[#F3D98B] text-[11px] font-semibold flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
+              {options.rank}
+            </span>
+          )}
+
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="font-mono text-[11px] font-semibold text-[#0F2C59] tabular-nums shrink-0">
+                  #{entry.order.code || entry.order.id}
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1 px-1.5 py-px rounded-full text-[10px] font-semibold shrink-0 ${priorityStyle.bg} ${priorityStyle.text}`}
+                >
+                  {entry.priorityInfo.priority}
+                </span>
+              </div>
+              <span
+                className={`text-[11px] font-semibold tabular-nums shrink-0 ${
+                  emphasis === "danger"
+                    ? "text-rose-600"
+                    : emphasis === "today"
+                      ? "text-amber-700"
+                      : "text-[#64748B]"
+                }`}
+              >
+                {emphasis === "danger"
+                  ? `+${entry.delayDays}d`
+                  : entry.activeDeliveryLabel || "Sem prazo"}
+              </span>
+            </div>
+
+            <p className="text-[13px] font-semibold text-[#1B2537] truncate group-hover:text-[#0F2C59]">
+              {entry.order.customerName || "Cliente"}
+            </p>
+
+            <div className="flex items-center justify-between gap-2 text-[11px] text-[#64748B]">
+              <span className="truncate">{entry.stageLabel}</span>
+              <span className="tabular-nums shrink-0">
+                {entry.unitProgress.totalUnits > 0
+                  ? `${entry.unitProgress.producedUnits}/${entry.unitProgress.totalUnits} un.`
+                  : formatCurrency(entry.order.total || 0)}
+              </span>
+            </div>
+
+            {entry.isRescheduled && (
+              <div className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#A88334]">
+                <CalendarClock size={10} className="shrink-0" />
+                <span>Entrega reagendada</span>
+              </div>
+            )}
+          </div>
+        </button>
       );
-    }, [orders]);
+    };
+
+    const renderEmptyState = (text: string) => (
+      <div className="flex-1 flex flex-col items-center justify-center py-6 px-3 text-center gap-1.5 text-[#64748B]">
+        <CheckCircle2 size={18} className="text-emerald-600/80" />
+        <p className="text-[12px] font-medium">{text}</p>
+      </div>
+    );
+
+    const totalStageOrders = Math.max(1, summary.activeOrders.length);
 
     return (
-      <div className="w-full flex flex-col gap-4 animate-in fade-in duration-200">
-        {/* Top Bar */}
-        <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col md:flex-row md:items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="admin-icon-orb w-9 h-9 rounded-[10px] text-amber-500 flex items-center justify-center shrink-0">
-              <Zap size={16} className="fill-amber-400" />
-            </div>
-            <div className="min-w-0">
-              <h1 className="whitespace-nowrap text-[clamp(1.125rem,2vw,1.25rem)] font-semibold text-[#1E293B] truncate">
-                Centro de controle
-              </h1>
-              <p className="text-[12px] text-[#64748B] truncate">
-                Priorização operacional em tempo real
-              </p>
-            </div>
+      <div className="w-full flex flex-col gap-4 pb-4 animate-in fade-in duration-200">
+        {/* Top Planning Header */}
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="whitespace-nowrap text-[clamp(1.125rem,2vw,1.25rem)] font-semibold text-[#0F2C59] tracking-[-0.02em] leading-tight">
+              Painel de Operação
+            </h1>
+            <p className="text-[12px] text-[#64748B] mt-0.5">
+              Planejamento, prioridades e acompanhamento dos prazos vigentes
+            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
-            <div className="relative flex-1 md:w-64 min-w-0">
+            <div className="relative flex-1 md:w-64 min-w-[200px]">
               <Search
-                size={16}
+                size={15}
                 className="absolute left-3 top-1/2 -translate-y-1/2 text-[#94A3B8] pointer-events-none"
               />
               <input
                 type="text"
-                placeholder="Buscar por código ou cliente..."
-                className="w-full h-[42px] pl-9 pr-3 rounded-[10px] text-[14px]"
+                placeholder="Buscar pedido, cliente ou produto..."
+                className="admin-form-input !pl-9 !pr-3 !h-[38px] !min-h-[38px] text-[13px]"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
               />
             </div>
-            <div className="inline-flex items-center gap-1.5 h-[38px] px-3 bg-rose-50/85 border border-rose-200/80 rounded-[10px] shrink-0">
-              <div className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
-              <span className="text-[12px] font-medium text-rose-700 tabular-nums whitespace-nowrap">
-                {orders.length} ativos
-              </span>
-            </div>
+
+            {onViewProductionPlan && (
+              <button
+                type="button"
+                onClick={onViewProductionPlan}
+                className="admin-btn-primary h-[38px] px-4 rounded-[10px] inline-flex items-center gap-1.5 text-[13px] font-medium cursor-pointer shrink-0"
+              >
+                <span>Ir para Produção</span>
+                <ArrowUpRight size={15} />
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Main Content: Responsive Board + Side Panel */}
-        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_280px] gap-4 items-start">
-          {/* Kanban Board */}
-          <HorizontalScroll className="gap-3 pb-2 items-start">
-            {STAGES.map((stage) => {
-              const stageOrders = filteredOrders.filter((o) =>
-                stage.statuses.includes(o.status)
-              );
+        {/* Synchronized KPI Strip */}
+        <section aria-label="Resumo operacional" className="admin-grid-kpi items-stretch w-full">
+          <div className="admin-glass-surface rounded-[12px] p-4 flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-[10px] bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+              <AlertTriangle size={16} />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[12px] font-medium text-[#64748B] truncate">Pedidos atrasados</p>
+              <p className="text-[20px] font-semibold text-rose-600 tabular-nums leading-tight mt-0.5">
+                {fullSummary.delayedOrders.length}
+              </p>
+            </div>
+          </div>
 
-              return (
-                <div
-                  key={stage.id}
-                  className="admin-glass-surface rounded-[12px] p-3 min-w-[260px] w-[260px] sm:min-w-[275px] sm:w-[275px] shrink-0 flex flex-col gap-2.5"
-                >
-                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <div className={`w-2 h-2 rounded-full shrink-0 ${stage.dotClass}`} />
-                      <h3 className="text-[13px] font-semibold text-[#1E293B] truncate">
-                        {stage.label}
-                      </h3>
-                    </div>
-                    <span className="text-[12px] font-semibold text-[#64748B] bg-slate-50 px-2 py-0.5 rounded-[8px] border border-slate-200/70 tabular-nums shrink-0">
-                      {stageOrders.length}
-                    </span>
-                  </div>
+          <div className="admin-glass-surface rounded-[12px] p-4 flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-[10px] bg-[#D4AF37]/15 text-[#A88334] flex items-center justify-center shrink-0">
+              <Clock size={16} />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[12px] font-medium text-[#64748B] truncate">Entregas de hoje</p>
+              <p className="text-[20px] font-semibold text-[#1B2537] tabular-nums leading-tight mt-0.5">
+                {fullSummary.todayOrders.length}
+              </p>
+            </div>
+          </div>
 
-                  <div className="space-y-2.5">
-                    {stageOrders.length === 0 ? (
-                      <div className="flex flex-col items-center justify-center py-8 text-center opacity-60">
-                        <Package size={24} className="text-slate-300 mb-1.5" />
-                        <p className="text-[12px] text-[#94A3B8]">Nenhum pedido</p>
-                      </div>
-                    ) : (
-                      stageOrders.map((order) => {
-                        const styles = getPriorityStyles(order.priorityInfo.priority);
-                        const timeInStatus = order.updatedAt?.toDate
-                          ? formatDistanceToNow(order.updatedAt.toDate(), { locale: ptBR })
-                          : "Não informado";
+          <div className="admin-glass-surface rounded-[12px] p-4 flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-[10px] bg-[#0F2C59]/8 text-[#0F2C59] flex items-center justify-center shrink-0">
+              <Calendar size={16} />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[12px] font-medium text-[#64748B] truncate">Entregas de amanhã</p>
+              <p className="text-[20px] font-semibold text-[#1B2537] tabular-nums leading-tight mt-0.5">
+                {fullSummary.tomorrowOrders.length}
+              </p>
+            </div>
+          </div>
 
-                        return (
-                          <div
-                            key={order.id}
-                            className={`bg-white p-3 rounded-[10px] border border-slate-200/80 border-l-4 transition-all hover:shadow-sm group ${
-                              order.priorityInfo.priority === "URGENTE"
-                                ? "border-l-rose-500"
-                                : order.priorityInfo.priority === "ALTA"
-                                ? "border-l-orange-500"
-                                : order.priorityInfo.priority === "NORMAL"
-                                ? "border-l-blue-500"
-                                : "border-l-slate-300"
-                            }`}
-                          >
-                            <div className="flex items-center justify-between gap-2 mb-1.5">
-                              <div className="flex items-center gap-1.5 min-w-0">
-                                <span className="text-[11px] font-semibold font-mono text-[#64748B] tabular-nums">
-                                  #{order.code}
-                                </span>
-                                <span
-                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[6px] text-[11px] font-medium ${styles.bg} ${styles.text}`}
-                                >
-                                  <span className={`w-1.5 h-1.5 rounded-full ${styles.dot}`} />
-                                  {order.priorityInfo.priority}
-                                </span>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => onOpenOrder(order)}
-                                aria-label={`Detalhes pedido #${order.code}`}
-                                className="admin-btn-compact admin-btn-ghost w-7 h-7 rounded-[8px] flex items-center justify-center text-[#94A3B8] hover:text-[#1E293B] cursor-pointer"
-                              >
-                                <MoreVertical size={14} />
-                              </button>
-                            </div>
+          <div className="admin-glass-surface rounded-[12px] p-4 flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-[10px] bg-[#0F2C59]/8 text-[#0F2C59] flex items-center justify-center shrink-0">
+              <Package size={16} />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[12px] font-medium text-[#64748B] truncate">Fila de produção</p>
+              <p className="text-[20px] font-semibold text-[#0F2C59] tabular-nums leading-tight mt-0.5">
+                {activeQueueCount}
+              </p>
+            </div>
+          </div>
+        </section>
 
-                            <p
-                              onClick={() => onOpenOrder(order)}
-                              className="text-[13px] font-semibold text-[#1E293B] hover:text-[#DB2777] transition-colors truncate cursor-pointer"
-                            >
-                              {order.customerName}
-                            </p>
+        {/* Horizontal Planning Cards Grid */}
+        <section
+          aria-label="Blocos de planejamento operacional"
+          className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4 items-stretch w-full"
+        >
+          {/* 1. Pedidos atrasados */}
+          <article className="admin-glass-surface rounded-[12px] overflow-hidden flex flex-col min-w-0">
+            <div className="admin-royal-band px-4 py-2.5 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertTriangle size={15} className="shrink-0" />
+                <h2 className="admin-royal-title text-[14px] font-semibold whitespace-nowrap truncate">
+                  Pedidos atrasados
+                </h2>
+              </div>
+              <span className="admin-royal-meta-gold text-[12px] font-semibold tabular-nums shrink-0">
+                {summary.delayedOrders.length}
+              </span>
+            </div>
+            <div className="p-3 flex-1 flex flex-col gap-2 max-h-[380px] overflow-y-auto">
+              {summary.delayedOrders.length === 0
+                ? renderEmptyState("Nenhum pedido atrasado")
+                : summary.delayedOrders
+                    .slice(0, MAX_ITEMS_PER_CARD)
+                    .map((entry) => renderOrderRow(entry, { emphasis: "danger" }))}
+            </div>
+          </article>
 
-                            <div className="flex items-center gap-1.5 mt-1 mb-2.5">
-                              <Package size={12} className="text-[#94A3B8] shrink-0" />
-                              <p className="text-[12px] text-[#64748B] truncate">
-                                {order.items?.[0]?.product_name || "Personalizado"}
-                              </p>
-                            </div>
+          {/* 2. Entregas de hoje */}
+          <article className="admin-glass-surface rounded-[12px] overflow-hidden flex flex-col min-w-0">
+            <div className="admin-royal-band px-4 py-2.5 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Clock size={15} className="shrink-0" />
+                <h2 className="admin-royal-title text-[14px] font-semibold whitespace-nowrap truncate">
+                  Entregas de hoje
+                </h2>
+              </div>
+              <span className="admin-royal-meta-gold text-[12px] font-semibold tabular-nums shrink-0">
+                {summary.todayOrders.length}
+              </span>
+            </div>
+            <div className="p-3 flex-1 flex flex-col gap-2 max-h-[380px] overflow-y-auto">
+              {summary.todayOrders.length === 0
+                ? renderEmptyState("Sem entregas pendentes para hoje")
+                : summary.todayOrders
+                    .slice(0, MAX_ITEMS_PER_CARD)
+                    .map((entry) => renderOrderRow(entry, { emphasis: "today" }))}
+            </div>
+          </article>
 
-                            <div className="flex items-center justify-between pt-2 border-t border-slate-100 gap-2">
-                              <div className="flex flex-col min-w-0">
-                                <span className="inline-flex items-center gap-1 text-[11px] text-[#64748B]">
-                                  <Clock size={11} />
-                                  Há {timeInStatus}
-                                </span>
-                                <span
-                                  className={`text-[12px] font-semibold mt-0.5 ${
-                                    order.priorityInfo.isDelayed ? "text-rose-600" : "text-[#1E293B]"
-                                  }`}
-                                >
-                                  {order.priorityInfo.remainingTime}
-                                </span>
-                              </div>
+          {/* 3. Entregas de amanhã */}
+          <article className="admin-glass-surface rounded-[12px] overflow-hidden flex flex-col min-w-0">
+            <div className="admin-royal-band px-4 py-2.5 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Calendar size={15} className="shrink-0" />
+                <h2 className="admin-royal-title text-[14px] font-semibold whitespace-nowrap truncate">
+                  Entregas de amanhã
+                </h2>
+              </div>
+              <span className="admin-royal-meta-gold text-[12px] font-semibold tabular-nums shrink-0">
+                {summary.tomorrowOrders.length}
+              </span>
+            </div>
+            <div className="p-3 flex-1 flex flex-col gap-2 max-h-[380px] overflow-y-auto">
+              {summary.tomorrowOrders.length === 0
+                ? renderEmptyState("Sem entregas previstas para amanhã")
+                : summary.tomorrowOrders
+                    .slice(0, MAX_ITEMS_PER_CARD)
+                    .map((entry) => renderOrderRow(entry, { emphasis: "tomorrow" }))}
+            </div>
+          </article>
 
-                              {STATUS_FLOW[order.status] && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleMoveStatus(order)}
-                                  aria-label="Avançar pedido"
-                                  className="admin-btn-primary h-[32px] min-h-[32px] w-[32px] p-0 rounded-[8px] flex items-center justify-center shrink-0 cursor-pointer"
-                                >
-                                  <ArrowRight size={14} />
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        );
+          {/* 4. Próximas entregas */}
+          <article className="admin-glass-surface rounded-[12px] overflow-hidden flex flex-col min-w-0">
+            <div className="admin-royal-band px-4 py-2.5 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <CalendarClock size={15} className="shrink-0" />
+                <h2 className="admin-royal-title text-[14px] font-semibold whitespace-nowrap truncate">
+                  Próximas entregas
+                </h2>
+              </div>
+              <span className="admin-royal-meta-gold text-[12px] font-semibold tabular-nums shrink-0">
+                {summary.upcomingOrders.length}
+              </span>
+            </div>
+            <div className="p-3 flex-1 flex flex-col gap-2 max-h-[380px] overflow-y-auto">
+              {summary.upcomingOrders.length === 0
+                ? renderEmptyState("Nenhuma entrega futura na fila")
+                : summary.upcomingOrders
+                    .slice(0, MAX_ITEMS_PER_CARD)
+                    .map((entry) => renderOrderRow(entry))}
+            </div>
+          </article>
+
+          {/* 5. Pedidos prioritários */}
+          <article className="admin-glass-surface rounded-[12px] overflow-hidden flex flex-col min-w-0">
+            <div className="admin-royal-band px-4 py-2.5 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Flame size={15} className="shrink-0" />
+                <h2 className="admin-royal-title text-[14px] font-semibold whitespace-nowrap truncate">
+                  Pedidos prioritários
+                </h2>
+              </div>
+              <span className="admin-royal-meta-gold text-[12px] font-semibold tabular-nums shrink-0">
+                {summary.priorityOrders.length}
+              </span>
+            </div>
+            <div className="p-3 flex-1 flex flex-col gap-2 max-h-[380px] overflow-y-auto">
+              {summary.priorityOrders.length === 0
+                ? renderEmptyState("Nenhum pedido urgente ou alta prioridade")
+                : summary.priorityOrders
+                    .slice(0, MAX_ITEMS_PER_CARD)
+                    .map((entry) =>
+                      renderOrderRow(entry, {
+                        emphasis: entry.isOverdue ? "danger" : entry.isDueToday ? "today" : "default",
                       })
                     )}
-                  </div>
-                </div>
-              );
-            })}
-          </HorizontalScroll>
+            </div>
+          </article>
 
-          {/* Side Intelligence Panel */}
-          <div className="flex flex-col gap-3 min-w-0">
-            {urgentAlerts.length > 0 && (
-              <div className="admin-glass-surface admin-glass-tint-rose rounded-[12px] p-3 sm:p-4 space-y-2.5">
-                <div className="flex items-center gap-2 text-rose-700">
-                  <AlertTriangle size={16} />
-                  <h2 className="whitespace-nowrap text-[16px] font-semibold">Alertas críticos</h2>
+          {/* 6. Ordem recomendada de produção */}
+          <article className="admin-glass-surface rounded-[12px] overflow-hidden flex flex-col min-w-0">
+            <div className="admin-royal-band px-4 py-2.5 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <ListOrdered size={15} className="shrink-0" />
+                <h2 className="admin-royal-title text-[14px] font-semibold whitespace-nowrap truncate">
+                  Ordem recomendada
+                </h2>
+              </div>
+              <span className="admin-royal-meta-gold text-[12px] font-semibold tabular-nums shrink-0">
+                {summary.recommendedQueue.length}
+              </span>
+            </div>
+            <div className="p-3 flex-1 flex flex-col gap-2 max-h-[380px] overflow-y-auto">
+              {summary.recommendedQueue.length === 0
+                ? renderEmptyState("Fila de produção em dia")
+                : summary.recommendedQueue
+                    .slice(0, MAX_ITEMS_PER_CARD)
+                    .map((entry, index) =>
+                      renderOrderRow(entry, {
+                        rank: index + 1,
+                        emphasis: entry.isOverdue ? "danger" : entry.isDueToday ? "today" : "default",
+                      })
+                    )}
+            </div>
+          </article>
+
+          {/* 7. Gargalos operacionais */}
+          <article className="admin-glass-surface rounded-[12px] overflow-hidden flex flex-col min-w-0 md:col-span-2 xl:col-span-3 2xl:col-span-2">
+            <div className="admin-royal-band px-4 py-2.5 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Gauge size={15} className="shrink-0" />
+                <h2 className="admin-royal-title text-[14px] font-semibold whitespace-nowrap truncate">
+                  Gargalos operacionais
+                </h2>
+              </div>
+              <span className="admin-royal-meta-gold text-[12px] font-semibold tabular-nums shrink-0">
+                {summary.activeOrders.length} ativos
+              </span>
+            </div>
+
+            <div className="p-4 flex-1 flex flex-col justify-between gap-4">
+              {/* Stage Distribution Bar */}
+              <div className="space-y-2.5">
+                <div className="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden flex">
+                  {STAGE_BAR_ITEMS.map((stage) => {
+                    const count = summary.stageCounts[stage.key];
+                    const widthPercent = (count / totalStageOrders) * 100;
+                    if (count <= 0) return null;
+                    return (
+                      <div
+                        key={stage.key}
+                        className={`h-full ${stage.color}`}
+                        style={{ width: `${widthPercent}%` }}
+                        title={`${CANONICAL_STAGE_LABELS[stage.key]}: ${count}`}
+                      />
+                    );
+                  })}
                 </div>
-                <div className="space-y-2">
-                  {urgentAlerts.map((o) => (
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+                  {STAGE_BAR_ITEMS.map((stage) => (
                     <div
-                      key={o.id}
-                      className="p-2.5 bg-white/90 border border-rose-200/80 rounded-[10px] space-y-1.5"
+                      key={stage.key}
+                      className="rounded-[10px] bg-[#FAF8F5] border border-slate-200/75 px-3 py-2 flex flex-col gap-0.5"
                     >
-                      <p className="text-[12px] font-semibold text-rose-700 truncate">
-                        #{o.code} · {o.customerName}
-                      </p>
-                      <p className="text-[12px] text-[#475569]">
-                        Pedido urgente sem produção iniciada.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => handleMoveStatus(o)}
-                        className="admin-btn-danger w-full h-[34px] min-h-[34px] rounded-[8px] text-[12px] font-medium cursor-pointer"
-                      >
-                        Iniciar agora
-                      </button>
+                      <span className="text-[11px] font-medium text-[#64748B] truncate">
+                        {stage.label}
+                      </span>
+                      <span className="text-[18px] font-semibold text-[#0F2C59] tabular-nums leading-tight">
+                        {summary.stageCounts[stage.key]}
+                      </span>
                     </div>
                   ))}
                 </div>
               </div>
-            )}
 
-            <div className="admin-glass-surface admin-glass-tint-lilac rounded-[12px] p-3 sm:p-4 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="whitespace-nowrap text-[16px] font-semibold text-[#1E293B]">
-                  Ordem recomendada
-                </h2>
-                <span className="px-2 py-0.5 bg-amber-100 text-amber-800 rounded-[6px] text-[11px] font-semibold shrink-0">
-                  Top prioridade
-                </span>
-              </div>
-
-              <div className="space-y-2">
-                {recommendedProductionOrder.length === 0 ? (
-                  <div className="py-6 text-center text-[#64748B]">
-                    <CheckCircle2 size={20} className="mx-auto mb-1.5 text-emerald-500" />
-                    <p className="text-[12px]">Tudo em dia!</p>
-                  </div>
-                ) : (
-                  recommendedProductionOrder.map((o, idx) => (
-                    <div
-                      key={o.id}
-                      onClick={() => onOpenOrder(o)}
-                      className="flex items-start gap-2.5 p-2 rounded-[10px] bg-white/80 border border-slate-200/70 hover:border-pink-200 cursor-pointer transition-colors"
-                    >
-                      <div className="w-5 h-5 bg-slate-100 text-[#1E293B] rounded-full flex items-center justify-center text-[11px] font-semibold shrink-0 mt-0.5">
-                        {idx + 1}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center justify-between gap-2">
-                          <p className="text-[13px] font-semibold text-[#1E293B] truncate">
-                            {o.customerName}
-                          </p>
-                          <span
-                            className={`text-[11px] font-medium px-1.5 py-0.5 rounded-[6px] shrink-0 ${
-                              getPriorityStyles(o.priorityInfo.priority).bg
-                            } ${getPriorityStyles(o.priorityInfo.priority).text}`}
-                          >
-                            {o.priorityInfo.priority}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between mt-0.5 text-[12px] text-[#64748B] tabular-nums">
-                          <span>{o.priorityInfo.remainingTime}</span>
-                          <span className="font-medium text-[#1E293B]">
-                            {formatCurrency(o.total)}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => onViewProductionPlan?.()}
-                className="admin-btn-secondary w-full h-[38px] rounded-[10px] text-[13px] font-medium flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <span>Ver plano de produção</span>
-                <ArrowUpRight size={16} />
-              </button>
-            </div>
-
-            <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-2.5">
-              <h2 className="whitespace-nowrap text-[16px] font-semibold text-[#1E293B]">
-                Gargalos agora
-              </h2>
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-[13px]">
-                  <span className="text-[#64748B]">Atrasados</span>
-                  <span className="font-semibold text-rose-600 tabular-nums">
-                    {orders.filter((o) => o.priorityInfo.isDelayed).length}
+              {/* Operational Pressure Indicators */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-3 border-t border-slate-100 text-[12.5px]">
+                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-[10px] bg-white border border-slate-200/75">
+                  <span className="text-[#64748B]">Parados (+3 dias)</span>
+                  <span className={`font-semibold tabular-nums ${summary.stalledInProductionCount > 0 ? "text-rose-600" : "text-[#1B2537]"}`}>
+                    {summary.stalledInProductionCount}
                   </span>
                 </div>
-                <div className="flex items-center justify-between text-[13px]">
-                  <span className="text-[#64748B]">Ticket médio ativo</span>
-                  <span className="font-semibold text-[#1E293B] tabular-nums">
-                    {formatCurrency(orders.reduce((acc, o) => acc + o.total, 0) / (orders.length || 1))}
+                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-[10px] bg-white border border-slate-200/75">
+                  <span className="text-[#64748B]">Reagendados</span>
+                  <span className="font-semibold text-[#A88334] tabular-nums">
+                    {summary.rescheduledActiveCount}
                   </span>
                 </div>
-                <div className="h-2 bg-slate-100 rounded-full overflow-hidden flex">
-                  <div
-                    className="h-full bg-rose-500"
-                    style={{
-                      width: `${
-                        (orders.filter((o) => o.priorityInfo.priority === "URGENTE").length /
-                          (orders.length || 1)) *
-                        100
-                      }%`,
-                    }}
-                  />
-                  <div
-                    className="h-full bg-orange-500"
-                    style={{
-                      width: `${
-                        (orders.filter((o) => o.priorityInfo.priority === "ALTA").length /
-                          (orders.length || 1)) *
-                        100
-                      }%`,
-                    }}
-                  />
-                  <div
-                    className="h-full bg-blue-500"
-                    style={{
-                      width: `${
-                        (orders.filter((o) => o.priorityInfo.priority === "NORMAL").length /
-                          (orders.length || 1)) *
-                        100
-                      }%`,
-                    }}
-                  />
-                </div>
-                <div className="flex justify-between text-[11px] text-[#64748B]">
-                  <span>Urgente</span>
-                  <span>Alta</span>
-                  <span>Normal</span>
+                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-[10px] bg-white border border-slate-200/75">
+                  <span className="text-[#64748B]">Carteira ativa</span>
+                  <span className="font-semibold text-[#0F2C59] tabular-nums">
+                    {formatCurrency(summary.activeTotalValue)}
+                  </span>
                 </div>
               </div>
+
+              {onViewProductionPlan && (
+                <div className="flex items-center justify-between gap-3 pt-1">
+                  <span className="inline-flex items-center gap-1.5 text-[12px] text-[#64748B]">
+                    <Sparkles size={13} className="text-[#A88334]" />
+                    <span>Sincronizado com Produção e Eficiência Operacional</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onViewProductionPlan}
+                    className="admin-btn-secondary h-[36px] min-h-[36px] px-3.5 rounded-[10px] inline-flex items-center gap-1.5 text-[12.5px] font-medium cursor-pointer shrink-0"
+                  >
+                    <span>Abrir Kanban</span>
+                    <ArrowUpRight size={14} />
+                  </button>
+                </div>
+              )}
             </div>
-          </div>
-        </div>
+          </article>
+        </section>
       </div>
     );
   }

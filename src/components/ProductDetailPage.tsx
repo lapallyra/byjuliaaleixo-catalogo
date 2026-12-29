@@ -560,7 +560,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                                   isSelected
                                     ? 'text-white/80'
                                     : stockBadge?.isOut
-                                    ? 'text-rose-600'
+                                    ? 'text-[#A88334]'
                                     : 'text-[#1B2537]/60'
                                 }`}
                               >
@@ -580,7 +580,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 ))}
 
                 {!variationResolution.isAvailable && variationResolution.unavailableReason && (
-                  <p className="text-xs text-rose-600 font-medium">
+                  <p className="text-xs text-[#A88334] font-medium">
                     {variationResolution.unavailableReason}
                   </p>
                 )}
@@ -683,7 +683,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             </div>
 
             {validationError && (
-              <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 font-medium">
+              <div className="p-3 bg-[#FAF8F5] border border-[#A88334]/50 rounded-xl text-xs text-[#0F2C59] font-medium">
                 {validationError}
               </div>
             )}
@@ -719,7 +719,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 aria-label={isFavorite ? 'Remover dos favoritos' : 'Favoritar'}
                 className={`w-12 h-12 rounded-xl flex items-center justify-center border transition-colors cursor-pointer shrink-0 ${
                   isFavorite
-                    ? 'bg-rose-50 border-rose-200 text-rose-500'
+                    ? 'bg-[#FAF8F5] border-[#D4AF37] text-[#D4AF37]'
                     : 'bg-white border-[#E2D8C7] text-[#0F2C59] hover:border-[#D4AF37]'
                 }`}
               >

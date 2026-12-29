@@ -420,6 +420,7 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
         id: req.insumoId,
         name: ins?.name || 'Material Desconhecido',
         unit: ins?.unit || 'unid',
+        reqUnit: req.unit || ins?.unit || 'unid',
         reqQty: req.quantity,
         unitCost: effectiveUnitCost,
         totalCost: cost,
@@ -1501,8 +1502,8 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
                               <tr key={iIdx} className="hover:bg-slate-50/70 transition-colors">
                                 <td className="px-3 py-2.5 font-medium text-[#1B2537]">{it.name}</td>
                                 <td className="px-3 py-2.5 text-[#64748B] uppercase text-[12px]">{it.unit}</td>
-                                <td className="px-3 py-2.5 text-[#0F2C59] font-medium">{it.reqQty} unid.</td>
-                                <td className="px-3 py-2.5 text-right text-[#64748B] font-mono">{formatCurrency(it.unitCost)} /unid</td>
+                                <td className="px-3 py-2.5 text-[#0F2C59] font-medium">{it.reqQty} {it.reqUnit}</td>
+                                <td className="px-3 py-2.5 text-right text-[#64748B] font-mono">{formatCurrency(it.unitCost)} /{it.unit}</td>
                                 <td className="px-3 py-2.5 text-right font-semibold text-[#0F2C59] font-mono">{formatCurrency(it.totalCost)}</td>
                               </tr>
                             ))}

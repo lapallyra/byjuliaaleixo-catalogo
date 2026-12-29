@@ -72,6 +72,10 @@ export function normalizeEquipmentRecord(
   data: Record<string, any>
 ): Equipment {
   const acquisitionValue = Math.max(0, asNumber(data?.acquisitionValue, 0));
+  const residualValue = Math.min(
+    acquisitionValue,
+    Math.max(0, asNumber(data?.residualValue, 0))
+  );
   const estimatedUsefulLife = Math.max(0.0001, asNumber(data?.estimatedUsefulLife, 1));
   const accumulatedUsage = Math.max(0, asNumber(data?.accumulatedUsage, 0));
   const maintenanceEstimatedCost = Math.max(0, asNumber(data?.maintenanceEstimatedCost, 0));
@@ -96,6 +100,7 @@ export function normalizeEquipmentRecord(
     subcategory: asString(data?.subcategory, ""),
     subcategoryId: asString(data?.subcategoryId, ""),
     acquisitionValue,
+    residualValue,
     acquisitionDate: asString(data?.acquisitionDate, ""),
     estimatedUsefulLife,
     usageUnit,
@@ -170,6 +175,10 @@ function sanitizeEquipmentPayloadForWrite(
   code: string
 ): Record<string, any> {
   const acquisitionValue = Math.max(0, roundDecimalPrecision(asNumber(raw.acquisitionValue, 0), 2));
+  const residualValue = Math.min(
+    acquisitionValue,
+    Math.max(0, roundDecimalPrecision(asNumber(raw.residualValue, 0), 2))
+  );
   const estimatedUsefulLife = Math.max(
     0.0001,
     roundDecimalPrecision(asNumber(raw.estimatedUsefulLife, 1), 4)
@@ -187,14 +196,17 @@ function sanitizeEquipmentPayloadForWrite(
     0,
     roundDecimalPrecision(asNumber(raw.lastMaintenanceUsage, 0), 4)
   );
+  const maintenanceHistory = asArray<EquipmentMaintenanceRecord>(raw.maintenanceHistory).slice(-200);
 
   const metrics = calculateEquipmentMetrics({
     acquisitionValue,
+    residualValue,
     estimatedUsefulLife,
     accumulatedUsage,
     maintenanceEstimatedCost,
     maintenanceInterval,
     lastMaintenanceUsage,
+    maintenanceHistory,
     usageUnit: normalizeEquipmentUsageUnit(raw.usageUnit),
   });
 
@@ -209,6 +221,7 @@ function sanitizeEquipmentPayloadForWrite(
     subcategory: asString(raw.subcategory).trim(),
     subcategoryId: asString(raw.subcategoryId).trim(),
     acquisitionValue,
+    residualValue,
     acquisitionDate: asString(raw.acquisitionDate).trim(),
     estimatedUsefulLife,
     usageUnit: normalizeEquipmentUsageUnit(raw.usageUnit),
@@ -223,7 +236,7 @@ function sanitizeEquipmentPayloadForWrite(
       ? { nextMaintenanceUsage: metrics.nextMaintenanceUsage }
       : {}),
     maintenanceRatePerUnit: metrics.maintenanceRatePerUnit,
-    maintenanceHistory: asArray<EquipmentMaintenanceRecord>(raw.maintenanceHistory).slice(-200),
+    maintenanceHistory,
     status:
       raw.status === "em_manutencao" || raw.status === "inoperante"
         ? raw.status
@@ -328,17 +341,26 @@ export async function registerEquipmentMaintenance(params: {
         createdAt: new Date().toISOString(),
       };
 
-      const nextHistory = [...asArray(existing.maintenanceHistory), record].slice(-200);
-      const nextMaintenanceUsage =
-        existing.maintenanceInterval > 0
-          ? roundDecimalPrecision(existing.accumulatedUsage + existing.maintenanceInterval, 4)
-          : undefined;
+      const nextHistory = [
+        ...asArray<EquipmentMaintenanceRecord>(existing.maintenanceHistory),
+        record,
+      ].slice(-200);
+      const updatedMetrics = calculateEquipmentMetrics({
+        ...existing,
+        lastMaintenanceAt: record.date,
+        lastMaintenanceUsage: existing.accumulatedUsage,
+        maintenanceHistory: nextHistory,
+      });
 
       tx.update(ref, {
         lastMaintenanceAt: record.date,
         lastMaintenanceUsage: existing.accumulatedUsage,
         nextMaintenanceAt: asString(nextMaintenanceAt).trim(),
-        ...(nextMaintenanceUsage !== undefined ? { nextMaintenanceUsage } : {}),
+        ...(updatedMetrics.nextMaintenanceUsage !== null
+          ? { nextMaintenanceUsage: updatedMetrics.nextMaintenanceUsage }
+          : {}),
+        wearRatePerUnit: updatedMetrics.wearRatePerUnit,
+        maintenanceRatePerUnit: updatedMetrics.maintenanceRatePerUnit,
         maintenanceHistory: nextHistory,
         status: setAvailable ? "disponivel" : existing.status,
         updatedAt: serverTimestamp(),

@@ -45,6 +45,7 @@ import {
   calculateYieldInsumoUnitCost,
   categoryMatchesTaxonomyScope,
   CONSUMPTION_UNIT_OPTIONS,
+  convertUnitQuantity,
   EMPTY_INSUMO_TAXONOMY,
   formatMeasureQuantity,
   formatUnitCost,
@@ -1506,15 +1507,21 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                   <div className="md:hidden space-y-2.5">
                     {compositionRows.map((row, idx) => {
                       const child = safeExisting.find((c) => c.id === row.insumoId);
-                      const lineCalc = recipeCalc.lines.find(
-                        (l) => l.insumoId === row.insumoId
-                      );
+                      const lineCalc = recipeCalc.lines[idx];
                       const targetUnit = normalizeInsumoUnit(child?.unit || row.unit);
+                      const rowUnit = normalizeInsumoUnit(row.unit);
                       const compatUnits = getCompatibleContentUnits(targetUnit);
                       const needsConversionHint =
                         lineCalc?.convertedQuantity !== null &&
                         lineCalc?.convertedQuantity !== undefined &&
-                        normalizeInsumoUnit(row.unit) !== targetUnit;
+                        rowUnit !== targetUnit;
+                      const unitFactor = needsConversionHint
+                        ? convertUnitQuantity(1, rowUnit, targetUnit)
+                        : null;
+                      const unitCostInRowUnit =
+                        unitFactor !== null && lineCalc
+                          ? roundDecimalPrecision(lineCalc.unitCost * unitFactor, 6)
+                          : lineCalc?.unitCost || 0;
 
                       return (
                         <div
@@ -1543,7 +1550,10 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                               )}
                               {needsConversionHint && !lineCalc?.error && (
                                 <p className="text-[12px] text-[#64748B] mt-0.5 tabular-nums">
-                                  Equivale a {formatMeasureQuantity(lineCalc!.convertedQuantity!)} {getUnitShortLabel(targetUnit)}
+                                  Equivale a {formatMeasureQuantity(lineCalc!.convertedQuantity!)}{" "}
+                                  {getUnitShortLabel(targetUnit)} (base:{" "}
+                                  {formatUnitCost(lineCalc?.unitCost || 0)}/
+                                  {getUnitShortLabel(targetUnit)})
                                 </p>
                               )}
                             </div>
@@ -1596,7 +1606,7 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
 
                           <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-[12px]">
                             <span className="text-[#64748B] font-mono tabular-nums">
-                              {formatUnitCost(lineCalc?.unitCost || 0)}/{getUnitShortLabel(targetUnit)}
+                              {formatUnitCost(unitCostInRowUnit)}/{getUnitShortLabel(rowUnit)}
                             </span>
                             <span className="font-semibold text-[#0F2C59] font-mono text-[13px] tabular-nums">
                               {formatCurrency(lineCalc?.subtotal || 0)}
@@ -1635,15 +1645,21 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                       <tbody className="divide-y divide-slate-100">
                         {compositionRows.map((row, idx) => {
                           const child = safeExisting.find((c) => c.id === row.insumoId);
-                          const lineCalc = recipeCalc.lines.find(
-                            (l) => l.insumoId === row.insumoId
-                          );
+                          const lineCalc = recipeCalc.lines[idx];
                           const targetUnit = normalizeInsumoUnit(child?.unit || row.unit);
+                          const rowUnit = normalizeInsumoUnit(row.unit);
                           const compatUnits = getCompatibleContentUnits(targetUnit);
                           const needsConversionHint =
                             lineCalc?.convertedQuantity !== null &&
                             lineCalc?.convertedQuantity !== undefined &&
-                            normalizeInsumoUnit(row.unit) !== targetUnit;
+                            rowUnit !== targetUnit;
+                          const unitFactor = needsConversionHint
+                            ? convertUnitQuantity(1, rowUnit, targetUnit)
+                            : null;
+                          const unitCostInRowUnit =
+                            unitFactor !== null && lineCalc
+                              ? roundDecimalPrecision(lineCalc.unitCost * unitFactor, 6)
+                              : lineCalc?.unitCost || 0;
 
                           return (
                             <tr
@@ -1678,7 +1694,9 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                                   <p className="text-[12px] text-[#64748B] mt-0.5 tabular-nums">
                                     Equivale a{" "}
                                     {formatMeasureQuantity(lineCalc!.convertedQuantity!)}{" "}
-                                    {getUnitShortLabel(targetUnit)}
+                                    {getUnitShortLabel(targetUnit)} (base:{" "}
+                                    {formatUnitCost(lineCalc?.unitCost || 0)}/
+                                    {getUnitShortLabel(targetUnit)})
                                   </p>
                                 )}
                               </td>
@@ -1719,8 +1737,8 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
 
                               <td className="px-3.5 py-2.5 text-right">
                                 <span className="text-[12px] font-mono text-[#64748B] tabular-nums">
-                                  {formatUnitCost(lineCalc?.unitCost || 0)}/
-                                  {getUnitShortLabel(targetUnit)}
+                                  {formatUnitCost(unitCostInRowUnit)}/
+                                  {getUnitShortLabel(rowUnit)}
                                 </span>
                               </td>
 

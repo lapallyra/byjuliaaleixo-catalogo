@@ -361,9 +361,9 @@ export const OrderAccessRecoveryCard: React.FC<OrderAccessRecoveryCardProps> = (
         {errorMessage && (
           <div
             role="alert"
-            className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-start gap-2.5"
+            className="p-3.5 rounded-2xl bg-[#FAF8F5] border border-[#A88334]/50 text-[#0F2C59] text-xs font-semibold flex items-start gap-2.5"
           >
-            <AlertCircle size={16} className="text-rose-600 shrink-0 mt-0.5" />
+            <AlertCircle size={16} className="text-[#A88334] shrink-0 mt-0.5" />
             <span>{errorMessage}</span>
           </div>
         )}

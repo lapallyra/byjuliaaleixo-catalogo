@@ -125,7 +125,7 @@ export const GiftListView: React.FC<GiftListViewProps> = ({ setCarts, config }) 
 
   if (loading) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-[#FCFAF7] font-sans">
+      <div className="min-h-screen flex flex-col items-center justify-center bg-[#FAF8F5] font-sans">
         <motion.div
           initial={{ opacity: 0, scale: 0.9 }}
           animate={{ opacity: 1, scale: 1 }}
@@ -151,9 +151,9 @@ export const GiftListView: React.FC<GiftListViewProps> = ({ setCarts, config }) 
 
   if (!giftList) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-[#FCFAF7] p-6">
-        <Gift className="w-16 h-16 text-[#3D2E24]/10 mb-6" />
-        <h2 className="text-2xl font-serif text-[#3D2E24] mb-2">Lista não encontrada</h2>
+      <div className="min-h-screen flex flex-col items-center justify-center bg-[#FAF8F5] p-6">
+        <Gift className="w-16 h-16 text-[#0F2C59]/15 mb-6" />
+        <h2 className="text-2xl font-serif text-[#0F2C59] mb-2">Lista não encontrada</h2>
         <p className="text-[#3D2E24]/40 font-medium text-[10px] uppercase tracking-widest mb-8 text-center max-w-sm leading-relaxed">
           O código da lista pode estar incorreto ou a lista foi removida.
         </p>
@@ -173,28 +173,28 @@ export const GiftListView: React.FC<GiftListViewProps> = ({ setCarts, config }) 
   const listProgressPercent = totalItemsCount > 0 ? Math.round((giftedItemsCount / totalItemsCount) * 100) : 0;
 
   return (
-      <div className="min-h-screen bg-[#FCFAF7] flex flex-col relative font-sans selection:bg-[#E8DCC8] selection:text-[#3A312D]">
+      <div className="min-h-screen bg-[#FAF8F5] flex flex-col relative font-sans selection:bg-[#D4AF37]/25 selection:text-[#0F2C59]">
 
       <button 
         onClick={() => navigate('/')} 
-        className="fixed top-6 left-6 p-3 rounded-full bg-white hover:bg-pink-50/20 text-slate-700 hover:text-pink-600 transition-all z-[200] border border-pink-100 shadow-lg cursor-pointer group"
+        className="fixed top-6 left-6 p-3 rounded-full bg-[#FFFFFF] hover:bg-[#FAF8F5] text-[#0F2C59] hover:text-[#A88334] transition-all z-[200] border border-[#D4AF37]/30 shadow-lg cursor-pointer group"
       >
         <ChevronLeft size={18} className="group-hover:-translate-x-0.5 transition-transform" />
       </button>
 
       {/* HEADER SECTION (ELEGANT DESIGN SYSTEM IN LINE WITH THE COZY BRANDING) */}
-      <header className="bg-white/90 backdrop-blur-md border-b border-pink-100/50 sticky top-0 z-[100] shadow-xs">
+      <header className="bg-[#FFFFFF]/90 backdrop-blur-md border-b border-[#D4AF37]/25 sticky top-0 z-[100] shadow-xs">
         <div className="w-full px-2 sm:px-3 h-20 sm:h-24 flex items-center justify-between">
           <div className="flex items-center gap-4 sm:gap-6">
-            <div className="w-12 h-12 sm:w-14 sm:h-14 bg-pink-600 rounded-2xl flex items-center justify-center text-white shadow-md shadow-pink-100">
+            <div className="w-12 h-12 sm:w-14 sm:h-14 bg-[#0F2C59] rounded-2xl flex items-center justify-center text-[#D4AF37] shadow-md shadow-[#0F2C59]/15 border border-[#D4AF37]/30">
                <Gift size={24} />
             </div>
             <div>
-              <h1 className="whitespace-nowrap overflow-visible text-xl sm:text-2xl font-mea-culpa text-slate-900 leading-[1.42] py-0.5 px-1">{giftList.listName || "Lista de Presentes"}</h1>
+              <h1 className="whitespace-nowrap overflow-visible text-xl sm:text-2xl font-mea-culpa text-[#0F2C59] leading-[1.42] py-0.5 px-1">{giftList.listName || "Lista de Presentes"}</h1>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1">
-                <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">{giftList.hostName}</span>
-                <span className="w-1 h-1 rounded-full bg-pink-200 hidden sm:inline" />
-                <span className="text-[9px] font-bold text-pink-600 uppercase tracking-widest bg-pink-50 px-2 py-0.5 rounded border border-pink-100/40">#{giftList.code}</span>
+                <span className="text-[9px] font-bold text-[#0F2C59]/55 uppercase tracking-widest">{giftList.hostName}</span>
+                <span className="w-1 h-1 rounded-full bg-[#D4AF37] hidden sm:inline" />
+                <span className="text-[9px] font-bold text-[#A88334] uppercase tracking-widest bg-[#FAF8F5] px-2 py-0.5 rounded border border-[#D4AF37]/35">#{giftList.code}</span>
               </div>
             </div>
           </div>
@@ -202,9 +202,9 @@ export const GiftListView: React.FC<GiftListViewProps> = ({ setCarts, config }) 
           <div className="flex items-center gap-4">
             <button 
               onClick={handleCopyLink}
-              className="px-4 py-2.5 sm:px-6 sm:py-3 bg-white border border-pink-100 hover:border-pink-300 rounded-full text-[9px] font-bold uppercase tracking-[0.15em] text-slate-700 hover:text-pink-600 transition-all shadow-xs flex items-center gap-2 cursor-pointer active:scale-95"
+              className="px-4 py-2.5 sm:px-6 sm:py-3 bg-[#FFFFFF] border border-[#D4AF37]/35 hover:border-[#D4AF37] rounded-full text-[9px] font-bold uppercase tracking-[0.15em] text-[#0F2C59] hover:text-[#A88334] transition-all shadow-xs flex items-center gap-2 cursor-pointer active:scale-95"
             >
-              <Sparkles size={12} className="text-pink-500 animate-pulse" />
+              <Sparkles size={12} className="text-[#D4AF37] animate-pulse" />
               <span className="hidden sm:inline">Compartilhar</span> Link
             </button>
           </div>
@@ -218,32 +218,32 @@ export const GiftListView: React.FC<GiftListViewProps> = ({ setCarts, config }) 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
           
           {/* HOST DETAILS AND MESSAGE */}
-          <div className="lg:col-span-8 bg-white border border-pink-100/50 rounded-[2.5rem] p-8 md:p-10 shadow-xs flex flex-col justify-between space-y-6 relative overflow-hidden">
-            <div className="absolute top-0 right-0 w-32 h-32 bg-pink-50/30 rounded-bl-full pointer-events-none" />
+          <div className="lg:col-span-8 bg-[#FFFFFF] border border-[#D4AF37]/25 rounded-[2.5rem] p-8 md:p-10 shadow-xs flex flex-col justify-between space-y-6 relative overflow-hidden">
+            <div className="absolute top-0 right-0 w-32 h-32 bg-[#D4AF37]/8 rounded-bl-full pointer-events-none" />
             
             <div className="space-y-4">
               <div className="flex items-center gap-2.5">
-                <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-pink-500 bg-pink-50 px-2.5 py-1 rounded-full border border-pink-100/30">
+                <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#A88334] bg-[#FAF8F5] px-2.5 py-1 rounded-full border border-[#D4AF37]/30">
                   {giftList.eventType || "Celebração"}
                 </span>
                 {giftList.eventDate && (
-                  <span className="flex items-center gap-1.5 text-[10px] font-bold text-slate-400">
-                    <Calendar size={12} className="text-pink-400" />
+                  <span className="flex items-center gap-1.5 text-[10px] font-bold text-[#0F2C59]/60">
+                    <Calendar size={12} className="text-[#D4AF37]" />
                     {formatDate(giftList.eventDate)}
                   </span>
                 )}
               </div>
               
               <div className="space-y-1.5">
-                <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-slate-400 block">Homenageado(a)</span>
-                <h2 className="whitespace-nowrap overflow-visible text-3xl sm:text-4xl font-mea-culpa text-slate-900 leading-[1.42] py-1 px-1.5">{giftList.hostName}</h2>
+                <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#A88334] block">Homenageado(a)</span>
+                <h2 className="whitespace-nowrap overflow-visible text-3xl sm:text-4xl font-mea-culpa text-[#0F2C59] leading-[1.42] py-1 px-1.5">{giftList.hostName}</h2>
               </div>
             </div>
 
             {giftList.message && (
-              <div className="pt-6 border-t border-pink-50/50 space-y-2">
-                <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-slate-400 block">Mensagem do Anfitrião</span>
-                <p className="text-sm sm:text-base text-slate-600 leading-relaxed font-normal italic">
+              <div className="pt-6 border-t border-[#D4AF37]/20 space-y-2">
+                <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#A88334] block">Mensagem do Anfitrião</span>
+                <p className="text-sm sm:text-base text-[#0F2C59]/80 leading-relaxed font-normal italic">
                   "{giftList.message}"
                 </p>
               </div>
@@ -251,33 +251,33 @@ export const GiftListView: React.FC<GiftListViewProps> = ({ setCarts, config }) 
           </div>
 
           {/* LIST PROGRESS & SUMMARY */}
-          <div className="lg:col-span-4 bg-white border border-pink-100/50 rounded-[2.5rem] p-8 md:p-10 shadow-xs flex flex-col justify-between space-y-6">
+          <div className="lg:col-span-4 bg-[#FFFFFF] border border-[#D4AF37]/25 rounded-[2.5rem] p-8 md:p-10 shadow-xs flex flex-col justify-between space-y-6">
             <div className="space-y-2">
-              <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-slate-400">Status da Lista</span>
-              <h3 className="font-serif text-xl text-slate-900">Progresso dos Mimos</h3>
+              <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#A88334]">Status da Lista</span>
+              <h3 className="font-serif text-xl text-[#0F2C59]">Progresso dos Mimos</h3>
             </div>
 
             <div className="grid grid-cols-2 gap-4">
-              <div className="bg-pink-50/30 border border-pink-100/20 p-4 rounded-2xl">
-                <span className="text-[8.5px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Total de Mimos</span>
-                <span className="text-2xl font-bold text-slate-800">{totalItemsCount}</span>
+              <div className="bg-[#FAF8F5] border border-[#D4AF37]/25 p-4 rounded-2xl">
+                <span className="text-[8.5px] font-bold text-[#0F2C59]/55 uppercase tracking-widest block mb-1">Total de Mimos</span>
+                <span className="text-2xl font-bold text-[#0F2C59]">{totalItemsCount}</span>
               </div>
-              <div className="bg-pink-50/30 border border-pink-100/20 p-4 rounded-2xl">
-                <span className="text-[8.5px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Presenteados</span>
-                <span className="text-2xl font-bold text-pink-600">{giftedItemsCount}</span>
+              <div className="bg-[#FAF8F5] border border-[#D4AF37]/25 p-4 rounded-2xl">
+                <span className="text-[8.5px] font-bold text-[#0F2C59]/55 uppercase tracking-widest block mb-1">Presenteados</span>
+                <span className="text-2xl font-bold text-[#A88334]">{giftedItemsCount}</span>
               </div>
             </div>
 
             <div className="space-y-2">
               <div className="flex justify-between items-center text-xs">
-                <span className="font-bold text-slate-400 uppercase tracking-widest text-[9px]">Progresso</span>
-                <span className="font-bold text-pink-600">{listProgressPercent}%</span>
+                <span className="font-bold text-[#0F2C59]/55 uppercase tracking-widest text-[9px]">Progresso</span>
+                <span className="font-bold text-[#0F2C59]">{listProgressPercent}%</span>
               </div>
-              <div className="w-full h-2 bg-pink-100/50 rounded-full overflow-hidden border border-pink-100/20">
+              <div className="w-full h-2 bg-[#FAF8F5] rounded-full overflow-hidden border border-[#D4AF37]/25">
                 <motion.div 
                   initial={{ width: 0 }}
                   animate={{ width: `${listProgressPercent}%` }}
-                  className="h-full bg-pink-600"
+                  className="h-full bg-gradient-to-r from-[#0F2C59] to-[#D4AF37]"
                 />
               </div>
             </div>
@@ -289,20 +289,20 @@ export const GiftListView: React.FC<GiftListViewProps> = ({ setCarts, config }) 
           <motion.div 
             initial={{ opacity: 0, y: 15 }}
             animate={{ opacity: 1, y: 0 }}
-            className="bg-gradient-to-br from-pink-50 to-white border border-pink-100/60 rounded-[2.5rem] p-10 text-center shadow-xs relative overflow-hidden"
+            className="bg-gradient-to-br from-[#FAF8F5] to-[#FFFFFF] border border-[#D4AF37]/40 rounded-[2.5rem] p-10 text-center shadow-xs relative overflow-hidden"
           >
             <span className="text-4xl mb-4 block">🎉</span>
-            <h3 className="text-2xl font-serif text-pink-800 mb-2">Lista Concluída!</h3>
-            <p className="text-slate-600 text-xs sm:text-sm font-medium max-w-md mx-auto leading-relaxed">
+            <h3 className="text-2xl font-serif text-[#0F2C59] mb-2">Lista Concluída!</h3>
+            <p className="text-[#0F2C59]/70 text-xs sm:text-sm font-medium max-w-md mx-auto leading-relaxed">
               Todos os mimos selecionados já foram garantidos pelos convidados. Agradecemos imensamente o seu carinho e presença neste momento feliz.
             </p>
           </motion.div>
         )}
 
         {/* PRODUCTS GRID TITLE */}
-        <div className="space-y-2 border-b border-pink-100/30 pb-4">
-          <h3 className="text-2xl font-serif text-slate-900">Selecione o Presente</h3>
-          <p className="text-xs text-slate-400 font-medium">Toque em qualquer mimo para visualizar detalhes e presentear.</p>
+        <div className="space-y-2 border-b border-[#D4AF37]/25 pb-4">
+          <h3 className="text-2xl font-serif text-[#0F2C59]">Selecione o Presente</h3>
+          <p className="text-xs text-[#0F2C59]/60 font-medium">Toque em qualquer mimo para visualizar detalhes e presentear.</p>
         </div>
 
         {/* PRODUCTS GRID */}
@@ -324,11 +324,11 @@ export const GiftListView: React.FC<GiftListViewProps> = ({ setCarts, config }) 
                     setSelectedItemForDetails(item);
                   }
                 }}
-                className={`group bg-white rounded-[2rem] overflow-hidden border border-pink-100/30 transition-all duration-300 shadow-xs flex flex-col ${
-                  (isGifted || isReserved) ? 'grayscale-[0.5] opacity-70 cursor-default' : 'cursor-pointer hover:shadow-md hover:shadow-pink-100/30 hover:-translate-y-1'
+                className={`group bg-[#FFFFFF] rounded-[2rem] overflow-hidden border border-[#D4AF37]/25 transition-all duration-300 shadow-xs flex flex-col ${
+                  (isGifted || isReserved) ? 'grayscale-[0.5] opacity-70 cursor-default' : 'cursor-pointer hover:shadow-md hover:shadow-[#0F2C59]/10 hover:border-[#D4AF37]/50 hover:-translate-y-1'
                 }`}
               >
-                <div className="aspect-square relative overflow-hidden bg-pink-50/20">
+                <div className="aspect-square relative overflow-hidden bg-[#FAF8F5]">
                   <ImageWithFallback 
                     src={item.image} 
                     alt={item.product_name} 
@@ -338,20 +338,20 @@ export const GiftListView: React.FC<GiftListViewProps> = ({ setCarts, config }) 
                   {/* BADGES */}
                   <div className="absolute top-4 left-4 flex flex-col gap-2">
                     {isGifted && (
-                      <span className="bg-white/95 backdrop-blur-md text-emerald-600 px-3 py-1.5 rounded-xl text-[8px] font-black uppercase tracking-widest border border-emerald-100 flex items-center gap-1.5 shadow-xs">
-                        <CheckCircle size={10} />
+                      <span className="bg-[#FFFFFF]/95 backdrop-blur-md text-[#0F2C59] px-3 py-1.5 rounded-xl text-[8px] font-black uppercase tracking-widest border border-[#0F2C59]/20 flex items-center gap-1.5 shadow-xs">
+                        <CheckCircle size={10} className="text-[#D4AF37]" />
                         Presenteado
                       </span>
                     )}
                     {isReserved && (
-                      <span className="bg-white/95 backdrop-blur-md text-amber-600 px-3 py-1.5 rounded-xl text-[8px] font-black uppercase tracking-widest border border-amber-100 flex items-center gap-1.5 shadow-xs">
+                      <span className="bg-[#FFFFFF]/95 backdrop-blur-md text-[#A88334] px-3 py-1.5 rounded-xl text-[8px] font-black uppercase tracking-widest border border-[#D4AF37]/40 flex items-center gap-1.5 shadow-xs">
                         <Clock size={10} />
                         Reservado
                       </span>
                     )}
                     {isAvailable && (
-                      <span className="bg-pink-600 text-white px-3 py-1.5 rounded-xl text-[8px] font-black uppercase tracking-widest flex items-center gap-1.5 shadow-xs">
-                        <Sparkles size={10} />
+                      <span className="bg-[#0F2C59] text-[#FFFFFF] px-3 py-1.5 rounded-xl text-[8px] font-black uppercase tracking-widest flex items-center gap-1.5 shadow-xs border border-[#D4AF37]/30">
+                        <Sparkles size={10} className="text-[#D4AF37]" />
                         Disponível
                       </span>
                     )}
@@ -359,48 +359,48 @@ export const GiftListView: React.FC<GiftListViewProps> = ({ setCarts, config }) 
 
                   {/* PRICE TAG */}
                   <div className="absolute bottom-4 right-4">
-                    <div className="bg-white/95 backdrop-blur-md px-3 py-1.5 rounded-xl border border-pink-100/40 shadow-sm">
-                      <span className="text-xs sm:text-sm font-bold text-pink-600">{formatCurrency(item.retail_price)}</span>
+                    <div className="bg-[#FFFFFF]/95 backdrop-blur-md px-3 py-1.5 rounded-xl border border-[#D4AF37]/35 shadow-sm">
+                      <span className="text-xs sm:text-sm font-bold text-[#0F2C59]">{formatCurrency(item.retail_price)}</span>
                     </div>
                   </div>
                 </div>
 
                 <div className="p-6 flex flex-col flex-1">
                   <div className="mb-4 space-y-1">
-                    <span className="text-[9px] font-bold uppercase tracking-[0.15em] text-slate-400 block">
+                    <span className="text-[9px] font-bold uppercase tracking-[0.15em] text-[#A88334] block">
                       {item.isKit ? 'Kit Especial' : 'Mimo Singular'}
                     </span>
-                    <h4 className="text-lg font-serif text-slate-900 group-hover:text-pink-600 transition-colors line-clamp-1">{item.product_name}</h4>
+                    <h4 className="text-lg font-serif text-[#0F2C59] group-hover:text-[#A88334] transition-colors line-clamp-1">{item.product_name}</h4>
                   </div>
 
                   {isGifted && (
-                    <div className="mt-auto pt-4 border-t border-pink-50/50 flex items-center gap-2">
-                      <div className="w-7 h-7 rounded-full bg-emerald-50 flex items-center justify-center text-emerald-600 border border-emerald-100/40">
+                    <div className="mt-auto pt-4 border-t border-[#D4AF37]/20 flex items-center gap-2">
+                      <div className="w-7 h-7 rounded-full bg-[#FAF8F5] flex items-center justify-center text-[#0F2C59] border border-[#D4AF37]/30">
                         <Gift size={12} />
                       </div>
-                      <p className="text-[9px] font-bold uppercase text-slate-400">
-                        Comprado por: <span className="text-slate-700">{item.giftedBy || "Convidado"}</span>
+                      <p className="text-[9px] font-bold uppercase text-[#0F2C59]/55">
+                        Comprado por: <span className="text-[#0F2C59]">{item.giftedBy || "Convidado"}</span>
                       </p>
                     </div>
                   )}
 
                   {isReserved && (
-                    <div className="mt-auto pt-4 border-t border-pink-50/50 flex items-center gap-2">
-                      <div className="w-7 h-7 rounded-full bg-amber-50 flex items-center justify-center text-amber-600 border border-amber-100/40">
+                    <div className="mt-auto pt-4 border-t border-[#D4AF37]/20 flex items-center gap-2">
+                      <div className="w-7 h-7 rounded-full bg-[#FAF8F5] flex items-center justify-center text-[#A88334] border border-[#D4AF37]/35">
                         <Clock size={12} />
                       </div>
-                      <p className="text-[9px] font-bold uppercase text-slate-400">
-                        Reservado por: <span className="text-slate-700">{item.reservedBy || "Convidado"}</span>
+                      <p className="text-[9px] font-bold uppercase text-[#0F2C59]/55">
+                        Reservado por: <span className="text-[#0F2C59]">{item.reservedBy || "Convidado"}</span>
                       </p>
                     </div>
                   )}
 
                   {isAvailable && (
-                    <div className="mt-auto pt-4 flex items-center justify-between border-t border-pink-50/50">
-                      <button className="text-[9px] font-bold uppercase tracking-widest text-slate-400 group-hover:text-pink-600 transition-colors flex items-center gap-1 cursor-pointer">
-                        Ver Detalhes <ChevronRight size={12} />
+                    <div className="mt-auto pt-4 flex items-center justify-between border-t border-[#D4AF37]/20">
+                      <button className="text-[9px] font-bold uppercase tracking-widest text-[#0F2C59]/60 group-hover:text-[#0F2C59] transition-colors flex items-center gap-1 cursor-pointer">
+                        Ver Detalhes <ChevronRight size={12} className="text-[#D4AF37]" />
                       </button>
-                      <div className="w-8 h-8 rounded-full bg-pink-50/50 flex items-center justify-center text-pink-500 group-hover:bg-pink-600 group-hover:text-white transition-all duration-300 border border-pink-100">
+                      <div className="w-8 h-8 rounded-full bg-[#FAF8F5] flex items-center justify-center text-[#A88334] group-hover:bg-[#0F2C59] group-hover:text-[#D4AF37] transition-all duration-300 border border-[#D4AF37]/35">
                         <Plus size={16} />
                       </div>
                     </div>
@@ -412,10 +412,10 @@ export const GiftListView: React.FC<GiftListViewProps> = ({ setCarts, config }) 
         </div>
 
         {(!giftList.items || giftList.items.length === 0) && (
-          <div className="text-center py-20 bg-white border border-dashed border-pink-200/50 rounded-[2.5rem]">
-            <Gift className="w-12 h-12 text-pink-200 mx-auto mb-4 animate-bounce" />
-            <h3 className="text-lg font-serif text-slate-900 mb-1">Nenhum mimo adicionado</h3>
-            <p className="text-slate-400 text-xs font-medium">Esta lista está sendo preparada pelo anfitrião.</p>
+          <div className="text-center py-20 bg-[#FFFFFF] border border-dashed border-[#D4AF37]/40 rounded-[2.5rem]">
+            <Gift className="w-12 h-12 text-[#D4AF37]/70 mx-auto mb-4 animate-bounce" />
+            <h3 className="text-lg font-serif text-[#0F2C59] mb-1">Nenhum mimo adicionado</h3>
+            <p className="text-[#0F2C59]/55 text-xs font-medium">Esta lista está sendo preparada pelo anfitrião.</p>
           </div>
         )}
       </main>
@@ -428,11 +428,11 @@ export const GiftListView: React.FC<GiftListViewProps> = ({ setCarts, config }) 
               initial={{ scale: 0.95, opacity: 0, y: 15 }}
               animate={{ scale: 1, opacity: 1, y: 0 }}
               exit={{ scale: 0.95, opacity: 0, y: 15 }}
-              className="bg-white rounded-[2.5rem] p-8 md:p-10 max-w-sm w-full shadow-2xl relative border border-pink-100/30"
+              className="bg-[#FFFFFF] rounded-[2.5rem] p-8 md:p-10 max-w-sm w-full shadow-2xl relative border border-[#D4AF37]/30"
             >
               <button 
                 onClick={() => setSelectedItemForDetails(null)}
-                className="absolute top-6 right-6 p-2 rounded-full hover:bg-pink-50/50 transition-all text-slate-400 hover:text-slate-700 outline-none cursor-pointer"
+                className="absolute top-6 right-6 p-2 rounded-full hover:bg-[#FAF8F5] transition-all text-[#0F2C59]/50 hover:text-[#0F2C59] outline-none cursor-pointer"
               >
                 <X size={20} />
               </button>
@@ -447,7 +447,7 @@ export const GiftListView: React.FC<GiftListViewProps> = ({ setCarts, config }) 
                 const activeSrc = modalImages[activeDetailImageIndex] || selectedItemForDetails.image;
                 return (
                   <div className="mb-6 flex flex-col items-center gap-2.5">
-                    <div className="w-[15rem] h-[15rem] rounded-2xl bg-pink-50/20 overflow-hidden border border-pink-100/20 shrink-0">
+                    <div className="w-[15rem] h-[15rem] rounded-2xl bg-[#FAF8F5] overflow-hidden border border-[#D4AF37]/25 shrink-0">
                       <ImageWithFallback src={activeSrc} alt={selectedItemForDetails.product_name} className="w-full h-full object-cover" />
                     </div>
                     {modalImages.length > 1 && (
@@ -458,7 +458,7 @@ export const GiftListView: React.FC<GiftListViewProps> = ({ setCarts, config }) 
                             type="button"
                             onClick={() => setActiveDetailImageIndex(idx)}
                             className={`w-12 h-12 rounded-xl overflow-hidden border-2 transition-all shrink-0 cursor-pointer ${
-                              idx === activeDetailImageIndex ? 'border-[#0F2C59] scale-105 shadow-xs' : 'border-pink-100/60 opacity-60 hover:opacity-100'
+                              idx === activeDetailImageIndex ? 'border-[#0F2C59] scale-105 shadow-xs' : 'border-[#D4AF37]/30 opacity-60 hover:opacity-100'
                             }`}
                           >
                             <ImageWithFallback src={img} alt={`${selectedItemForDetails.product_name} ${idx + 1}`} className="w-full h-full object-cover" isThumbnail={true} />
@@ -471,19 +471,19 @@ export const GiftListView: React.FC<GiftListViewProps> = ({ setCarts, config }) 
               })()}
 
               <div className="space-y-1 mb-4">
-                <span className="text-[9px] font-bold uppercase tracking-[0.15em] text-slate-400">
+                <span className="text-[9px] font-bold uppercase tracking-[0.15em] text-[#A88334]">
                   {selectedItemForDetails.isKit ? 'Kit Especial' : 'Mimo Exclusivo'}
                 </span>
-                <h3 className="text-xl font-serif text-slate-900">{selectedItemForDetails.product_name}</h3>
+                <h3 className="text-xl font-serif text-[#0F2C59]">{selectedItemForDetails.product_name}</h3>
               </div>
 
-              <p className="text-xs text-slate-500 mb-6 leading-relaxed italic">
+              <p className="text-xs text-[#0F2C59]/65 mb-6 leading-relaxed italic">
                 "{selectedItemForDetails.description || "Um mimo especial selecionado para celebrar este momento afetuoso."}"
               </p>
               
-              <div className="flex items-center justify-between mb-6 pb-6 border-b border-pink-50">
-                <span className="text-[9px] font-bold uppercase tracking-widest text-slate-400">Valor do Mimo</span>
-                <span className="text-xl font-bold text-pink-600">{formatCurrency(selectedItemForDetails.retail_price)}</span>
+              <div className="flex items-center justify-between mb-6 pb-6 border-b border-[#D4AF37]/20">
+                <span className="text-[9px] font-bold uppercase tracking-widest text-[#0F2C59]/55">Valor do Mimo</span>
+                <span className="text-xl font-bold text-[#0F2C59]">{formatCurrency(selectedItemForDetails.retail_price)}</span>
               </div>
               
               <div className="flex flex-col gap-3">
@@ -493,9 +493,9 @@ export const GiftListView: React.FC<GiftListViewProps> = ({ setCarts, config }) 
                     setSelectedItemForDetails(null);
                     handleBuyProduct(item, item.quantity || 1);
                   }}
-                  className="w-full py-4 bg-pink-600 text-white rounded-2xl text-[10px] font-bold uppercase tracking-widest hover:bg-pink-700 transition-all shadow-md shadow-pink-100 cursor-pointer active:scale-95 flex items-center justify-center gap-2"
+                  className="w-full py-4 bg-[#0F2C59] text-[#FFFFFF] rounded-2xl text-[10px] font-bold uppercase tracking-widest hover:bg-[#0F2C59]/90 transition-all shadow-md shadow-[#0F2C59]/20 cursor-pointer active:scale-95 flex items-center justify-center gap-2 border border-[#D4AF37]/30"
                 >
-                  <ShoppingBag size={14} />
+                  <ShoppingBag size={14} className="text-[#D4AF37]" />
                   Adquirir Presente
                 </button>
                 
@@ -505,9 +505,9 @@ export const GiftListView: React.FC<GiftListViewProps> = ({ setCarts, config }) 
                     setSelectedItemForDetails(null);
                     handleOpenReserveModal(item);
                   }}
-                  className="w-full py-4 bg-white border border-pink-100 text-slate-600 rounded-2xl text-[10px] font-bold uppercase tracking-widest hover:bg-pink-50 cursor-pointer transition-all active:scale-95 flex items-center justify-center gap-2"
+                  className="w-full py-4 bg-[#FAF8F5] border border-[#D4AF37]/35 text-[#0F2C59] rounded-2xl text-[10px] font-bold uppercase tracking-widest hover:bg-[#FFFFFF] hover:border-[#D4AF37] cursor-pointer transition-all active:scale-95 flex items-center justify-center gap-2"
                 >
-                  <Gift size={14} className="text-pink-500" />
+                  <Gift size={14} className="text-[#A88334]" />
                   Apenas Reservar
                 </button>
               </div>
@@ -524,36 +524,36 @@ export const GiftListView: React.FC<GiftListViewProps> = ({ setCarts, config }) 
               initial={{ scale: 0.95, opacity: 0, y: 15 }}
               animate={{ scale: 1, opacity: 1, y: 0 }}
               exit={{ scale: 0.95, opacity: 0, y: 15 }}
-              className="bg-white rounded-[2.5rem] p-8 md:p-10 max-w-sm w-full shadow-2xl relative border border-pink-100/30"
+              className="bg-[#FFFFFF] rounded-[2.5rem] p-8 md:p-10 max-w-sm w-full shadow-2xl relative border border-[#D4AF37]/30"
             >
               <button 
                 onClick={() => setIsReserveModalOpen(false)}
-                className="absolute top-6 right-6 p-2 rounded-full hover:bg-pink-50/50 transition-all text-slate-400 hover:text-slate-700 outline-none cursor-pointer"
+                className="absolute top-6 right-6 p-2 rounded-full hover:bg-[#FAF8F5] transition-all text-[#0F2C59]/50 hover:text-[#0F2C59] outline-none cursor-pointer"
               >
                 <X size={20} />
               </button>
               
-              <div className="w-12 h-12 rounded-2xl bg-pink-50 text-pink-600 flex items-center justify-center mb-6 border border-pink-100">
+              <div className="w-12 h-12 rounded-2xl bg-[#FAF8F5] text-[#A88334] flex items-center justify-center mb-6 border border-[#D4AF37]/35">
                 <Gift size={24} />
               </div>
               
-              <h3 className="font-serif text-xl text-slate-900 mb-2">
+              <h3 className="font-serif text-xl text-[#0F2C59] mb-2">
                 Quero Reservar
               </h3>
-              <p className="text-xs text-slate-500 leading-relaxed mb-6">
-                Insira seu nome abaixo para reservar <strong className="text-slate-800 font-bold">{selectedItemForReserve.product_name}</strong>. Isso evita duplicidades e ajuda na organização do anfitrião.
+              <p className="text-xs text-[#0F2C59]/65 leading-relaxed mb-6">
+                Insira seu nome abaixo para reservar <strong className="text-[#0F2C59] font-bold">{selectedItemForReserve.product_name}</strong>. Isso evita duplicidades e ajuda na organização do anfitrião.
               </p>
               
               <form onSubmit={handleConfirmReserve} className="space-y-6">
                 <div className="space-y-2">
-                  <label className="block text-[9px] font-bold uppercase tracking-widest text-slate-400 pl-1">Seu Nome Completo</label>
+                  <label className="block text-[9px] font-bold uppercase tracking-widest text-[#A88334] pl-1">Seu Nome Completo</label>
                   <input 
                     type="text"
                     required
                     value={reserveName}
                     onChange={(e) => setReserveName(e.target.value)}
                     placeholder="Ex: Maria Souza"
-                    className="w-full bg-slate-50 border border-pink-100/30 focus:border-pink-500 focus:bg-white rounded-2xl px-5 py-4 text-sm font-medium outline-none transition-all placeholder:text-slate-300 shadow-inner"
+                    className="w-full bg-[#FAF8F5] border border-[#D4AF37]/30 focus:border-[#0F2C59] focus:bg-[#FFFFFF] rounded-2xl px-5 py-4 text-sm font-medium text-[#0F2C59] outline-none transition-all placeholder:text-[#0F2C59]/35 shadow-inner"
                     autoFocus
                   />
                 </div>
@@ -561,13 +561,13 @@ export const GiftListView: React.FC<GiftListViewProps> = ({ setCarts, config }) 
                 <button
                   type="submit"
                   disabled={isSubmittingReserve || !reserveName.trim()}
-                  className="w-full py-4 bg-pink-600 text-white rounded-2xl text-[10px] font-bold uppercase tracking-widest hover:bg-pink-700 disabled:bg-slate-100 disabled:text-slate-300 transition-all flex items-center justify-center gap-2 shadow-md shadow-pink-100 cursor-pointer active:scale-95"
+                  className="w-full py-4 bg-[#0F2C59] text-[#FFFFFF] rounded-2xl text-[10px] font-bold uppercase tracking-widest hover:bg-[#0F2C59]/90 disabled:bg-[#FAF8F5] disabled:text-[#0F2C59]/35 transition-all flex items-center justify-center gap-2 shadow-md shadow-[#0F2C59]/20 cursor-pointer active:scale-95 border border-[#D4AF37]/30"
                 >
                   {isSubmittingReserve ? (
-                    <Loader2 size={14} className="animate-spin" />
+                    <Loader2 size={14} className="animate-spin text-[#D4AF37]" />
                   ) : (
                     <>
-                      <CheckCircle size={14} />
+                      <CheckCircle size={14} className="text-[#D4AF37]" />
                       Confirmar Reserva
                     </>
                   )}

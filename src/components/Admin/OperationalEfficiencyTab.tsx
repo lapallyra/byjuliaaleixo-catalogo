@@ -13,6 +13,7 @@ import {
   ArrowUpRight,
   Users,
   Calendar,
+  CalendarClock,
   Search,
   Plus,
   Trash2,
@@ -34,6 +35,16 @@ import {
 import { Order, Product, CompanyId } from "../../types";
 import { formatOrderDateBR } from "../../lib/dateUtils";
 import { resolveOrderStatusLabelPT } from "../../utils/orderDocumentUtils";
+import {
+  formatDateKeyBR,
+  hasOrderDeliveryReschedule,
+  resolveOrderActiveDeliveryDate,
+} from "../../utils/deliveryReschedule";
+import {
+  CANONICAL_STAGE_LABELS,
+  classifyOperationalOrders,
+  isOrderFinished,
+} from "../../utils/operationalClassification";
 import { 
   BarChart, 
   Bar, 
@@ -99,9 +110,11 @@ export const OperationalEfficiencyTab: React.FC<OperationalEfficiencyTabProps> =
     });
   }, [orders, period]);
 
-  // Efficiency Calculations
+  // Efficiency Calculations (synchronized with Painel de Operação & Produção)
+  const operationalSummary = useMemo(() => classifyOperationalOrders(orders), [orders]);
+
   const stats = useMemo(() => {
-    let totalLeadTime = 0; // Total days
+    let totalLeadTime = 0; // Total hours
     let waitTime = 0; // Created to Production
     let processingTime = 0; // Production to Ready
     let fulfillmentTime = 0; // Ready to Delivered
@@ -110,26 +123,12 @@ export const OperationalEfficiencyTab: React.FC<OperationalEfficiencyTabProps> =
     let countWait = 0;
     let countProcessing = 0;
     let countFulfillment = 0;
-
-    const stageBottlenecks: Record<string, number> = {};
-    const priorityDistribution: Record<string, number> = { 'URGENTE': 0, 'ALTA': 0, 'NORMAL': 0, 'BAIXA': 0 };
-    const productDurations: Record<string, { name: string; totalHours: number; count: number }> = {};
-    const lateOrders: any[] = [];
     let finishedCount = 0;
 
-    const now = new Date();
-
     orders.forEach(order => {
-      const priorityInfo = calculateOrderPriority(order);
-      const currentStatus = order.status || 'novo pedido';
-      
-      if (!['delivered', 'cancelled', 'fully_paid'].includes(currentStatus)) {
-        priorityDistribution[priorityInfo.priority] = (priorityDistribution[priorityInfo.priority] || 0) + 1;
-      }
-
       const history = order.history || [];
       const createdDate = order.createdAt?.toDate ? order.createdAt.toDate() : new Date(order.createdAt);
-      
+
       // Lead Times
       const productionEntry = history.find(h => h.status === 'production')?.timestamp?.toDate?.() || null;
       const readyEntry = history.find(h => h.status === 'ready')?.timestamp?.toDate?.() || null;
@@ -155,52 +154,33 @@ export const OperationalEfficiencyTab: React.FC<OperationalEfficiencyTabProps> =
         countTotal++;
       }
 
-      // Bottlenecks (Current state distribution)
-      if (!['delivered', 'cancelled', 'fully_paid'].includes(currentStatus)) {
-        stageBottlenecks[currentStatus] = (stageBottlenecks[currentStatus] || 0) + 1;
-      }
-
-      // Late Orders
-      if (!['delivered', 'cancelled', 'fully_paid'].includes(currentStatus) && order.deliveryDate) {
-        const deadline = new Date(order.deliveryDate);
-        if (deadline < now) {
-          lateOrders.push({
-            ...order,
-            delayDays: differenceInDays(now, deadline)
-          });
-        }
-      }
-
-      // Productivity (Finished in filtered period)
-      const orderDate = order.createdAt?.toDate ? order.createdAt.toDate() : new Date(order.createdAt);
-      if (['delivered', 'fully_paid'].includes(currentStatus) && orderDate) {
-          // Check if it was delivered in the selected period (using updatedAt as proxy for delivery date if history is missing)
-          const updateDate = order.updatedAt?.toDate ? order.updatedAt.toDate() : new Date(order.updatedAt);
-          // We already filter filteredOrders, but let's be specific for finished
-          finishedCount++;
+      if (isOrderFinished(order)) {
+        finishedCount++;
       }
     });
+
+    const lateOrders = operationalSummary.delayedOrders.map(entry => ({
+      ...entry.order,
+      effectiveDeliveryKey: entry.activeDeliveryKey,
+      delayDays: entry.delayDays,
+    }));
 
     return {
       avgWaitHours: countWait > 0 ? waitTime / countWait : 0,
       avgProcessingHours: countProcessing > 0 ? processingTime / countProcessing : 0,
       avgFulfillmentHours: countFulfillment > 0 ? fulfillmentTime / countFulfillment : 0,
       avgTotalHours: countTotal > 0 ? totalLeadTime / countTotal : 0,
-      stageBottlenecks,
-      priorityDistribution,
-      lateOrders: lateOrders.sort((a, b) => b.delayDays - a.delayDays),
+      stageBottlenecks: operationalSummary.stageCounts as Record<string, number>,
+      priorityDistribution: operationalSummary.priorityDistribution as Record<string, number>,
+      lateOrders,
       finishedCount,
       productivityRate: filteredOrders.length > 0 ? (finishedCount / filteredOrders.length) * 100 : 0
     };
-  }, [orders, filteredOrders]);
+  }, [orders, filteredOrders, operationalSummary]);
 
-  // Chart Data: Bottlenecks
-  const bottleneckData = Object.entries(stats.stageBottlenecks).map(([name, value]) => ({
-    name: name === 'novo pedido' ? 'Novo' : 
-          name === 'production' ? 'Produção' : 
-          name === 'assembly' ? 'Montagem' : 
-          name === 'ready' ? 'Pronto' : 
-          name === 'approval' ? 'Arte' : name,
+  // Chart Data: Bottlenecks (using canonical stage labels shared with Operação & Produção)
+  const bottleneckData = Object.entries(stats.stageBottlenecks).map(([key, value]) => ({
+    name: CANONICAL_STAGE_LABELS[key as keyof typeof CANONICAL_STAGE_LABELS] || key,
     value
   })).sort((a, b) => b.value - a.value);
 
@@ -472,9 +452,22 @@ export const OperationalEfficiencyTab: React.FC<OperationalEfficiencyTabProps> =
                       </span>
                     </div>
                     <p className="text-[13px] font-semibold text-[#1B2537] truncate">{order.customerName}</p>
-                    <div className="mt-1.5 flex items-center justify-between text-[12px] text-[#64748B]">
+                    <div className="mt-1.5 flex items-center justify-between gap-2 text-[12px] text-[#64748B]">
                       <span>{resolveOrderStatusLabelPT(order.status)}</span>
-                      <span className="font-mono tabular-nums">{formatOrderDateBR(order.deliveryDate) || "Não informado"}</span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {hasOrderDeliveryReschedule(order) && (
+                          <span
+                            title="Entrega reagendada"
+                            className="inline-flex items-center gap-0.5 rounded-full bg-[#FCF9F3] border border-[#D4AF37]/50 px-1.5 py-0.5 text-[10px] font-semibold text-[#A88334]"
+                          >
+                            <CalendarClock size={10} />
+                            Reagendada
+                          </span>
+                        )}
+                        <span className="font-mono tabular-nums">
+                          {formatDateKeyBR(order.effectiveDeliveryKey) || formatOrderDateBR(order.deliveryDate) || "Não informado"}
+                        </span>
+                      </div>
                     </div>
                   </div>
                 ))

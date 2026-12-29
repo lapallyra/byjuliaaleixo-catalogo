@@ -6,12 +6,19 @@ import { formatPhone } from "../../utils/masks";
 import { computeOrderFinancials } from "../../utils/orderRules";
 import { resolvePaymentMethodLabelPT } from "../../utils/orderDocumentUtils";
 import {
+  formatDateKeyBR,
+  hasOrderDeliveryReschedule,
+  resolveOrderActiveDeliveryDate,
+  resolveOrderOriginalDeliveryDate,
+} from "../../utils/deliveryReschedule";
+import {
   Printer,
   Copy,
   Tag,
   Eye,
   RefreshCw,
   Calendar,
+  CalendarClock,
   Clock,
   Phone,
   MapPin,
@@ -167,7 +174,12 @@ export const OrderCard: React.FC<OrderCardProps> = ({
       : null;
 
   const formattedCreatedAt = formatOrderDateBR(order.createdAt);
-  const formattedDeliveryDate = formatOrderDateBR(order.deliveryDate);
+  const activeDeliveryKey = resolveOrderActiveDeliveryDate(order);
+  const originalDeliveryKey = resolveOrderOriginalDeliveryDate(order);
+  const isRescheduled = hasOrderDeliveryReschedule(order);
+  const formattedDeliveryDate = activeDeliveryKey
+    ? formatDateKeyBR(activeDeliveryKey)
+    : formatOrderDateBR(order.deliveryDate);
 
   return (
     <div
@@ -298,10 +310,31 @@ export const OrderCard: React.FC<OrderCardProps> = ({
           {formattedDeliveryDate && (
             <span
               className="inline-flex items-center gap-1 text-[#475569] font-medium"
-              title="Prazo de entrega"
+              title={
+                isRescheduled && originalDeliveryKey
+                  ? `Entrega reagendada (previsão original: ${formatDateKeyBR(originalDeliveryKey)})`
+                  : "Prazo de entrega"
+              }
             >
-              <Clock size={12} strokeWidth={1.7} className="text-pink-500 shrink-0" />
+              {isRescheduled ? (
+                <CalendarClock size={12} strokeWidth={1.75} className="text-[#A88334] shrink-0" />
+              ) : (
+                <Clock size={12} strokeWidth={1.7} className="text-pink-500 shrink-0" />
+              )}
               Prazo: {formattedDeliveryDate}
+            </span>
+          )}
+          {isRescheduled && (
+            <span
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[6px] bg-[#FAF8F5] border border-[#D4AF37]/55 text-[10.5px] font-semibold text-[#0F2C59]"
+              title={
+                originalDeliveryKey
+                  ? `Previsão original: ${formatDateKeyBR(originalDeliveryKey)}`
+                  : "Entrega reagendada"
+              }
+            >
+              <CalendarClock size={10} className="text-[#A88334]" />
+              Entrega reagendada
             </span>
           )}
         </div>

@@ -74,7 +74,7 @@ export const MeusFavoritosPage: React.FC = () => {
               </Link>
               <button 
                 onClick={() => removeFavorite(product.id)} 
-                className="w-full mt-4 flex items-center justify-center gap-2 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold transition-colors cursor-pointer"
+                className="w-full mt-4 flex items-center justify-center gap-2 py-2 rounded-xl bg-[#FAF8F5] hover:bg-[#D4AF37]/15 text-[#A88334] hover:text-[#0F2C59] border border-[#D4AF37]/25 text-xs font-bold transition-colors cursor-pointer"
               >
                 <Trash2 size={14} />
                 <span>Remover</span>

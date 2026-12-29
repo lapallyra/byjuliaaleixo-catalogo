@@ -133,7 +133,7 @@ export const GiftListSidebar: React.FC<{
                 </div>
                 <button 
                   onClick={() => onRemove(item.id)}
-                  className="text-rose-400 p-1.5 rounded-lg hover:bg-rose-50 transition-all"
+                  className="text-[#A88334] p-1.5 rounded-lg hover:bg-[#FAF8F5] hover:text-[#0F2C59] transition-all"
                 >
                   <Trash2 size={16} />
                 </button>
@@ -194,7 +194,7 @@ export const GiftListSidebar: React.FC<{
                 <X size={20} />
               </button>
               
-              <div className="w-16 h-16 rounded-full mx-auto mb-6 flex items-center justify-center bg-pink-50" style={{ color: theme.accentColor }}>
+              <div className="w-16 h-16 rounded-full mx-auto mb-6 flex items-center justify-center bg-[#FAF8F5] border border-[#D4AF37]/30" style={{ color: theme.accentColor }}>
                 <Gift size={32} />
               </div>
               

@@ -97,7 +97,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               <Heart
                 size={14}
                 strokeWidth={1.8}
-                className={addedFavorite ? 'text-rose-500 fill-rose-500' : 'text-[#0F2C59]'}
+                className={addedFavorite ? 'text-[#D4AF37] fill-[#D4AF37]' : 'text-[#0F2C59]'}
               />
             </button>
             <button

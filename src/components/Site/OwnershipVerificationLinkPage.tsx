@@ -158,8 +158,8 @@ export const OwnershipVerificationLinkPage: React.FC = () => {
 
           {status === "error" && (
             <div className="flex flex-col items-center text-center py-6 space-y-4">
-              <div className="w-16 h-16 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center">
-                <ShieldAlert size={34} className="text-rose-700" />
+              <div className="w-16 h-16 rounded-2xl bg-[#FAF8F5] border border-[#D4AF37]/45 flex items-center justify-center">
+                <ShieldAlert size={34} className="text-[#A88334]" />
               </div>
               <h2 className="whitespace-nowrap text-[clamp(1rem,2.6vw,1.35rem)] font-bold text-[#0F2C59]">
                 Não foi possível confirmar o link

@@ -5,6 +5,7 @@ import {
   Filter,
   Package,
   Calendar,
+  CalendarClock,
   Clock,
   AlertTriangle,
   CheckCircle2,
@@ -55,6 +56,18 @@ import { startProductionAPI, cancelProductionAPI, recordOrderEquipmentUsageAPI }
 import { formatCurrency } from "../../lib/currencyUtils";
 import { formatOrderDateBR } from "../../lib/dateUtils";
 import { resolveBatchStatusLabelPT, resolveOrderStatusLabelPT } from "../../utils/orderDocumentUtils";
+import {
+  formatDateKeyBR,
+  hasOrderDeliveryReschedule,
+  resolveOrderActiveDeliveryDate,
+  resolveOrderOriginalDeliveryDate,
+} from "../../utils/deliveryReschedule";
+import { OrderUnitChecklist } from "./OrderUnitChecklist";
+import { extractOrderChecklistUnits } from "../../utils/unitChecklist";
+import {
+  classifyOperationalOrders,
+  resolveOrderUnitProgress,
+} from "../../utils/operationalClassification";
 import { db } from "../../lib/firebase";
 import { doc, updateDoc, serverTimestamp } from "firebase/firestore";
 
@@ -275,19 +288,52 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
     }
   };
 
-  // Priority and score calculation on all orders
+  // Synchronized operational classification (single source of truth with Painel de Operação & Eficiência Operacional)
+  const operationalSummary = useMemo(() => classifyOperationalOrders(orders), [orders]);
+
+  // Priority and score calculation on all active orders
   const ordersWithCalculatedPriority = useMemo(() => {
-    return orders
-      .map((o) => {
-        const priorityInfo = calculateOrderPriority(o);
-        // Ensure compatible structure for assembly/conferencing stage mapping
-        let status: Order['status'] = o.status;
-        if (o.status === 'assembly') {
-          status = 'conferencing';
-        }
-        return { ...o, status, priorityInfo };
+    return operationalSummary.allClassified
+      .filter((entry) => !entry.isFinishedOrCancelled)
+      .map((entry) => {
+        const o = entry.order;
+        const status: Order['status'] =
+          entry.canonicalStage === "waiting_production" ||
+          entry.canonicalStage === "production" ||
+          entry.canonicalStage === "conferencing" ||
+          entry.canonicalStage === "ready"
+            ? entry.canonicalStage
+            : o.status;
+        return { ...o, status, priorityInfo: entry.priorityInfo };
       }) as (Order & { priorityInfo: PriorityResult })[];
-  }, [orders]);
+  }, [operationalSummary]);
+
+  const handleAdjustProducedUnits = async (
+    order: Order,
+    delta: number,
+    e?: React.MouseEvent
+  ) => {
+    if (e) e.stopPropagation();
+    const progress = resolveOrderUnitProgress(order);
+    if (progress.totalUnits <= 0) return;
+    const nextProduced = Math.max(0, Math.min(progress.totalUnits, progress.producedUnits + delta));
+    if (nextProduced === progress.producedUnits) return;
+    try {
+      await onUpdateOrder(order.id, {
+        producedUnits: nextProduced,
+        totalUnits: progress.totalUnits,
+      });
+      if (selectedItem && selectedItem.id === order.id) {
+        setSelectedItem({
+          ...selectedItem,
+          producedUnits: nextProduced,
+          totalUnits: progress.totalUnits,
+        });
+      }
+    } catch {
+      appToast("Não foi possível atualizar o progresso de unidades.", "error");
+    }
+  };
 
   // Get list of expanded physical materials consumed by a given order (recursive multi-level)
   const getOrderComponents = (order: Order) => {
@@ -383,11 +429,12 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
       if (filterResponsavel !== "all" && (o.responsible || o.assignee) !== filterResponsavel) return false;
 
       // Quick Filters
+      const effectiveDate = resolveOrderActiveDeliveryDate(o);
       switch (activeFilter) {
         case "hoje":
-          return o.deliveryDate === todayStr && o.status !== "ready";
+          return effectiveDate === todayStr && o.status !== "ready";
         case "amanha":
-          return o.deliveryDate === tomorrowStr && o.status !== "ready";
+          return effectiveDate === tomorrowStr && o.status !== "ready";
         case "atrasados":
           return o.priorityInfo.isDelayed && o.status !== "ready";
         case "alta_prioridade":
@@ -417,24 +464,26 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
       const bUrgent = b.priorityInfo?.priority === "URGENTE";
       if (aUrgent !== bUrgent) return aUrgent ? -1 : 1;
 
-      // 3. Data de entrega mais próxima
-      if (a.deliveryDate && b.deliveryDate) {
-        return String(a.deliveryDate).localeCompare(String(b.deliveryDate));
+      // 3. Data de entrega mais próxima (prioriza data reagendada quando houver)
+      const aDate = resolveOrderActiveDeliveryDate(a);
+      const bDate = resolveOrderActiveDeliveryDate(b);
+      if (aDate && bDate) {
+        return aDate.localeCompare(bDate);
       }
-      if (a.deliveryDate) return -1;
-      if (b.deliveryDate) return 1;
+      if (aDate) return -1;
+      if (bDate) return 1;
 
       // 4. Demais pedidos (by priority score)
       return b.priorityInfo.score - a.priorityInfo.score;
     });
   }, [filteredOrders]);
 
-  // Automatic KPI Calculations
-  const waitingCount = useMemo(() => ordersWithCalculatedPriority.filter(o => o.status === "waiting_production").length, [ordersWithCalculatedPriority]);
-  const productionCount = useMemo(() => ordersWithCalculatedPriority.filter(o => o.status === "production").length, [ordersWithCalculatedPriority]);
-  const conferencingCount = useMemo(() => ordersWithCalculatedPriority.filter(o => o.status === "conferencing").length, [ordersWithCalculatedPriority]);
-  const readyCount = useMemo(() => ordersWithCalculatedPriority.filter(o => o.status === "ready").length, [ordersWithCalculatedPriority]);
-  const delayedCount = useMemo(() => ordersWithCalculatedPriority.filter(o => o.priorityInfo.isDelayed && o.status !== "ready").length, [ordersWithCalculatedPriority]);
+  // Automatic KPI Calculations (strictly synchronized with Painel de Operação & Eficiência Operacional)
+  const waitingCount = operationalSummary.stageCounts.waiting_production;
+  const productionCount = operationalSummary.stageCounts.production;
+  const conferencingCount = operationalSummary.stageCounts.conferencing;
+  const readyCount = operationalSummary.stageCounts.ready;
+  const delayedCount = operationalSummary.delayedOrders.length;
 
   const batchSuggestions = useMemo(() => {
     return suggestBatches(orders, products);
@@ -1110,6 +1159,55 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
                               {order.items?.map((i) => `${i.quantity}x ${i.product_name}`).join(", ") || "Sem produtos"}
                             </div>
 
+                            {/* Individual Unit Production Progress */}
+                            {(() => {
+                              const progress = resolveOrderUnitProgress(order);
+                              if (progress.totalUnits <= 0) return null;
+                              const isDone = progress.percent >= 100;
+                              return (
+                                <div
+                                  className="mb-2 rounded-[8px] bg-[#FAF8F5] border border-slate-200/75 px-2 py-1.5"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  <div className="flex items-center justify-between gap-2 text-[11px] mb-1">
+                                    <span className="font-medium text-[#1B2537] tabular-nums">
+                                      {progress.producedUnits}/{progress.totalUnits} · {progress.percentLabel}
+                                    </span>
+                                    {!progress.hasUnitChecklist && (
+                                      <div className="flex items-center gap-1">
+                                        <button
+                                          type="button"
+                                          aria-label="Diminuir unidade produzida"
+                                          disabled={progress.producedUnits <= 0}
+                                          onClick={(e) => handleAdjustProducedUnits(order, -1, e)}
+                                          className="admin-btn-compact w-5 h-5 min-h-[20px] p-0 rounded-[5px] border border-slate-200 bg-white text-[#0F2C59] disabled:opacity-35 flex items-center justify-center text-[12px] font-semibold cursor-pointer"
+                                        >
+                                          -
+                                        </button>
+                                        <button
+                                          type="button"
+                                          aria-label="Aumentar unidade produzida"
+                                          disabled={progress.producedUnits >= progress.totalUnits}
+                                          onClick={(e) => handleAdjustProducedUnits(order, 1, e)}
+                                          className="admin-btn-compact w-5 h-5 min-h-[20px] p-0 rounded-[5px] border border-[#0F2C59]/25 bg-white text-[#0F2C59] disabled:opacity-35 flex items-center justify-center text-[12px] font-semibold cursor-pointer"
+                                        >
+                                          +
+                                        </button>
+                                      </div>
+                                    )}
+                                  </div>
+                                  <div className="h-1.5 w-full rounded-full bg-[#F3ECDF] overflow-hidden">
+                                    <div
+                                      className={`h-full rounded-full transition-all duration-200 ${
+                                        isDone ? "bg-emerald-500" : "bg-[#0F2C59]"
+                                      }`}
+                                      style={{ width: `${progress.percent}%` }}
+                                    />
+                                  </div>
+                                </div>
+                              );
+                            })()}
+
                             {/* Active Alerts List */}
                             {alerts.length > 0 && (
                               <div className="flex flex-wrap gap-1 mb-2">
@@ -1130,16 +1228,25 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
                             )}
 
                             {/* Date of delivery & Priority */}
-                            <div className="flex items-center justify-between pt-2 border-t border-slate-100 mt-1.5">
-                              <div className="flex items-center gap-1.5 text-[#64748B] text-[12px]">
-                                <Calendar size={12} className={isOverdue ? "text-rose-500" : "text-[#64748B]"} />
+                            <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-slate-100 mt-1.5">
+                              <div className="flex items-center gap-1.5 text-[#64748B] text-[12px] min-w-0">
+                                <Calendar size={12} className={isOverdue ? "text-rose-500 shrink-0" : "text-[#64748B] shrink-0"} />
                                 <span className={isOverdue ? "text-rose-600 font-semibold" : ""}>
-                                  {formatFriendlyDate(order.deliveryDate)}
+                                  {formatDateKeyBR(resolveOrderActiveDeliveryDate(order)) || formatFriendlyDate(order.deliveryDate)}
                                 </span>
+                                {hasOrderDeliveryReschedule(order) && (
+                                  <span
+                                    title={`Previsão original: ${formatDateKeyBR(resolveOrderOriginalDeliveryDate(order)) || "—"}`}
+                                    className="inline-flex items-center gap-0.5 rounded-full bg-[#FCF9F3] border border-[#D4AF37]/50 px-1.5 py-px text-[10px] font-semibold text-[#A88334] shrink-0"
+                                  >
+                                    <CalendarClock size={10} />
+                                    Reagendada
+                                  </span>
+                                )}
                               </div>
 
                               <span
-                                className={`px-2 py-0.5 rounded-full text-[11px] font-medium border flex items-center gap-1 ${priorityStyle.bg} ${priorityStyle.text} border-slate-200/60`}
+                                className={`px-2 py-0.5 rounded-full text-[11px] font-medium border flex items-center gap-1 ${priorityStyle.bg} ${priorityStyle.text} border-slate-200/60 shrink-0`}
                               >
                                 <span className={`w-1.5 h-1.5 rounded-full ${priorityStyle.dot}`} />
                                 {priorityStyle.label}
@@ -1387,6 +1494,30 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
                   </div>
                 </div>
 
+                {/* Individual Unit Checklist (when order has personalized units) */}
+                {extractOrderChecklistUnits(selectedItem).length > 0 && (
+                  <div className="admin-glass-surface p-3 sm:p-4 rounded-[12px]">
+                    <OrderUnitChecklist
+                      order={selectedItem}
+                      onOrderUpdated={(updatedOrder) => {
+                        setSelectedItem((prev) =>
+                          prev && prev.id === updatedOrder.id
+                            ? {
+                                ...prev,
+                                productionUnitChecklist: updatedOrder.productionUnitChecklist,
+                                productionChecklistHistory: updatedOrder.productionChecklistHistory,
+                                productionChecklistUpdatedAt: updatedOrder.productionChecklistUpdatedAt,
+                                producedUnits: updatedOrder.producedUnits,
+                                totalUnits: updatedOrder.totalUnits,
+                                unitProductionProgress: updatedOrder.unitProductionProgress,
+                              }
+                            : prev
+                        );
+                      }}
+                    />
+                  </div>
+                )}
+
                 {/* Grid Layout */}
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4">
                   {/* LEFT SECTION */}
@@ -1409,10 +1540,29 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
                         )}
                         <div className="flex justify-between items-center gap-2">
                           <span className="text-[#64748B]">Data Prevista:</span>
-                          <span className="text-[#1B2537] font-mono font-medium">
-                            {formatFriendlyDate(selectedItem.deliveryDate)}
-                          </span>
+                          <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                            <span className="text-[#1B2537] font-mono font-medium">
+                              {formatDateKeyBR(resolveOrderActiveDeliveryDate(selectedItem)) || formatFriendlyDate(selectedItem.deliveryDate)}
+                            </span>
+                            {hasOrderDeliveryReschedule(selectedItem) && (
+                              <span
+                                title={`Previsão original: ${formatDateKeyBR(resolveOrderOriginalDeliveryDate(selectedItem)) || "—"}`}
+                                className="inline-flex items-center gap-1 rounded-full bg-[#FCF9F3] border border-[#D4AF37]/50 px-2 py-0.5 text-[10px] font-semibold text-[#A88334]"
+                              >
+                                <CalendarClock size={10} />
+                                Entrega reagendada
+                              </span>
+                            )}
+                          </div>
                         </div>
+                        {hasOrderDeliveryReschedule(selectedItem) && resolveOrderOriginalDeliveryDate(selectedItem) && (
+                          <div className="flex justify-between items-center gap-2 text-[11px]">
+                            <span className="text-[#64748B]">Previsão Original:</span>
+                            <span className="text-[#64748B] font-mono">
+                              {formatDateKeyBR(resolveOrderOriginalDeliveryDate(selectedItem))}
+                            </span>
+                          </div>
+                        )}
                         <div className="flex justify-between items-center gap-2">
                           <span className="text-[#64748B]">Prioridade:</span>
                           {(() => {
@@ -1435,6 +1585,48 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
                             {selectedItem.responsible || selectedItem.assignee || "Livre"}
                           </span>
                         </div>
+                        {(() => {
+                          const progress = resolveOrderUnitProgress(selectedItem);
+                          if (progress.totalUnits <= 0) return null;
+                          return (
+                            <div className="pt-2 border-t border-slate-100 space-y-1.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[#64748B]">Progresso de unidades:</span>
+                                <span className="font-semibold text-[#0F2C59] tabular-nums">
+                                  {progress.producedUnits}/{progress.totalUnits} ({progress.percentLabel})
+                                </span>
+                              </div>
+                              <div className="h-2 w-full rounded-full bg-[#F3ECDF] overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full transition-all ${
+                                    progress.percent >= 100 ? "bg-emerald-500" : "bg-[#0F2C59]"
+                                  }`}
+                                  style={{ width: `${progress.percent}%` }}
+                                />
+                              </div>
+                              {!progress.hasUnitChecklist && (
+                                <div className="flex items-center justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={progress.producedUnits <= 0}
+                                    onClick={() => handleAdjustProducedUnits(selectedItem, -1)}
+                                    className="admin-btn-secondary h-[28px] min-h-[28px] px-2.5 rounded-[7px] text-[11px] font-medium disabled:opacity-40 cursor-pointer"
+                                  >
+                                    -1 un.
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={progress.producedUnits >= progress.totalUnits}
+                                    onClick={() => handleAdjustProducedUnits(selectedItem, 1)}
+                                    className="admin-btn-primary h-[28px] min-h-[28px] px-2.5 rounded-[7px] text-[11px] font-medium disabled:opacity-40 cursor-pointer"
+                                  >
+                                    +1 un.
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
                     </div>
 

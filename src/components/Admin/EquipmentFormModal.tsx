@@ -112,6 +112,11 @@ export const EquipmentFormModal: React.FC<EquipmentFormModalProps> = ({
       ? toInputStr(asNumber(editing?.acquisitionValue, 0), "")
       : ""
   );
+  const [residualValueStr, setResidualValueStr] = useState(
+    asNumber(editing?.residualValue, 0) > 0
+      ? toInputStr(asNumber(editing?.residualValue, 0), "0")
+      : ""
+  );
   const [acquisitionDate, setAcquisitionDate] = useState(asString(editing?.acquisitionDate));
   const [estimatedUsefulLifeStr, setEstimatedUsefulLifeStr] = useState(
     isEditing || asNumber(editing?.estimatedUsefulLife, 0) > 0
@@ -195,6 +200,8 @@ export const EquipmentFormModal: React.FC<EquipmentFormModalProps> = ({
 
   const acquisitionValueNum =
     acquisitionValueStr.trim() === "" ? 0 : parseLocaleDecimal(acquisitionValueStr);
+  const residualValueNum =
+    residualValueStr.trim() === "" ? 0 : parseLocaleDecimal(residualValueStr);
   const estimatedUsefulLifeNum = parseLocaleDecimal(estimatedUsefulLifeStr);
   const accumulatedUsageNum =
     accumulatedUsageStr.trim() === "" ? 0 : parseLocaleDecimal(accumulatedUsageStr);
@@ -211,6 +218,7 @@ export const EquipmentFormModal: React.FC<EquipmentFormModalProps> = ({
     () =>
       calculateEquipmentMetrics({
         acquisitionValue: Number.isFinite(acquisitionValueNum) ? acquisitionValueNum : 0,
+        residualValue: Number.isFinite(residualValueNum) ? residualValueNum : 0,
         estimatedUsefulLife: Number.isFinite(estimatedUsefulLifeNum)
           ? estimatedUsefulLifeNum
           : 0,
@@ -224,16 +232,19 @@ export const EquipmentFormModal: React.FC<EquipmentFormModalProps> = ({
         lastMaintenanceUsage: Number.isFinite(lastMaintenanceUsageNum)
           ? lastMaintenanceUsageNum
           : 0,
+        maintenanceHistory: editing?.maintenanceHistory,
         nextMaintenanceAt,
         usageUnit,
       }),
     [
       acquisitionValueNum,
+      residualValueNum,
       estimatedUsefulLifeNum,
       accumulatedUsageNum,
       maintenanceCostNum,
       maintenanceIntervalNum,
       lastMaintenanceUsageNum,
+      editing?.maintenanceHistory,
       nextMaintenanceAt,
       usageUnit,
     ]
@@ -296,6 +307,15 @@ export const EquipmentFormModal: React.FC<EquipmentFormModalProps> = ({
     if (!Number.isFinite(acquisitionValueNum) || acquisitionValueNum < 0) {
       nextErrors.acquisitionValue = "Informe um valor de aquisição válido.";
     }
+    if (!Number.isFinite(residualValueNum) || residualValueNum < 0) {
+      nextErrors.residualValue = "O valor residual não pode ser negativo.";
+    } else if (
+      Number.isFinite(acquisitionValueNum) &&
+      residualValueNum > acquisitionValueNum
+    ) {
+      nextErrors.residualValue =
+        "O valor residual não pode ser maior que o valor de aquisição.";
+    }
     if (!Number.isFinite(estimatedUsefulLifeNum) || estimatedUsefulLifeNum <= 0) {
       nextErrors.estimatedUsefulLife = "A vida útil estimada deve ser maior que zero.";
     }
@@ -339,6 +359,10 @@ export const EquipmentFormModal: React.FC<EquipmentFormModalProps> = ({
         status,
         usageUnit,
         acquisitionValue: roundDecimalPrecision(acquisitionValueNum, 2),
+        residualValue: roundDecimalPrecision(
+          Math.min(acquisitionValueNum, Math.max(0, residualValueNum)),
+          2
+        ),
         acquisitionDate: acquisitionDate.trim(),
         estimatedUsefulLife: roundDecimalPrecision(estimatedUsefulLifeNum, 4),
         accumulatedUsage: roundDecimalPrecision(accumulatedUsageNum, 4),
@@ -564,7 +588,7 @@ export const EquipmentFormModal: React.FC<EquipmentFormModalProps> = ({
           tint="sky"
         >
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 sm:gap-3">
-            <div className="lg:col-span-3">
+            <div className="lg:col-span-2">
               <label htmlFor="input-eq-acq-val" className="admin-form-label">
                 Valor de aquisição (R$) <span className="text-rose-500">*</span>
               </label>
@@ -577,6 +601,7 @@ export const EquipmentFormModal: React.FC<EquipmentFormModalProps> = ({
                 value={acquisitionValueStr}
                 onChange={(e) => {
                   clearError("acquisitionValue");
+                  clearError("residualValue");
                   setAcquisitionValueStr(e.target.value);
                 }}
                 className={`admin-form-input tabular-nums ${
@@ -585,6 +610,30 @@ export const EquipmentFormModal: React.FC<EquipmentFormModalProps> = ({
               />
               {errors.acquisitionValue && (
                 <p className="text-[12px] text-rose-600 mt-1">{errors.acquisitionValue}</p>
+              )}
+            </div>
+
+            <div className="lg:col-span-2">
+              <label htmlFor="input-eq-residual-val" className="admin-form-label">
+                Valor residual (R$)
+              </label>
+              <NumericInput
+                id="input-eq-residual-val"
+                step="0.01"
+                min="0"
+                aria-invalid={Boolean(errors.residualValue)}
+                placeholder="0,00 (opcional)"
+                value={residualValueStr}
+                onChange={(e) => {
+                  clearError("residualValue");
+                  setResidualValueStr(e.target.value);
+                }}
+                className={`admin-form-input tabular-nums ${
+                  errors.residualValue ? "admin-form-input-error" : ""
+                }`}
+              />
+              {errors.residualValue && (
+                <p className="text-[12px] text-rose-600 mt-1">{errors.residualValue}</p>
               )}
             </div>
 
@@ -601,7 +650,7 @@ export const EquipmentFormModal: React.FC<EquipmentFormModalProps> = ({
               />
             </div>
 
-            <div className="lg:col-span-3">
+            <div className="lg:col-span-2">
               <label htmlFor="input-eq-useful-life" className="admin-form-label">
                 Vida útil estimada <span className="text-rose-500">*</span>
               </label>
@@ -648,7 +697,7 @@ export const EquipmentFormModal: React.FC<EquipmentFormModalProps> = ({
 
             <div className="lg:col-span-2">
               <label htmlFor="input-eq-acc-usage" className="admin-form-label">
-                Utilização acumulada ({unitMeta.shortLabel})
+                Uso acumulado ({unitMeta.shortLabel})
               </label>
               <NumericInput
                 id="input-eq-acc-usage"
@@ -680,8 +729,10 @@ export const EquipmentFormModal: React.FC<EquipmentFormModalProps> = ({
               <span className="text-[16px] font-semibold text-[#0F2C59] font-mono tabular-nums">
                 {formatUnitCost(metrics.wearRatePerUnit)} / {unitMeta.singularLabel}
               </span>
-              <span className="text-[12px] text-[#64748B]">
-                Valor de aquisição ÷ Vida útil estimada
+              <span className="text-[12px] text-[#64748B] tabular-nums">
+                {metrics.residualValue > 0
+                  ? `(Aquisição − Residual = ${formatCurrency(metrics.depreciableBase)}) ÷ Vida útil`
+                  : "Valor de aquisição ÷ Vida útil estimada"}
               </span>
             </div>
 
@@ -702,12 +753,10 @@ export const EquipmentFormModal: React.FC<EquipmentFormModalProps> = ({
                 Desgaste já amortizado
               </span>
               <span className="text-[15px] font-semibold text-[#1B2537] font-mono tabular-nums">
-                {formatCurrency(
-                  roundDecimalPrecision(metrics.accumulatedUsage * metrics.wearRatePerUnit, 2)
-                )}
+                {formatCurrency(metrics.amortizedWearValue)}
               </span>
               <span className="text-[12px] text-[#64748B]">
-                Equipamento não desconta estoque físico
+                Limitado à base depreciável ({formatCurrency(metrics.depreciableBase)})
               </span>
             </div>
           </div>
@@ -825,7 +874,15 @@ export const EquipmentFormModal: React.FC<EquipmentFormModalProps> = ({
                 {formatUnitCost(metrics.maintenanceRatePerUnit)} / {unitMeta.shortLabel}
               </span>
               <span className="text-[12px] text-[#64748B]">
-                Valor estimado ÷ Intervalo previsto
+                {metrics.maintenanceRateSource === "historico"
+                  ? `Baseado no histórico (${metrics.registeredMaintenanceCount} ${
+                      metrics.registeredMaintenanceCount === 1 ? "registro" : "registros"
+                    } • ${formatCurrency(metrics.registeredMaintenanceTotal)})`
+                  : metrics.registeredMaintenanceTotal > 0
+                  ? `Valor estimado ÷ Intervalo • Realizado: ${formatCurrency(
+                      metrics.registeredMaintenanceTotal
+                    )}`
+                  : "Valor estimado ÷ Intervalo previsto"}
               </span>
             </div>
 

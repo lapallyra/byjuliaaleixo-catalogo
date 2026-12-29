@@ -200,6 +200,7 @@ export interface Equipment {
   subcategory?: string;
   subcategoryId?: string;
   acquisitionValue: number;
+  residualValue?: number;
   acquisitionDate: string;
   estimatedUsefulLife: number;
   usageUnit: EquipmentUsageUnit;
@@ -575,6 +576,55 @@ export interface OrderStockControl {
   lastOperationNote?: string;
 }
 
+export interface OrderDeliveryRescheduleEntry {
+  id: string;
+  previousDate: string;
+  newDate: string;
+  reason: string;
+  changedAt: string;
+  changedBy: string;
+  changedByEmail?: string;
+}
+
+export type OrderUnitChecklistGender = 'feminino' | 'masculino' | 'unclassified';
+
+export interface OrderUnitChecklistItem {
+  id: string;
+  name: string;
+  gender: OrderUnitChecklistGender;
+  genderConfirmed: boolean;
+  itemIndex?: number;
+  itemId?: string;
+  productName?: string;
+  groupId?: string;
+  groupTitle?: string;
+  allocationId?: string;
+  color?: string;
+  model?: string;
+  variationLabel?: string;
+  quantity: number;
+  completed: boolean;
+  locked?: boolean;
+  completedAt?: string;
+  completedBy?: string;
+  reopenedAt?: string;
+  reopenedBy?: string;
+}
+
+export interface OrderUnitChecklistHistoryEntry {
+  id: string;
+  unitId: string;
+  unitName: string;
+  action: 'complete' | 'reopen' | 'classify';
+  previousCompleted?: boolean;
+  nextCompleted?: boolean;
+  previousGender?: OrderUnitChecklistGender;
+  nextGender?: OrderUnitChecklistGender;
+  timestamp: string;
+  actorName: string;
+  actorEmail?: string;
+}
+
 export interface Order {
   id: string;
   code: string; // MS12345
@@ -613,6 +663,14 @@ export interface Order {
   status: 'novo pedido' | 'approved' | 'adjustments_requested' | 'quote' | 'approval' | 'waiting_deposit' | 'waiting_production' | 'production' | 'conferencing' | 'assembly' | 'ready' | 'waiting_delivery_release' | 'packaging' | 'delivery' | 'delivered' | 'cancelled' | 'pending' | 'waiting_payment' | 'planned_payment' | 'paid' | 'waiting_remaining' | 'planned_active' | 'fully_paid' | 'finalized';
   createdAt: any; 
   deliveryDate: string;
+  estimatedDelivery?: string;
+  originalDeliveryDate?: string;
+  isDeliveryRescheduled?: boolean;
+  deliveryRescheduledCount?: number;
+  lastRescheduledAt?: string;
+  lastRescheduledBy?: string;
+  lastRescheduleReason?: string;
+  deliveryRescheduleHistory?: OrderDeliveryRescheduleEntry[];
   retiradaDate?: string;
   retiradaTime?: string;
   pickupFee?: number;
@@ -682,6 +740,19 @@ export interface Order {
   productionStage?: OrderProductionStage;
   productionStatusUpdatedAt?: string;
   productionStatusHistory?: OrderProductionStatusEvent[];
+  producedUnits?: number;
+  totalUnits?: number;
+  unitProductionProgress?: Array<{
+    itemId?: string;
+    productName?: string;
+    producedQty: number;
+    totalQty: number;
+    updatedAt?: string;
+    updatedBy?: string;
+  }>;
+  productionUnitChecklist?: OrderUnitChecklistItem[];
+  productionChecklistHistory?: OrderUnitChecklistHistoryEntry[];
+  productionChecklistUpdatedAt?: string;
   deliveryStatus?: OrderDeliveryStatus;
   marketplace?: string;
   marketplaceTax?: number;

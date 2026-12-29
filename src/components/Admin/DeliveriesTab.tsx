@@ -5,6 +5,7 @@ import {
   Truck,
   MapPin,
   Clock,
+  CalendarClock,
   Search,
   CheckCircle2,
   Box,
@@ -21,6 +22,13 @@ import { safeFormat } from '../../lib/dateUtils';
 import { formatCurrency } from '../../lib/currencyUtils';
 import { resolveDeliveryTypeLabelPT, resolveOrderStatusLabelPT } from '../../utils/orderDocumentUtils';
 import { updateOrder } from '../../services/firebaseService';
+import {
+  formatDateKeyBR,
+  hasOrderDeliveryReschedule,
+  resolveOrderActiveDeliveryDate,
+  resolveOrderOriginalDeliveryDate,
+} from '../../utils/deliveryReschedule';
+import { calculateOrderPriority } from '../../utils/priorityUtils';
 
 interface DeliveriesTabProps {
   companyId?: CompanyId;
@@ -328,12 +336,50 @@ export const DeliveriesTab: React.FC<DeliveriesTabProps> = ({ orders }) => {
                             {order.customerName}
                           </p>
 
-                          <div className="flex items-center gap-1.5 mt-1 mb-2.5">
+                          <div className="flex items-center gap-1.5 mt-1 mb-2">
                             <MapPin size={12} className="text-[#94A3B8] shrink-0" />
                             <p className="text-[12px] text-[#64748B] truncate">
                               {order.address || 'Retirada na loja'}
                             </p>
                           </div>
+
+                          {(() => {
+                            const activeKey = resolveOrderActiveDeliveryDate(order);
+                            const origKey = resolveOrderOriginalDeliveryDate(order);
+                            const isResched = hasOrderDeliveryReschedule(order);
+                            const isLate =
+                              !isFinalized &&
+                              order.status !== 'delivered' &&
+                              calculateOrderPriority(order).isDelayed;
+                            if (!activeKey && !isResched) return null;
+                            return (
+                              <div className="flex flex-wrap items-center gap-1.5 mb-2 text-[11px]">
+                                {activeKey && (
+                                  <span
+                                    className={`inline-flex items-center gap-1 font-medium tabular-nums ${
+                                      isLate ? 'text-rose-600 font-semibold' : 'text-[#0F2C59]'
+                                    }`}
+                                    title={
+                                      isResched && origKey
+                                        ? `Previsão original: ${formatDateKeyBR(origKey)}`
+                                        : 'Previsão de entrega'
+                                    }
+                                  >
+                                    <CalendarClock
+                                      size={11}
+                                      className={isLate ? 'text-rose-500' : 'text-[#A88334]'}
+                                    />
+                                    {formatDateKeyBR(activeKey)}
+                                  </span>
+                                )}
+                                {isResched && (
+                                  <span className="inline-flex items-center px-1.5 py-0.5 rounded-[5px] bg-[#FAF8F5] border border-[#D4AF37]/55 text-[10px] font-semibold text-[#0F2C59]">
+                                    Entrega reagendada
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })()}
 
                           <div className="flex items-center justify-between pt-2 border-t border-slate-100 gap-2">
                             <span className="inline-flex items-center gap-1 text-[11px] text-[#64748B] tabular-nums">

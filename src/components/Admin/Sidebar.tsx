@@ -66,7 +66,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         onClick={toggleCollapse}
         aria-label={isCollapsed ? 'Expandir menu lateral' : 'Recolher menu lateral'}
         title={isCollapsed ? 'Expandir menu' : 'Recolher menu'}
-        className="admin-btn-compact absolute -right-3 top-3.5 w-6 h-6 flex items-center justify-center rounded-full z-50 bg-white border border-slate-200/90 text-[#64748B] hover:text-[#DB2777] hover:border-pink-200 shadow-[0_2px_8px_rgba(15,23,42,0.06)] transition-all cursor-pointer"
+        className="admin-btn-compact absolute -right-3 top-3.5 w-6 h-6 flex items-center justify-center rounded-full z-50 bg-white border border-slate-200/90 text-[#64748B] hover:text-[#0F2C59] hover:border-[#D4AF37]/60 shadow-[0_2px_8px_rgba(15,44,89,0.08)] transition-all cursor-pointer"
       >
         <ChevronRight
           size={13}
@@ -105,8 +105,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <span className="w-4 h-4 flex items-center justify-center shrink-0">
                       <Icon
                         size={16}
-                        strokeWidth={1.5}
-                        className={isActive ? 'text-[#DB2777]' : 'text-[#64748B]'}
+                        strokeWidth={1.6}
+                        className={isActive ? 'text-[#0F2C59]' : 'text-[#64748B]'}
                       />
                     </span>
                     {!isCollapsed && (

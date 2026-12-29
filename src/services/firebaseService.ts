@@ -1642,6 +1642,70 @@ export const updateOrderStatus = async (orderId: string, newStatus: Order['statu
   return updateOrder(orderId, { status: newStatus, items });
 };
 
+export const rescheduleOrderDelivery = async (
+  orderId: string,
+  payload: { newDate: string; reason: string }
+): Promise<{
+  order: Order;
+  rescheduleEntry: any;
+}> => {
+  const response = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}/reschedule-delivery`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(await getAdminAuthHeaders(true)),
+    },
+    body: JSON.stringify({
+      newDate: payload.newDate,
+      reason: payload.reason,
+    }),
+  });
+
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result?.success) {
+    throw new Error(result?.error || result?.message || 'Não foi possível reagendar a entrega no servidor.');
+  }
+
+  return {
+    order: result.order as Order,
+    rescheduleEntry: result.rescheduleEntry,
+  };
+};
+
+export const updateOrderProductionChecklist = async (
+  orderId: string,
+  payload: {
+    unitId: string;
+    action: 'complete' | 'reopen' | 'toggle' | 'classify';
+    completed?: boolean;
+    gender?: 'feminino' | 'masculino';
+  }
+): Promise<{
+  order: Order;
+  unit: any;
+  stats: { produced: number; total: number; percent: number; percentLabel: string };
+}> => {
+  const response = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}/production-checklist`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(await getAdminAuthHeaders(true)),
+    },
+    body: JSON.stringify(payload),
+  });
+
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result?.success) {
+    throw new Error(result?.error || result?.message || 'Não foi possível salvar o checklist de produção.');
+  }
+
+  return {
+    order: result.order as Order,
+    unit: result.unit,
+    stats: result.stats,
+  };
+};
+
 export const deleteOrder = async (orderId: string) => {
   const response = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}`, {
     method: 'DELETE',

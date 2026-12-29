@@ -235,8 +235,8 @@ export const PublicOrderPaymentPage: React.FC = () => {
 
           {/* Payment return feedback */}
           {returnBanner === "failure" && !isPaid && (
-            <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center gap-2.5">
-              <AlertCircle size={18} className="text-rose-600 shrink-0" />
+            <div className="p-4 rounded-2xl bg-[#FAF8F5] border border-[#A88334]/50 text-[#0F2C59] text-xs font-semibold flex items-center gap-2.5">
+              <AlertCircle size={18} className="text-[#A88334] shrink-0" />
               <span>O pagamento não foi aprovado. Você pode tentar novamente abaixo via Mercado Pago.</span>
             </div>
           )}
@@ -380,7 +380,7 @@ export const PublicOrderPaymentPage: React.FC = () => {
               </div>
 
               {payingError && (
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+                <div className="p-3 rounded-xl bg-[#FAF8F5] border border-[#A88334]/50 text-[#0F2C59] text-xs font-semibold">
                   {payingError}
                 </div>
               )}

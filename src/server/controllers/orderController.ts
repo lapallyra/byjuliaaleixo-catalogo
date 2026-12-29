@@ -30,6 +30,20 @@ import {
   computeOrderChangeEntries,
   createInitialOrderChangeEntry,
 } from "../../utils/orderChangeHistory.js";
+import {
+  formatDateKeyBR,
+  getOrderRescheduleHistory,
+  resolveOrderActiveDeliveryDate,
+  resolveOrderOriginalDeliveryDate,
+  validateDeliveryRescheduleInput,
+} from "../../utils/deliveryReschedule.js";
+import {
+  buildUnitProductionProgressSummaryFromChecklist,
+  computeChecklistStats,
+  extractOrderChecklistUnits,
+  getChecklistHistoryList,
+  validateChecklistMutationInput,
+} from "../../utils/unitChecklist.js";
 import { resolveActorDisplayName } from "../../utils/actorDisplay.js";
 import {
   completeOrderLinkRecoveryWithCode,
@@ -681,14 +695,13 @@ export const orderController = {
       const now = new Date();
       const nowIso = now.toISOString();
       const dateFormatted = `${String(now.getDate()).padStart(2, "0")}/${String(now.getMonth() + 1).padStart(2, "0")}/${now.getFullYear()}`;
+      const baseDateForDelivery = cleanedInput.createdAt ? new Date(cleanedInput.createdAt) : now;
       const deliveryFallback = (() => {
-        const d = new Date(now);
-        let added = 0;
-        while (added < 7) {
-          d.setDate(d.getDate() + 1);
-          const day = d.getDay();
-          if (day !== 0 && day !== 6) added++;
+        const d = new Date(baseDateForDelivery);
+        if (isNaN(d.getTime())) {
+          d.setTime(now.getTime());
         }
+        d.setDate(d.getDate() + 15);
         return d.toISOString().split("T")[0];
       })();
 
@@ -756,6 +769,7 @@ export const orderController = {
         source: "admin",
         deliveryDate: cleanedInput.deliveryDate || deliveryFallback,
         estimatedDelivery: deliveryFallback,
+        originalDeliveryDate: cleanedInput.deliveryDate || deliveryFallback,
         insumosDeducted: false,
       });
 
@@ -1110,6 +1124,18 @@ export const orderController = {
         delete payload.payAmount;
         delete payload.checkoutTokenHash;
         delete payload.idempotencyKeyHash;
+        // Reschedule metadata is exclusively managed via /api/admin/orders/:id/reschedule-delivery
+        delete payload.originalDeliveryDate;
+        delete payload.deliveryRescheduleHistory;
+        delete payload.isDeliveryRescheduled;
+        delete payload.deliveryRescheduledCount;
+        delete payload.lastRescheduledAt;
+        delete payload.lastRescheduledBy;
+        delete payload.lastRescheduleReason;
+        // Individual unit checklist is exclusively managed via /api/admin/orders/:id/production-checklist
+        delete payload.productionUnitChecklist;
+        delete payload.productionChecklistHistory;
+        delete payload.productionChecklistUpdatedAt;
 
         if (payload.status) {
           payload.status = normalizeAdminOrderStatus(payload.status);
@@ -1684,6 +1710,361 @@ export const orderController = {
     } catch (error: any) {
       console.error("[orderController.getOrCreateAdminRemainingLink] Error:", error);
       res.status(500).json({ success: false, error: "Erro ao gerar link seguro de saldo restante." });
+    }
+  },
+
+  /**
+   * POST /api/admin/orders/:id/reschedule-delivery
+   * Protected by requireAdminAuth.
+   * Atomically updates the active delivery forecast while preserving the immutable original
+   * 15-calendar-day forecast, full reschedule audit history, statuses, financials, and versions.
+   */
+  rescheduleDelivery: async (req: Request, res: Response): Promise<void> => {
+    try {
+      const rawId = String(req.params.id || "").trim();
+      if (!isSafeFirestoreDocId(rawId)) {
+        res.status(400).json({ success: false, error: "ID do pedido inválido." });
+        return;
+      }
+
+      const body = req.body && typeof req.body === "object" ? req.body : {};
+      const orderRef = dbAdmin.collection("orders").doc(rawId);
+
+      // Verify caller identity strictly from the authenticated admin session
+      const adminInfo = await resolveAdminDirectoryAndName(req);
+
+      let orderMissing = false;
+      let validationError: { error: string; field: string } | null = null;
+      let updatedSnapshotData: any = null;
+      let createdEntry: any = null;
+
+      await dbAdmin.runTransaction(async (transaction) => {
+        const orderSnap = await transaction.get(orderRef);
+        if (!orderSnap.exists) {
+          orderMissing = true;
+          return;
+        }
+
+        const currentOrder = orderSnap.data() as Record<string, any>;
+        const currentDate = resolveOrderActiveDeliveryDate(currentOrder);
+        const originalDeliveryDate = resolveOrderOriginalDeliveryDate(currentOrder);
+
+        const validation = validateDeliveryRescheduleInput({
+          newDate: body.newDate,
+          reason: body.reason,
+          currentDate,
+        });
+
+        if ("error" in validation) {
+          validationError = { error: validation.error, field: validation.field };
+          return;
+        }
+
+        const now = new Date();
+        const nowIso = now.toISOString();
+        const entryId = `resched_${Date.now()}_${crypto.randomBytes(4).toString("hex")}`;
+        const previousHistory = getOrderRescheduleHistory(currentOrder);
+
+        const entry = {
+          id: entryId,
+          previousDate: currentDate || originalDeliveryDate || "",
+          newDate: validation.normalizedDate,
+          reason: validation.normalizedReason,
+          changedAt: nowIso,
+          changedBy: adminInfo.displayName || "Administrador",
+          ...(adminInfo.email ? { changedByEmail: adminInfo.email } : {}),
+        };
+        createdEntry = entry;
+
+        const nextHistory = [...previousHistory, entry];
+        const prevLabel = entry.previousDate ? formatDateKeyBR(entry.previousDate) : "Não definida";
+        const newLabel = formatDateKeyBR(entry.newDate);
+
+        const existingTimeline = Array.isArray(currentOrder.timeline) ? currentOrder.timeline : [];
+        const timelineEvent = {
+          id: `reschedule_${Date.now()}_${crypto.randomBytes(3).toString("hex")}`,
+          date: nowIso.split("T")[0],
+          time: now.toLocaleTimeString("pt-BR", {
+            hour: "2-digit",
+            minute: "2-digit",
+            timeZone: "America/Sao_Paulo",
+          }),
+          description: `Entrega reagendada de ${prevLabel} para ${newLabel}. Justificativa: ${validation.normalizedReason}`,
+          user: adminInfo.displayName || "Administrador",
+          timestamp: Date.now(),
+        };
+
+        const currentVersion = Number(currentOrder.currentVersion || 1) || 1;
+        const changeEntry = {
+          id: `chg_resched_${Date.now()}_${crypto.randomBytes(3).toString("hex")}`,
+          timestamp: nowIso,
+          actor: "admin" as const,
+          actorName: adminInfo.displayName || "Administrador",
+          field: "deliveryDate",
+          fieldLabel: "Entrega reagendada",
+          previousValue: prevLabel,
+          newValue: `${newLabel}\nJustificativa: ${validation.normalizedReason}`,
+          version: currentVersion,
+        };
+        const nextChangeHistory = appendOrderChangeHistory(currentOrder.changeHistory, [changeEntry]);
+
+        const deliveryTypeNorm = String(currentOrder.deliveryType || "").trim().toLowerCase();
+        const isPickup = deliveryTypeNorm === "retirada" || deliveryTypeNorm === "pickup";
+
+        const updateFields: Record<string, any> = {
+          deliveryDate: validation.normalizedDate,
+          originalDeliveryDate: originalDeliveryDate || currentDate || validation.normalizedDate,
+          isDeliveryRescheduled: true,
+          deliveryRescheduledCount: nextHistory.length,
+          lastRescheduledAt: nowIso,
+          lastRescheduledBy: adminInfo.displayName || "Administrador",
+          lastRescheduleReason: validation.normalizedReason,
+          deliveryRescheduleHistory: nextHistory,
+          timeline: [...existingTimeline, timelineEvent],
+          changeHistory: nextChangeHistory,
+          updatedAt: now,
+          updatedBy: adminInfo.displayName || "Administrador",
+        };
+
+        if (isPickup) {
+          updateFields.retiradaDate = validation.normalizedDate;
+        }
+
+        transaction.update(orderRef, stripUndefinedDeep(updateFields));
+        updatedSnapshotData = {
+          id: rawId,
+          ...currentOrder,
+          ...updateFields,
+        };
+      });
+
+      if (orderMissing) {
+        res.status(404).json({ success: false, error: "Pedido não encontrado." });
+        return;
+      }
+
+      if (validationError) {
+        const ve = validationError as { error: string; field: string };
+        res.status(400).json({
+          success: false,
+          field: ve.field,
+          error: ve.error,
+        });
+        return;
+      }
+
+      if (updatedSnapshotData && createdEntry) {
+        await writeAdminAuditLogServer({
+          module: "Pedidos",
+          action: "Alteração de Prazo",
+          entityId: rawId,
+          entityLabel: `Pedido #${updatedSnapshotData.code || rawId}`,
+          oldData: { deliveryDate: createdEntry.previousDate },
+          newData: {
+            deliveryDate: createdEntry.newDate,
+            originalDeliveryDate: updatedSnapshotData.originalDeliveryDate,
+            reason: createdEntry.reason,
+          },
+          details: {
+            previousDate: createdEntry.previousDate,
+            newDate: createdEntry.newDate,
+            originalDeliveryDate: updatedSnapshotData.originalDeliveryDate,
+            reason: createdEntry.reason,
+            rescheduleCount: updatedSnapshotData.deliveryRescheduledCount,
+          },
+          companyId: updatedSnapshotData.companyId,
+          adminName: adminInfo.displayName,
+          adminEmail: adminInfo.email,
+        });
+      }
+
+      res.status(200).json({
+        success: true,
+        order: stripOrderInternalSecurityFields(updatedSnapshotData),
+        rescheduleEntry: createdEntry,
+      });
+    } catch (error: any) {
+      console.error("[orderController.rescheduleDelivery] Error:", error);
+      res.status(500).json({
+        success: false,
+        error: "Erro ao reagendar a entrega do pedido.",
+      });
+    }
+  },
+
+  /**
+   * POST /api/admin/orders/:id/production-checklist
+   * Protected by requireAdminAuth.
+   * Atomically completes, reopens, or classifies an individual personalization unit
+   * using its stable unique identifier (never raw name strings), preserving history
+   * and synchronizing producedUnits/totalUnits/unitProductionProgress across modules.
+   */
+  updateProductionChecklist: async (req: Request, res: Response): Promise<void> => {
+    try {
+      const rawId = String(req.params.id || "").trim();
+      if (!isSafeFirestoreDocId(rawId)) {
+        res.status(400).json({ success: false, error: "ID do pedido inválido." });
+        return;
+      }
+
+      const validation = validateChecklistMutationInput(req.body);
+      if ("error" in validation) {
+        res.status(400).json({
+          success: false,
+          field: validation.field,
+          error: validation.error,
+        });
+        return;
+      }
+
+      const adminInfo = await resolveAdminDirectoryAndName(req);
+      const actorName = adminInfo.displayName || "Administrador";
+      const orderRef = dbAdmin.collection("orders").doc(rawId);
+
+      let orderMissing = false;
+      let unitMissing = false;
+      let conflictError: string | null = null;
+      let updatedSnapshotData: any = null;
+      let updatedStats: any = null;
+      let updatedUnit: any = null;
+
+      await dbAdmin.runTransaction(async (transaction) => {
+        const orderSnap = await transaction.get(orderRef);
+        if (!orderSnap.exists) {
+          orderMissing = true;
+          return;
+        }
+
+        const currentOrder = orderSnap.data() as Record<string, any>;
+        const units = extractOrderChecklistUnits(currentOrder);
+        const unitIdx = units.findIndex((u) => u.id === validation.unitId);
+        if (unitIdx < 0) {
+          unitMissing = true;
+          return;
+        }
+
+        const target = units[unitIdx];
+        const now = new Date();
+        const nowIso = now.toISOString();
+        const previousCompleted = Boolean(target.completed);
+        const previousGender = target.gender;
+
+        let nextUnit = { ...target };
+        let historyAction: "complete" | "reopen" | "classify" = "complete";
+
+        if (validation.action === "classify") {
+          if (previousCompleted || target.locked) {
+            conflictError = "Esta unidade já foi concluída e está bloqueada. Desfaça a marcação antes de alterar a classificação.";
+            return;
+          }
+          nextUnit = {
+            ...nextUnit,
+            gender: validation.gender!,
+            genderConfirmed: true,
+          };
+          historyAction = "classify";
+        } else {
+          const nextCompleted =
+            validation.action === "complete"
+              ? true
+              : validation.action === "reopen"
+                ? false
+                : Boolean(validation.completed);
+
+          if (nextCompleted === previousCompleted) {
+            updatedStats = computeChecklistStats(units);
+            updatedUnit = nextUnit;
+            updatedSnapshotData = { id: rawId, ...currentOrder, productionUnitChecklist: units };
+            return;
+          }
+
+          historyAction = nextCompleted ? "complete" : "reopen";
+          nextUnit = {
+            ...nextUnit,
+            completed: nextCompleted,
+            locked: nextCompleted,
+            ...(nextCompleted
+              ? { completedAt: nowIso, completedBy: actorName }
+              : { reopenedAt: nowIso, reopenedBy: actorName }),
+          };
+        }
+
+        const nextUnits = [...units];
+        nextUnits[unitIdx] = nextUnit;
+
+        const stats = computeChecklistStats(nextUnits);
+        const existingHistory = getChecklistHistoryList(currentOrder);
+        const historyEntry = {
+          id: `chk_${Date.now()}_${crypto.randomBytes(4).toString("hex")}`,
+          unitId: nextUnit.id,
+          unitName: nextUnit.name,
+          action: historyAction,
+          previousCompleted,
+          nextCompleted: nextUnit.completed,
+          previousGender,
+          nextGender: nextUnit.gender,
+          timestamp: nowIso,
+          actorName,
+          ...(adminInfo.email ? { actorEmail: adminInfo.email } : {}),
+        };
+
+        // Keep history bounded at 1000 recent entries to stay comfortably inside Firestore 1MB limit
+        const nextHistory = [...existingHistory, historyEntry].slice(-1000);
+        const unitProductionProgress = buildUnitProductionProgressSummaryFromChecklist(
+          nextUnits,
+          nowIso,
+          actorName
+        );
+
+        const updateFields: Record<string, any> = {
+          productionUnitChecklist: nextUnits,
+          productionChecklistHistory: nextHistory,
+          productionChecklistUpdatedAt: nowIso,
+          producedUnits: stats.produced,
+          totalUnits: stats.total,
+          unitProductionProgress,
+          updatedAt: now,
+          updatedBy: actorName,
+        };
+
+        transaction.update(orderRef, stripUndefinedDeep(updateFields));
+
+        updatedStats = stats;
+        updatedUnit = nextUnit;
+        updatedSnapshotData = {
+          id: rawId,
+          ...currentOrder,
+          ...updateFields,
+        };
+      });
+
+      if (orderMissing) {
+        res.status(404).json({ success: false, error: "Pedido não encontrado." });
+        return;
+      }
+
+      if (unitMissing) {
+        res.status(404).json({ success: false, error: "Unidade personalizada não encontrada neste pedido." });
+        return;
+      }
+
+      if (conflictError) {
+        res.status(409).json({ success: false, error: conflictError });
+        return;
+      }
+
+      res.status(200).json({
+        success: true,
+        order: stripOrderInternalSecurityFields(updatedSnapshotData),
+        unit: updatedUnit,
+        stats: updatedStats,
+      });
+    } catch (error: any) {
+      console.error("[orderController.updateProductionChecklist] Error:", error);
+      res.status(500).json({
+        success: false,
+        error: "Erro ao atualizar checklist de produção.",
+      });
     }
   },
 

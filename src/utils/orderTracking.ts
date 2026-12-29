@@ -1,5 +1,13 @@
 import type { Order } from "../types.js";
 import { resolveOrderProductionLeadTimeLabel } from "./productionLeadTime.js";
+import {
+  formatDateKeyBR,
+  getOrderRescheduleHistory,
+  hasOrderDeliveryReschedule,
+  resolveOrderActiveDeliveryDate,
+  resolveOrderOriginalDeliveryDate,
+} from "./deliveryReschedule.js";
+import { computeChecklistStats, extractOrderChecklistUnits } from "./unitChecklist.js";
 
 export const ORDER_CODE_REGEX = /^MD\d{7}$/;
 export const TRACKING_TOKEN_REGEX = /^[a-f0-9]{32,64}$/i;
@@ -35,6 +43,13 @@ export interface PublicTrackingItemSummary {
   variation?: string;
 }
 
+export interface PublicUnitProductionProgress {
+  producedUnits: number;
+  totalUnits: number;
+  percent: number; // 0..100 with 1 decimal (e.g. 28.1)
+  percentLabel: string; // PT-BR comma decimal (e.g. "28,1%")
+}
+
 export interface PublicOrderTrackingView {
   code: string;
   storeName: string;
@@ -43,6 +58,9 @@ export interface PublicOrderTrackingView {
   deliveryTypeLabel: string;
   estimatedDate: string; // YYYY-MM-DD or ""
   estimatedDateLabel: string; // "dd/MM/yyyy" or "A confirmar"
+  isDeliveryRescheduled: boolean;
+  originalEstimatedDateLabel: string; // "dd/MM/yyyy" or "" (public-safe, no justification)
+  rescheduleCount: number;
   productionLeadTimeLabel: string;
   retiradaTime: string; // "HH:mm" only for pickup, never address
   itemsSummary: PublicTrackingItemSummary[];
@@ -57,6 +75,7 @@ export interface PublicOrderTrackingView {
   isCancelled: boolean;
   isCompleted: boolean;
   lastUpdatedLabel: string;
+  unitChecklistProgress?: PublicUnitProductionProgress | null;
   stages: PublicTrackingStage[];
 }
 
@@ -327,13 +346,22 @@ export function resolvePublicOrderTracking(
     0
   );
 
-  // Forecast date (never expose street address, CEP, or customer city)
+  // Forecast date (never expose street address, CEP, customer city, or internal reschedule justification)
+  const activeRescheduledKey = resolveOrderActiveDeliveryDate(rawOrder);
+  const originalDateKey = resolveOrderOriginalDeliveryDate(rawOrder);
+  const isDeliveryRescheduled = hasOrderDeliveryReschedule(rawOrder);
+  const rescheduleCount = getOrderRescheduleHistory(rawOrder).length || (isDeliveryRescheduled ? 1 : 0);
   const estimatedDate = normalizeIsoDateString(
-    isPickup && rawOrder.retiradaDate
-      ? rawOrder.retiradaDate
-      : rawOrder.deliveryDate || rawOrder.estimatedCompletionDate || rawOrder.estimatedDelivery || ""
+    activeRescheduledKey ||
+      (isPickup && rawOrder.retiradaDate
+        ? rawOrder.retiradaDate
+        : rawOrder.deliveryDate || rawOrder.estimatedCompletionDate || rawOrder.estimatedDelivery || "")
   );
   const estimatedDateLabel = estimatedDate ? formatDateOnlyPtBr(estimatedDate) : "A confirmar";
+  const originalEstimatedDateLabel =
+    isDeliveryRescheduled && originalDateKey && originalDateKey !== estimatedDate
+      ? formatDateKeyBR(originalDateKey)
+      : "";
   const productionLeadTimeLabel = resolveOrderProductionLeadTimeLabel(rawOrder);
   const retiradaTime =
     isPickup && typeof rawOrder.retiradaTime === "string"
@@ -647,6 +675,21 @@ export function resolvePublicOrderTracking(
       ? `${lastUpdatedFmt.dateLabel} às ${lastUpdatedFmt.timeLabel}`
       : lastUpdatedFmt.dateLabel || "";
 
+  // Strictly aggregated checklist progress (ZERO names, IDs, employee data, notes, or justifications)
+  const checklistUnits = extractOrderChecklistUnits(rawOrder);
+  const unitChecklistProgress: PublicUnitProductionProgress | null =
+    checklistUnits.length > 0
+      ? (() => {
+          const stats = computeChecklistStats(checklistUnits);
+          return {
+            producedUnits: stats.produced,
+            totalUnits: stats.total,
+            percent: stats.percent,
+            percentLabel: stats.percentLabel,
+          };
+        })()
+      : null;
+
   return {
     code,
     storeName: String(storeInfo.storeName || "Madrinha dos Personalizados").trim(),
@@ -655,6 +698,9 @@ export function resolvePublicOrderTracking(
     deliveryTypeLabel,
     estimatedDate,
     estimatedDateLabel,
+    isDeliveryRescheduled,
+    originalEstimatedDateLabel,
+    rescheduleCount,
     productionLeadTimeLabel,
     retiradaTime,
     itemsSummary,
@@ -669,6 +715,7 @@ export function resolvePublicOrderTracking(
     isCancelled,
     isCompleted,
     lastUpdatedLabel,
+    unitChecklistProgress,
     stages,
   };
 }

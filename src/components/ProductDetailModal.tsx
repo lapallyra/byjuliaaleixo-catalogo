@@ -395,7 +395,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                                 isSelected
                                   ? 'text-white/80'
                                   : stockBadge?.isOut
-                                  ? 'text-rose-600'
+                                  ? 'text-[#A88334]'
                                   : 'text-[#4A5568]'
                               }`}
                             >
@@ -410,7 +410,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                 </div>
               ))}
               {!variationResolution.isAvailable && variationResolution.unavailableReason && (
-                <p className="text-xs text-rose-600 font-semibold">
+                <p className="text-xs text-[#A88334] font-semibold">
                   {variationResolution.unavailableReason}
                 </p>
               )}

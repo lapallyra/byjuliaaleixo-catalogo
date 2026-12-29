@@ -82,10 +82,19 @@ export function getEquipmentStatusMeta(status: unknown) {
 }
 
 export type MaintenanceAlertLevel = "ok" | "upcoming" | "overdue";
+export type MaintenanceRateSource = "estimada" | "historico" | "nenhuma";
 
 export interface EquipmentMetrics {
+  acquisitionValue: number;
+  residualValue: number;
+  depreciableBase: number;
   wearRatePerUnit: number;
+  amortizedWearValue: number;
   maintenanceRatePerUnit: number;
+  maintenanceRateSource: MaintenanceRateSource;
+  registeredMaintenanceTotal: number;
+  registeredMaintenanceCount: number;
+  averageRegisteredMaintenanceCost: number;
   totalRatePerUnit: number;
   estimatedUsefulLife: number;
   accumulatedUsage: number;
@@ -103,13 +112,21 @@ export interface EquipmentMetrics {
 
 /**
  * Computes wear rate, maintenance rate, remaining useful life, and maintenance alert state.
- * Never deducts stock — tracks purely operational wear & maintenance intervals.
+ * - Wear rate uses depreciable base: max(0, acquisitionValue - residualValue) / estimatedUsefulLife.
+ * - Maintenance rate uses preventive estimate (maintenanceEstimatedCost / maintenanceInterval) when
+ *   both are configured; otherwise falls back to registered maintenanceHistory costs without double-counting.
+ * - Preserves 6-decimal internal precision for unit rates; UI formats values to 2 decimal places.
+ * - Never deducts stock — tracks purely operational wear & maintenance intervals.
  */
 export function calculateEquipmentMetrics(
   eq: Partial<Equipment> | null | undefined,
   referenceDateIso?: string
 ): EquipmentMetrics {
   const acquisitionValue = Math.max(0, asNumber(eq?.acquisitionValue, 0));
+  const rawResidualValue = Math.max(0, asNumber(eq?.residualValue, 0));
+  const residualValue = roundDecimalPrecision(Math.min(acquisitionValue, rawResidualValue), 2);
+  const depreciableBase = Math.max(0, roundDecimalPrecision(acquisitionValue - residualValue, 2));
+
   const estimatedUsefulLife = Math.max(0, asNumber(eq?.estimatedUsefulLife, 0));
   const accumulatedUsage = Math.max(0, asNumber(eq?.accumulatedUsage, 0));
 
@@ -117,15 +134,57 @@ export function calculateEquipmentMetrics(
   const maintenanceInterval = Math.max(0, asNumber(eq?.maintenanceInterval, 0));
   const lastMaintenanceUsage = Math.max(0, asNumber(eq?.lastMaintenanceUsage, 0));
 
-  const wearRatePerUnit =
-    estimatedUsefulLife > 0
-      ? roundDecimalPrecision(acquisitionValue / estimatedUsefulLife, 6)
+  const historyRecords = asArray(eq?.maintenanceHistory).filter(
+    (rec) => rec && typeof rec === "object"
+  );
+  let registeredMaintenanceTotalRaw = 0;
+  let registeredMaintenanceCount = 0;
+  for (const rec of historyRecords) {
+    const recCost = Math.max(0, asNumber((rec as { cost?: unknown }).cost, 0));
+    registeredMaintenanceTotalRaw += recCost;
+    if (recCost > 0) {
+      registeredMaintenanceCount += 1;
+    }
+  }
+  const registeredMaintenanceTotal = roundDecimalPrecision(registeredMaintenanceTotalRaw, 2);
+  const averageRegisteredMaintenanceCost =
+    registeredMaintenanceCount > 0
+      ? roundDecimalPrecision(registeredMaintenanceTotal / registeredMaintenanceCount, 2)
       : 0;
 
-  const maintenanceRatePerUnit =
-    maintenanceInterval > 0
-      ? roundDecimalPrecision(maintenanceEstimatedCost / maintenanceInterval, 6)
+  const wearRatePerUnit =
+    estimatedUsefulLife > 0
+      ? roundDecimalPrecision(depreciableBase / estimatedUsefulLife, 6)
       : 0;
+
+  const amortizedWearValue = Math.min(
+    depreciableBase,
+    roundDecimalPrecision(accumulatedUsage * wearRatePerUnit, 2)
+  );
+
+  let maintenanceRatePerUnit = 0;
+  let maintenanceRateSource: MaintenanceRateSource = "nenhuma";
+  if (maintenanceInterval > 0 && maintenanceEstimatedCost > 0) {
+    maintenanceRatePerUnit = roundDecimalPrecision(
+      maintenanceEstimatedCost / maintenanceInterval,
+      6
+    );
+    maintenanceRateSource = "estimada";
+  } else if (registeredMaintenanceTotal > 0) {
+    if (maintenanceInterval > 0 && averageRegisteredMaintenanceCost > 0) {
+      maintenanceRatePerUnit = roundDecimalPrecision(
+        averageRegisteredMaintenanceCost / maintenanceInterval,
+        6
+      );
+      maintenanceRateSource = "historico";
+    } else if (estimatedUsefulLife > 0) {
+      maintenanceRatePerUnit = roundDecimalPrecision(
+        registeredMaintenanceTotal / estimatedUsefulLife,
+        6
+      );
+      maintenanceRateSource = "historico";
+    }
+  }
 
   const totalRatePerUnit = roundDecimalPrecision(
     wearRatePerUnit + maintenanceRatePerUnit,
@@ -193,8 +252,16 @@ export function calculateEquipmentMetrics(
   }
 
   return {
+    acquisitionValue,
+    residualValue,
+    depreciableBase,
     wearRatePerUnit,
+    amortizedWearValue,
     maintenanceRatePerUnit,
+    maintenanceRateSource,
+    registeredMaintenanceTotal,
+    registeredMaintenanceCount,
+    averageRegisteredMaintenanceCost,
     totalRatePerUnit,
     estimatedUsefulLife,
     accumulatedUsage,

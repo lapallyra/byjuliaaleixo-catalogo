@@ -113,3 +113,21 @@ export const addBusinessDays = (startDate: Date | string = new Date(), daysToAdd
   }
 };
 
+export const calculateDeliveryForecastFromOrderDate = (orderDateStr: any): string => {
+  try {
+    const d = safeParseDate(orderDateStr) || new Date();
+    if (isNaN(d.getTime())) {
+      const fallback = new Date();
+      fallback.setDate(fallback.getDate() + 15);
+      return fallback.toISOString().split('T')[0];
+    }
+    d.setDate(d.getDate() + 15);
+    return d.toISOString().split('T')[0];
+  } catch {
+    const d = new Date();
+    d.setDate(d.getDate() + 15);
+    return d.toISOString().split('T')[0];
+  }
+};
+
+

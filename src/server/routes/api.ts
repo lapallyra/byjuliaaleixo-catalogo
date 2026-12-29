@@ -188,6 +188,16 @@ apiRouter.post(
   requireAdminAuth,
   orderReviewController.getOrCreateAdminReviewLink
 );
+apiRouter.post(
+  "/admin/orders/:id/reschedule-delivery",
+  requireAdminAuth,
+  orderController.rescheduleDelivery
+);
+apiRouter.post(
+  "/admin/orders/:id/production-checklist",
+  requireAdminAuth,
+  orderController.updateProductionChecklist
+);
 apiRouter.get("/public/order-review/:code", orderReviewController.getPublicOrderReview);
 apiRouter.post("/public/order-review/:code/update", orderReviewController.updatePublicOrderReview);
 apiRouter.post("/public/order-review/:code/confirm", orderReviewController.confirmPublicOrderReview);

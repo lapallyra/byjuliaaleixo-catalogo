@@ -283,7 +283,7 @@ export const CartSidebar: React.FC<CartSidebarProps> = ({
               <div className="relative">
                 <ShoppingCart size={24} className={theme.textPrimary} />
                 {cart.length > 0 && (
-                  <span className={`absolute -top-2 -right-2 bg-rose-500 text-white text-[9px] font-bold w-5 h-5 rounded-full flex items-center justify-center border-2 ${theme.bg === 'bg-[#FFFFFF]' ? 'border-white' : 'border-slate-900'}`}>
+                  <span className={`absolute -top-2 -right-2 bg-[#0F2C59] text-white text-[9px] font-bold w-5 h-5 rounded-full flex items-center justify-center border-2 ${theme.bg === 'bg-[#FFFFFF]' ? 'border-white' : 'border-[#FAF8F5]'}`}>
                     {cart.reduce((sum, i) => sum + i.quantity, 0)}
                   </span>
                 )}
@@ -306,7 +306,7 @@ export const CartSidebar: React.FC<CartSidebarProps> = ({
                   <div className="flex-1 flex flex-col gap-2">
                        <div className="flex justify-between items-start">
                          <h3 className={`font-tahoma ${theme.textPrimary} text-sm uppercase tracking-tight line-clamp-1`}>{item.product_name}</h3>
-                         <button onClick={() => onRemove(item.id)} className={`${theme.textMuted} hover:text-rose-500 transition-colors`}>
+                         <button onClick={() => onRemove(item.id)} className={`${theme.textMuted} hover:text-[#A88334] transition-colors`}>
                            <Trash2 size={16} />
                          </button>
                        </div>
@@ -401,7 +401,7 @@ export const CartSidebar: React.FC<CartSidebarProps> = ({
 
                            {item.personalizationValues && Object.keys(item.personalizationValues).length > 0 && (
                              <div className="space-y-1">
-                               <p className="font-bold text-rose-500 uppercase tracking-wider text-[8px]">Personalização:</p>
+                               <p className="font-bold text-[#0F2C59] uppercase tracking-wider text-[8px]">Personalização:</p>
                                {item.personalizationSettings?.map((setting) => {
                                  const val = item.personalizationValues?.[setting.id];
                                  if (!val) return null;

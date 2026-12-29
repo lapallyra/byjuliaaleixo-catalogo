@@ -119,12 +119,12 @@ export const FloatingMenu: React.FC<FloatingMenuProps> = ({
           type="button"
           onClick={() => setIsOpen(prev => !prev)}
           aria-label="Menu rápido da loja"
-          className="w-16 h-16 rounded-full bg-white shadow-[0_10px_30px_rgba(58,49,45,0.15)] flex items-center justify-center border-2 border-[#e8dcc8]/20 hover:scale-110 active:scale-90 transition-all duration-300 relative group cursor-pointer"
+          className="w-16 h-16 rounded-full bg-white shadow-[0_10px_30px_rgba(15,44,89,0.14)] flex items-center justify-center border-2 border-[#D4AF37]/30 hover:scale-110 active:scale-90 transition-all duration-300 relative group cursor-pointer"
         >
           <div className="relative">
             <Heart 
               size={32} 
-              className="text-[#F1948A] fill-[#F1948A] drop-shadow-[0_4px_8px_rgba(241,148,138,0.4)] transition-transform duration-500 group-hover:scale-110" 
+              className="text-[#D4AF37] fill-[#D4AF37] drop-shadow-[0_4px_8px_rgba(212,175,55,0.35)] transition-transform duration-500 group-hover:scale-110" 
               strokeWidth={1}
             />
             {/* 3D-ish effect with subtle overlay */}

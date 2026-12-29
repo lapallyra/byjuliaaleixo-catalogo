@@ -433,7 +433,7 @@ export const MinhaContaPage: React.FC = () => {
                 </button>
               </div>
               {cepFeedback && !cepLoading && (
-                <p className={`text-[11px] font-medium ${cepFeedback.type === 'success' ? 'text-emerald-700' : 'text-rose-600'}`}>
+                <p className={`text-[11px] font-medium ${cepFeedback.type === 'success' ? 'text-emerald-700' : 'text-[#A88334]'}`}>
                   {cepFeedback.text}
                 </p>
               )}

@@ -18,7 +18,7 @@ export const HomeFAQSection: React.FC = () => {
     {
       question: 'Quais são os prazos de produção e entrega?',
       answer:
-        'Como cada peça é feita à mão sob encomenda com acabamentos exclusivos, o prazo padrão de confecção varia de 5 a 12 dias úteis, somado ao prazo do método de envio escolhido no checkout para a sua região.',
+        'A previsão padrão de entrega é calculada automaticamente em 15 dias corridos a partir da data do pedido. O prazo de confecção artesanal varia de 5 a 12 dias úteis, complementado pelo envio ou agendamento de retirada no ateliê.',
     },
     {
       question: 'Quais são as modalidades de entrega e retirada disponíveis?',

@@ -164,7 +164,7 @@ export const MemoriasPage: React.FC = () => {
                           appToast('Memória excluída.', 'success');
                         }
                       }}
-                      className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 transition-colors"
+                      className="p-1.5 rounded-lg text-[#A88334] hover:bg-[#FAF8F5] hover:text-[#0F2C59] transition-colors"
                       title="Excluir"
                     >
                       <Trash2 size={14}/>

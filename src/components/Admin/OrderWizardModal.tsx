@@ -68,7 +68,7 @@ import {
   normalizeServicePersonalizationGroups,
   resolveServiceItemPricing,
 } from "../../utils/serviceOrders";
-import { safeFormatISO, safeToISOString, addBusinessDays } from "../../lib/dateUtils";
+import { safeFormatISO, safeToISOString, addBusinessDays, calculateDeliveryForecastFromOrderDate } from "../../lib/dateUtils";
 import { formatCurrency } from "../../lib/currencyUtils";
 import { formatPhone } from "../../utils/masks";
 import { OFFICIAL_COMPANY_ID } from "../../config/company";
@@ -174,7 +174,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
   const [newOrigin, setNewOrigin] = useState("");
 
   const [productionDate, setProductionDate] = useState("");
-  const [deliveryDate, setDeliveryDate] = useState(() => addBusinessDays(new Date(), 3));
+  const [deliveryDate, setDeliveryDate] = useState(() => calculateDeliveryForecastFromOrderDate(safeFormatISO(new Date(), "yyyy-MM-dd")));
   const deliveryDateTouchedRef = useRef(false);
   const [customLeadTimeDays, setCustomLeadTimeDays] = useState<string>("");
 
@@ -1095,35 +1095,38 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
         </button>
       </div>
 
-      {/* Main 70 / 30 Responsive Grid */}
+      {/* Main Form / Compact Sticky Summary Responsive Grid */}
       <form
         id="new-order-form"
         onSubmit={handleSave}
         noValidate
-        className="grid grid-cols-1 lg:grid-cols-12 items-start gap-4 w-full"
+        className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_320px] items-start gap-4 w-full"
       >
-        {/* Left Main Form Column (~70%) */}
-        <div className="lg:col-span-8 admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col gap-4 min-w-0">
+        {/* Left Main Form Column */}
+        <div className="admin-glass-surface rounded-[12px] overflow-hidden flex flex-col min-w-0">
           {formError && (
-            <div
-              role="alert"
-              className="flex items-start gap-2.5 rounded-[12px] bg-rose-50/95 border border-rose-200/90 px-3.5 py-2.5 text-[13px] font-medium text-rose-700"
-            >
-              <AlertCircle size={16} strokeWidth={1.75} className="shrink-0 mt-0.5" />
-              <span>{formError}</span>
+            <div className="px-4 pt-4">
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 rounded-[12px] bg-rose-50/95 border border-rose-200/90 px-3.5 py-2.5 text-[13px] font-medium text-rose-700"
+              >
+                <AlertCircle size={16} strokeWidth={1.75} className="shrink-0 mt-0.5" />
+                <span>{formError}</span>
+              </div>
             </div>
           )}
 
-          {/* ==============================================================
-              01 — CLIENTE
-              ============================================================== */}
-          <section className="flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-[16px] font-semibold text-[#1E293B] tracking-[-0.01em] whitespace-nowrap">
-                01 — Cliente
+          {/* CLIENTE */}
+          <section className="flex flex-col">
+            <div className="admin-royal-band px-4 sm:px-5 py-2.5 flex items-center justify-between gap-2">
+              <h2 className="admin-royal-title text-[15px] font-semibold tracking-[-0.01em] whitespace-nowrap">
+                Cliente
               </h2>
-              <span className="text-[12px] text-[#64748B]">Campos com * são obrigatórios</span>
+              <span className="admin-royal-meta text-[12px] whitespace-nowrap">
+                Campos com * são obrigatórios
+              </span>
             </div>
+            <div className="p-4 sm:px-5 flex flex-col gap-3.5">
 
             {/* Highlighted Customer Search + Quick Add */}
             <div className="relative" ref={dropdownRef}>
@@ -1490,20 +1493,20 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                 </div>
               )}
             </div>
+            </div>
           </section>
 
-          {/* ==============================================================
-              02 — PRODUTOS E PERSONALIZAÇÃO
-              ============================================================== */}
-          <section className="pt-5 border-t border-slate-200/75 flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-[16px] font-semibold text-[#1E293B] tracking-[-0.01em] whitespace-nowrap">
-                02 — Produtos e personalização
+          {/* PRODUTOS E PERSONALIZAÇÃO */}
+          <section className="flex flex-col">
+            <div className="admin-royal-band px-4 sm:px-5 py-2.5 flex items-center justify-between gap-2">
+              <h2 className="admin-royal-title text-[15px] font-semibold tracking-[-0.01em] whitespace-nowrap">
+                Produtos e personalização
               </h2>
-              <span className="text-[12px] font-medium text-[#64748B] tabular-nums">
+              <span className="admin-royal-meta-gold text-[12px] font-medium tabular-nums whitespace-nowrap">
                 {totalItemsQuantity} {totalItemsQuantity === 1 ? "item" : "itens"}
               </span>
             </div>
+            <div className="p-4 sm:px-5 flex flex-col gap-3.5">
 
             {/* Product Search & Highlighted Add Trigger */}
             <div className="relative" ref={productDropdownRef}>
@@ -2039,126 +2042,18 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
               </div>
             )}
 
-            {/* Personalização agrupada junto aos produtos */}
-            <div className="pt-4 mt-1 border-t border-slate-100 flex flex-col gap-3">
-              <h3 className="text-[14px] font-semibold text-[#334155]">
-                Personalização dos itens
-              </h3>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label
-                    htmlFor="wizard-custom-name"
-                    className="text-[13px] font-medium text-[#334155] block mb-1.5"
-                  >
-                    Nome para personalização
-                  </label>
-                  <input
-                    id="wizard-custom-name"
-                    type="text"
-                    placeholder="Nome do aniversariante, casal, etc."
-                    className="admin-wizard-field w-full px-3.5 outline-none"
-                    value={customizationName}
-                    onChange={(e) => setCustomizationName(e.target.value)}
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="wizard-custom-theme"
-                    className="text-[13px] font-medium text-[#334155] block mb-1.5"
-                  >
-                    Tema
-                  </label>
-                  <input
-                    id="wizard-custom-theme"
-                    type="text"
-                    placeholder="Tema da festa ou evento"
-                    className="admin-wizard-field w-full px-3.5 outline-none"
-                    value={customizationTheme}
-                    onChange={(e) => setCustomizationTheme(e.target.value)}
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="wizard-custom-colors"
-                    className="text-[13px] font-medium text-[#334155] block mb-1.5"
-                  >
-                    Cores principais
-                  </label>
-                  <input
-                    id="wizard-custom-colors"
-                    type="text"
-                    placeholder="Ex: Rosa seco, dourado e branco"
-                    className="admin-wizard-field w-full px-3.5 outline-none"
-                    value={customizationColors}
-                    onChange={(e) => setCustomizationColors(e.target.value)}
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="wizard-custom-event-date"
-                    className="text-[13px] font-medium text-[#334155] block mb-1.5"
-                  >
-                    Data do evento
-                  </label>
-                  <input
-                    id="wizard-custom-event-date"
-                    type="date"
-                    className="admin-wizard-field w-full px-3.5 outline-none"
-                    value={customizationEventDate}
-                    onChange={(e) => setCustomizationEventDate(e.target.value)}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label
-                    htmlFor="wizard-custom-art"
-                    className="text-[13px] font-medium text-[#334155] block mb-1.5"
-                  >
-                    Texto / frase da arte
-                  </label>
-                  <textarea
-                    id="wizard-custom-art"
-                    rows={2}
-                    placeholder="Frase ou texto que irá na arte..."
-                    className="admin-wizard-textarea w-full px-3.5 py-2.5 outline-none resize-y"
-                    value={customizationArtText}
-                    onChange={(e) => setCustomizationArtText(e.target.value)}
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="wizard-custom-notes"
-                    className="text-[13px] font-medium text-[#334155] block mb-1.5"
-                  >
-                    Observações da personalização
-                  </label>
-                  <textarea
-                    id="wizard-custom-notes"
-                    rows={2}
-                    placeholder="Detalhes de fita, acabamento, embalagem..."
-                    className="admin-wizard-textarea w-full px-3.5 py-2.5 outline-none resize-y"
-                    value={customizationNotes}
-                    onChange={(e) => setCustomizationNotes(e.target.value)}
-                  />
-                </div>
-              </div>
             </div>
           </section>
 
-          {/* ==============================================================
-              03 — PRAZOS E ENTREGA
-              ============================================================== */}
-          <section className="pt-5 border-t border-slate-200/75 flex flex-col gap-3">
-            <h2 className="text-[16px] font-semibold text-[#1E293B] tracking-[-0.01em] whitespace-nowrap">
-              03 — Prazos e entrega
-            </h2>
+          {/* PRAZOS E ENTREGA */}
+          <section className="flex flex-col">
+            <div className="admin-royal-band px-4 sm:px-5 py-2.5 flex items-center justify-between gap-2">
+              <h2 className="admin-royal-title text-[15px] font-semibold tracking-[-0.01em] whitespace-nowrap">
+                Prazos e entrega
+              </h2>
+            </div>
+            <div className="p-4 sm:px-5 flex flex-col gap-3.5">
 
             {/* Grouped Dates */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -2180,7 +2075,11 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                     type="date"
                     className="admin-wizard-field w-full pl-10 pr-3 outline-none"
                     value={orderDate}
-                    onChange={(e) => setOrderDate(e.target.value)}
+                    onChange={(e) => {
+                      const nextDate = e.target.value;
+                      setOrderDate(nextDate);
+                      setDeliveryDate(calculateDeliveryForecastFromOrderDate(nextDate));
+                    }}
                   />
                 </div>
                 <p className="text-[11px] text-[#64748B] mt-1">
@@ -2217,13 +2116,13 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                 <input
                   id="wizard-delivery-date"
                   type="date"
-                  className="admin-wizard-field w-full px-3.5 outline-none"
+                  readOnly
+                  className="admin-wizard-field w-full px-3.5 outline-none bg-slate-50 text-slate-700 cursor-not-allowed"
                   value={deliveryDate}
-                  onChange={(e) => {
-                    deliveryDateTouchedRef.current = true;
-                    setDeliveryDate(e.target.value);
-                  }}
                 />
+                <p className="text-[11px] text-[#64748B] mt-1">
+                  Prazo de 15 dias corridos.
+                </p>
                 <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
                   <span className={`inline-flex items-center gap-1 font-medium ${effectiveLeadTimePending ? "text-amber-700" : "text-[#0F2C59]"}`}>
                     <Clock size={12} className="shrink-0" />
@@ -2643,20 +2542,20 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                 />
               </div>
             </div>
+            </div>
           </section>
 
-          {/* ==============================================================
-              04 — PAGAMENTO
-              ============================================================== */}
-          <section className="pt-5 border-t border-slate-200/75 flex flex-col gap-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-[16px] font-semibold text-[#1E293B] tracking-[-0.01em] whitespace-nowrap">
-                04 — Pagamento
+          {/* PAGAMENTO */}
+          <section className="flex flex-col">
+            <div className="admin-royal-band px-4 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="admin-royal-title text-[15px] font-semibold tracking-[-0.01em] whitespace-nowrap">
+                Pagamento
               </h2>
-              <span className="text-[12px] text-[#64748B]">
+              <span className="admin-royal-meta text-[12px] whitespace-nowrap">
                 Pagamento integral via Mercado Pago
               </span>
             </div>
+            <div className="p-4 sm:px-5 flex flex-col gap-3.5">
 
             {operationType === "investment" && (
               <div className="rounded-[12px] bg-violet-50/75 border border-violet-200/80 px-3.5 py-2.5 text-[12px] text-violet-900">
@@ -2738,144 +2637,126 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                 Pedidos são criados com pagamento pendente (sem sinal ou divisão manual) e quitados integralmente pelo cliente no checkout ou link Mercado Pago.
               </div>
             </div>
+            </div>
           </section>
         </div>
 
-        {/* ==============================================================
-            05 — RESUMO DO PEDIDO (~30% Sticky Desktop / Bottom Mobile)
-            ============================================================== */}
-        <aside className="lg:col-span-4 lg:sticky lg:top-4 admin-wizard-summary rounded-[12px] p-3 sm:p-4 flex flex-col gap-3.5 min-w-0">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-[16px] font-semibold text-[#1E293B] tracking-[-0.01em] whitespace-nowrap">
-              05 — Resumo do pedido
+        {/* RESUMO DO PEDIDO (Sticky Compact Desktop / Bottom Mobile) */}
+        <aside className="lg:sticky lg:top-4 admin-wizard-summary rounded-[12px] overflow-hidden flex flex-col min-w-0">
+          <div className="admin-royal-band px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <h2 className="admin-royal-title-gold text-[15px] font-semibold tracking-[-0.01em] whitespace-nowrap">
+              Resumo do pedido
             </h2>
           </div>
 
-          {/* Contextual Info Recap */}
-          <div className="space-y-2 text-[13px] pb-3 border-b border-slate-200/75">
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-[#64748B]">Cliente</span>
-              <span className="font-medium text-[#1E293B] truncate text-right">
+          <div className="p-3.5 flex flex-col gap-2.5">
+            {/* Contextual Info Recap — labels kept tightly adjacent to values */}
+            <dl className="grid grid-cols-[minmax(0,92px)_minmax(0,1fr)] items-baseline gap-x-2 gap-y-1.5 text-[12.5px] pb-2.5 border-b border-slate-200/75">
+              <dt className="text-[#64748B]">Cliente:</dt>
+              <dd className="font-medium text-[#1B2537] truncate">
                 {selectedCustomer ? (getCustomerDisplayName(selectedCustomer) || selectedCustomer.name) : "Não selecionado"}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-[#64748B]">Itens</span>
-              <span className="font-medium text-[#1E293B] tabular-nums">
+              </dd>
+
+              <dt className="text-[#64748B]">Itens:</dt>
+              <dd className="font-medium text-[#1B2537] tabular-nums">
                 {totalItemsQuantity} {totalItemsQuantity === 1 ? "unidade" : "unidades"}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-[#64748B]">Entrega</span>
-              <span className="font-medium text-[#1E293B] truncate text-right">
+              </dd>
+
+              <dt className="text-[#64748B]">Entrega:</dt>
+              <dd className="font-medium text-[#1B2537] truncate">
                 {deliveryModeLabel}
-              </span>
-            </div>
-            {deliveryType === "retirada" && (retiradaDate || retiradaTime) && (
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-[#64748B]">Retirada</span>
-                <span className="font-medium text-[#1E293B] tabular-nums text-right">
-                  {retiradaDate ? formatPickupDateBR(retiradaDate) : "Data pendente"}
-                  {retiradaTime ? ` às ${retiradaTime}` : ""}
-                </span>
-              </div>
-            )}
-            {deliveryType !== "retirada" && deliveryDate && (
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-[#64748B]">Previsão</span>
-                <span className="font-medium text-[#1E293B] tabular-nums">
-                  {safeFormatISO(deliveryDate, "dd/MM/yyyy")}
-                </span>
-              </div>
-            )}
-          </div>
+              </dd>
 
-          {/* Real-Time Financial Breakdown */}
-          <div className="space-y-2.5 text-[13px] tabular-nums">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[#64748B]">Subtotal</span>
-              <span className="font-medium text-[#1E293B]">
+              {deliveryType === "retirada" && (retiradaDate || retiradaTime) && (
+                <>
+                  <dt className="text-[#64748B]">Retirada:</dt>
+                  <dd className="font-medium text-[#1B2537] tabular-nums">
+                    {retiradaDate ? formatPickupDateBR(retiradaDate) : "Data pendente"}
+                    {retiradaTime ? ` às ${retiradaTime}` : ""}
+                  </dd>
+                </>
+              )}
+
+              {deliveryType !== "retirada" && deliveryDate && (
+                <>
+                  <dt className="text-[#64748B]">Previsão:</dt>
+                  <dd className="font-medium text-[#1B2537] tabular-nums">
+                    {safeFormatISO(deliveryDate, "dd/MM/yyyy")}
+                  </dd>
+                </>
+              )}
+            </dl>
+
+            {/* Compact Financial Breakdown — labels positioned directly beside values */}
+            <dl className="grid grid-cols-[minmax(0,118px)_minmax(0,1fr)] items-baseline gap-x-2 gap-y-1.5 text-[12.5px] tabular-nums">
+              <dt className="text-[#64748B]">Subtotal:</dt>
+              <dd className="font-medium text-[#1B2537]">
                 {formatCurrency(subtotalItems)}
-              </span>
-            </div>
+              </dd>
 
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[#64748B]">Desconto</span>
-              <span
-                className={`font-medium ${
-                  discount > 0 ? "text-rose-600" : "text-[#64748B]"
-                }`}
-              >
+              <dt className="text-[#64748B]">Desconto:</dt>
+              <dd className={`font-medium ${discount > 0 ? "text-rose-600" : "text-[#64748B]"}`}>
                 {discount > 0 ? `- ${formatCurrency(discount)}` : formatCurrency(0)}
-              </span>
-            </div>
+              </dd>
 
-            {deliveryType === "retirada" ? (
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[#64748B]">Taxa de retirada</span>
-                <span
-                  className={`font-medium ${
-                    pickupFee > 0 ? "text-amber-700" : "text-emerald-700"
-                  }`}
-                >
-                  {pickupFee > 0 ? `+ ${formatCurrency(pickupFee)}` : "Grátis"}
-                </span>
-              </div>
-            ) : (
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[#64748B]">Frete</span>
-                <span className="font-medium text-[#1E293B]">
-                  {formatCurrency(effectiveShippingCost)}
-                </span>
-              </div>
-            )}
+              {deliveryType === "retirada" ? (
+                <>
+                  <dt className="text-[#64748B]">Taxa retirada:</dt>
+                  <dd className={`font-medium ${pickupFee > 0 ? "text-amber-700" : "text-emerald-700"}`}>
+                    {pickupFee > 0 ? `+ ${formatCurrency(pickupFee)}` : "Grátis"}
+                  </dd>
+                </>
+              ) : (
+                <>
+                  <dt className="text-[#64748B]">Frete:</dt>
+                  <dd className="font-medium text-[#1B2537]">
+                    {formatCurrency(effectiveShippingCost)}
+                  </dd>
+                </>
+              )}
+            </dl>
 
-            <div className="pt-3 border-t border-slate-200/80 flex items-baseline justify-between gap-2">
-              <span className="text-[14px] font-semibold text-[#1E293B]">
-                {operationType === "investment" ? "Valor comercial ref." : "Total"}
+            <div className="rounded-[10px] bg-[#FAF8F5] border border-[#D4AF37]/40 px-3 py-2 flex items-baseline gap-2.5 tabular-nums">
+              <span className="text-[13px] font-semibold text-[#0F2C59] shrink-0">
+                {operationType === "investment" ? "Valor ref.:" : "Total:"}
               </span>
-              <span className="text-[20px] font-semibold text-[#1E293B] tracking-[-0.02em]">
+              <span className="text-[19px] font-semibold text-[#0F2C59] tracking-[-0.02em]">
                 {formatCurrency(finalOrderTotal)}
               </span>
             </div>
 
-            <div className="pt-2 border-t border-slate-100 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[#64748B]">Valor quitado</span>
-                <span className="font-semibold text-[#64748B]">
-                  {formatCurrency(totalPaidSum)}
-                </span>
-              </div>
+            <dl className="grid grid-cols-[minmax(0,118px)_minmax(0,1fr)] items-baseline gap-x-2 gap-y-1 text-[12.5px] tabular-nums pt-1 border-t border-slate-100">
+              <dt className="text-[#64748B]">Valor quitado:</dt>
+              <dd className="font-semibold text-[#64748B]">
+                {formatCurrency(totalPaidSum)}
+              </dd>
 
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[#64748B]">
-                  {operationType === "investment" ? "Saldo de referência" : "Saldo restante"}
-                </span>
-                <span
-                  className={`font-semibold ${
-                    remainingOrderBalance > 0
-                      ? "text-amber-700"
-                      : finalOrderTotal > 0
-                      ? "text-emerald-700"
-                      : "text-[#1E293B]"
-                  }`}
-                >
-                  {formatCurrency(remainingOrderBalance)}
-                </span>
-              </div>
-            </div>
-          </div>
+              <dt className="text-[#64748B]">
+                {operationType === "investment" ? "Saldo ref.:" : "Saldo restante:"}
+              </dt>
+              <dd
+                className={`font-semibold ${
+                  remainingOrderBalance > 0
+                    ? "text-amber-700"
+                    : finalOrderTotal > 0
+                    ? "text-emerald-700"
+                    : "text-[#1B2537]"
+                }`}
+              >
+                {formatCurrency(remainingOrderBalance)}
+              </dd>
+            </dl>
 
-          {/* Live Recursive Material Analysis, Replenishment & Real Capacity */}
-          {items.length > 0 && (
-            <OrderMaterialSummaryPanel
-              evaluation={materialEvaluation}
-              variant="sidebar"
-            />
-          )}
+            {/* Live Recursive Material Analysis, Replenishment & Real Capacity */}
+            {items.length > 0 && (
+              <OrderMaterialSummaryPanel
+                evaluation={materialEvaluation}
+                variant="sidebar"
+              />
+            )}
 
-          {/* Primary & Secondary Actions */}
-          <div className="pt-2 border-t border-slate-200/75 flex flex-col gap-2">
+            {/* Primary & Secondary Actions */}
+            <div className="pt-2.5 border-t border-slate-200/75 flex flex-col gap-2">
             <button
               form="new-order-form"
               type="submit"
@@ -2898,6 +2779,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
             >
               Cancelar
             </button>
+            </div>
           </div>
         </aside>
       </form>

@@ -104,7 +104,7 @@ export const ClienteLayout: React.FC<{ children: React.ReactNode }> = ({ childre
             {/* Logout Icon Button */}
             <button
               onClick={logout}
-              className="p-2.5 rounded-2xl bg-white hover:bg-rose-50 text-rose-600 hover:text-rose-700 border border-stone-200/80 shadow-2xs transition-all flex items-center justify-center cursor-pointer shrink-0"
+              className="p-2.5 rounded-2xl bg-[#FFFFFF] hover:bg-[#FAF8F5] text-[#0F2C59] hover:text-[#A88334] border border-[#D4AF37]/30 shadow-2xs transition-all flex items-center justify-center cursor-pointer shrink-0"
               title="Sair da Conta"
             >
               <LogOut size={16} />

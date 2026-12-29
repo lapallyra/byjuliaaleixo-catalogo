@@ -37,7 +37,7 @@ import {
   resolveServiceItemPricing,
 } from "../../utils/serviceOrders";
 import { formatCurrency } from "../../lib/currencyUtils";
-import { addBusinessDays, formatOrderDateBR } from "../../lib/dateUtils";
+import { addBusinessDays, formatOrderDateBR, calculateDeliveryForecastFromOrderDate } from "../../lib/dateUtils";
 import { formatPhone, formatCPFOrCNPJ } from "../../utils/masks";
 import {
   buildOrderCustomerIdentificationSnapshot,
@@ -896,11 +896,11 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
           </div>
         )}
 
-        {/* 1. Operação e Dados do Cliente */}
+        {/* Operação e Dados do Cliente */}
         <AdminFormSection
           title="Operação e dados do cliente"
           icon={<User size={16} strokeWidth={1.75} />}
-          tint="rose"
+          headerVariant="royal"
         >
           <div className="mb-4">
             <span className="admin-form-label">Tipo de operação</span>
@@ -1122,11 +1122,11 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
           </div>
         </AdminFormSection>
 
-        {/* 2. Entrega, Status e Prazos */}
+        {/* Entrega, Status e Prazos */}
         <AdminFormSection
           title="Entrega, status e prazos"
           icon={<Truck size={16} strokeWidth={1.75} />}
-          tint="lilac"
+          headerVariant="royal"
         >
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5">
             <div>
@@ -1156,17 +1156,21 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
               <input
                 id="order-edit-delivery-date"
                 name="deliveryDate"
+                readOnly
                 value={
                   deliveryDateValue ||
-                  (editingOrder?.id || effectiveLeadTimePending
-                    ? ""
-                    : addBusinessDays(new Date(), effectiveLeadTimeDays ?? 3))
+                  calculateDeliveryForecastFromOrderDate(
+                    editingOrder?.createdAt
+                      ? String(editingOrder.createdAt).split("T")[0]
+                      : getTodayBrazilISODate()
+                  )
                 }
-                onChange={(e) => setDeliveryDateValue(e.target.value)}
-                required={deliveryType !== "retirada" && !effectiveLeadTimePending}
                 type="date"
-                className="admin-form-input tabular-nums"
+                className="admin-form-input tabular-nums bg-slate-50 text-slate-700 cursor-not-allowed"
               />
+              <p className="text-[11px] text-[#64748B] mt-1">
+                Prazo de 15 dias corridos.
+              </p>
               <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
                 <span className={`inline-flex items-center gap-1 font-medium ${effectiveLeadTimePending ? "text-amber-700" : "text-[#0F2C59]"}`}>
                   <Clock size={12} className="shrink-0" />
@@ -1540,11 +1544,12 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
           )}
         </AdminFormSection>
 
-        {/* 3. Produtos Selecionados */}
+        {/* Produtos Selecionados */}
         <AdminFormSection
-          title={`Produtos selecionados (${items.length})`}
+          title="Produtos selecionados"
           icon={<ShoppingBag size={16} strokeWidth={1.75} />}
-          tint="sky"
+          headerVariant="royal"
+          rightSlot={`${items.length} ${items.length === 1 ? "item" : "itens"}`}
         >
           <div className="mb-3.5">
             <label htmlFor="order-edit-add-product" className="admin-form-label">
@@ -2125,103 +2130,13 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
           )}
         </AdminFormSection>
 
-        {/* 4. Personalização do Pedido */}
-        <AdminFormSection
-          title="Personalização do pedido"
-          icon={<Sparkles size={16} strokeWidth={1.75} />}
-          tint="rose"
-        >
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-            <div>
-              <label htmlFor="order-edit-cust-name" className="admin-form-label">
-                Nome para personalização
-              </label>
-              <input
-                id="order-edit-cust-name"
-                type="text"
-                placeholder="Nome do aniversariante, casal, etc."
-                value={customizationName}
-                onChange={(e) => setCustomizationName(e.target.value)}
-                className="admin-form-input"
-              />
-            </div>
 
-            <div>
-              <label htmlFor="order-edit-cust-theme" className="admin-form-label">
-                Tema
-              </label>
-              <input
-                id="order-edit-cust-theme"
-                type="text"
-                placeholder="Tema do evento..."
-                value={customizationTheme}
-                onChange={(e) => setCustomizationTheme(e.target.value)}
-                className="admin-form-input"
-              />
-            </div>
 
-            <div>
-              <label htmlFor="order-edit-cust-colors" className="admin-form-label">
-                Cores
-              </label>
-              <input
-                id="order-edit-cust-colors"
-                type="text"
-                placeholder="Ex: Rosa e dourado..."
-                value={customizationColors}
-                onChange={(e) => setCustomizationColors(e.target.value)}
-                className="admin-form-input"
-              />
-            </div>
-
-            <div className="md:col-span-2">
-              <label htmlFor="order-edit-cust-art" className="admin-form-label">
-                Texto da arte
-              </label>
-              <input
-                id="order-edit-cust-art"
-                type="text"
-                placeholder="Texto que irá na arte..."
-                value={customizationArtText}
-                onChange={(e) => setCustomizationArtText(e.target.value)}
-                className="admin-form-input"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="order-edit-cust-event-date" className="admin-form-label">
-                Data do evento
-              </label>
-              <input
-                id="order-edit-cust-event-date"
-                type="date"
-                value={customizationEventDate}
-                onChange={(e) => setCustomizationEventDate(e.target.value)}
-                className="admin-form-input"
-              />
-            </div>
-
-            <div className="md:col-span-2 lg:col-span-3">
-              <label htmlFor="order-edit-cust-notes" className="admin-form-label">
-                Observações da personalização
-              </label>
-              <textarea
-                id="order-edit-cust-notes"
-                rows={2}
-                placeholder="Detalhes específicos da personalização..."
-                value={customizationNotes}
-                onChange={(e) => setCustomizationNotes(e.target.value)}
-                className="admin-form-textarea"
-              />
-            </div>
-          </div>
-        </AdminFormSection>
-
-        {/* 5. Financeiro */}
+        {/* Financeiro */}
         <AdminFormSection
           title="Financeiro"
           icon={<CreditCard size={16} strokeWidth={1.75} />}
-          tint="lilac"
+          headerVariant="royal"
         >
           <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 items-end mb-4">
             <div className="md:col-span-4">

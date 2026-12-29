@@ -560,6 +560,7 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                             const itemSubtotal = calculateInsumoLineCost(item, insumo, safeInsumos);
                             const unitCostVal = getEffectiveInsumoUnitCost(insumo, safeInsumos);
                             const unitLabel = getUnitShortLabel(item?.unit || insumo?.unit);
+                            const baseUnitLabel = getUnitShortLabel(insumo?.unit || item?.unit);
                             return (
                               <div key={idx} className="p-3 space-y-1">
                                 <div className="flex items-start justify-between gap-2">
@@ -568,7 +569,10 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                                 </div>
                                 <div className="flex items-center justify-between text-[12px] text-[#64748B] tabular-nums">
                                   <span>{itemQty} {unitLabel}</span>
-                                  <span>{formatUnitCost(unitCostVal)}/{getUnitShortLabel(insumo?.unit || unitLabel)}</span>
+                                  <span>
+                                    {formatUnitCost(unitCostVal)}/{baseUnitLabel}
+                                    {unitLabel !== baseUnitLabel ? " (conv.)" : ""}
+                                  </span>
                                 </div>
                               </div>
                             );
@@ -628,6 +632,11 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                                     </td>
                                     <td className="px-3.5 py-2.5 text-right text-[12px] text-[#64748B] font-mono tabular-nums">
                                       {formatUnitCost(unitCostVal)}/{getUnitShortLabel(insumo?.unit || unitLabel)}
+                                      {unitLabel !== getUnitShortLabel(insumo?.unit || unitLabel) ? (
+                                        <span className="block text-[11px] text-[#94A3B8]">
+                                          convertido de {unitLabel}
+                                        </span>
+                                      ) : null}
                                     </td>
                                     <td className="px-3.5 py-2.5 text-right text-[13px] font-semibold text-[#1E293B] tabular-nums">
                                       {formatCurrency(itemSubtotal)}

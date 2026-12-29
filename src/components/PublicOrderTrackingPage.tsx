@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
-import { Calendar, Check, RefreshCw, AlertCircle, PackageCheck, Clock, MessageCircle } from "lucide-react";
+import { Calendar, CalendarClock, Check, RefreshCw, AlertCircle, PackageCheck, Clock, MessageCircle } from "lucide-react";
 import { orderTrackingService, OrderTrackingApiError } from "../services/orderTrackingService";
 import type { PublicOrderTrackingView, PublicTrackingStage } from "../utils/orderTracking";
 import { buildWhatsappUrl, OFFICIAL_WHATSAPP_CONTACT } from "../lib/whatsapp";
@@ -39,14 +39,14 @@ function getStageVisuals(stage: PublicTrackingStage) {
     case "delayed":
       return {
         circleClass:
-          "bg-rose-500 text-white border-rose-500 shadow-[0_0_0_5px_rgba(244,63,94,0.14)]",
-        stripClass: "bg-rose-500",
+          "bg-[#A88334] text-white border-[#A88334] shadow-[0_0_0_5px_rgba(168,131,52,0.16)]",
+        stripClass: "bg-[#A88334]",
         cardClass:
-          "bg-white border-rose-200 shadow-[0_8px_24px_rgba(225,29,72,0.08)]",
-        badgeClass: "bg-rose-50 text-rose-700 border border-rose-200/80",
+          "bg-[#FFFFFF] border-[#A88334]/45 shadow-[0_8px_24px_rgba(15,44,89,0.08)]",
+        badgeClass: "bg-[#FAF8F5] text-[#A88334] border border-[#A88334]/45",
         titleClass: "text-[#0F2C59] font-semibold",
         descClass: "text-slate-700",
-        metaClass: "text-rose-600",
+        metaClass: "text-[#A88334]",
       };
     case "future":
     default:
@@ -176,9 +176,9 @@ export const PublicOrderTrackingPage: React.FC = () => {
   const progressAccentColor = tracking?.isCancelled
     ? "#94A3B8"
     : tracking?.isCompleted
-      ? "#10B981"
+      ? "#0F2C59"
       : tracking?.isDelayed
-        ? "#E11D48"
+        ? "#A88334"
         : "#D4AF37";
 
   const productSummaryLine = tracking
@@ -190,7 +190,7 @@ export const PublicOrderTrackingPage: React.FC = () => {
     : "";
 
   return (
-    <div className="min-h-screen w-full bg-white text-[#1B2537] font-['Poppins',sans-serif] overflow-y-auto [scrollbar-width:thin] [scrollbar-color:rgba(15,44,89,0.12)_transparent] [&::-webkit-scrollbar]:w-[4px] [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-[#0F2C59]/10 [&::-webkit-scrollbar-thumb]:rounded-full">
+    <div className="min-h-screen w-full bg-[radial-gradient(ellipse_at_top_right,rgba(212,175,55,0.09),transparent_48%),radial-gradient(ellipse_at_bottom_left,rgba(15,44,89,0.06),transparent_52%),#FAF8F5] text-[#1B2537] font-['Poppins',sans-serif] overflow-y-auto [scrollbar-width:thin] [scrollbar-color:rgba(15,44,89,0.12)_transparent] [&::-webkit-scrollbar]:w-[4px] [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-[#0F2C59]/10 [&::-webkit-scrollbar-thumb]:rounded-full">
       <style>{`
         html.tracking-subtle-scroll::-webkit-scrollbar { width: 4px; }
         html.tracking-subtle-scroll::-webkit-scrollbar-track { background: transparent; }
@@ -294,6 +294,17 @@ export const PublicOrderTrackingPage: React.FC = () => {
                       : `Previsão de entrega: ${tracking.estimatedDateLabel}`}
                   </span>
                 </span>
+                {tracking.isDeliveryRescheduled && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#FCF9F3] border border-[#D4AF37]/50 px-2 py-0.5 text-[11px] font-semibold text-[#A88334]">
+                    <CalendarClock size={12} className="shrink-0" />
+                    <span>Entrega reagendada</span>
+                  </span>
+                )}
+                {tracking.isDeliveryRescheduled && tracking.originalEstimatedDateLabel && (
+                  <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
+                    <span>Previsão original: {tracking.originalEstimatedDateLabel}</span>
+                  </span>
+                )}
                 <span className="inline-flex items-center gap-1.5 text-slate-400">
                   <Clock size={13} className="shrink-0" />
                   <span>{tracking.deliveryTypeLabel}</span>
@@ -374,7 +385,7 @@ export const PublicOrderTrackingPage: React.FC = () => {
               </div>
 
               {tracking.isDelayed && (
-                <div className="mt-3.5 pt-3 border-t border-rose-100 flex items-center gap-2 text-xs text-rose-700">
+                <div className="mt-3.5 pt-3 border-t border-[#D4AF37]/30 flex items-center gap-2 text-xs text-[#A88334]">
                   <AlertCircle size={14} className="shrink-0" />
                   <span>
                     Prazo previsto ({tracking.estimatedDateLabel}) ultrapassado. Estamos priorizando seu pedido.
@@ -389,6 +400,115 @@ export const PublicOrderTrackingPage: React.FC = () => {
                 </div>
               )}
             </section>
+
+            {/* CARD LIQUID GLASS — PROGRESSO DE UNIDADES PRODUZIDAS */}
+            {tracking.unitChecklistProgress &&
+              tracking.unitChecklistProgress.totalUnits > 0 &&
+              (() => {
+                const unitProg = tracking.unitChecklistProgress;
+                const clampedPct = Math.max(0, Math.min(100, unitProg.percent));
+                const isUnitDone = unitProg.producedUnits >= unitProg.totalUnits;
+
+                return (
+                  <section
+                    aria-label="Unidades produzidas"
+                    data-testid="public-unit-progress-card"
+                    className="relative w-full overflow-hidden rounded-[18px] border border-[#0F2C59]/14 bg-white/70 backdrop-blur-xl p-4 sm:p-5 shadow-[0_14px_36px_-10px_rgba(15,44,89,0.14),0_2px_10px_rgba(212,175,55,0.08),inset_0_1px_0_rgba(255,255,255,0.95)] transition-all duration-500"
+                  >
+                    {/* Reflexo sutil superior do vidro */}
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/55 via-white/15 to-transparent"
+                    />
+
+                    {/* Glow neon suave concentrado na borda inferior */}
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -bottom-2 inset-x-6 h-5 rounded-full blur-[10px] opacity-65 transition-all duration-700"
+                      style={{
+                        background: isUnitDone
+                          ? "linear-gradient(90deg, rgba(15,44,89,0.22) 0%, rgba(212,175,55,0.52) 55%, rgba(168,131,52,0.40) 100%)"
+                          : "linear-gradient(90deg, rgba(15,44,89,0.28) 0%, rgba(15,44,89,0.48) 50%, rgba(212,175,55,0.42) 100%)",
+                      }}
+                    />
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute bottom-0 inset-x-0 h-[2px]"
+                      style={{
+                        background: isUnitDone
+                          ? "linear-gradient(90deg, transparent 4%, rgba(15,44,89,0.85) 30%, rgba(212,175,55,0.90) 68%, transparent 96%)"
+                          : "linear-gradient(90deg, transparent 4%, rgba(15,44,89,0.80) 32%, rgba(212,175,55,0.82) 72%, transparent 96%)",
+                      }}
+                    />
+
+                    <div className="relative z-10 space-y-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-[11px] font-medium uppercase tracking-[0.09em] text-[#64748B]">
+                            Unidades produzidas
+                          </p>
+                          <div className="mt-0.5 flex items-baseline gap-1 tabular-nums">
+                            <span
+                              data-testid="public-unit-counter-produced"
+                              className="text-[24px] sm:text-[28px] font-bold leading-none text-[#0F2C59] tracking-tight transition-all duration-300"
+                            >
+                              {unitProg.producedUnits}
+                            </span>
+                            <span
+                              data-testid="public-unit-counter-total"
+                              className="text-[15px] sm:text-[17px] font-semibold text-[#64748B]"
+                            >
+                              /{unitProg.totalUnits}
+                            </span>
+                          </div>
+                        </div>
+
+                        <span
+                          data-testid="public-unit-percent"
+                          className={`shrink-0 rounded-full px-3 py-1 text-[13px] sm:text-[14px] font-bold tabular-nums border backdrop-blur-sm transition-all duration-500 ${
+                            isUnitDone
+                              ? "bg-[#0F2C59] border-[#D4AF37]/70 text-[#FFFFFF] shadow-[0_2px_10px_rgba(15,44,89,0.22)]"
+                              : "bg-[#FAF8F5]/95 border-[#D4AF37]/50 text-[#0F2C59] shadow-[0_2px_10px_rgba(212,175,55,0.18)]"
+                          }`}
+                        >
+                          {unitProg.percentLabel}
+                        </span>
+                      </div>
+
+                      {/* Barra horizontal Azul Royal com brilho neon inferior acompanhando a evolução */}
+                      <div className="relative pt-0.5 pb-1.5">
+                        <div className="relative h-2.5 w-full rounded-full bg-[#0F2C59]/[0.09] border border-[#0F2C59]/[0.08] overflow-hidden shadow-[inset_0_1px_2px_rgba(15,44,89,0.08)]">
+                          <div
+                            data-testid="public-unit-progress-bar"
+                            className="h-full rounded-full transition-all duration-700 ease-out"
+                            style={{
+                              width: `${clampedPct}%`,
+                              background: isUnitDone
+                                ? "linear-gradient(90deg, #0F2C59 0%, #A88334 65%, #D4AF37 100%)"
+                                : "linear-gradient(90deg, #0F2C59 0%, #0F2C59 68%, #A88334 100%)",
+                              boxShadow: isUnitDone
+                                ? "0 0 10px rgba(212,175,55,0.55)"
+                                : "0 0 10px rgba(15,44,89,0.40)",
+                            }}
+                          />
+                        </div>
+                        {/* Brilho neon inferior acompanhando a largura exata do preenchimento */}
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none absolute left-0 bottom-0 h-[6px] rounded-full blur-[5px] transition-all duration-700 ease-out"
+                          style={{
+                            width: `${clampedPct}%`,
+                            opacity: clampedPct > 0 ? 0.72 : 0,
+                            background: isUnitDone
+                              ? "linear-gradient(90deg, rgba(15,44,89,0.55) 0%, rgba(212,175,55,0.75) 100%)"
+                              : "linear-gradient(90deg, rgba(15,44,89,0.58) 0%, rgba(168,131,52,0.55) 70%, rgba(212,175,55,0.68) 100%)",
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </section>
+                );
+              })()}
 
             {/* Barra discreta de atualização */}
             <div className="flex items-center justify-between gap-2 px-0.5">

@@ -24,10 +24,18 @@ import { formatPhone, formatCPFOrCNPJ } from "../../utils/masks";
 import { 
   ArrowLeft, Edit, FileText, MessageSquare, History, 
   Plus, Trash2, Paperclip, Upload, File as FileIcon, CreditCard, 
-  Package, Calendar, Check, X, Clock, MapPin, User, ChevronRight, Save, Eye, Download, Activity, FilePlus, Copy,
+  Package, Calendar, CalendarClock, Check, X, Clock, MapPin, User, ChevronRight, Save, Eye, Download, Activity, FilePlus, Copy,
   Link2, ExternalLink, Loader2, AlertTriangle, CheckCircle2, Printer, Tag
 } from "lucide-react";
 import { OrderActionMenu, OrderActionMenuItem } from "./OrderActionMenu";
+import { OrderRescheduleModal } from "./OrderRescheduleModal";
+import {
+  formatDateKeyBR,
+  getOrderRescheduleHistory,
+  hasOrderDeliveryReschedule,
+  resolveOrderActiveDeliveryDate,
+  resolveOrderOriginalDeliveryDate,
+} from "../../utils/deliveryReschedule";
 
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
 import { useAuth } from "../AuthProvider";
@@ -42,7 +50,9 @@ import {
 } from "../../utils/addons";
 import { computeOrderFinancials, isLegacySignalOrder } from "../../utils/orderRules";
 import { OrderProductionSheet } from "./OrderProductionSheet";
+import { OrderUnitChecklist } from "./OrderUnitChecklist";
 import { OrderMaterialSummaryPanel } from "./OrderMaterialSummaryPanel";
+import { extractOrderChecklistUnits } from "../../utils/unitChecklist";
 import { calculateOrderMaterialRequirements } from "../../utils/orderMaterials";
 import { subscribeToAddons } from "../../services/firebaseService";
 import { orderTrackingService } from "../../services/orderTrackingService";
@@ -86,6 +96,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
   const [internalObservations, setInternalObservations] = useState(() => resolveInternalOrderObservations(order));
   const [isSaving, setIsSaving] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [isRescheduleModalOpen, setIsRescheduleModalOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"geral" | "cliente" | "produtos" | "financeiro" | "producao" | "arquivos" | "historico">(initialTab || "geral");
   const [livePatch, setLivePatch] = useState<Partial<Order>>({});
   const [allAddons, setAllAddons] = useState<CheckoutAddon[]>([]);
@@ -97,6 +108,29 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
     return () => unsub();
   }, []);
   const effectiveOrder = useMemo(() => ({ ...order, ...livePatch }), [order, livePatch]);
+  const isDeliveryRescheduled = useMemo(() => hasOrderDeliveryReschedule(effectiveOrder), [effectiveOrder]);
+  const activeDeliveryDateKey = useMemo(() => resolveOrderActiveDeliveryDate(effectiveOrder), [effectiveOrder]);
+  const originalDeliveryDateKey = useMemo(() => resolveOrderOriginalDeliveryDate(effectiveOrder), [effectiveOrder]);
+  const rescheduleHistory = useMemo(() => getOrderRescheduleHistory(effectiveOrder), [effectiveOrder]);
+  const activeDeliveryLabel = activeDeliveryDateKey
+    ? formatDateKeyBR(activeDeliveryDateKey)
+    : formatOrderDateBR(effectiveOrder.deliveryDate) || "A combinar";
+  const originalDeliveryLabel = originalDeliveryDateKey ? formatDateKeyBR(originalDeliveryDateKey) : "";
+  const hasChecklistUnits = useMemo(
+    () => extractOrderChecklistUnits(effectiveOrder).length > 0,
+    [effectiveOrder]
+  );
+  const handleChecklistOrderUpdated = (updatedOrder: Order) => {
+    setLivePatch((prev) => ({
+      ...prev,
+      productionUnitChecklist: updatedOrder.productionUnitChecklist,
+      productionChecklistHistory: updatedOrder.productionChecklistHistory,
+      productionChecklistUpdatedAt: updatedOrder.productionChecklistUpdatedAt,
+      producedUnits: updatedOrder.producedUnits,
+      totalUnits: updatedOrder.totalUnits,
+      unitProductionProgress: updatedOrder.unitProductionProgress,
+    }));
+  };
 
   useEffect(() => {
     if (initialTab) {
@@ -699,6 +733,12 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
       action: () => setActiveTab("financeiro"),
     },
     {
+      id: "reschedule-delivery",
+      label: "Reagendar entrega",
+      icon: <CalendarClock size={15} className="text-[#A88334]" />,
+      action: () => setIsRescheduleModalOpen(true),
+    },
+    {
       id: "edit",
       label: "Editar pedido",
       icon: <Edit size={15} className="text-blue-600" />,
@@ -840,14 +880,31 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
               <span>
                 Prazo:{" "}
                 <strong className="text-[#1E293B] tabular-nums">
-                  {formatOrderDateBR(order.deliveryDate) || "A combinar"}
+                  {activeDeliveryLabel}
                 </strong>
               </span>
+              {isDeliveryRescheduled && (
+                <span
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[7px] bg-[#FAF8F5] border border-[#D4AF37]/60 text-[11px] font-semibold text-[#0F2C59]"
+                  title={originalDeliveryLabel ? `Previsão original: ${originalDeliveryLabel}` : "Entrega reagendada"}
+                >
+                  <CalendarClock size={12} className="text-[#A88334]" />
+                  Entrega reagendada
+                </span>
+              )}
             </div>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 relative">
+          <button
+            type="button"
+            onClick={() => setIsRescheduleModalOpen(true)}
+            className="h-[38px] px-3.5 bg-[#FAF8F5] border border-[#D4AF37]/55 hover:bg-[#F3ECDF] text-[#0F2C59] rounded-[10px] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <CalendarClock size={16} className="text-[#A88334]" />
+            <span>Reagendar entrega</span>
+          </button>
           <button
             type="button"
             onClick={() => onEdit(order)}
@@ -1103,10 +1160,86 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                   </div>
                   <div>
                     <span className="text-[12px] text-[#64748B] block">Prazo de entrega</span>
-                    <span className="font-medium text-[#1E293B] tabular-nums">
-                      {formatOrderDateBR(order.deliveryDate) || "A combinar"}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                      <span className="font-medium text-[#1E293B] tabular-nums">
+                        {activeDeliveryLabel}
+                      </span>
+                      {isDeliveryRescheduled && (
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[6px] bg-[#FAF8F5] border border-[#D4AF37]/55 text-[10.5px] font-semibold text-[#0F2C59]">
+                          <CalendarClock size={11} className="text-[#A88334]" />
+                          Entrega reagendada
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setIsRescheduleModalOpen(true)}
+                        className="text-[11.5px] font-semibold text-[#0F2C59] hover:text-[#A88334] underline underline-offset-2 cursor-pointer"
+                      >
+                        Reagendar
+                      </button>
+                    </div>
+                    {isDeliveryRescheduled && originalDeliveryLabel && (
+                      <span className="text-[11px] text-[#64748B] block mt-0.5 tabular-nums">
+                        Previsão original (15 dias): {originalDeliveryLabel}
+                      </span>
+                    )}
                   </div>
+                  {isDeliveryRescheduled && rescheduleHistory.length > 0 && (
+                    <div className="col-span-2 bg-[#FAF8F5] border border-[#D4AF37]/45 rounded-[10px] p-3 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[12.5px] font-semibold text-[#0F2C59] flex items-center gap-1.5">
+                          <CalendarClock size={15} className="text-[#A88334]" />
+                          Entrega reagendada ({rescheduleHistory.length}{" "}
+                          {rescheduleHistory.length === 1 ? "alteração" : "alterações"})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab("historico")}
+                          className="text-[11.5px] font-semibold text-[#0F2C59] hover:text-[#A88334] underline underline-offset-2 cursor-pointer"
+                        >
+                          Ver histórico completo
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[12px]">
+                        <div className="rounded-lg bg-white border border-slate-200/75 px-2.5 py-1.5">
+                          <span className="text-[11px] text-[#64748B] block">Previsão original</span>
+                          <span className="font-semibold text-[#1B2537] tabular-nums">
+                            {originalDeliveryLabel || "—"}
+                          </span>
+                        </div>
+                        <div className="rounded-lg bg-white border border-[#D4AF37]/40 px-2.5 py-1.5">
+                          <span className="text-[11px] text-[#A88334] block">Nova previsão</span>
+                          <span className="font-semibold text-[#0F2C59] tabular-nums">
+                            {activeDeliveryLabel}
+                          </span>
+                        </div>
+                      </div>
+                      {(() => {
+                        const latest = rescheduleHistory[rescheduleHistory.length - 1];
+                        const latestDt = safeParseDate(latest.changedAt);
+                        return (
+                          <div className="text-[12px] text-[#1B2537] bg-white/80 rounded-lg border border-slate-200/70 px-2.5 py-2 space-y-0.5">
+                            <span className="text-[11px] font-semibold text-[#64748B] block">
+                              Última justificativa (uso interno)
+                            </span>
+                            <p className="break-words">{latest.reason}</p>
+                            <p className="text-[11px] text-[#64748B]">
+                              Por <strong className="text-[#0F2C59]">{latest.changedBy}</strong>
+                              {latestDt
+                                ? ` em ${latestDt.toLocaleString("pt-BR", {
+                                    day: "2-digit",
+                                    month: "2-digit",
+                                    year: "numeric",
+                                    hour: "2-digit",
+                                    minute: "2-digit",
+                                  })}`
+                                : ""}
+                            </p>
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  )}
                   {(() => {
                     const prodDateLabel = formatOrderDateBR(
                       order.productionDate || extractEmbeddedProductionDate(order.observations)
@@ -1888,6 +2021,14 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                 </div>
               </div>
             )}
+            {hasChecklistUnits && (
+              <div className="pt-2 border-t border-slate-200/75">
+                <OrderUnitChecklist
+                  order={effectiveOrder}
+                  onOrderUpdated={handleChecklistOrderUpdated}
+                />
+              </div>
+            )}
           </div>
         )}
 
@@ -2158,7 +2299,15 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
 
         {/* TAB: PRODUÇÃO */}
         {activeTab === "producao" && (
-          <div className="w-full animate-in fade-in duration-150">
+          <div className="w-full space-y-3 animate-in fade-in duration-150">
+            {hasChecklistUnits && (
+              <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4">
+                <OrderUnitChecklist
+                  order={effectiveOrder}
+                  onOrderUpdated={handleChecklistOrderUpdated}
+                />
+              </div>
+            )}
             <OrderProductionSheet
               order={effectiveOrder}
               products={safeProducts}
@@ -2302,6 +2451,82 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
         {/* TAB: HISTÓRICO */}
         {activeTab === "historico" && (
           <div className="space-y-4 animate-in fade-in duration-150">
+            {/* HISTÓRICO DE REAGENDAMENTOS DE ENTREGA */}
+            <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3 border border-[#D4AF37]/35">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/75 pb-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <CalendarClock size={17} className="text-[#A88334] shrink-0" />
+                  <h2 className="text-[16px] font-semibold text-[#0F2C59] whitespace-nowrap">
+                    Histórico de reagendamentos
+                  </h2>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {originalDeliveryLabel && (
+                    <span className="text-[11.5px] text-[#64748B] tabular-nums">
+                      Original (15 dias): <strong className="text-[#0F2C59]">{originalDeliveryLabel}</strong>
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setIsRescheduleModalOpen(true)}
+                    className="h-[34px] px-3 rounded-[9px] bg-[#0F2C59] hover:bg-[#163B75] text-white text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <CalendarClock size={14} className="text-[#D4AF37]" />
+                    <span>Reagendar entrega</span>
+                  </button>
+                </div>
+              </div>
+
+              {rescheduleHistory.length === 0 ? (
+                <div className="text-[13px] text-[#64748B] bg-slate-50/80 border border-slate-200/75 rounded-[10px] p-3">
+                  Nenhum reagendamento registrado. A previsão original de entrega permanece ativa ({activeDeliveryLabel}).
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {[...rescheduleHistory].reverse().map((entry, idx) => {
+                    const parsedTs = safeParseDate(entry.changedAt);
+                    const dateTimeLabel = parsedTs
+                      ? parsedTs.toLocaleString("pt-BR", {
+                          day: "2-digit",
+                          month: "2-digit",
+                          year: "numeric",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })
+                      : entry.changedAt || "—";
+                    return (
+                      <div
+                        key={entry.id}
+                        className="bg-[#FAF8F5] border border-[#D4AF37]/40 rounded-[10px] p-3 space-y-2"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-[6px] bg-[#0F2C59] text-[#D4AF37]">
+                              #{rescheduleHistory.length - idx}
+                            </span>
+                            <span className="text-[13px] font-semibold text-[#0F2C59] tabular-nums">
+                              {entry.previousDate ? formatDateKeyBR(entry.previousDate) : "—"} →{" "}
+                              {formatDateKeyBR(entry.newDate)}
+                            </span>
+                          </div>
+                          <div className="text-[12px] text-[#64748B] tabular-nums">
+                            {dateTimeLabel} ·{" "}
+                            <strong className="text-[#1B2537]">{entry.changedBy}</strong>
+                          </div>
+                        </div>
+                        <div className="bg-white border border-slate-200/80 rounded-[8px] px-2.5 py-2 text-[12.5px] text-[#1B2537]">
+                          <span className="block text-[11px] font-medium text-[#64748B] mb-0.5">
+                            Justificativa (uso interno)
+                          </span>
+                          <p className="whitespace-pre-wrap break-words">{entry.reason}</p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
             {/* HISTÓRICO DE ALTERAÇÕES (ADMIN E CLIENTE) */}
             <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/75 pb-2">
@@ -2553,6 +2778,19 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
           <span>{isSaving ? "Salvando..." : "Salvar alterações"}</span>
         </button>
       </div>
+      {isRescheduleModalOpen && (
+        <OrderRescheduleModal
+          order={effectiveOrder}
+          onClose={() => setIsRescheduleModalOpen(false)}
+          onSuccess={(updatedOrder) => {
+            setLivePatch((prev) => ({
+              ...prev,
+              ...updatedOrder,
+            }));
+            setIsRescheduleModalOpen(false);
+          }}
+        />
+      )}
     </div>
   );
 };

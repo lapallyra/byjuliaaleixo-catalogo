@@ -243,7 +243,7 @@ export const MeusEnderecosPage: React.FC = () => {
           </div>
 
           {formError && (
-            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+            <div className="p-3 rounded-xl bg-[#FAF8F5] border border-[#A88334]/50 text-[#0F2C59] text-xs font-semibold">
               {formError}
             </div>
           )}
@@ -293,7 +293,7 @@ export const MeusEnderecosPage: React.FC = () => {
                 </button>
               </div>
               {cepFeedback && !cepLoading && (
-                <p className={`text-[11px] font-medium ${cepFeedback.type === 'success' ? 'text-emerald-700' : 'text-rose-600'}`}>
+                <p className={`text-[11px] font-medium ${cepFeedback.type === 'success' ? 'text-emerald-700' : 'text-[#A88334]'}`}>
                   {cepFeedback.text}
                 </p>
               )}
@@ -491,7 +491,7 @@ export const MeusEnderecosPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => void removeAddress(addr.id)}
-                    className="p-2 rounded-xl text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                    className="p-2 rounded-xl text-[#A88334] hover:bg-[#FAF8F5] hover:text-[#0F2C59] transition-colors cursor-pointer"
                     title="Excluir Endereço"
                   >
                     <Trash2 size={16} />

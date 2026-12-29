@@ -885,7 +885,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                                       <item.icon
                                         size={17}
                                         strokeWidth={1.6}
-                                        className={isActive ? "text-[#DB2777]" : "text-[#64748B]"}
+                                        className={isActive ? "text-[#0F2C59]" : "text-[#64748B]"}
                                       />
                                       <span className="text-[14px] truncate">{item.label}</span>
                                     </button>
@@ -921,13 +921,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
       </AnimatePresence>
 
       {/* Main Content Area */}
-      <main className="flex-1 flex flex-col h-screen min-w-0 overflow-hidden relative z-10 bg-white admin-main-stage">
-        {/* Compact Glass Top Bar */}
+      <main className="flex-1 flex flex-col h-screen min-w-0 overflow-hidden relative z-10 bg-[#FAF8F5] admin-main-stage">
+        {/* Compact Top Bar aligned with main content usable-area margins */}
         <header
-          className={`px-3 sm:px-4 lg:px-5 flex items-center justify-between gap-2.5 z-40 flex-shrink-0 ${
+          className={`admin-main-padding flex items-center justify-between gap-3 z-40 flex-shrink-0 ${
             activeTab === "dashboard"
-              ? "h-12 bg-white border-b border-transparent"
-              : "admin-topbar-glass h-12 sm:h-13"
+              ? "h-13 bg-[#FAF8F5] border-b border-[#0F2C59]/[0.07]"
+              : "admin-topbar-glass h-13"
           }`}
         >
           {/* Left: Mobile drawer button + Active Module Title */}
@@ -937,14 +937,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                 type="button"
                 onClick={() => setIsMobileMenuOpen(true)}
                 aria-label="Abrir menu lateral"
-                className="admin-btn-compact lg:hidden w-9 h-9 rounded-[10px] flex items-center justify-center text-[#1E293B] shrink-0 cursor-pointer"
+                className="admin-btn-compact lg:hidden w-9 h-9 rounded-[10px] flex items-center justify-center text-[#0F2C59] shrink-0 cursor-pointer"
               >
                 <Menu size={16} strokeWidth={1.6} />
               </button>
             )}
 
             {activeTab !== "dashboard" && (
-              <span className="text-[16px] font-semibold text-[#1E293B] whitespace-nowrap truncate">
+              <span className="text-[16px] font-semibold text-[#0F2C59] whitespace-nowrap truncate">
                 {activeTabTitle}
               </span>
             )}
@@ -954,30 +954,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                 <button
                   type="button"
                   onClick={() => handleSetTab("novo-pedido")}
-                  className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] flex items-center gap-2 text-[13px] font-medium text-[#1E293B] hover:border-pink-200/80 cursor-pointer whitespace-nowrap"
+                  className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] flex items-center gap-2 text-[13px] font-medium text-[#1B2537] hover:border-[#D4AF37]/60 cursor-pointer whitespace-nowrap"
                 >
-                  <ShoppingBag size={16} className="text-[#DB2777]" /> <span>Novo pedido</span>
+                  <ShoppingBag size={16} className="text-[#0F2C59]" /> <span>Novo pedido</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => handleSetTab("novo-cliente")}
-                  className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] flex items-center gap-2 text-[13px] font-medium text-[#1E293B] hover:border-purple-200/80 cursor-pointer whitespace-nowrap"
+                  className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] flex items-center gap-2 text-[13px] font-medium text-[#1B2537] hover:border-[#D4AF37]/60 cursor-pointer whitespace-nowrap"
                 >
-                  <User size={16} className="text-[#8B5CF6]" /> <span>Novo cliente</span>
+                  <User size={16} className="text-[#A88334]" /> <span>Novo cliente</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => handleSetTab("novo-insumo")}
-                  className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] flex items-center gap-2 text-[13px] font-medium text-[#1E293B] hover:border-sky-200/80 cursor-pointer whitespace-nowrap"
+                  className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] flex items-center gap-2 text-[13px] font-medium text-[#1B2537] hover:border-[#D4AF37]/60 cursor-pointer whitespace-nowrap"
                 >
-                  <Package size={16} className="text-[#0284C7]" /> <span>Novo insumo</span>
+                  <Package size={16} className="text-[#0F2C59]" /> <span>Novo insumo</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => handleSetTab("nova-compra")}
-                  className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] flex items-center gap-2 text-[13px] font-medium text-[#1E293B] hover:border-pink-200/80 cursor-pointer whitespace-nowrap"
+                  className="admin-btn-secondary h-[38px] px-3.5 rounded-[10px] flex items-center gap-2 text-[13px] font-medium text-[#1B2537] hover:border-[#D4AF37]/60 cursor-pointer whitespace-nowrap"
                 >
-                  <ShoppingBag size={16} className="text-[#64748B]" /> <span>Nova compra</span>
+                  <ShoppingBag size={16} className="text-[#A88334]" /> <span>Nova compra</span>
                 </button>
               </div>
             )}
@@ -1012,11 +1012,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
               onClick={() => setIsSuggestionsModalOpen(true)}
               aria-label="Abrir notificações"
               title="Notificações"
-              className="admin-btn-compact w-[38px] h-[38px] rounded-[10px] flex items-center justify-center text-[#64748B] hover:text-[#DB2777] relative shrink-0 cursor-pointer"
+              className="admin-btn-compact w-[38px] h-[38px] rounded-[10px] flex items-center justify-center text-[#64748B] hover:text-[#0F2C59] relative shrink-0 cursor-pointer"
             >
               <Bell size={16} strokeWidth={1.6} />
               {unreadSuggestionsCount > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#DB2777] text-white text-[10px] font-semibold flex items-center justify-center tabular-nums shadow-xs">
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#0F2C59] border border-[#D4AF37] text-white text-[10px] font-semibold flex items-center justify-center tabular-nums shadow-xs">
                   {unreadSuggestionsCount > 9 ? "9+" : unreadSuggestionsCount}
                 </span>
               )}
@@ -1024,13 +1024,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
           </div>
         </header>
 
-        {/* Content Tabs Container */}
+        {/* Content Tabs Container — standardized 38px desktop / 24px tablet / 16px mobile */}
         <div
           ref={scrollContainerRef}
-          className={`admin-stage-container flex-1 min-h-0 overflow-y-auto overflow-x-hidden w-full mx-auto scroll-smooth ${
-            isFormFocusMode
-              ? "px-3 sm:px-4 py-2 sm:py-3"
-              : "px-3 sm:px-4 lg:px-5 py-3.5 sm:py-4"
+          className={`admin-stage-container admin-main-padding flex-1 min-h-0 overflow-y-auto overflow-x-hidden w-full scroll-smooth ${
+            isFormFocusMode ? "py-3 sm:py-4" : "py-4 sm:py-5"
           }`}
         >
           <AnimatePresence mode="wait">
@@ -1447,6 +1445,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                   )}
                   {activeTab === "control_center" && (
                     <OrderControlCenterTab
+                      orders={sales}
                       onOpenOrder={handleOpenOrderDetails}
                       onViewProductionPlan={() => handleSetTab("inventory")}
                     />

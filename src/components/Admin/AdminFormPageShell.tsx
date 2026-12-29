@@ -122,9 +122,9 @@ export const AdminFormPageShell: React.FC<AdminFormPageShellProps> = ({
       ref={rootRef}
       className={`admin-form-page w-full bg-white pb-6 animate-in fade-in duration-200 ${className}`}
     >
-      {/* Compact Liquid Glass Header */}
-      <div className="admin-form-header w-full px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2.5 min-w-0">
+      {/* Compact Header */}
+      <div className="admin-form-header w-full px-4 sm:px-5 py-3 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={onBack}
@@ -136,12 +136,12 @@ export const AdminFormPageShell: React.FC<AdminFormPageShellProps> = ({
           </button>
 
           {icon && (
-            <div className="admin-icon-orb w-8 h-8 rounded-[10px] text-[#DB2777] flex items-center justify-center shrink-0 [&>svg]:w-4 [&>svg]:h-4">
+            <div className="admin-icon-orb w-8 h-8 rounded-[10px] text-[#0F2C59] flex items-center justify-center shrink-0 [&>svg]:w-4 [&>svg]:h-4">
               {icon}
             </div>
           )}
 
-          <h1 className="whitespace-nowrap text-[clamp(1.0625rem,2vw,1.25rem)] font-semibold text-[#1E293B] tracking-[-0.015em] leading-tight truncate">
+          <h1 className="whitespace-nowrap text-[clamp(1.0625rem,2vw,1.25rem)] font-semibold text-[#0F2C59] tracking-[-0.015em] leading-tight truncate">
             {title}
           </h1>
         </div>
@@ -151,7 +151,7 @@ export const AdminFormPageShell: React.FC<AdminFormPageShellProps> = ({
           <button
             type="button"
             onClick={onBack}
-            className="admin-btn-secondary w-[38px] h-[38px] min-h-[38px] p-0 rounded-[10px] flex items-center justify-center text-[#64748B] hover:text-[#1E293B] cursor-pointer"
+            className="admin-btn-secondary w-[38px] h-[38px] min-h-[38px] p-0 rounded-[10px] flex items-center justify-center text-[#64748B] hover:text-[#0F2C59] cursor-pointer"
             aria-label="Fechar formulário"
             title="Fechar"
           >
@@ -172,6 +172,7 @@ interface AdminFormSectionProps {
   title: string;
   icon?: React.ReactNode;
   tint?: AdminFormBandTint;
+  headerVariant?: "default" | "royal";
   rightSlot?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
@@ -179,30 +180,55 @@ interface AdminFormSectionProps {
 }
 
 /**
- * Discreet horizontal band separating form contexts (16px vertical padding & section title).
+ * Horizontal band separating form contexts, supporting official Royal Blue header bands.
  */
 export const AdminFormSection: React.FC<AdminFormSectionProps> = ({
   title,
   icon,
   tint = "neutral",
+  headerVariant = "default",
   rightSlot,
   children,
   className = "",
   id,
 }) => {
+  if (headerVariant === "royal") {
+    return (
+      <section
+        id={id}
+        className={`admin-form-band admin-form-band-neutral w-full overflow-hidden ${className}`}
+      >
+        <div className="admin-royal-band w-full px-4 sm:px-5 py-2.5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            {icon && (
+              <span className="flex items-center justify-center shrink-0 [&>svg]:w-4 [&>svg]:h-4">
+                {icon}
+              </span>
+            )}
+            <h2 className="admin-royal-title whitespace-nowrap text-[15px] font-semibold tracking-[-0.01em] truncate">
+              {title}
+            </h2>
+          </div>
+          {rightSlot && <div className="shrink-0 text-[12px] admin-royal-meta-gold font-medium">{rightSlot}</div>}
+        </div>
+        <div className="w-full px-4 sm:px-5 py-4">{children}</div>
+      </section>
+    );
+  }
+
   return (
     <section
       id={id}
-      className={`admin-form-band admin-form-band-${tint} w-full px-3 sm:px-4 py-4 ${className}`}
+      className={`admin-form-band admin-form-band-${tint} w-full px-4 sm:px-5 py-4 ${className}`}
     >
       <div className="flex items-center justify-between gap-2.5 mb-3">
         <div className="flex items-center gap-2 min-w-0">
           {icon && (
-            <span className="text-[#DB2777] flex items-center justify-center shrink-0 [&>svg]:w-4 [&>svg]:h-4">
+            <span className="text-[#0F2C59] flex items-center justify-center shrink-0 [&>svg]:w-4 [&>svg]:h-4">
               {icon}
             </span>
           )}
-          <h2 className="whitespace-nowrap text-[16px] font-semibold text-[#1E293B] tracking-[-0.01em] truncate">
+          <h2 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59] tracking-[-0.01em] truncate">
             {title}
           </h2>
         </div>
@@ -245,7 +271,7 @@ export const AdminFormActions: React.FC<AdminFormActionsProps> = ({
 }) => {
   return (
     <div
-      className={`admin-form-footer w-full px-3 sm:px-4 py-4 mt-1 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2.5 ${className}`}
+      className={`admin-form-footer w-full px-4 sm:px-5 py-4 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3 ${className}`}
     >
       <div className="flex items-center gap-2">{leftSlot}</div>
       <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5 w-full sm:w-auto">

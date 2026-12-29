@@ -1,5 +1,6 @@
 import { Order } from "../types";
 import { differenceInHours, differenceInDays } from "date-fns";
+import { resolveOrderActiveDeliveryDate } from "./deliveryReschedule.js";
 
 export type IntelligentPriority = 'URGENTE' | 'ALTA' | 'NORMAL' | 'BAIXA';
 
@@ -10,26 +11,31 @@ export interface PriorityResult {
   isDelayed: boolean;
 }
 
-export const calculateOrderPriority = (order: Order): PriorityResult => {
-  const now = new Date();
-  const deliveryDateStr = order.deliveryDate ? (order.deliveryDate.includes('T') ? order.deliveryDate : order.deliveryDate + "T23:59:59") : null;
+export const calculateOrderPriority = (order: Order, now: Date = new Date()): PriorityResult => {
+  const activeDeliveryKey = resolveOrderActiveDeliveryDate(order);
+  const deliveryDateStr = activeDeliveryKey
+    ? `${activeDeliveryKey}T23:59:59`
+    : order.deliveryDate
+      ? (order.deliveryDate.includes('T') ? order.deliveryDate : order.deliveryDate + "T23:59:59")
+      : null;
   const deliveryDate = deliveryDateStr ? new Date(deliveryDateStr) : null;
   const createdAt = order.createdAt?.toDate ? order.createdAt.toDate() : (order.createdAt ? new Date(order.createdAt) : now);
+  const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   
   let score = 0;
   let priority: IntelligentPriority = 'NORMAL';
   let isDelayed = false;
 
-  // 1. Time logic
-  if (deliveryDate) {
+  // 1. Time logic (calendar-safe against active/rescheduled delivery date)
+  if (activeDeliveryKey && activeDeliveryKey < todayKey) {
+    priority = 'URGENTE';
+    score += 2000; // Delayed is absolute top priority
+    isDelayed = true;
+  } else if (deliveryDate) {
     const diffHours = differenceInHours(deliveryDate, now);
     const diffDays = differenceInDays(deliveryDate, now);
 
-    if (diffHours < 0) {
-      priority = 'URGENTE';
-      score += 2000; // Delayed is absolute top priority
-      isDelayed = true;
-    } else if (diffHours <= 24) {
+    if (activeDeliveryKey === todayKey || diffHours <= 24) {
       priority = 'URGENTE';
       score += 1000;
     } else if (diffDays <= 3) {

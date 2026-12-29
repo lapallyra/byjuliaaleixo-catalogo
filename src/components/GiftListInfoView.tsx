@@ -449,7 +449,7 @@ export const GiftListInfoView: React.FC = () => {
               initial={{ scale: 0.95, opacity: 0, y: 15 }}
               animate={{ scale: 1, opacity: 1, y: 0 }}
               exit={{ scale: 0.95, opacity: 0, y: 15 }}
-              className="bg-white rounded-3xl sm:rounded-[2.5rem] p-6 sm:p-8 md:p-10 max-w-md w-full shadow-2xl relative border border-pink-100/30 text-center"
+              className="bg-[#FFFFFF] rounded-3xl sm:rounded-[2.5rem] p-6 sm:p-8 md:p-10 max-w-md w-full shadow-2xl relative border border-[#D4AF37]/30 text-center"
             >
               <button 
                 onClick={() => {
@@ -457,7 +457,7 @@ export const GiftListInfoView: React.FC = () => {
                   setListCodeInput('');
                   setSearchError(null);
                 }}
-                className="absolute top-6 right-6 p-2 rounded-full hover:bg-pink-50/50 transition-all text-slate-400 hover:text-slate-700 outline-none cursor-pointer"
+                className="absolute top-6 right-6 p-2 rounded-full hover:bg-[#FAF8F5] transition-all text-[#0F2C59]/50 hover:text-[#0F2C59] outline-none cursor-pointer"
               >
                 <X size={20} />
               </button>
