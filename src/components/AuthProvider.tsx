@@ -1,10 +1,11 @@
-import React, { createContext, useContext, useEffect, useState, useMemo, useRef, useCallback } from 'react';
+import React, { createContext, useContext, useEffect, useState, useMemo, useCallback } from 'react';
 import { User, onIdTokenChanged } from 'firebase/auth';
 import { auth, db } from '../lib/firebase';
 import { collection, query, where, getDocs, limit } from 'firebase/firestore';
 import { AdminUser, UserRole } from '../types';
 import { setInMemoryAdminToken } from '../utils/adminAuthHeader';
 import { getCurrentAdminDisplayName, setAdminDirectoryCache } from '../utils/actorDisplay';
+import { lockOfflineKey } from '../services/adminOfflineStore';
 
 export const AUTHORIZED_ADMIN_EMAILS = ['juualleixo@gmail.com', 'lapallyra@gmail.com'] as const;
 
@@ -20,8 +21,6 @@ interface AuthContextType {
   isAdmin: boolean;
   isFirebaseAdmin: boolean;
   adminToken: string | null;
-  // [TEMPORÁRIO PARA TESTE] Flag indicando sessão temporária exclusiva de desenvolvimento local
-  isTempTestSession: boolean;
   clearAdminSession: () => void;
   role: UserRole | null;
   adminUsers: AdminUser[];
@@ -63,7 +62,6 @@ const AuthContext = createContext<AuthContextType>({
   isAdmin: false,
   isFirebaseAdmin: false,
   adminToken: null,
-  isTempTestSession: false,
   clearAdminSession: () => {},
   role: null,
   adminUsers: [],
@@ -71,63 +69,8 @@ const AuthContext = createContext<AuthContextType>({
   logout: () => {}
 });
 
-// ============================================================================
-// [TEMPORÁRIO PARA TESTE] Mecanismo temporário e exclusivo de ambiente local/dev
-// para testes automatizados em navegador headless. Remover após a validação.
-// ============================================================================
-const TEMP_ADMIN_TEST_STORAGE_KEY = 'temp_admin_test_session';
-
-function canUseTempAdminTestAccess(): boolean {
-  if (!import.meta.env.DEV) return false;
-  if (typeof window === 'undefined') return false;
-  const host = window.location.hostname.toLowerCase();
-  return host === 'localhost' || host === '127.0.0.1';
-}
-
-function createTempDevTestUser(): User {
-  return {
-    uid: 'temp-dev-test-uid',
-    email: 'teste-local@localhost.dev',
-    displayName: 'Teste Automatizado Local',
-    emailVerified: true,
-    isAnonymous: false,
-    metadata: {} as any,
-    providerData: [],
-    refreshToken: '',
-    tenantId: null,
-    delete: async () => {},
-    getIdToken: async () => 'temp-dev-test-token',
-    getIdTokenResult: async () => ({} as any),
-    reload: async () => {},
-    toJSON: () => ({}),
-    phoneNumber: null,
-    photoURL: null,
-    providerId: 'temp-dev-test',
-  };
-}
-
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
-  // [TEMPORÁRIO PARA TESTE] Estado isolado de sessão temporária local
-  const [tempTestUser, setTempTestUser] = useState<User | null>(null);
-  const tempTestUserRef = useRef<User | null>(null);
-  tempTestUserRef.current = tempTestUser;
-  const [tempTestBootstrapping, setTempTestBootstrapping] = useState<boolean>(() => {
-    if (!canUseTempAdminTestAccess()) return false;
-    try {
-      const params = new URLSearchParams(window.location.search);
-      if (params.get('temp_admin_test') === '0') {
-        sessionStorage.removeItem(TEMP_ADMIN_TEST_STORAGE_KEY);
-        return false;
-      }
-      return (
-        params.get('temp_admin_test') === '1' ||
-        sessionStorage.getItem(TEMP_ADMIN_TEST_STORAGE_KEY) === '1'
-      );
-    } catch {
-      return false;
-    }
-  });
   const [adminToken, setAdminToken] = useState<string | null>(() => {
     clearLegacyAdminStorage();
     clearMasterLoggedFlag();
@@ -143,61 +86,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const clearAdminSession = useCallback(() => {
     clearLegacyAdminStorage();
-    try {
-      sessionStorage.removeItem(TEMP_ADMIN_TEST_STORAGE_KEY);
-    } catch {
-      // Ignore storage access errors
-    }
-    setTempTestUser(null);
     setAdminToken(null);
   }, []);
-
-  // [TEMPORÁRIO PARA TESTE] Ativação da sessão temporária apenas em localhost + DEV
-  useEffect(() => {
-    if (!tempTestBootstrapping || !canUseTempAdminTestAccess()) {
-      setTempTestBootstrapping(false);
-      return;
-    }
-
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch('/api/admin/dev-test-session', {
-          method: 'POST',
-          credentials: 'include',
-          cache: 'no-store',
-          headers: { Accept: 'application/json' },
-        });
-        const data = await res.json().catch(() => null);
-        if (!cancelled && res.ok && data?.success && typeof data?.token === 'string') {
-          try {
-            sessionStorage.setItem(TEMP_ADMIN_TEST_STORAGE_KEY, '1');
-          } catch {
-            // Ignore storage errors
-          }
-          setTempTestUser(createTempDevTestUser());
-          setAdminToken(data.token);
-          setRole('ADMINISTRADOR');
-        } else if (!cancelled) {
-          try {
-            sessionStorage.removeItem(TEMP_ADMIN_TEST_STORAGE_KEY);
-          } catch {
-            // Ignore
-          }
-        }
-      } catch (err) {
-        console.warn('[TEMP TEST] Falha ao iniciar sessão temporária local:', err);
-      } finally {
-        if (!cancelled) {
-          setTempTestBootstrapping(false);
-        }
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [tempTestBootstrapping]);
 
   useEffect(() => {
     const handleSessionExpired = () => {
@@ -209,7 +99,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           .then((freshToken) => setAdminToken(freshToken))
           .catch(() => setAdminToken(null));
       } else {
-        setTempTestUser(null);
         setAdminToken(null);
       }
     };
@@ -283,8 +172,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
         }
       } else {
-        setAdminToken((prev) => (tempTestUserRef.current ? prev : null));
-        setRole((prev) => (tempTestUserRef.current ? prev : null));
+        setAdminToken(null);
+        setRole(null);
       }
     });
 
@@ -295,15 +184,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, []);
 
-  const effectiveUser = user || tempTestUser;
-  const effectiveRole: UserRole | null = user ? role : tempTestUser ? 'ADMINISTRADOR' : null;
-  const isTempTestSession = Boolean(!user && tempTestUser && canUseTempAdminTestAccess());
   const [adminUsers, setAdminUsers] = useState<AdminUser[]>([]);
 
   useEffect(() => {
     let active = true;
     const canReadDirectory = Boolean(
-      effectiveUser && (effectiveRole === 'ADMINISTRADOR' || effectiveRole === 'ATENDIMENTO' || effectiveRole === 'PRODUCAO' || effectiveRole === 'FINANCEIRO')
+      user && (role === 'ADMINISTRADOR' || role === 'ATENDIMENTO' || role === 'PRODUCAO' || role === 'FINANCEIRO')
     );
     if (!canReadDirectory) {
       setAdminUsers([]);
@@ -332,32 +218,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => {
       active = false;
     };
-  }, [effectiveUser, effectiveRole]);
+  }, [user, role]);
 
   const displayName = useMemo(
-    () => getCurrentAdminDisplayName(effectiveUser, adminUsers),
-    [effectiveUser, adminUsers]
+    () => getCurrentAdminDisplayName(user, adminUsers),
+    [user, adminUsers]
   );
 
   const isFirebaseAdmin = useMemo(() => {
-    if (isTempTestSession) return true;
-    return Boolean(user && isAuthorizedAdminEmail(user.email) && effectiveRole === 'ADMINISTRADOR');
-  }, [user, effectiveRole, isTempTestSession]);
+    return Boolean(user && isAuthorizedAdminEmail(user.email) && role === 'ADMINISTRADOR');
+  }, [user, role]);
 
-  const activeUser = effectiveUser;
-  const activeRole = effectiveRole;
   const isAdmin = isFirebaseAdmin;
 
   const logout = useCallback(async () => {
     console.log('[Auth] Initiating logout');
     clearMasterLoggedFlag();
     clearLegacyAdminStorage();
-    try {
-      sessionStorage.removeItem(TEMP_ADMIN_TEST_STORAGE_KEY);
-    } catch {
-      // Ignore storage errors
-    }
-    setTempTestUser(null);
+    lockOfflineKey();
     setAdminToken(null);
     try {
       await auth.signOut();
@@ -369,19 +247,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const contextValue = useMemo(() => ({
-    user: activeUser,
-    firebaseUser: effectiveUser,
-    loading: !authInitialized || loading || tempTestBootstrapping,
+    user,
+    firebaseUser: user,
+    loading: !authInitialized || loading,
     isAdmin,
     isFirebaseAdmin,
     adminToken,
-    isTempTestSession,
     clearAdminSession,
-    role: activeRole,
+    role,
     adminUsers,
     displayName,
     logout
-  }), [activeUser, effectiveUser, loading, tempTestBootstrapping, isAdmin, isFirebaseAdmin, adminToken, isTempTestSession, clearAdminSession, activeRole, adminUsers, displayName, authInitialized, logout]);
+  }), [user, loading, isAdmin, isFirebaseAdmin, adminToken, clearAdminSession, role, adminUsers, displayName, authInitialized, logout]);
 
   return (
     <AuthContext.Provider value={contextValue}>

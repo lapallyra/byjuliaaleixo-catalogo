@@ -80,7 +80,6 @@ import {
   inferCustomerPersonType,
 } from "../../utils/customerStatus";
 import { useAdminOrchestrator } from "../AdminOrchestratorSystem";
-import { useAuth } from "../AuthProvider";
 import { useRegisterAdminFormFocus, focusFirstFormError } from "./AdminFormPageShell";
 import {
   PICKUP_EXTRA_FEE_NOTICE,
@@ -147,7 +146,6 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
   isPage = false,
 }) => {
   const orchestrator = useAdminOrchestrator();
-  const { isTempTestSession, adminToken } = useAuth();
   const activeCompanyId: CompanyId = OFFICIAL_COMPANY_ID;
 
   // ETAPA 90: Always hide Admin sidebar while Novo Pedido is mounted
@@ -601,60 +599,26 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
       ).status;
       let customerId: string | undefined;
       let createdObj: Customer | null = null;
-      if (import.meta.env.DEV && isTempTestSession && adminToken) {
-        const res = await fetch("/api/admin/dev-test-customers", {
-          method: "POST",
-          credentials: "include",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${adminToken}`,
-          },
-          body: JSON.stringify({
-            ...newCustomer,
-            companyId: activeCompanyId,
-            status: initialStatus,
-            totalSpent: 0,
-            ordersCount: 0,
-          }),
-        });
-        const payload = await res.json().catch(() => null);
-        if (!res.ok || !payload?.success) {
-          throw new Error(payload?.error || "Erro ao cadastrar cliente.");
-        }
-        customerId = payload.customerId;
-        createdObj =
-          payload.customer ||
-          ({
-            id: customerId!,
-            name: newCustomer.name,
-            contact: newCustomer.contact,
-            companyId: activeCompanyId,
-            status: initialStatus,
-            totalSpent: 0,
-            ordersCount: 0,
-          } as Customer);
-      } else {
-        customerId = await addCustomer(
-          {
-            ...newCustomer,
-            companyId: activeCompanyId,
-            status: initialStatus,
-            totalSpent: 0,
-            ordersCount: 0,
-          },
-          { bypassCpfCheck: true }
-        );
-        if (customerId) {
-          createdObj = {
-            id: customerId,
-            name: newCustomer.name,
-            contact: newCustomer.contact,
-            companyId: activeCompanyId,
-            status: initialStatus,
-            totalSpent: 0,
-            ordersCount: 0,
-          } as Customer;
-        }
+      customerId = await addCustomer(
+        {
+          ...newCustomer,
+          companyId: activeCompanyId,
+          status: initialStatus,
+          totalSpent: 0,
+          ordersCount: 0,
+        },
+        { bypassCpfCheck: true }
+      );
+      if (customerId) {
+        createdObj = {
+          id: customerId,
+          name: newCustomer.name,
+          contact: newCustomer.contact,
+          companyId: activeCompanyId,
+          status: initialStatus,
+          totalSpent: 0,
+          ordersCount: 0,
+        } as Customer;
       }
       if (customerId) {
         if (createdObj) {

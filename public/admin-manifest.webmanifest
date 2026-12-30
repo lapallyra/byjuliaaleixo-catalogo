@@ -1,0 +1,37 @@
+{
+  "id": "/admin",
+  "name": "Madrinha Admin",
+  "short_name": "MadrinhaAdm",
+  "description": "Painel administrativo instalável da Madrinha dos Personalizados para gestão de pedidos, produção e operação mobile.",
+  "lang": "pt-BR",
+  "dir": "ltr",
+  "start_url": "/admin",
+  "scope": "/admin",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "theme_color": "#0F2C59",
+  "background_color": "#0F2C59",
+  "categories": ["business", "productivity"],
+  "prefer_related_applications": false,
+  "icons": [
+    {
+      "src": "/admin-icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/admin-icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/admin-icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

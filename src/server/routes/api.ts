@@ -20,31 +20,12 @@ import {
   getAdminSessionHandler,
   requireAdminAuth,
 } from "../middleware/adminSession.js";
-// [TEMPORÁRIO PARA TESTE] Importação exclusiva de ambiente local/dev — remover após testes.
-import {
-  createDevTestSessionHandler,
-  getDevTestBootstrapHandler,
-  createDevTestOrderHandler,
-  updateDevTestOrderHandler,
-  deleteDevTestOrderHandler,
-  createDevTestCustomerHandler,
-} from "../middleware/tempAdminTestAccess.js";
 
 const apiRouter = Router();
 
 // Admin Session & Protected Trackable Links Routes
 apiRouter.post("/admin/session", createAdminSessionHandler);
 apiRouter.get("/admin/session", requireAdminAuth, getAdminSessionHandler);
-
-// [TEMPORÁRIO PARA TESTE] Rotas exclusivas para testes locais em ambiente de desenvolvimento
-if (process.env.NODE_ENV !== "production" && !process.env.VERCEL) {
-  apiRouter.post("/admin/dev-test-session", createDevTestSessionHandler);
-  apiRouter.get("/admin/dev-test-bootstrap", requireAdminAuth, getDevTestBootstrapHandler);
-  apiRouter.post("/admin/dev-test-orders", requireAdminAuth, createDevTestOrderHandler);
-  apiRouter.patch("/admin/dev-test-orders/:id", requireAdminAuth, updateDevTestOrderHandler);
-  apiRouter.delete("/admin/dev-test-orders/:id", requireAdminAuth, deleteDevTestOrderHandler);
-  apiRouter.post("/admin/dev-test-customers", requireAdminAuth, createDevTestCustomerHandler);
-}
 
 apiRouter.get("/admin/links", requireAdminAuth, trackableLinkController.listLinks);
 apiRouter.post("/admin/links", requireAdminAuth, trackableLinkController.createLink);

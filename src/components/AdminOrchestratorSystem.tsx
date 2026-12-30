@@ -48,7 +48,7 @@ interface AdminOrchestratorContextType {
 const AdminOrchestratorContext = createContext<AdminOrchestratorContextType | undefined>(undefined);
 
 export const AdminOrchestratorProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { isAdmin, firebaseUser, isTempTestSession } = useAuth();
+  const { isAdmin, firebaseUser } = useAuth();
   
   // State variables
   const [hoverActive, setHoverActiveState] = useState(false);
@@ -200,12 +200,6 @@ export const AdminOrchestratorProvider: React.FC<{ children: React.ReactNode }> 
     if (!isAdmin || !firebaseUser) {
       console.log('[Orchestrator] User is not Firebase Admin. Firestore live feed subscription is blocked.');
       setFirestoreStatus('blocked');
-      return;
-    }
-
-    // [TEMPORÁRIO PARA TESTE] Evita permission-denied no listener de pedidos durante testes locais sem auth Google
-    if (isTempTestSession && import.meta.env.DEV) {
-      setFirestoreStatus('connected');
       return;
     }
 

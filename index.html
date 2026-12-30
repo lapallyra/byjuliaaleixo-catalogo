@@ -7,7 +7,10 @@
         navigator.serviceWorker.getRegistrations().then(function(registrations) {
           var unregisteredAny = false;
           for (var i = 0; i < registrations.length; i++) {
-            registrations[i].unregister();
+            var reg = registrations[i];
+            var scriptUrl = (reg.active && reg.active.scriptURL) || (reg.installing && reg.installing.scriptURL) || (reg.waiting && reg.waiting.scriptURL) || '';
+            if (scriptUrl.indexOf('/admin-sw.js') !== -1) continue;
+            reg.unregister();
             unregisteredAny = true;
           }
           if (unregisteredAny) {
@@ -21,6 +24,7 @@
       if ('caches' in window) {
         caches.keys().then(function(keys) {
           keys.forEach(function(key) {
+            if (key.indexOf('madrinha-admin-shell-') === 0) return;
             caches.delete(key);
           });
         }).catch(function(err) {

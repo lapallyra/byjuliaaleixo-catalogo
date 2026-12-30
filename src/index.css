@@ -3555,3 +3555,84 @@ body:has(.admin-login-wrapper) {
     transition: none;
   }
 }
+
+/* ==========================================================================
+   MADRINHA ADMIN — PWA MOBILE & STANDALONE EXPERIENCE
+   Strictly scoped to .admin-wrapper (public storefront & checkout unaffected)
+   ========================================================================== */
+.admin-wrapper {
+  height: 100dvh;
+  max-height: 100dvh;
+  overscroll-behavior-y: contain;
+}
+
+.admin-wrapper .admin-topbar-glass,
+.admin-wrapper header.admin-main-padding {
+  padding-top: env(safe-area-inset-top);
+  min-height: calc(3.25rem + env(safe-area-inset-top));
+  padding-left: max(0.5rem, env(safe-area-inset-left));
+  padding-right: max(0.5rem, env(safe-area-inset-right));
+}
+
+.admin-wrapper .admin-sidebar-glass {
+  padding-top: env(safe-area-inset-top);
+  padding-left: env(safe-area-inset-left);
+}
+
+.admin-wrapper main > div,
+.admin-wrapper [class*="overflow-y-auto"],
+.admin-wrapper [class*="overflow-x-auto"] {
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 767px) {
+  .admin-wrapper {
+    font-size: 14px;
+  }
+
+  /* Prevent iOS Safari zoom on input focus */
+  .admin-wrapper input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  .admin-wrapper select,
+  .admin-wrapper textarea {
+    font-size: 16px !important;
+  }
+
+  /* Comfortable touch targets across admin buttons & controls */
+  .admin-wrapper button,
+  .admin-wrapper [role="button"] {
+    touch-action: manipulation;
+  }
+
+  /* Smooth horizontal swipe for tables & Kanban boards */
+  .admin-wrapper table {
+    min-width: 620px;
+  }
+
+  .admin-wrapper .admin-main-stage {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  /* Ensure modals and drawers fit comfortably within mobile dynamic viewport */
+  .admin-wrapper [role="dialog"],
+  .admin-wrapper .modal-content {
+    max-height: 92dvh;
+    width: 100%;
+  }
+}
+
+@media (display-mode: standalone) {
+  .admin-wrapper {
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .admin-wrapper input,
+  .admin-wrapper textarea,
+  .admin-wrapper td,
+  .admin-wrapper pre,
+  .admin-wrapper code,
+  .admin-wrapper [data-selectable="true"] {
+    user-select: text;
+  }
+}
+

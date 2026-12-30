@@ -891,6 +891,19 @@ service cloud.firestore {
     }
 
     // ----------------------------------------------------
+    // PAYMENT RECONCILIATION PENDING (DIVERGENT / OVERPAID / SUPERSEDED)
+    // Server-side Admin SDK creates records; staff may inspect & update review state only.
+    // ----------------------------------------------------
+    match /payment_reconciliation_pending/{entryId} {
+      allow get: if isStaff() && isValidId(entryId);
+      allow list: if isStaff();
+      allow create, delete: if false;
+      allow update: if isStaff() && isValidId(entryId) &&
+                       incoming().status in ['pending_review', 'resolved', 'refunded', 'dismissed'] &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewNotes', 'reviewedBy', 'reviewedAt', 'updatedAt']);
+    }
+
+    // ----------------------------------------------------
     // PENDING OWNERSHIP VERIFICATION CHALLENGES (SERVER ONLY)
     // ----------------------------------------------------
     match /pending_ownership_challenges/{challengeId} {

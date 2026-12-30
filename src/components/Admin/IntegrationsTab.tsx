@@ -42,6 +42,7 @@ interface IntegrationItem {
   hasTest?: boolean;
   onTest?: () => Promise<void>;
   onConfigure?: () => void;
+  details?: React.ReactNode;
 }
 
 export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({ onNavigateTab }) => {
@@ -49,10 +50,31 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({ onNavigateTab 
   const [loadingStatus, setLoadingStatus] = useState(true);
   const [testingTelegram, setTestingTelegram] = useState(false);
 
-  // Status states
-  const [mpStatus, setMpStatus] = useState<{ configured: boolean; tokenPresent: boolean }>({
+  // Status states (booleans and variable names only — secret values stay exclusively on server)
+  const [mpStatus, setMpStatus] = useState<{
+    configured: boolean;
+    tokenPresent: boolean;
+    webhookSecretConfigured: boolean;
+    collectorIdConfigured: boolean;
+    environment: 'production' | 'development';
+    webhookEnforcement: 'strict' | 'dev_warning';
+    pixReady: boolean;
+    requiredVars: Array<{
+      name: string;
+      label: string;
+      configured: boolean;
+      requiredInProduction: boolean;
+      required: boolean;
+    }>;
+  }>({
     configured: false,
     tokenPresent: false,
+    webhookSecretConfigured: false,
+    collectorIdConfigured: false,
+    environment: 'development',
+    webhookEnforcement: 'dev_warning',
+    pixReady: false,
+    requiredVars: [],
   });
   const [telegramStatusData, setTelegramStatusData] = useState<{
     configured: boolean;
@@ -84,6 +106,12 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({ onNavigateTab 
           setMpStatus({
             configured: Boolean(mpData.status.configured),
             tokenPresent: Boolean(mpData.status.tokenPresent),
+            webhookSecretConfigured: Boolean(mpData.status.webhookSecretConfigured),
+            collectorIdConfigured: Boolean(mpData.status.collectorIdConfigured),
+            environment: mpData.status.environment === 'production' ? 'production' : 'development',
+            webhookEnforcement: mpData.status.webhookEnforcement === 'strict' ? 'strict' : 'dev_warning',
+            pixReady: Boolean(mpData.status.pixReady),
+            requiredVars: Array.isArray(mpData.status.requiredVars) ? mpData.status.requiredVars : [],
           });
         }
       }
@@ -156,11 +184,12 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({ onNavigateTab 
     return 'not_configured';
   };
 
-  // Determine Mercado Pago UI status
+  // Determine Mercado Pago UI status truthfully from server-side credential flags
   const getMpIntegrationStatus = (): IntegrationStatusKey => {
-    if (mpStatus.configured) return 'connected';
-    if (mpStatus.tokenPresent) return 'configured';
-    return 'not_configured';
+    if (!mpStatus.tokenPresent) return 'not_configured';
+    if (mpStatus.environment === 'production' && !mpStatus.webhookSecretConfigured) return 'error';
+    if (!mpStatus.webhookSecretConfigured) return 'configured';
+    return 'configured';
   };
 
   const statusStyles: Record<IntegrationStatusKey, { text: string; led: string; label: string }> = {
@@ -235,12 +264,89 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({ onNavigateTab 
     {
       id: 'mercado_pago',
       name: 'Mercado Pago',
-      description: 'Integração oficial para recebimentos via Cartão de Crédito, PIX e Boleto Bancário.',
+      description: 'Integração oficial para recebimentos via Cartão de Crédito, PIX individual e Boleto Bancário.',
       status: getMpIntegrationStatus(),
+      badgeText:
+        mpStatus.tokenPresent && mpStatus.webhookSecretConfigured
+          ? 'Credenciais completas'
+          : mpStatus.environment === 'production' && mpStatus.tokenPresent && !mpStatus.webhookSecretConfigured
+            ? 'Segredo ausente'
+            : mpStatus.tokenPresent && !mpStatus.webhookSecretConfigured
+              ? 'Parcial'
+              : undefined,
       icon: <CreditCard size={20} strokeWidth={1.75} />,
+      details: (
+        <div className="mt-2.5 pt-2.5 border-t border-[#0F2C59]/10 space-y-1.5">
+          <div className="flex items-center justify-between gap-2 text-[11px] text-[#475569]">
+            <span className="font-semibold text-[#0F2C59]">Ambiente do servidor</span>
+            <span className="font-medium">
+              {mpStatus.environment === 'production' ? 'Produção (webhook estrito)' : 'Desenvolvimento'}
+            </span>
+          </div>
+          {(mpStatus.requiredVars.length > 0
+            ? mpStatus.requiredVars
+            : [
+                {
+                  name: 'MERCADOPAGO_ACCESS_TOKEN',
+                  label: 'Token de acesso da API',
+                  configured: mpStatus.tokenPresent,
+                  requiredInProduction: true,
+                  required: true,
+                },
+                {
+                  name: 'MERCADOPAGO_WEBHOOK_SECRET',
+                  label: 'Segredo de assinatura do webhook',
+                  configured: mpStatus.webhookSecretConfigured,
+                  requiredInProduction: true,
+                  required: mpStatus.environment === 'production',
+                },
+                {
+                  name: 'MERCADOPAGO_COLLECTOR_ID',
+                  label: 'ID da conta recebedora',
+                  configured: mpStatus.collectorIdConfigured,
+                  requiredInProduction: false,
+                  required: false,
+                },
+              ]
+          ).map((envVar) => {
+            const isMissingRequired = !envVar.configured && (envVar.required || (envVar.requiredInProduction && mpStatus.environment === 'production'));
+            return (
+              <div key={envVar.name} className="flex items-center justify-between gap-2 text-[11px]">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  {envVar.configured ? (
+                    <CheckCircle2 size={13} className="text-emerald-600 shrink-0" />
+                  ) : isMissingRequired ? (
+                    <XCircle size={13} className="text-rose-600 shrink-0" />
+                  ) : (
+                    <AlertCircle size={13} className="text-amber-600 shrink-0" />
+                  )}
+                  <span className="font-mono text-[10px] text-[#1B2537] truncate" title={envVar.label}>
+                    {envVar.name}
+                  </span>
+                </div>
+                <span
+                  className={`whitespace-nowrap font-medium ${
+                    envVar.configured
+                      ? 'text-emerald-700'
+                      : isMissingRequired
+                        ? 'text-rose-700'
+                        : 'text-amber-700'
+                  }`}
+                >
+                  {envVar.configured
+                    ? 'Configurado'
+                    : envVar.requiredInProduction
+                      ? 'Ausente'
+                      : 'Opcional'}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      ),
       onConfigure: () => onNavigateTab ? onNavigateTab("settings") : appAlert({
         title: "Mercado Pago",
-        message: "As credenciais do Mercado Pago (MERCADOPAGO_ACCESS_TOKEN) são gerenciadas no servidor."
+        message: "Configure MERCADOPAGO_ACCESS_TOKEN, MERCADOPAGO_WEBHOOK_SECRET e (opcionalmente) MERCADOPAGO_COLLECTOR_ID exclusivamente nas variáveis de ambiente do servidor."
       })
     },
     {
@@ -362,7 +468,7 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({ onNavigateTab 
                 <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-[8px] bg-slate-50 border border-slate-200/80">
                   <div className={`w-2 h-2 rounded-full ${style.led}`} />
                   <span className={`text-[12px] font-medium whitespace-nowrap ${style.text}`}>
-                    {style.label}
+                    {item.badgeText || style.label}
                   </span>
                 </div>
               </div>
@@ -374,6 +480,7 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({ onNavigateTab 
                 <p className="text-[12px] text-[#64748B] leading-relaxed">
                   {item.description}
                 </p>
+                {item.details}
               </div>
 
               <div className="flex items-center gap-2 mt-2">

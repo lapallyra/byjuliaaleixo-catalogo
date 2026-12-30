@@ -140,6 +140,16 @@ import {
   shouldAutoPrintOrder,
   type PendingPrintJob,
 } from "../utils/thermalPrint";
+import { useAdminOffline } from "../hooks/useAdminOffline";
+import { AdminOfflineIndicator } from "./Admin/AdminOfflineIndicator";
+import { AdminOfflineModal } from "./Admin/AdminOfflineModal";
+import { registerAdminOfflineServiceWorker } from "../utils/adminSwRegister";
+import { useAdminPwa } from "../hooks/useAdminPwa";
+import {
+  AdminInstallButton,
+  AdminInstallModal,
+  AdminStandaloneSplash,
+} from "./Admin/AdminInstallModal";
 
 type TabType =
   | "dashboard"
@@ -227,11 +237,12 @@ const TAB_TO_PATH: Record<TabType, string> = {
 };
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
-  const { user, firebaseUser, isAdmin, role, loading, logout, isTempTestSession, adminToken } = useAuth();
+  const { user, firebaseUser, isAdmin, role, loading, logout, adminToken } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const orchestrator = useAdminOrchestrator();
   const isAdminDomain = checkIsAdminDomain();
+  const [isOfflineModalOpen, setIsOfflineModalOpen] = useState(false);
   
   const extractOrderIdFromPath = (pathname: string): string | null => {
     const path = pathname.replace(/^\/admin/, "").replace(/\/$/, "");
@@ -453,7 +464,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
     funnel: false,
     audit: false,
   });
-  const secondaryTempLoadedRef = React.useRef(false);
 
   useEffect(() => {
     const needsInsumos = ["orders", "componentes", "inventory", "financeiro", "products", "kits", "auditoria", "reports", "novo-insumo", "purchases"].includes(activeTab);
@@ -482,57 +492,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
     });
   }, [activeTab, isSuggestionsModalOpen]);
 
-  // [TEMPORÁRIO PARA TESTE] Carregamento via servidor local durante sessão temporária de teste
-  const refreshDevTestBootstrap = React.useCallback(async (scope: "core" | "secondary" | "all" = "core") => {
-    if (!import.meta.env.DEV || !isTempTestSession || !adminToken) return;
-    try {
-      const res = await fetch(`/api/admin/dev-test-bootstrap?scope=${scope}`, {
-        method: "GET",
-        credentials: "include",
-        cache: "no-store",
-        headers: {
-          Accept: "application/json",
-          Authorization: `Bearer ${adminToken}`,
-        },
-      });
-      if (!res.ok) return;
-      const data = await res.json().catch(() => null);
-      if (!data?.success) return;
-      if (scope === "core" || scope === "all") {
-        setProducts(Array.isArray(data.products) ? data.products : []);
-        setSales(Array.isArray(data.orders) ? data.orders : []);
-        const loadedSettings = data.settings && typeof data.settings === "object" ? data.settings : {};
-        setSettings(loadedSettings);
-        hydrateAllSettingsCache(loadedSettings);
-        setCustomers(Array.isArray(data.customers) ? data.customers : []);
-      }
-      if (scope === "secondary" || scope === "all") {
-        setInsumos(Array.isArray(data.insumos) ? data.insumos : []);
-        setEquipments(Array.isArray(data.equipamentos) ? data.equipamentos : []);
-        setSuggestions(Array.isArray(data.suggestions) ? data.suggestions : []);
-        setFeedbacks(Array.isArray(data.feedbacks) ? data.feedbacks : []);
-        setCheckoutEvents(Array.isArray(data.checkoutEvents) ? data.checkoutEvents : []);
-        setAuditLogs(Array.isArray(data.auditLogs) ? data.auditLogs : []);
-      }
-    } catch (err) {
-      console.warn("[TEMP TEST] Erro ao carregar dados do Admin local:", err);
-    }
-  }, [isTempTestSession, adminToken]);
-
-  useEffect(() => {
-    if (!import.meta.env.DEV || !isTempTestSession || secondaryTempLoadedRef.current) return;
-    if (
-      secondaryLoadedTabs.insumos ||
-      secondaryLoadedTabs.suggestions ||
-      secondaryLoadedTabs.feedbacks ||
-      secondaryLoadedTabs.funnel ||
-      secondaryLoadedTabs.audit
-    ) {
-      secondaryTempLoadedRef.current = true;
-      void refreshDevTestBootstrap("secondary");
-    }
-  }, [isTempTestSession, secondaryLoadedTabs, refreshDevTestBootstrap]);
-
   useEffect(() => {
     if (!isAdmin || !firebaseUser) return;
 
@@ -545,14 +504,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
     };
 
     window.addEventListener('edit-order', handleEditOrder);
-
-    // [TEMPORÁRIO PARA TESTE] Em sessão local de teste, usa ponte dev-test-bootstrap (sem alterar regras do Firestore)
-    if (import.meta.env.DEV && isTempTestSession) {
-      void refreshDevTestBootstrap("core");
-      return () => {
-        window.removeEventListener('edit-order', handleEditOrder);
-      };
-    }
 
     console.log("Attaching core admin listeners as:", firebaseUser.email);
     
@@ -573,11 +524,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
       unsubSettings();
       unsubCustomers();
     };
-  }, [isAdmin, firebaseUser, isTempTestSession, refreshDevTestBootstrap]);
+  }, [isAdmin, firebaseUser]);
+
+  const adminPwa = useAdminPwa();
+
+  // Register admin-scoped offline Service Worker (never affects public site or checkout)
+  useEffect(() => {
+    registerAdminOfflineServiceWorker();
+  }, []);
+
+  const adminOffline = useAdminOffline({
+    userId: firebaseUser?.uid || user?.uid || null,
+    userEmail: firebaseUser?.email || user?.email || null,
+    displayName: firebaseUser?.displayName || user?.displayName || "Administrador",
+    role: role || "ADMINISTRADOR",
+    isAdmin,
+    adminToken,
+    clients: customers,
+    products,
+    orders: sales,
+    insumos,
+  });
 
   // Lazy secondary listeners (loaded only when respective tabs/modals are accessed)
   useEffect(() => {
-    if (!isAdmin || !firebaseUser || (import.meta.env.DEV && isTempTestSession)) return;
+    if (!isAdmin || !firebaseUser) return;
     if (!secondaryLoadedTabs.insumos) return;
     const unsubInsumos = subscribeToInsumos((data) => setInsumos(data as any));
     const unsubEquipments = subscribeToEquipments(setEquipments);
@@ -585,31 +556,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
       unsubInsumos();
       unsubEquipments();
     };
-  }, [isAdmin, firebaseUser, isTempTestSession, secondaryLoadedTabs.insumos]);
+  }, [isAdmin, firebaseUser, secondaryLoadedTabs.insumos]);
 
   useEffect(() => {
-    if (!isAdmin || !firebaseUser || (import.meta.env.DEV && isTempTestSession)) return;
+    if (!isAdmin || !firebaseUser) return;
     if (!secondaryLoadedTabs.suggestions) return;
     return subscribeToSuggestions(setSuggestions);
-  }, [isAdmin, firebaseUser, isTempTestSession, secondaryLoadedTabs.suggestions]);
+  }, [isAdmin, firebaseUser, secondaryLoadedTabs.suggestions]);
 
   useEffect(() => {
-    if (!isAdmin || !firebaseUser || (import.meta.env.DEV && isTempTestSession)) return;
+    if (!isAdmin || !firebaseUser) return;
     if (!secondaryLoadedTabs.feedbacks) return;
     return subscribeToFeedbacks(setFeedbacks);
-  }, [isAdmin, firebaseUser, isTempTestSession, secondaryLoadedTabs.feedbacks]);
+  }, [isAdmin, firebaseUser, secondaryLoadedTabs.feedbacks]);
 
   useEffect(() => {
-    if (!isAdmin || !firebaseUser || (import.meta.env.DEV && isTempTestSession)) return;
+    if (!isAdmin || !firebaseUser) return;
     if (!secondaryLoadedTabs.funnel) return;
     return subscribeToCheckoutEvents(setCheckoutEvents);
-  }, [isAdmin, firebaseUser, isTempTestSession, secondaryLoadedTabs.funnel]);
+  }, [isAdmin, firebaseUser, secondaryLoadedTabs.funnel]);
 
   useEffect(() => {
-    if (!isAdmin || !firebaseUser || (import.meta.env.DEV && isTempTestSession)) return;
+    if (!isAdmin || !firebaseUser) return;
     if (!secondaryLoadedTabs.audit) return;
     return subscribeToAuditLogs(setAuditLogs);
-  }, [isAdmin, firebaseUser, isTempTestSession, secondaryLoadedTabs.audit]);
+  }, [isAdmin, firebaseUser, secondaryLoadedTabs.audit]);
 
   const allMenuItems: { id: TabType; label: string; icon: any; group: string; allowedRoles?: string[] }[] = [
     { id: "dashboard", label: "Dashboard", group: "Dashboard", icon: LayoutDashboard },
@@ -700,9 +671,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
     [enterFormFocus, leaveFormFocus, isFormFocusMode]
   );
 
+  const adminBrandLogo =
+    (typeof settings?.store_isotipo === "string" && settings.store_isotipo) ||
+    (typeof settings?.store_logo === "string" && settings.store_logo) ||
+    undefined;
+
   if (loading) {
+    if (adminPwa.isStandalone) {
+      return <AdminStandaloneSplash logoUrl={adminBrandLogo} />;
+    }
     return (
-      <div className="min-h-screen bg-white flex flex-col items-center justify-center p-8 admin-wrapper">
+      <div className="min-h-[100dvh] bg-[#FAF8F5] flex flex-col items-center justify-center p-8 admin-wrapper">
         <TabLoader />
       </div>
     );
@@ -773,7 +752,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
 
   return (
     <AdminFormFocusProvider value={formFocusContextValue}>
-    <div className="h-screen bg-white text-[#1E293B] flex font-sans overflow-hidden relative selection:bg-pink-100 selection:text-[#1E293B] admin-wrapper">
+    <div className="h-[100dvh] bg-white text-[#1E293B] flex font-sans overflow-hidden relative selection:bg-pink-100 selection:text-[#1E293B] admin-wrapper">
       <AdminNotificationPortal />
 
       {!isFormFocusMode && (
@@ -915,7 +894,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                   })}
                 </nav>
 
-                <div className="mt-3 pt-3 border-t border-slate-200/70 shrink-0">
+                <div className="mt-3 pt-3 border-t border-slate-200/70 shrink-0 space-y-2 pb-[env(safe-area-inset-bottom)]">
+                  {!adminPwa.isStandalone && (
+                    <AdminInstallButton
+                      visible={!adminPwa.isInstalled}
+                      compact
+                      className="w-full min-h-[42px]"
+                      onClick={() => {
+                        setIsMobileMenuOpen(false);
+                        adminPwa.openInstallModal();
+                      }}
+                    />
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -936,7 +926,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
       </AnimatePresence>
 
       {/* Main Content Area */}
-      <main className="flex-1 flex flex-col h-screen min-w-0 overflow-hidden relative z-10 bg-[#FAF8F5] admin-main-stage">
+      <main className="flex-1 flex flex-col h-[100dvh] min-w-0 overflow-hidden relative z-10 bg-[#FAF8F5] admin-main-stage">
         {/* Compact Top Bar aligned with main content usable-area margins */}
         <header
           className={`admin-main-padding flex items-center justify-between gap-3 z-40 flex-shrink-0 ${
@@ -1022,6 +1012,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
               }}
             />
 
+            <AdminInstallButton
+              visible={!adminPwa.isStandalone && !adminPwa.isInstalled}
+              onClick={adminPwa.openInstallModal}
+            />
+
+            <AdminOfflineIndicator
+              visualState={adminOffline.visualState}
+              pendingCount={adminOffline.pendingCount}
+              conflictCount={adminOffline.conflictCount}
+              onClick={() => setIsOfflineModalOpen(true)}
+            />
+
             <button
               type="button"
               onClick={() => setIsSuggestionsModalOpen(true)}
@@ -1038,6 +1040,46 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
             </button>
           </div>
         </header>
+
+        {adminPwa.isInstallModalOpen && (
+          <AdminInstallModal
+            platform={adminPwa.platform}
+            canPromptNativeInstall={adminPwa.canPromptNativeInstall}
+            isStandalone={adminPwa.isStandalone}
+            logoUrl={adminBrandLogo}
+            onTriggerNativeInstall={adminPwa.triggerNativeInstall}
+            onClose={adminPwa.closeInstallModal}
+          />
+        )}
+
+        {isOfflineModalOpen && (
+          <AdminOfflineModal
+            onClose={() => setIsOfflineModalOpen(false)}
+            isOnline={adminOffline.isOnline}
+            visualState={adminOffline.visualState}
+            isUnlocked={adminOffline.isUnlocked}
+            isSyncing={adminOffline.isSyncing}
+            sessionExpired={adminOffline.sessionExpired}
+            lastSyncError={adminOffline.lastSyncError}
+            grant={adminOffline.grant}
+            cachedClients={adminOffline.cachedClients}
+            cachedProducts={adminOffline.cachedProducts}
+            cachedOrders={adminOffline.cachedOrders}
+            cachedInsumos={adminOffline.cachedInsumos}
+            drafts={adminOffline.drafts}
+            queueItems={adminOffline.queueItems}
+            onSyncNow={adminOffline.syncNow}
+            onCreateDraft={adminOffline.createOfflineOrderDraft}
+            onUpdateDraft={adminOffline.updateOfflineOrderDraft}
+            onToggleChecklist={adminOffline.enqueueChecklistProgress}
+            onResolveDiscard={adminOffline.resolveConflictDiscard}
+            onResolveRetryForce={adminOffline.resolveConflictRetryForce}
+            onSetupPin={adminOffline.setupPin}
+            onUnlockPin={adminOffline.unlockWithPin}
+            onLockNow={adminOffline.lockNow}
+            onPurgeVault={adminOffline.purgeVault}
+          />
+        )}
 
         {/* Content Tabs Container — standardized 38px desktop / 24px tablet / 16px mobile */}
         <div
@@ -1135,24 +1177,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                       customers={customers}
                       onNavigateNewOrder={() => handleSetTab("novo-pedido")}
                       onUpdateStatus={async (id, status) => {
-                        // [TEMPORÁRIO PARA TESTE] Atualiza status via rota local dev-test-orders quando em teste local
-                        if (import.meta.env.DEV && isTempTestSession && adminToken) {
-                          const res = await fetch(`/api/admin/dev-test-orders/${encodeURIComponent(id)}`, {
-                            method: "PATCH",
-                            credentials: "include",
-                            headers: {
-                              "Content-Type": "application/json",
-                              Authorization: `Bearer ${adminToken}`,
-                            },
-                            body: JSON.stringify({ status }),
-                          });
-                          if (!res.ok) throw new Error("Falha ao atualizar status no modo de teste.");
-                          await refreshDevTestBootstrap();
-                          if (["fully_paid", "paid", "ready", "delivered", "planned_active"].includes(status)) {
-                            playSuccessSound();
-                          }
-                          return;
-                        }
                         if (status === 'production' && user) {
                           try {
                             await startProductionAPI({
@@ -1174,59 +1198,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                         }
                       }}
                       onSaveOrder={async (data) => {
-                        // [TEMPORÁRIO PARA TESTE] Salva/edita pedido via rota local dev-test-orders quando em teste local
-                        if (import.meta.env.DEV && isTempTestSession && adminToken) {
-                          if (data.id) {
-                            const res = await fetch(`/api/admin/dev-test-orders/${encodeURIComponent(data.id)}`, {
-                              method: "PATCH",
-                              credentials: "include",
-                              headers: {
-                                "Content-Type": "application/json",
-                                Authorization: `Bearer ${adminToken}`,
-                              },
-                              body: JSON.stringify(data),
-                            });
-                            if (!res.ok) throw new Error("Falha ao atualizar pedido no modo de teste.");
-                            await refreshDevTestBootstrap();
-                            return;
-                          } else {
-                            const res = await fetch("/api/admin/dev-test-orders", {
-                              method: "POST",
-                              credentials: "include",
-                              headers: {
-                                "Content-Type": "application/json",
-                                Authorization: `Bearer ${adminToken}`,
-                              },
-                              body: JSON.stringify(data),
-                            });
-                            const payload = await res.json().catch(() => null);
-                            if (!res.ok || !payload?.success) throw new Error(payload?.error || "Falha ao criar pedido no modo de teste.");
-                            playSuccessSound();
-                            await refreshDevTestBootstrap();
-                            const createdTestOrder = {
-                              ...(payload.order || {}),
-                              ...data,
-                              id: payload.orderId,
-                              code: payload.order?.code || payload.orderId,
-                            } as Order;
-                            try {
-                              if (shouldAutoPrintOrder(createdTestOrder, "admin")) {
-                                enqueuePrintJob(createdTestOrder, true);
-                              }
-                            } catch (printErr) {
-                              console.error("[PrintStation] Erro não bloqueante após salvar pedido teste:", printErr);
-                            }
-                            setPostSaveShareOrder({
-                              id: createdTestOrder.id,
-                              code: createdTestOrder.code || createdTestOrder.id,
-                              customerName: createdTestOrder.customerName,
-                              contact: createdTestOrder.contact,
-                              reviewToken: createdTestOrder.reviewToken,
-                              total: createdTestOrder.total,
-                            });
-                            return payload.orderId;
-                          }
-                        }
                         if (data.id) {
                           await updateOrder(data.id, data);
                           if (data.status && ["fully_paid", "paid", "ready", "delivered", "planned_active"].includes(data.status)) {
@@ -1263,19 +1234,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                         }
                       }}
                       onDeleteOrder={async (id) => {
-                        // [TEMPORÁRIO PARA TESTE] Exclui pedido via rota local dev-test-orders quando em teste local
-                        if (import.meta.env.DEV && isTempTestSession && adminToken) {
-                          const res = await fetch(`/api/admin/dev-test-orders/${encodeURIComponent(id)}`, {
-                            method: "DELETE",
-                            credentials: "include",
-                            headers: {
-                              Authorization: `Bearer ${adminToken}`,
-                            },
-                          });
-                          if (!res.ok) throw new Error("Falha ao excluir pedido no modo de teste.");
-                          await refreshDevTestBootstrap();
-                          return;
-                        }
                         await deleteOrder(id);
                       }}
                       initialOrderId={selectedOrderId}
@@ -1334,47 +1292,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                       initialCustomerId={selectedCustomerId || undefined}
                       onClose={() => handleSetTab("orders")}
                       onSave={async (data) => {
-                        // [TEMPORÁRIO PARA TESTE] Salva novo pedido via rota local dev-test-orders quando em teste local
-                        if (import.meta.env.DEV && isTempTestSession && adminToken) {
-                          const res = await fetch("/api/admin/dev-test-orders", {
-                            method: "POST",
-                            credentials: "include",
-                            headers: {
-                              "Content-Type": "application/json",
-                              Authorization: `Bearer ${adminToken}`,
-                            },
-                            body: JSON.stringify(data),
-                          });
-                          const payload = await res.json().catch(() => null);
-                          if (!res.ok || !payload?.success) {
-                            throw new Error(payload?.error || "Falha ao salvar pedido no modo de teste.");
-                          }
-                          playSuccessSound();
-                          await refreshDevTestBootstrap();
-                          const createdTestOrder = {
-                            ...(payload.order || {}),
-                            ...data,
-                            id: payload.orderId,
-                            code: payload.order?.code || payload.orderId,
-                          } as Order;
-                          try {
-                            if (shouldAutoPrintOrder(createdTestOrder, "admin")) {
-                              enqueuePrintJob(createdTestOrder, true);
-                            }
-                          } catch (printErr) {
-                            console.error("[PrintStation] Erro não bloqueante após salvar pedido teste:", printErr);
-                          }
-                          handleSetTab("orders");
-                          setPostSaveShareOrder({
-                            id: createdTestOrder.id,
-                            code: createdTestOrder.code || createdTestOrder.id,
-                            customerName: createdTestOrder.customerName,
-                            contact: createdTestOrder.contact,
-                            reviewToken: createdTestOrder.reviewToken,
-                            total: createdTestOrder.total,
-                          });
-                          return payload.orderId;
-                        }
                         const { orderId: createdId, code: orderCode, order: serverOrder } = await createAdminOrderApi(data);
                         playSuccessSound();
                         if (orderCode) {

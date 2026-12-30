@@ -1090,7 +1090,7 @@ export const orderController = {
   updateOrder: async (req: Request, res: Response): Promise<void> => {
     try {
       const id = String(req.params.id || "").trim();
-      const { updateData } = req.body || {};
+      const { updateData, expectedUpdatedAt } = req.body || {};
 
       if (!isSafeFirestoreDocId(id)) {
         res.status(400).json({ success: false, error: "ID do pedido inválido." });
@@ -1110,6 +1110,7 @@ export const orderController = {
       let previousOrderData: any = null;
       let versionSnapshotToSave: any = null;
       let orderMissing = false;
+      let versionConflict: { serverUpdatedAt: string } | null = null;
 
       await dbAdmin.runTransaction(async (transaction) => {
         const orderSnap = await transaction.get(orderRef);
@@ -1120,6 +1121,24 @@ export const orderController = {
 
         const currentOrder = orderSnap.data() as any;
         previousOrderData = currentOrder;
+
+        if (expectedUpdatedAt) {
+          const expectedMs = Date.parse(String(expectedUpdatedAt));
+          const serverRaw = currentOrder.updatedAt;
+          const serverMs =
+            typeof serverRaw?.toMillis === "function"
+              ? serverRaw.toMillis()
+              : typeof serverRaw?.seconds === "number"
+                ? serverRaw.seconds * 1000
+                : serverRaw
+                  ? Date.parse(String(serverRaw))
+                  : NaN;
+          if (Number.isFinite(expectedMs) && Number.isFinite(serverMs) && serverMs - expectedMs > 1000) {
+            versionConflict = { serverUpdatedAt: new Date(serverMs).toISOString() };
+            return;
+          }
+        }
+
         const oldStatus = normalizeAdminOrderStatus(currentOrder.status);
 
         const payload: any = stripUndefinedDeep({ ...updateData, updatedAt: new Date() });
@@ -1472,6 +1491,16 @@ export const orderController = {
 
       if (orderMissing) {
         res.status(404).json({ success: false, error: "Pedido não encontrado." });
+        return;
+      }
+
+      if (versionConflict) {
+        res.status(409).json({
+          success: false,
+          code: "ORDER_VERSION_CONFLICT",
+          serverUpdatedAt: (versionConflict as { serverUpdatedAt: string }).serverUpdatedAt,
+          error: "Conflito de edição: este pedido foi alterado em outro dispositivo antes da sincronização.",
+        });
         return;
       }
 
@@ -1927,6 +1956,7 @@ export const orderController = {
       let orderMissing = false;
       let unitMissing = false;
       let conflictError: string | null = null;
+      let conflictServerUpdatedAt: string | undefined;
       let updatedSnapshotData: any = null;
       let updatedStats: any = null;
       let updatedUnit: any = null;
@@ -1947,6 +1977,26 @@ export const orderController = {
         }
 
         const target = units[unitIdx];
+
+        const expectedUpdatedAt = req.body?.expectedUpdatedAt;
+        if (expectedUpdatedAt) {
+          const expectedMs = Date.parse(String(expectedUpdatedAt));
+          const serverRaw = currentOrder.updatedAt;
+          const serverMs =
+            typeof serverRaw?.toMillis === "function"
+              ? serverRaw.toMillis()
+              : typeof serverRaw?.seconds === "number"
+                ? serverRaw.seconds * 1000
+                : serverRaw
+                  ? Date.parse(String(serverRaw))
+                  : NaN;
+          if (Number.isFinite(expectedMs) && Number.isFinite(serverMs) && serverMs - expectedMs > 1000) {
+            conflictServerUpdatedAt = new Date(serverMs).toISOString();
+            conflictError = "Conflito de edição: este pedido foi alterado em outro dispositivo antes da sincronização.";
+            return;
+          }
+        }
+
         const now = new Date();
         const nowIso = now.toISOString();
         const previousCompleted = Boolean(target.completed);
@@ -2052,7 +2102,12 @@ export const orderController = {
       }
 
       if (conflictError) {
-        res.status(409).json({ success: false, error: conflictError });
+        res.status(409).json({
+          success: false,
+          code: "CHECKLIST_VERSION_CONFLICT",
+          ...(conflictServerUpdatedAt ? { serverUpdatedAt: conflictServerUpdatedAt } : {}),
+          error: conflictError,
+        });
         return;
       }
 

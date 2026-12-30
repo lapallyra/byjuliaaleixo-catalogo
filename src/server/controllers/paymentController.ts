@@ -61,23 +61,56 @@ export class PaymentValidationError extends Error {
   }
 }
 
+export function isProductionRuntime(): boolean {
+  return process.env.NODE_ENV === "production" || Boolean(process.env.K_SERVICE);
+}
+
+const DIVERGENT_REVIEW_CODES = new Set([
+  "preference_superseded",
+  "charge_superseded",
+  "amount_mismatch",
+  "amount_overpaid",
+  "collector_mismatch",
+  "currency_mismatch",
+  "transaction_id_mismatch",
+  "reference_mismatch",
+]);
+
 export function validateMercadoPagoPaymentMatch({
   orderDocId,
   orderCode,
   expectedAmount,
   paymentDetails,
   orderData,
+  expectedTransactionId,
+  expectedCollectorId,
 }: {
   orderDocId: string;
   orderCode: string;
   expectedAmount: number;
   paymentDetails: any;
   orderData?: any;
+  expectedTransactionId?: string | number | null;
+  expectedCollectorId?: string | null;
 }): {
   valid: boolean;
   reason?: string;
   code?: string;
 } {
+  // 1. Transaction ID check
+  const actualTxId = paymentDetails?.id != null ? String(paymentDetails.id).trim() : "";
+  if (expectedTransactionId != null && String(expectedTransactionId).trim() !== "") {
+    const expTxId = String(expectedTransactionId).trim();
+    if (!actualTxId || actualTxId !== expTxId) {
+      return {
+        valid: false,
+        code: "transaction_id_mismatch",
+        reason: `Identificador da transação retornado (${actualTxId || "ausente"}) diverge do ID consultado (${expTxId}).`,
+      };
+    }
+  }
+
+  // 2. Superseded Checkout Pro preference check
   const paymentPrefId = String(paymentDetails?.preference_id || "").trim();
   if (paymentPrefId && orderData && Array.isArray(orderData.mpPreviousPreferences)) {
     const isSuperseded = orderData.mpPreviousPreferences.some(
@@ -92,6 +125,21 @@ export function validateMercadoPagoPaymentMatch({
     }
   }
 
+  // 3. Superseded individual PIX charge check
+  if (actualTxId && orderData && Array.isArray(orderData.mpPreviousPixPaymentIds)) {
+    const isSupersededPix = orderData.mpPreviousPixPaymentIds.some(
+      (prevId: any) => String(prevId || "").trim() === actualTxId
+    );
+    if (isSupersededPix) {
+      return {
+        valid: false,
+        code: "charge_superseded",
+        reason: `Este pagamento PIX (${actualTxId}) pertence a uma cobrança anterior que já foi substituída.`,
+      };
+    }
+  }
+
+  // 4. Order reference check
   const extRefClean = String(paymentDetails?.external_reference || "")
     .replace(/__remaining$/i, "")
     .trim()
@@ -113,26 +161,62 @@ export function validateMercadoPagoPaymentMatch({
     };
   }
 
+  // 5. Receiving account (collector_id) check when configured in env or persisted on order
+  const resolvedExpectedCollector = String(
+    expectedCollectorId ??
+      process.env.MERCADOPAGO_COLLECTOR_ID?.trim() ??
+      orderData?.mpCollectorId ??
+      ""
+  ).trim();
+  const actualCollectorId = String(paymentDetails?.collector_id ?? "").trim();
+  if (resolvedExpectedCollector && actualCollectorId !== resolvedExpectedCollector) {
+    return {
+      valid: false,
+      code: "collector_mismatch",
+      reason: `Conta recebedora do pagamento (${actualCollectorId || "ausente"}) não corresponde à conta configurada (${resolvedExpectedCollector}).`,
+    };
+  }
+
+  // 6. Strict currency check (must explicitly be BRL)
   const currencyId = String(paymentDetails?.currency_id || "").trim().toUpperCase();
-  if (currencyId && currencyId !== "BRL") {
+  if (currencyId !== "BRL") {
     return {
       valid: false,
       code: "currency_mismatch",
-      reason: `Moeda do pagamento (${currencyId}) inválida; esperado BRL.`,
+      reason: `Moeda do pagamento (${currencyId || "ausente"}) inválida; esperado exatamente BRL.`,
     };
   }
 
-  const mpAmount = Number(paymentDetails?.transaction_amount || 0);
-  const safeExpected = Number(Math.max(0, expectedAmount).toFixed(2));
-  if (safeExpected > 0 && (!Number.isFinite(mpAmount) || mpAmount + 0.05 < safeExpected)) {
-    return {
-      valid: false,
-      code: "amount_mismatch",
-      reason: `Valor aprovado no Mercado Pago (${formatCurrency(mpAmount)}) é menor que o total validado do pedido (${formatCurrency(safeExpected)}).`,
-    };
+  // 7. Strict exact amount check (reject both underpaid and overpaid beyond 1 cent rounding)
+  const mpAmount = Number(paymentDetails?.transaction_amount);
+  const safeExpected = roundCurrency2(Math.max(0, Number(expectedAmount) || 0));
+  if (safeExpected > 0) {
+    if (!Number.isFinite(mpAmount) || mpAmount <= 0) {
+      return {
+        valid: false,
+        code: "amount_mismatch",
+        reason: `Valor aprovado no Mercado Pago inválido (${paymentDetails?.transaction_amount ?? "ausente"}); esperado ${formatCurrency(safeExpected)}.`,
+      };
+    }
+    const diff = roundCurrency2(mpAmount - safeExpected);
+    if (diff < -0.009) {
+      return {
+        valid: false,
+        code: "amount_mismatch",
+        reason: `Valor aprovado no Mercado Pago (${formatCurrency(mpAmount)}) é menor que o valor exato esperado (${formatCurrency(safeExpected)}).`,
+      };
+    }
+    if (diff > 0.009) {
+      return {
+        valid: false,
+        code: "amount_overpaid",
+        reason: `Valor aprovado no Mercado Pago (${formatCurrency(mpAmount)}) é excedente ao valor exato esperado (${formatCurrency(safeExpected)}).`,
+      };
+    }
   }
 
-  if (String(paymentDetails?.status || "").toLowerCase() !== "approved") {
+  // 8. Approved status check
+  if (String(paymentDetails?.status || "").toLowerCase().trim() !== "approved") {
     return {
       valid: false,
       code: "invalid_status",
@@ -148,18 +232,29 @@ export function verifyMercadoPagoWebhookSignature({
   requestIdHeader,
   dataId,
   secret = process.env.MERCADOPAGO_WEBHOOK_SECRET?.trim() || "",
+  isProduction = isProductionRuntime(),
 }: {
   signatureHeader?: string | string[] | null;
   requestIdHeader?: string | string[] | null;
   dataId?: string | number | null;
   secret?: string;
+  isProduction?: boolean;
 }): {
   enforced: boolean;
   valid: boolean;
+  configError?: boolean;
   reason?: string;
 } {
   const cleanSecret = String(secret || "").trim();
   if (!cleanSecret) {
+    if (isProduction) {
+      return {
+        enforced: true,
+        valid: false,
+        configError: true,
+        reason: "Erro de configuração: MERCADOPAGO_WEBHOOK_SECRET não está configurado em produção.",
+      };
+    }
     return {
       enforced: false,
       valid: true,
@@ -222,15 +317,53 @@ export function verifyMercadoPagoWebhookSignature({
 export function getMercadoPagoServerStatus() {
   const mpEnv = process.env.MERCADOPAGO_ACCESS_TOKEN?.trim() || "";
   const mpAlias = process.env.MP_ACCESS_TOKEN?.trim() || "";
-  const rawToken = mpEnv || mpAlias;
-  const configured = rawToken.length > 0;
+  const tokenPresent = (mpEnv || mpAlias).length > 0;
   const webhookSecretConfigured = Boolean(process.env.MERCADOPAGO_WEBHOOK_SECRET?.trim());
+  const collectorIdConfigured = Boolean(process.env.MERCADOPAGO_COLLECTOR_ID?.trim());
+  const production = isProductionRuntime();
+
+  const requiredVars = [
+    {
+      name: "MERCADOPAGO_ACCESS_TOKEN",
+      label: "Token de acesso da API",
+      configured: tokenPresent,
+      requiredInProduction: true,
+      required: true,
+    },
+    {
+      name: "MERCADOPAGO_WEBHOOK_SECRET",
+      label: "Segredo de assinatura do webhook",
+      configured: webhookSecretConfigured,
+      requiredInProduction: true,
+      required: production,
+    },
+    {
+      name: "MERCADOPAGO_COLLECTOR_ID",
+      label: "ID da conta recebedora",
+      configured: collectorIdConfigured,
+      requiredInProduction: false,
+      required: false,
+    },
+  ];
+
+  const missingVars = requiredVars
+    .filter((v) => !v.configured && (v.required || v.requiredInProduction))
+    .map((v) => v.name);
+
+  const pixReady = tokenPresent && (!production || webhookSecretConfigured);
+
   return {
-    configured,
-    tokenPresent: configured,
+    configured: tokenPresent,
+    tokenPresent,
     webhookSecretConfigured,
+    collectorIdConfigured,
+    environment: production ? "production" : "development",
+    webhookEnforcement: production || webhookSecretConfigured ? "strict" : "dev_warning",
+    pixReady,
+    requiredVars,
+    missingVars,
     envVarName: "MERCADOPAGO_ACCESS_TOKEN",
-    missingEnvVar: configured ? null : "MERCADOPAGO_ACCESS_TOKEN",
+    missingEnvVar: tokenPresent ? null : "MERCADOPAGO_ACCESS_TOKEN",
   };
 }
 
@@ -341,17 +474,24 @@ export async function applyApprovedMercadoPagoPayment({
   orderDocId,
   paymentDetails,
   sourceLabel,
+  expectedTransactionId,
+  expectedCollectorId,
 }: {
   orderDocId: string;
   paymentDetails: any;
   sourceLabel: "Webhook" | "Retorno";
+  expectedTransactionId?: string | number | null;
+  expectedCollectorId?: string | null;
 }): Promise<{
   alreadyProcessed: boolean;
+  divergent?: boolean;
+  divergenceCode?: string;
+  divergenceReason?: string;
   phase: "signal" | "full" | "remaining";
   updatedOrder: Record<string, any>;
   settledPendingOrders: SettledPendingOrderRecord[];
 }> {
-  const paymentId = String(paymentDetails.id);
+  const paymentId = String(expectedTransactionId || paymentDetails.id || "").trim();
   const statusDetail = paymentDetails.status_detail || "accredited";
   const mpAmount = Number(paymentDetails.transaction_amount || 0);
   const extRef = String(paymentDetails.external_reference || "");
@@ -359,6 +499,9 @@ export async function applyApprovedMercadoPagoPayment({
   const metaModality = paymentDetails.metadata?.payment_modality;
 
   let outcomeAlreadyProcessed = false;
+  let outcomeDivergent = false;
+  let outcomeDivergenceCode: string | undefined;
+  let outcomeDivergenceReason: string | undefined;
   let outcomePhase: "signal" | "full" | "remaining" = "full";
   let outcomeOrder: Record<string, any> = {};
   let outcomeSettledPending: SettledPendingOrderRecord[] = [];
@@ -366,6 +509,7 @@ export async function applyApprovedMercadoPagoPayment({
 
   const orderRef = dbAdmin.collection("orders").doc(orderDocId);
   const settlementRef = dbAdmin.collection("payment_settlements").doc(`mp_${paymentId}`);
+  const reconciliationRef = dbAdmin.collection("payment_reconciliation_pending").doc(`mp_${paymentId}`);
 
   await dbAdmin.runTransaction(async (transaction) => {
     // 1. All reads MUST happen before any writes in Firestore transactions
@@ -468,20 +612,56 @@ export async function applyApprovedMercadoPagoPayment({
       expectedAmount,
       paymentDetails,
       orderData: current,
+      expectedTransactionId: paymentId,
+      expectedCollectorId,
     });
 
     if (!matchCheck.valid) {
-      if (matchCheck.code === "preference_superseded" || matchCheck.code === "amount_mismatch") {
+      if (matchCheck.code && DIVERGENT_REVIEW_CODES.has(matchCheck.code)) {
         const now = new Date();
         const nowIso = now.toISOString();
+        const currencyId = String(paymentDetails?.currency_id || "").trim().toUpperCase();
+        const collectorId = String(paymentDetails?.collector_id ?? "").trim();
+        const resolvedExpCollector = String(
+          expectedCollectorId ??
+            process.env.MERCADOPAGO_COLLECTOR_ID?.trim() ??
+            current.mpCollectorId ??
+            ""
+        ).trim();
+
         transaction.set(settlementRef, {
           paymentId,
           orderId: orderDocId,
-          status: "divergent_superseded",
-          amount: mpAmount,
-          expectedAmount,
+          status: "divergent_pending_review",
+          code: matchCheck.code,
+          amount: roundCurrency2(Number.isFinite(mpAmount) ? mpAmount : 0),
+          expectedAmount: roundCurrency2(expectedAmount),
+          currencyId: currencyId || "missing",
+          collectorId: collectorId || "missing",
           reason: matchCheck.reason,
+          source: sourceLabel,
           createdAt: nowIso,
+        });
+
+        transaction.set(reconciliationRef, {
+          paymentId,
+          orderId: orderDocId,
+          orderCode: String(current.code || orderDocId),
+          companyId: current.companyId || OFFICIAL_COMPANY_ID,
+          status: "pending_review",
+          divergenceType: matchCheck.code,
+          amountPaid: roundCurrency2(Number.isFinite(mpAmount) ? mpAmount : 0),
+          expectedAmount: roundCurrency2(expectedAmount),
+          difference: roundCurrency2((Number.isFinite(mpAmount) ? mpAmount : 0) - expectedAmount),
+          currencyId: currencyId || "missing",
+          collectorId: collectorId || "missing",
+          expectedCollectorId: resolvedExpCollector || null,
+          preferenceId: String(paymentDetails?.preference_id || ""),
+          paymentMethodId: String(paymentDetails?.payment_method_id || ""),
+          reason: matchCheck.reason,
+          source: sourceLabel,
+          createdAt: nowIso,
+          updatedAt: nowIso,
         });
 
         const updatedWebhookLogs = [
@@ -491,18 +671,23 @@ export async function applyApprovedMercadoPagoPayment({
             action: "divergent_payment_recorded",
             statusDetail: matchCheck.code,
             reason: matchCheck.reason,
-            amount: mpAmount,
+            amount: roundCurrency2(Number.isFinite(mpAmount) ? mpAmount : 0),
             receivedAt: nowIso,
-            approved: true,
+            approved: false,
+            pendingReconciliation: true,
             source: sourceLabel,
           },
         ];
 
         const divergentAlert = {
           paymentId,
-          amount: mpAmount,
-          expectedAmount,
-          preferenceId: paymentDetails?.preference_id || "",
+          amount: roundCurrency2(Number.isFinite(mpAmount) ? mpAmount : 0),
+          expectedAmount: roundCurrency2(expectedAmount),
+          difference: roundCurrency2((Number.isFinite(mpAmount) ? mpAmount : 0) - expectedAmount),
+          code: matchCheck.code,
+          preferenceId: String(paymentDetails?.preference_id || ""),
+          collectorId: collectorId || "",
+          currencyId: currencyId || "",
           reason: matchCheck.reason,
           receivedAt: nowIso,
         };
@@ -519,8 +704,12 @@ export async function applyApprovedMercadoPagoPayment({
         transaction.set(orderRef, patch, { merge: true });
 
         outcomeAlreadyProcessed = false;
+        outcomeDivergent = true;
+        outcomeDivergenceCode = matchCheck.code;
+        outcomeDivergenceReason = matchCheck.reason;
         outcomeOrder = { id: snap.id, ...current, ...patch };
         outcomeSettledPending = [];
+        auditDescription = `Pagamento #${paymentId} registrado para conferência financeira (${matchCheck.code}): ${matchCheck.reason}`;
         return;
       }
 
@@ -924,7 +1113,16 @@ export async function applyApprovedMercadoPagoPayment({
     outcomeSettledPending = settledRecords;
   });
 
-  if (!outcomeAlreadyProcessed) {
+  if (outcomeDivergent) {
+    await dbAdmin.collection("audit_logs").add({
+      module: "Financeiro",
+      action: "Pendência de Conferência Financeira",
+      documentId: orderDocId,
+      description: auditDescription,
+      companyId: outcomeOrder.companyId || OFFICIAL_COMPANY_ID,
+      createdAt: new Date(),
+    });
+  } else if (!outcomeAlreadyProcessed) {
     // Centralized stock reservation integration (idempotent — prevents double reservations/deductions)
     if (["waiting_production", "production"].includes(String(outcomeOrder.status || ""))) {
       try {
@@ -990,6 +1188,9 @@ export async function applyApprovedMercadoPagoPayment({
 
   return {
     alreadyProcessed: outcomeAlreadyProcessed,
+    divergent: outcomeDivergent,
+    divergenceCode: outcomeDivergenceCode,
+    divergenceReason: outcomeDivergenceReason,
     phase: outcomePhase,
     updatedOrder: outcomeOrder,
     settledPendingOrders: outcomeSettledPending,
@@ -1573,10 +1774,19 @@ export const paymentController = {
                 orderDocId,
                 paymentDetails,
                 sourceLabel: "Retorno",
+                expectedTransactionId: String(mpPaymentId),
               });
-              verified = true;
-              phaseApplied = outcome.phase;
-              orderData = outcome.updatedOrder;
+              if (outcome.divergent) {
+                amountMismatch =
+                  outcome.divergenceCode === "amount_mismatch" ||
+                  outcome.divergenceCode === "amount_overpaid";
+                errorMessage = outcome.divergenceReason || "Pagamento registrado para conferência financeira.";
+                orderData = outcome.updatedOrder;
+              } else {
+                verified = true;
+                phaseApplied = outcome.phase;
+                orderData = outcome.updatedOrder;
+              }
             } catch (valErr: any) {
               if (valErr instanceof PaymentValidationError) {
                 amountMismatch = valErr.code === "amount_mismatch";
@@ -1691,6 +1901,15 @@ export const paymentController = {
         requestIdHeader: req.get("x-request-id"),
         dataId: String(paymentId),
       });
+      if (sigCheck.configError) {
+        console.error("[paymentController.webhook] Missing MERCADOPAGO_WEBHOOK_SECRET in production.");
+        res.status(503).json({
+          success: false,
+          code: "WEBHOOK_SECRET_NOT_CONFIGURED",
+          error: sigCheck.reason || "Erro de configuração: MERCADOPAGO_WEBHOOK_SECRET ausente em produção.",
+        });
+        return;
+      }
       if (sigCheck.enforced && !sigCheck.valid) {
         console.warn("[paymentController.webhook] Rejected invalid webhook signature:", {
           paymentId: String(paymentId),
@@ -1699,13 +1918,13 @@ export const paymentController = {
         res.status(401).json({
           success: false,
           code: "INVALID_WEBHOOK_SIGNATURE",
-          error: sigCheck.reason || "Assinatura do webhook inválida.",
+          error: sigCheck.reason || "Assinatura do webhook inválida ou ausente.",
         });
         return;
       }
       if (!sigCheck.enforced) {
         console.warn(
-          "[paymentController.webhook] MERCADOPAGO_WEBHOOK_SECRET não configurado; validando pagamento exclusivamente via consulta oficial à API do Mercado Pago."
+          "[paymentController.webhook] Ambiente não produtivo sem MERCADOPAGO_WEBHOOK_SECRET; validando exclusivamente via consulta oficial à API do Mercado Pago."
         );
       }
 
@@ -1757,7 +1976,21 @@ export const paymentController = {
             orderDocId,
             paymentDetails,
             sourceLabel: "Webhook",
+            expectedTransactionId: String(paymentId),
           });
+
+          if (outcome.divergent) {
+            res.status(200).json({
+              success: false,
+              rejected: true,
+              pendingReconciliation: true,
+              code: outcome.divergenceCode,
+              error: outcome.divergenceReason || "Pagamento registrado como pendência para conferência financeira.",
+              paymentId,
+              status: "approved_divergent",
+            });
+            return;
+          }
 
           res.status(200).json({
             success: true,
@@ -2147,6 +2380,12 @@ export const paymentController = {
         }
 
         const nowIso = new Date().toISOString();
+        const resolvedCollectorId = String(
+          (created as any)?.collector_id || process.env.MERCADOPAGO_COLLECTOR_ID?.trim() || ""
+        ).trim();
+        const replacedPixId =
+          existingPixPaymentId && existingPixPaymentId !== paymentId ? existingPixPaymentId : "";
+
         await orderRef.set(
           {
             mpPixPaymentId: paymentId,
@@ -2156,6 +2395,8 @@ export const paymentController = {
             mpPixStatus: createdStatus === "approved" ? "approved" : "pending",
             mpPixCreatedAt: nowIso,
             mpExternalReference: externalReference,
+            ...(resolvedCollectorId ? { mpCollectorId: resolvedCollectorId } : {}),
+            ...(replacedPixId ? { mpPreviousPixPaymentIds: FieldValue.arrayUnion(replacedPixId) } : {}),
             updatedAt: new Date(),
           },
           { merge: true }
@@ -2276,7 +2517,19 @@ export const paymentController = {
             orderDocId,
             paymentDetails: mpDetails,
             sourceLabel: "Retorno",
+            expectedTransactionId: pixPaymentId,
           });
+          if (outcome.divergent) {
+            res.status(200).json({
+              success: false,
+              pixStatus: "validation_rejected",
+              pendingReconciliation: true,
+              error: outcome.divergenceReason || "Pagamento registrado para conferência financeira.",
+              code: outcome.divergenceCode,
+              paymentId: pixPaymentId,
+            });
+            return;
+          }
           res.status(200).json({
             success: true,
             pixStatus: "approved",

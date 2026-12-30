@@ -793,7 +793,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
     if (activeFirebaseUser && typeof activeFirebaseUser.getIdToken === "function") {
       try {
         const idToken = await activeFirebaseUser.getIdToken();
-        if (idToken && idToken !== "temp-dev-test-token") {
+        if (idToken) {
           return { Authorization: `Bearer ${idToken}` };
         }
       } catch {

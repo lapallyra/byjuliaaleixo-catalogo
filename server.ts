@@ -3,6 +3,7 @@ import express from "express";
 import path from "node:path";
 import { apiRouter } from "./src/server/routes/api.js";
 import { trackableLinkController } from "./src/server/controllers/trackableLinkController.js";
+import { injectAdminPwaHead } from "./src/server/utils/adminPwaHtml.js";
 
 function isAllowedOrigin(origin: string, reqHost?: string): boolean {
   try {
@@ -131,6 +132,7 @@ if (!process.env.VERCEL) {
           let template = fs.readFileSync(path.join(process.cwd(), "index.html"), "utf-8");
           // Apply Vite HTML transforms (e.g. injecting react-refresh, etc.)
           template = await vite.transformIndexHtml(req.originalUrl, template);
+          template = injectAdminPwaHead(template, req.path || req.originalUrl);
           res.status(200).set({ "Content-Type": "text/html" }).end(template);
         } catch (e) {
           next(e);
@@ -149,15 +151,29 @@ if (!process.env.VERCEL) {
 
       console.log(`Production mode: serving static files from resolved path: "${distPath}"`);
 
-      app.use(express.static(distPath));
-      // Use standard catch-all to guarantee direct navigation to SPA paths (e.g. /admin) never 404
-      app.get('*all', (req, res) => {
-        res.sendFile(path.join(distPath, 'index.html'), (err) => {
-          if (err) {
-            console.error(`Error sending index.html from "${distPath}":`, err);
-            res.status(404).send("Error: index.html not found. Please ensure the app is fully built.");
+      app.use(express.static(distPath, {
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith(".webmanifest")) {
+            res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
+            res.setHeader("Cache-Control", "no-cache");
+          } else if (filePath.endsWith("admin-sw.js")) {
+            res.setHeader("Service-Worker-Allowed", "/admin");
+            res.setHeader("Cache-Control", "no-cache");
           }
-        });
+        },
+      }));
+      // Use standard catch-all to guarantee direct navigation to SPA paths (e.g. /admin) never 404
+      app.get('*all', async (req, res) => {
+        try {
+          const fs = await import("node:fs");
+          const indexPath = path.join(distPath, "index.html");
+          let html = fs.readFileSync(indexPath, "utf-8");
+          html = injectAdminPwaHead(html, req.path || req.originalUrl);
+          res.status(200).set({ "Content-Type": "text/html; charset=utf-8" }).end(html);
+        } catch (err) {
+          console.error(`Error sending index.html from "${distPath}":`, err);
+          res.status(404).send("Error: index.html not found. Please ensure the app is fully built.");
+        }
       });
     }
 

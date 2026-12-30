@@ -708,6 +708,8 @@ export interface Order {
   mpPixExpiresAt?: string;
   mpPixStatus?: string;
   mpPixCreatedAt?: string;
+  mpCollectorId?: string;
+  mpPreviousPixPaymentIds?: string[];
   idempotencyKey?: string;
   trackingToken?: string;
   trackingLinkCreatedAt?: string;
