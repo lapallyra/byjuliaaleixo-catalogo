@@ -37,7 +37,7 @@ import {
   Gauge,
 } from "lucide-react";
 import { Componente, Product, ComponenteMovement, CompanyId, Equipment } from "../../types";
-import { formatCurrency } from "../../lib/currencyUtils";
+import { formatCurrency, formatCurrencyPerUnit } from "../../lib/currencyUtils";
 import { safeFormat } from "../../lib/dateUtils";
 import { InsumoFormModal } from "./InsumoFormModal";
 import { EquipmentFormModal } from "./EquipmentFormModal";
@@ -869,28 +869,28 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
             value: totalInsumosCount,
             subtitle: "Itens catalogados",
             color: "text-[#0F2C59]",
-            icon: <Layers size={16} className="text-[#0F2C59]" />,
+            icon: <Layers size={20} strokeWidth={1.75} className="text-[#0F2C59]" />,
           },
           {
             label: "Estoque Baixo",
             value: lowStockCount,
             subtitle: "Abaixo do ponto de reposição",
             color: "text-amber-700",
-            icon: <AlertTriangle size={16} className="text-amber-600" />,
+            icon: <AlertTriangle size={20} strokeWidth={1.75} className="text-amber-600" />,
           },
           {
             label: "Sem Estoque (Crítico)",
             value: criticalStockCount,
             subtitle: "Exige reposição imediata",
             color: "text-rose-700",
-            icon: <AlertCircle size={16} className="text-rose-600" />,
+            icon: <AlertCircle size={20} strokeWidth={1.75} className="text-rose-600" />,
           },
           {
             label: "Investimento em Estoque",
             value: formatCurrency(totalStockValue),
             subtitle: "Valor patrimonial ativo",
             color: "text-emerald-700",
-            icon: <DollarSign size={16} className="text-emerald-600" />,
+            icon: <DollarSign size={20} strokeWidth={1.75} className="text-emerald-600" />,
           },
         ].map((ind, idx) => (
           <div
@@ -917,7 +917,7 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
               <span className="text-[12px] font-medium text-[#64748B] leading-snug">
                 {ind.label}
               </span>
-              <div className="admin-icon-orb w-8 h-8 rounded-[10px] shrink-0 flex items-center justify-center">
+              <div className="admin-icon-orb w-9 h-9 rounded-[10px] shrink-0 inline-flex items-center justify-center">
                 {ind.icon}
               </div>
             </div>
@@ -1027,8 +1027,8 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
       {maintenanceAlertsCount > 0 && (
         <div className="bg-rose-50/90 border border-rose-200/80 p-3 sm:p-4 rounded-[12px] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-3">
-            <div className="w-9 h-9 rounded-[10px] bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
-              <Wrench size={16} />
+            <div className="w-9 h-9 rounded-[10px] bg-rose-100 text-rose-700 inline-flex items-center justify-center shrink-0">
+              <Wrench size={20} strokeWidth={1.75} />
             </div>
             <div>
               <h4 className="text-[13px] font-semibold text-rose-900">
@@ -1054,8 +1054,8 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
       {(lowStockCount > 0 || criticalStockCount > 0) && filterType !== "equipamento" && filterType !== "manutencao_pendente" && (
         <div className="bg-amber-50/90 border border-amber-200/80 p-3 sm:p-4 rounded-[12px] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-3">
-            <div className="w-9 h-9 rounded-[10px] bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
-              <AlertTriangle size={16} />
+            <div className="w-9 h-9 rounded-[10px] bg-amber-100 text-amber-700 inline-flex items-center justify-center shrink-0">
+              <AlertTriangle size={20} strokeWidth={1.75} />
             </div>
             <div>
               <h4 className="text-[13px] font-semibold text-amber-900">
@@ -1147,10 +1147,10 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                         </td>
                         <td className="px-3.5 py-2.5 whitespace-nowrap">
                           <span className="font-mono text-[12px] font-semibold text-[#0F2C59] block tabular-nums whitespace-nowrap">
-                            Desgaste: {formatUnitCost(metrics.wearRatePerUnit, 2)}/{unitMeta.shortLabel}
+                            Desgaste: {formatCurrencyPerUnit(metrics.wearRatePerUnit, unitMeta.shortLabel)}
                           </span>
                           <span className="font-mono text-[11px] text-[#64748B] block tabular-nums whitespace-nowrap">
-                            Manut.: {formatUnitCost(metrics.maintenanceRatePerUnit, 2)}/{unitMeta.shortLabel}
+                            Manut.: {formatCurrencyPerUnit(metrics.maintenanceRatePerUnit, unitMeta.shortLabel)}
                           </span>
                         </td>
                         <td className="px-3.5 py-2.5 whitespace-nowrap">
@@ -1569,8 +1569,8 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                   <>
                     <div className="p-3 sm:p-4 bg-white border-b border-slate-200 flex justify-between items-center gap-3 shrink-0">
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="admin-icon-orb w-9 h-9 rounded-[10px] shrink-0 flex items-center justify-center text-[#0F2C59]">
-                          <Wrench size={16} />
+                        <div className="admin-icon-orb w-9 h-9 rounded-[10px] shrink-0 inline-flex items-center justify-center text-[#0F2C59]">
+                          <Wrench size={20} strokeWidth={1.75} />
                         </div>
                         <div className="min-w-0">
                           <h3 className="text-[16px] font-semibold text-[#0F2C59] leading-tight truncate whitespace-nowrap">
@@ -1653,7 +1653,7 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                           <div className="flex justify-between">
                             <span className="text-[#64748B]">Taxa desgaste:</span>
                             <span className="font-mono font-semibold text-[#0F2C59]">
-                              {formatUnitCost(metrics.wearRatePerUnit)}/{unitMeta.shortLabel}
+                              {formatCurrencyPerUnit(metrics.wearRatePerUnit, unitMeta.shortLabel)}
                             </span>
                           </div>
                         </div>
@@ -1677,7 +1677,7 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                           <div className="flex justify-between">
                             <span className="text-[#64748B]">Custo combinado:</span>
                             <span className="font-mono font-semibold text-[#0F2C59]">
-                              {formatUnitCost(metrics.totalRatePerUnit)}/{unitMeta.shortLabel}
+                              {formatCurrencyPerUnit(metrics.totalRatePerUnit, unitMeta.shortLabel)}
                             </span>
                           </div>
                           <div className="flex justify-between items-center">
@@ -1698,7 +1698,7 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                               {metrics.maintenanceRateSource === "historico" ? " (hist.)" : ""}:
                             </span>
                             <span className="font-mono font-semibold text-[#0F2C59]">
-                              {formatUnitCost(metrics.maintenanceRatePerUnit)}/{unitMeta.shortLabel}
+                              {formatCurrencyPerUnit(metrics.maintenanceRatePerUnit, unitMeta.shortLabel)}
                             </span>
                           </div>
                           <div className="flex justify-between">
@@ -1773,7 +1773,7 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                                     {ins.name}
                                   </span>
                                   <span className="font-mono text-[#0F2C59] shrink-0">
-                                    {formatUnitCost(ins.unitCost || 0)}/{getUnitShortLabel(ins.unit)}
+                                    {formatCurrencyPerUnit(ins.unitCost, getUnitShortLabel(ins.unit))}
                                   </span>
                                 </div>
                               ))}
@@ -1804,8 +1804,8 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
               {/* Header */}
               <div className="p-3 sm:p-4 bg-white border-b border-slate-200 flex justify-between items-center gap-3 shrink-0">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="admin-icon-orb w-9 h-9 rounded-[10px] shrink-0 flex items-center justify-center text-[#0F2C59]">
-                    <Package size={16} />
+                  <div className="admin-icon-orb w-9 h-9 rounded-[10px] shrink-0 inline-flex items-center justify-center text-[#0F2C59]">
+                    <Package size={20} strokeWidth={1.75} />
                   </div>
                   <div className="min-w-0">
                     <h3 className="text-[16px] font-semibold text-[#0F2C59] leading-tight truncate whitespace-nowrap">
@@ -1989,8 +1989,10 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                         <div className="flex justify-between items-center">
                           <span className="text-[#64748B]">Custo / Consumo:</span>
                           <span className="text-[13px] font-semibold text-[#0F2C59] font-mono tabular-nums">
-                            {formatUnitCost(getEffectiveInsumoUnitCost(selectedItem, safeComponentes))}/
-                            {getUnitShortLabel(selectedItem.unit)}
+                            {formatCurrencyPerUnit(
+                              getEffectiveInsumoUnitCost(selectedItem, safeComponentes),
+                              getUnitShortLabel(selectedItem.unit)
+                            )}
                           </span>
                         </div>
                         {isManufacturedComponent(selectedItem) && (
@@ -2050,12 +2052,12 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                             </span>
                           </div>
                           <span className="px-2.5 py-1 rounded-[8px] bg-[#0F2C59]/8 text-[#0F2C59] border border-[#0F2C59]/15 text-[12px] font-mono font-semibold tabular-nums">
-                            {formatUnitCost(
+                            {formatCurrencyPerUnit(
                               recipe.isValid
                                 ? recipe.unitCost
-                                : getEffectiveInsumoUnitCost(selectedItem, safeComponentes)
+                                : getEffectiveInsumoUnitCost(selectedItem, safeComponentes),
+                              getUnitShortLabel(selectedItem.unit)
                             )}
-                            /{getUnitShortLabel(selectedItem.unit)}
                           </span>
                         </div>
 
@@ -2085,7 +2087,7 @@ export const ComponentsTab: React.FC<ComponentsTabProps> = React.memo(({
                                     {line.unit !== line.targetUnit && line.convertedQuantity !== null
                                       ? ` (${formatMeasureQuantity(line.convertedQuantity)} ${getUnitShortLabel(line.targetUnit)})`
                                       : ""}{" "}
-                                    × {formatUnitCost(line.unitCost)}/{getUnitShortLabel(line.targetUnit)}
+                                    × {formatCurrencyPerUnit(line.unitCost, getUnitShortLabel(line.targetUnit))}
                                   </span>
                                 </div>
                                 <span className="font-mono font-semibold text-[#1B2537] shrink-0 tabular-nums">

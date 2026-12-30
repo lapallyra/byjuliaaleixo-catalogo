@@ -777,8 +777,8 @@ export const CouponsTab: React.FC<CouponsTabProps> = React.memo(({
       {/* AREA 1: Cabeçalho */}
       <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="admin-icon-orb w-10 h-10 rounded-[10px] flex items-center justify-center shrink-0 text-[#0F2C59]">
-            <Tag size={18} className="text-[#D4AF37]" />
+          <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center shrink-0 text-[#0F2C59]">
+            <Tag size={20} strokeWidth={1.75} className="text-[#D4AF37]" />
           </div>
           <div className="min-w-0">
             <h1 className="whitespace-nowrap text-[clamp(1.125rem,2vw,1.25rem)] font-semibold text-[#0F2C59] truncate">
@@ -895,8 +895,8 @@ export const CouponsTab: React.FC<CouponsTabProps> = React.memo(({
         <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4">
           <div className="flex items-center justify-between mb-1.5">
             <span className="text-[12px] font-medium text-[#64748B]">Total</span>
-            <div className="admin-icon-orb w-8 h-8 rounded-[8px] flex items-center justify-center text-[#0F2C59]">
-              <Tag size={15} />
+            <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-[#0F2C59] shrink-0">
+              <Tag size={20} strokeWidth={1.75} />
             </div>
           </div>
           <p className="text-[20px] font-semibold text-[#0F2C59] tabular-nums truncate">{kpis.total}</p>

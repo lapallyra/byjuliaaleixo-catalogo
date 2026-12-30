@@ -845,8 +845,8 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200/70">
         <div className="min-w-0">
           <h2 className="text-[clamp(1.125rem,2vw,1.25rem)] font-semibold text-[#0F2C59] tracking-tight flex items-center gap-2.5 whitespace-nowrap">
-            <span className="admin-icon-orb w-9 h-9 text-[#0F2C59] shrink-0">
-              <DollarSign size={16} />
+            <span className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-[#0F2C59] shrink-0">
+              <DollarSign size={20} strokeWidth={1.75} />
             </span>
             Painel Executivo Financeiro
           </h2>
@@ -861,7 +861,7 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
             onClick={() => setIsNewEntryOpen(true)}
             className="admin-btn-primary"
           >
-            <Plus size={16} />
+            <Plus size={16} strokeWidth={1.75} />
             Novo Lançamento
           </button>
         </div>
@@ -1027,10 +1027,10 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
 
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
           <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4">
-            <div className="flex justify-between items-start mb-1.5">
+            <div className="flex justify-between items-start gap-2 mb-1.5">
               <span className="text-[12px] font-medium text-[#64748B]">Receita Bruta</span>
-              <div className="w-7 h-7 rounded-[8px] bg-emerald-50 flex items-center justify-center text-emerald-600 shrink-0">
-                <ArrowUpRight size={15} />
+              <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-emerald-600 shrink-0">
+                <ArrowUpRight size={20} strokeWidth={1.75} />
               </div>
             </div>
             <p className="text-[18px] font-semibold text-[#0F2C59] font-mono tracking-tight tabular-nums">{formatCurrency(calculations.revenue)}</p>
@@ -1038,10 +1038,10 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
           </div>
 
           <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4">
-            <div className="flex justify-between items-start mb-1.5">
+            <div className="flex justify-between items-start gap-2 mb-1.5">
               <span className="text-[12px] font-medium text-[#64748B]">Custos Totais</span>
-              <div className="w-7 h-7 rounded-[8px] bg-rose-50 flex items-center justify-center text-rose-600 shrink-0">
-                <ArrowDownRight size={15} />
+              <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-rose-600 shrink-0">
+                <ArrowDownRight size={20} strokeWidth={1.75} />
               </div>
             </div>
             <p className="text-[18px] font-semibold text-[#0F2C59] font-mono tracking-tight tabular-nums">{formatCurrency(calculations.costs)}</p>
@@ -1049,10 +1049,10 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
           </div>
 
           <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4">
-            <div className="flex justify-between items-start mb-1.5">
+            <div className="flex justify-between items-start gap-2 mb-1.5">
               <span className="text-[12px] font-medium text-[#64748B]">Lucro Líquido</span>
-              <div className={`w-7 h-7 rounded-[8px] flex items-center justify-center shrink-0 ${calculations.profit >= 0 ? "bg-emerald-50 text-emerald-600" : "bg-rose-50 text-rose-600"}`}>
-                <Activity size={15} />
+              <div className={`admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center shrink-0 ${calculations.profit >= 0 ? "text-emerald-600" : "text-rose-600"}`}>
+                <Activity size={20} strokeWidth={1.75} />
               </div>
             </div>
             <p className={`text-[18px] font-semibold font-mono tracking-tight tabular-nums ${calculations.profit >= 0 ? "text-emerald-600" : "text-rose-600"}`}>
@@ -1062,10 +1062,10 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
           </div>
 
           <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4">
-            <div className="flex justify-between items-start mb-1.5">
+            <div className="flex justify-between items-start gap-2 mb-1.5">
               <span className="text-[12px] font-medium text-[#64748B]">Margem de Lucro</span>
-              <div className="w-7 h-7 rounded-[8px] bg-sky-50 flex items-center justify-center text-sky-600 shrink-0">
-                <TrendingUp size={15} />
+              <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-sky-600 shrink-0">
+                <TrendingUp size={20} strokeWidth={1.75} />
               </div>
             </div>
             <p className="text-[18px] font-semibold text-[#0F2C59] font-mono tracking-tight tabular-nums">{calculations.margin.toFixed(1)}%</p>
@@ -1073,10 +1073,10 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
           </div>
 
           <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4">
-            <div className="flex justify-between items-start mb-1.5">
+            <div className="flex justify-between items-start gap-2 mb-1.5">
               <span className="text-[12px] font-medium text-[#64748B]">Ticket Médio</span>
-              <div className="w-7 h-7 rounded-[8px] bg-[#0F2C59]/10 flex items-center justify-center text-[#0F2C59] shrink-0">
-                <Package size={15} />
+              <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-[#0F2C59] shrink-0">
+                <Package size={20} strokeWidth={1.75} />
               </div>
             </div>
             <p className="text-[18px] font-semibold text-[#0F2C59] font-mono tracking-tight tabular-nums">{formatCurrency(executiveMetrics.ticketMedio)}</p>
@@ -1084,10 +1084,10 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
           </div>
 
           <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4">
-            <div className="flex justify-between items-start mb-1.5">
+            <div className="flex justify-between items-start gap-2 mb-1.5">
               <span className="text-[12px] font-medium text-[#64748B]">Fila Aberta</span>
-              <div className="w-7 h-7 rounded-[8px] bg-amber-50 flex items-center justify-center text-[#A88334] shrink-0">
-                <ShoppingBag size={15} />
+              <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-[#A88334] shrink-0">
+                <ShoppingBag size={20} strokeWidth={1.75} />
               </div>
             </div>
             <p className="text-[18px] font-semibold text-[#0F2C59] font-mono tracking-tight tabular-nums">{calculations.openOrders}</p>
@@ -1314,7 +1314,7 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
             </h4>
             <div className="h-[240px]">
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                <AreaChart data={chartData} margin={{ top: 10, right: 12, left: 22, bottom: 0 }}>
                   <defs>
                     <linearGradient id="colorRevenue" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="5%" stopColor="#10b981" stopOpacity={0.2} />
@@ -1327,8 +1327,17 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                   <XAxis dataKey="month" stroke="#64748b" fontSize={12} tickLine={false} />
-                  <YAxis stroke="#64748b" fontSize={12} tickLine={false} />
+                  <YAxis
+                    stroke="#64748b"
+                    fontSize={12}
+                    tickLine={false}
+                    width={82}
+                    tickFormatter={(value) => formatCurrency(value)}
+                  />
                   <Tooltip
+                    formatter={(value: unknown) =>
+                      formatCurrency(typeof value === "number" || typeof value === "string" ? value : null)
+                    }
                     contentStyle={{
                       background: "#0F2C59",
                       border: "none",
@@ -1352,11 +1361,20 @@ export const FinanceTab: React.FC<FinanceTabProps> = React.memo(({
             </h4>
             <div className="h-[240px]">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                <BarChart data={chartData} margin={{ top: 10, right: 12, left: 22, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                   <XAxis dataKey="month" stroke="#64748b" fontSize={12} tickLine={false} />
-                  <YAxis stroke="#64748b" fontSize={12} tickLine={false} />
+                  <YAxis
+                    stroke="#64748b"
+                    fontSize={12}
+                    tickLine={false}
+                    width={82}
+                    tickFormatter={(value) => formatCurrency(value)}
+                  />
                   <Tooltip
+                    formatter={(value: unknown) =>
+                      formatCurrency(typeof value === "number" || typeof value === "string" ? value : null)
+                    }
                     contentStyle={{
                       background: "#0F2C59",
                       border: "none",

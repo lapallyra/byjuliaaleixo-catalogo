@@ -1249,8 +1249,8 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
             {selectedCustomer && (
               <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-[12px] bg-slate-50/85 border border-slate-200/80 px-3.5 py-2.5">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-8 h-8 rounded-[10px] admin-icon-orb flex items-center justify-center shrink-0">
-                    <User size={16} strokeWidth={1.65} className="text-pink-600" />
+                  <div className="w-9 h-9 rounded-[10px] admin-icon-orb inline-flex items-center justify-center shrink-0">
+                    <User size={20} strokeWidth={1.75} className="text-[#0F2C59]" />
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">

@@ -59,9 +59,9 @@ export const AdminButton = React.forwardRef<HTMLButtonElement, AdminButtonProps>
         className={`admin-btn-base inline-flex items-center justify-center whitespace-nowrap shrink-0 rounded-[10px] font-medium transition-all duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none ${BUTTON_VARIANT_CLASS[variant]} ${BUTTON_SIZE_CLASS[size]} ${className}`}
         {...rest}
       >
-        {leftIcon && <span className="shrink-0 flex items-center [&>svg]:w-4 [&>svg]:h-4">{leftIcon}</span>}
+        {leftIcon && <span className="shrink-0 flex items-center justify-center [&>svg]:w-4 [&>svg]:h-4 [&>svg]:stroke-[1.75]">{leftIcon}</span>}
         {children}
-        {rightIcon && <span className="shrink-0 flex items-center [&>svg]:w-4 [&>svg]:h-4">{rightIcon}</span>}
+        {rightIcon && <span className="shrink-0 flex items-center justify-center [&>svg]:w-4 [&>svg]:h-4 [&>svg]:stroke-[1.75]">{rightIcon}</span>}
       </button>
     );
   }
@@ -448,7 +448,7 @@ export const AdminStatCard: React.FC<AdminStatCardProps> = ({
         {helper && <p className="text-[12px] text-[#64748B] truncate">{helper}</p>}
       </div>
       {icon && (
-        <div className="admin-icon-orb w-9 h-9 rounded-[10px] flex items-center justify-center shrink-0 text-[#1E293B] [&>svg]:w-4 [&>svg]:h-4">
+        <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center shrink-0 text-[#0F2C59] [&>svg]:w-5 [&>svg]:h-5 [&>svg]:stroke-[1.75]">
           {icon}
         </div>
       )}
@@ -612,7 +612,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
             aria-label="Fechar janela"
             className="admin-btn-ghost admin-btn-compact w-9 h-9 rounded-[10px] flex items-center justify-center text-[#64748B] hover:text-[#1E293B] shrink-0 cursor-pointer"
           >
-            <X size={16} />
+            <X size={18} strokeWidth={1.75} />
           </button>
         </div>
         <div className="p-3 sm:p-4 overflow-y-auto flex-1">{children}</div>
@@ -708,7 +708,7 @@ export const AdminEmptyState: React.FC<AdminEmptyStateProps> = ({
     className={`admin-glass-surface rounded-[12px] px-4 py-8 flex flex-col items-center justify-center text-center gap-2.5 ${className}`}
   >
     {icon && (
-      <div className="admin-icon-orb w-10 h-10 rounded-[10px] flex items-center justify-center text-[#64748B]">
+      <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center shrink-0 text-[#0F2C59] [&>svg]:w-5 [&>svg]:h-5 [&>svg]:stroke-[1.75]">
         {icon}
       </div>
     )}

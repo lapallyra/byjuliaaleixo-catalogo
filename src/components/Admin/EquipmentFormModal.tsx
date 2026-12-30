@@ -48,7 +48,7 @@ import {
   createInsumoSubcategory,
   subscribeToInsumoTaxonomy,
 } from "../../services/insumoTaxonomyService";
-import { formatCurrency } from "../../lib/currencyUtils";
+import { formatCurrency, formatCurrencyPerUnit } from "../../lib/currencyUtils";
 import { asArray, asNumber, asString } from "../../utils/safeData";
 import { NumericInput } from "../ui/NumericInput";
 
@@ -727,7 +727,7 @@ export const EquipmentFormModal: React.FC<EquipmentFormModalProps> = ({
                 Taxa de desgaste automática
               </span>
               <span className="text-[16px] font-semibold text-[#0F2C59] font-mono tabular-nums">
-                {formatUnitCost(metrics.wearRatePerUnit)} / {unitMeta.singularLabel}
+                {formatCurrencyPerUnit(metrics.wearRatePerUnit, unitMeta.shortLabel)}
               </span>
               <span className="text-[12px] text-[#64748B] tabular-nums">
                 {metrics.residualValue > 0
@@ -871,7 +871,7 @@ export const EquipmentFormModal: React.FC<EquipmentFormModalProps> = ({
                 Taxa de manutenção por {unitMeta.singularLabel}
               </span>
               <span className="text-[15px] font-semibold text-[#0F2C59] font-mono tabular-nums">
-                {formatUnitCost(metrics.maintenanceRatePerUnit)} / {unitMeta.shortLabel}
+                {formatCurrencyPerUnit(metrics.maintenanceRatePerUnit, unitMeta.shortLabel)}
               </span>
               <span className="text-[12px] text-[#64748B]">
                 {metrics.maintenanceRateSource === "historico"
@@ -891,7 +891,7 @@ export const EquipmentFormModal: React.FC<EquipmentFormModalProps> = ({
                 Custo operacional combinado (Equipamento)
               </span>
               <span className="text-[15px] font-semibold text-[#1B2537] font-mono tabular-nums">
-                {formatUnitCost(metrics.totalRatePerUnit)} / {unitMeta.shortLabel}
+                {formatCurrencyPerUnit(metrics.totalRatePerUnit, unitMeta.shortLabel)}
               </span>
               <span className="text-[12px] text-[#64748B]">
                 Desgaste + manutenção (sem insumos consumíveis)

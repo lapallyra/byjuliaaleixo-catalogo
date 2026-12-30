@@ -414,8 +414,8 @@ export const AddonsTab: React.FC<AddonsTabProps> = React.memo(({ products = [], 
     <div className="space-y-4 animate-in fade-in duration-300 w-full">
       <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="admin-icon-orb w-[38px] h-[38px] rounded-[10px] flex items-center justify-center text-[#0F2C59] shrink-0">
-            <Sparkles size={16} strokeWidth={1.85} />
+          <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-[#0F2C59] shrink-0">
+            <Sparkles size={20} strokeWidth={1.75} />
           </div>
           <div className="min-w-0">
             <h1 className="whitespace-nowrap text-[clamp(1.125rem,2vw,1.25rem)] font-semibold text-[#1E293B] tracking-[-0.015em] leading-tight">

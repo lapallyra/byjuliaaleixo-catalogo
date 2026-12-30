@@ -69,8 +69,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         className="admin-btn-compact absolute -right-3 top-3.5 w-6 h-6 flex items-center justify-center rounded-full z-50 bg-white border border-slate-200/90 text-[#64748B] hover:text-[#0F2C59] hover:border-[#D4AF37]/60 shadow-[0_2px_8px_rgba(15,44,89,0.08)] transition-all cursor-pointer"
       >
         <ChevronRight
-          size={13}
-          strokeWidth={1.6}
+          size={14}
+          strokeWidth={1.75}
           className={`transition-transform duration-200 ${!isCollapsed ? 'rotate-180' : ''}`}
         />
       </button>
@@ -105,7 +105,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <span className="w-4 h-4 flex items-center justify-center shrink-0">
                       <Icon
                         size={16}
-                        strokeWidth={1.6}
+                        strokeWidth={1.75}
                         className={isActive ? 'text-[#0F2C59]' : 'text-[#64748B]'}
                       />
                     </span>
@@ -130,8 +130,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       {groupName}
                     </span>
                     <ChevronDown
-                      size={13}
-                      strokeWidth={1.5}
+                      size={14}
+                      strokeWidth={1.75}
                       className={`text-[#94A3B8] transition-transform duration-200 shrink-0 ${
                         isExpanded ? 'rotate-180 text-[#64748B]' : ''
                       }`}
@@ -176,8 +176,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               <span className="w-4 h-4 flex items-center justify-center shrink-0">
                                 <Icon
                                   size={16}
-                                  strokeWidth={1.5}
-                                  className={isActive ? 'text-[#DB2777]' : 'text-[#64748B]'}
+                                  strokeWidth={1.75}
+                                  className={isActive ? 'text-[#0F2C59]' : 'text-[#64748B]'}
                                 />
                               </span>
                               {!isCollapsed && (
@@ -205,7 +205,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               isCollapsed ? 'justify-center px-0' : 'justify-center gap-2 px-3'
             } h-[36px] rounded-[10px] cursor-pointer`}
           >
-            <LogOut size={16} strokeWidth={1.5} className="shrink-0" />
+            <LogOut size={16} strokeWidth={1.75} className="shrink-0" />
             {!isCollapsed && <span className="text-[13px]">Sair</span>}
           </button>
         </div>

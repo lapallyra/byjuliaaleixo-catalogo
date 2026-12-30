@@ -6,6 +6,7 @@ import {
   resolveOrderActiveDeliveryDate,
 } from "./deliveryReschedule.js";
 import { computeChecklistStats, extractOrderChecklistUnits, formatChecklistPercentLabel } from "./unitChecklist.js";
+import { resolveOrderStatusLabelPT } from "./orderRules.js";
 
 export type CanonicalProductionStage =
   | "waiting_production"
@@ -17,13 +18,13 @@ export type CanonicalProductionStage =
   | "cancelled";
 
 export const CANONICAL_STAGE_LABELS: Record<CanonicalProductionStage, string> = {
-  waiting_production: "Aguardando produção",
-  production: "Em produção",
-  conferencing: "Acabamento / Qualidade",
-  ready: "Pronto para entrega",
-  handoff: "Retirada / Envio",
-  done: "Entregue",
-  cancelled: "Cancelado",
+  waiting_production: resolveOrderStatusLabelPT("waiting_production"),
+  production: resolveOrderStatusLabelPT("production"),
+  conferencing: resolveOrderStatusLabelPT("conferencing"),
+  ready: resolveOrderStatusLabelPT("ready"),
+  handoff: resolveOrderStatusLabelPT("delivery"),
+  done: resolveOrderStatusLabelPT("delivered"),
+  cancelled: resolveOrderStatusLabelPT("cancelled"),
 };
 
 export interface OrderUnitProgress {

@@ -25,7 +25,7 @@ import {
   ArrowLeft, Edit, FileText, MessageSquare, History, 
   Plus, Trash2, Paperclip, Upload, File as FileIcon, CreditCard, 
   Package, Calendar, CalendarClock, Check, X, Clock, MapPin, User, ChevronRight, Save, Eye, Download, Activity, FilePlus, Copy,
-  Link2, ExternalLink, Loader2, AlertTriangle, CheckCircle2, Printer, Tag
+  Link2, ExternalLink, Loader2, AlertTriangle, CheckCircle2, Printer, Tag, QrCode
 } from "lucide-react";
 import { OrderActionMenu, OrderActionMenuItem } from "./OrderActionMenu";
 import { OrderRescheduleModal } from "./OrderRescheduleModal";
@@ -58,10 +58,12 @@ import { subscribeToAddons } from "../../services/firebaseService";
 import { orderTrackingService } from "../../services/orderTrackingService";
 import { orderReviewService } from "../../services/orderReviewService";
 import { getAdminAuthHeaders } from "../../utils/adminAuthHeader";
+import { OrderPixPaymentPanel } from "../OrderPixPaymentPanel";
 import { PersonalizationImagePreview } from "../shared/PersonalizationImagePreview";
 import { isPersonalizationImageRef } from "../../utils/personalizationFiles";
 import { formatServicePersonalizationLines, isServiceProduct } from "../../utils/serviceOrders";
 import {
+  formatPercentBR,
   resolveOrderPriorityLabelPT,
   resolveOrderSourceLabelPT,
   resolveOrderStatusLabelPT,
@@ -100,7 +102,8 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
   const [activeTab, setActiveTab] = useState<"geral" | "cliente" | "produtos" | "financeiro" | "producao" | "arquivos" | "historico">(initialTab || "geral");
   const [livePatch, setLivePatch] = useState<Partial<Order>>({});
   const [allAddons, setAllAddons] = useState<CheckoutAddon[]>([]);
-  useEffect(() => { setLivePatch({}); }, [order.id]);
+  const [showPixPanel, setShowPixPanel] = useState(false);
+  useEffect(() => { setLivePatch({}); setShowPixPanel(false); }, [order.id]);
   useEffect(() => {
     const unsub = subscribeToAddons((data) => {
       setAllAddons(asArray<CheckoutAddon>(data));
@@ -634,51 +637,55 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
 
   const getStatusInfo = (status: string) => {
     const s = (status || "").toLowerCase();
-    const map: Record<string, { label: string; color: string; border: string }> = {
-      "novo pedido": { label: "NOVO PEDIDO", color: "bg-slate-100 text-slate-700", border: "border-slate-200" },
-      "new": { label: "NOVO PEDIDO", color: "bg-slate-100 text-slate-700", border: "border-slate-200" },
-      "quote": { label: "ORÇAMENTO", color: "bg-slate-100 text-slate-700", border: "border-slate-200" },
-      "orçamento": { label: "ORÇAMENTO", color: "bg-slate-100 text-slate-700", border: "border-slate-200" },
-      "pending": { label: "AGUARDANDO PAGAMENTO", color: "bg-amber-100 text-amber-700", border: "border-amber-200" },
-      "pending_payment": { label: "AGUARDANDO PAGAMENTO", color: "bg-amber-100 text-amber-700", border: "border-amber-200" },
-      "waiting_payment": { label: "AGUARDANDO PAGAMENTO", color: "bg-amber-100 text-amber-700", border: "border-amber-200" },
-      "waiting_deposit": { label: "AGUARDANDO SINAL", color: "bg-amber-100 text-amber-700", border: "border-amber-200" },
-      "aguardando sinal": { label: "AGUARDANDO SINAL", color: "bg-amber-100 text-amber-700", border: "border-amber-200" },
-      "approval": { label: "AGUARDANDO APROVAÇÃO", color: "bg-blue-100 text-blue-700", border: "border-blue-200" },
-      "aguardando aprovação cliente": { label: "AGUARDANDO APROVAÇÃO", color: "bg-blue-100 text-blue-700", border: "border-blue-200" },
-      "adjustments_requested": { label: "AJUSTE DE ARTE", color: "bg-amber-100 text-amber-700", border: "border-amber-200" },
-      "waiting_production": { label: "AGUARDANDO PRODUÇÃO", color: "bg-blue-100 text-blue-700", border: "border-blue-200" },
-      "production": { label: "EM PRODUÇÃO", color: "bg-blue-100 text-blue-700", border: "border-blue-200" },
-      "in_production": { label: "EM PRODUÇÃO", color: "bg-blue-100 text-blue-700", border: "border-blue-200" },
-      "em produção": { label: "EM PRODUÇÃO", color: "bg-blue-100 text-blue-700", border: "border-blue-200" },
-      "assembly": { label: "MONTAGEM", color: "bg-blue-100 text-blue-700", border: "border-blue-200" },
-      "montagem": { label: "MONTAGEM", color: "bg-blue-100 text-blue-700", border: "border-blue-200" },
-      "conferência": { label: "CONFERÊNCIA", color: "bg-purple-100 text-purple-700", border: "border-purple-200" },
-      "conferencing": { label: "CONFERÊNCIA", color: "bg-purple-100 text-purple-700", border: "border-purple-200" },
-      "embalagem": { label: "EMBALAGEM", color: "bg-purple-100 text-purple-700", border: "border-purple-200" },
-      "packaging": { label: "EMBALAGEM", color: "bg-purple-100 text-purple-700", border: "border-purple-200" },
-      "ready": { label: "PRONTO PARA ENTREGA", color: "bg-purple-100 text-purple-700", border: "border-purple-200" },
-      "pronto para entregar": { label: "PRONTO PARA ENTREGA", color: "bg-purple-100 text-purple-700", border: "border-purple-200" },
-      "waiting_delivery_release": { label: "AGUARDANDO LIBERAÇÃO DE ENTREGA", color: "bg-amber-100 text-amber-800", border: "border-amber-200" },
-      "aguardando liberação de entrega": { label: "AGUARDANDO LIBERAÇÃO DE ENTREGA", color: "bg-amber-100 text-amber-800", border: "border-amber-200" },
-      "delivery": { label: "A CAMINHO", color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
-      "à caminho": { label: "A CAMINHO", color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
-      "shipped": { label: "ENVIADO", color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
-      "enviado": { label: "ENVIADO", color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
-      "delivered": { label: "ENTREGUE", color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
-      "recebido": { label: "ENTREGUE", color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
-      "fully_paid": { label: "CONCLUÍDO", color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
-      "concluído (pagamento completo)": { label: "CONCLUÍDO", color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
-      "paid": { label: "PAGO", color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
-      "cancelled": { label: "CANCELADO", color: "bg-rose-100 text-rose-700", border: "border-rose-200" }
+    const label = resolveOrderStatusLabelPT(status);
+    const styleMap: Record<string, { color: string; border: string }> = {
+      "novo pedido": { color: "bg-slate-100 text-slate-700", border: "border-slate-200" },
+      "new": { color: "bg-slate-100 text-slate-700", border: "border-slate-200" },
+      "quote": { color: "bg-slate-100 text-slate-700", border: "border-slate-200" },
+      "orçamento": { color: "bg-slate-100 text-slate-700", border: "border-slate-200" },
+      "pending": { color: "bg-amber-100 text-amber-700", border: "border-amber-200" },
+      "pending_payment": { color: "bg-amber-100 text-amber-700", border: "border-amber-200" },
+      "waiting_payment": { color: "bg-amber-100 text-amber-700", border: "border-amber-200" },
+      "waiting_deposit": { color: "bg-amber-100 text-amber-700", border: "border-amber-200" },
+      "aguardando sinal": { color: "bg-amber-100 text-amber-700", border: "border-amber-200" },
+      "approval": { color: "bg-blue-100 text-blue-700", border: "border-blue-200" },
+      "aguardando aprovação cliente": { color: "bg-blue-100 text-blue-700", border: "border-blue-200" },
+      "adjustments_requested": { color: "bg-amber-100 text-amber-700", border: "border-amber-200" },
+      "waiting_production": { color: "bg-blue-100 text-blue-700", border: "border-blue-200" },
+      "production": { color: "bg-blue-100 text-blue-700", border: "border-blue-200" },
+      "in_production": { color: "bg-blue-100 text-blue-700", border: "border-blue-200" },
+      "em produção": { color: "bg-blue-100 text-blue-700", border: "border-blue-200" },
+      "assembly": { color: "bg-blue-100 text-blue-700", border: "border-blue-200" },
+      "montagem": { color: "bg-blue-100 text-blue-700", border: "border-blue-200" },
+      "conferência": { color: "bg-purple-100 text-purple-700", border: "border-purple-200" },
+      "conferencing": { color: "bg-purple-100 text-purple-700", border: "border-purple-200" },
+      "embalagem": { color: "bg-purple-100 text-purple-700", border: "border-purple-200" },
+      "packaging": { color: "bg-purple-100 text-purple-700", border: "border-purple-200" },
+      "ready": { color: "bg-purple-100 text-purple-700", border: "border-purple-200" },
+      "pronto para entregar": { color: "bg-purple-100 text-purple-700", border: "border-purple-200" },
+      "waiting_delivery_release": { color: "bg-amber-100 text-amber-800", border: "border-amber-200" },
+      "aguardando liberação de entrega": { color: "bg-amber-100 text-amber-800", border: "border-amber-200" },
+      "delivery": { color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
+      "out_for_delivery": { color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
+      "em entrega": { color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
+      "à caminho": { color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
+      "shipped": { color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
+      "enviado": { color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
+      "delivered": { color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
+      "recebido": { color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
+      "fully_paid": { color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
+      "concluído (pagamento completo)": { color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
+      "paid": { color: "bg-emerald-100 text-emerald-700", border: "border-emerald-200" },
+      "cancelled": { color: "bg-rose-100 text-rose-700", border: "border-rose-200" }
     };
-    return map[s] || { label: resolveOrderStatusLabelPT(status).toUpperCase(), color: "bg-slate-100 text-slate-700", border: "border-slate-200" };
+    const style = styleMap[s] || { color: "bg-slate-100 text-slate-700", border: "border-slate-200" };
+    return { label, color: style.color, border: style.border };
   };
 
   const getStatusBadge = (status: string) => {
     const info = getStatusInfo(status);
     return (
-      <span className={`px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded border ${info.color} ${info.border}`}>
+      <span className={`px-2 py-0.5 text-[10px] font-bold tracking-wider rounded border ${info.color} ${info.border}`}>
         {info.label}
       </span>
     );
@@ -694,7 +701,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
   };
 
   // Chronological timeline steps derived from order status
-  const timelineSteps = ["Pedido", "Pagamento", "Produção", "Pronto / Liberação", "A Caminho", "Entregue"];
+  const timelineSteps = ["Pedido", "Pagamento", "Produção", "Pronto / Liberação", "Em entrega", "Entregue"];
   let currentStepIndex = 0;
   if (["delivered", "fully_paid"].includes(order.status)) currentStepIndex = 5;
   else if (["delivery"].includes(order.status)) currentStepIndex = 4;
@@ -2142,26 +2149,68 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                           : "Mercado Pago (Pagamento integral)"}
                       </span>
                     </div>
-                    {remaining > 0.01 && effectiveOrder.paymentStatus !== "paid" && (
-                      <button
-                        type="button"
-                        onClick={handleGenerateFullMpLink}
-                        disabled={isGeneratingMpLink}
-                        className="h-[38px] px-3.5 bg-[#0F2C59] hover:bg-[#163B75] disabled:opacity-50 text-white rounded-[10px] text-[13px] font-medium inline-flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
-                      >
-                        {isGeneratingMpLink ? <Loader2 size={15} className="animate-spin" /> : <CreditCard size={16} />}
-                        <span>
-                          {isGeneratingMpLink
-                            ? "Gerando..."
-                            : generatedMpLink
-                              ? "Atualizar link Mercado Pago"
-                              : paid > 0
-                                ? `Cobrar restante (${formatCurrency(remaining)})`
-                                : `Gerar link integral (${formatCurrency(remaining)})`}
-                        </span>
-                      </button>
-                    )}
+                    {remaining > 0.01 &&
+                      effectiveOrder.paymentStatus !== "paid" &&
+                      effectiveOrder.status !== "cancelled" &&
+                      effectiveOrder.status !== "quote" &&
+                      effectiveOrder.operationType !== "investment" && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setShowPixPanel((prev) => !prev)}
+                            className="h-[38px] px-3.5 bg-[#FAF8F5] hover:bg-[#F3ECDF] border border-[#D4AF37]/50 text-[#0F2C59] rounded-[10px] text-[13px] font-medium inline-flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+                          >
+                            <QrCode size={16} className="text-[#A88334]" />
+                            <span>{showPixPanel ? "Ocultar QR Code PIX" : "Gerar QR Code PIX"}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleGenerateFullMpLink}
+                            disabled={isGeneratingMpLink}
+                            className="h-[38px] px-3.5 bg-[#0F2C59] hover:bg-[#163B75] disabled:opacity-50 text-white rounded-[10px] text-[13px] font-medium inline-flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+                          >
+                            {isGeneratingMpLink ? <Loader2 size={15} className="animate-spin" /> : <CreditCard size={16} />}
+                            <span>
+                              {isGeneratingMpLink
+                                ? "Gerando..."
+                                : generatedMpLink
+                                  ? "Atualizar link Mercado Pago"
+                                  : paid > 0
+                                    ? `Cobrar restante (${formatCurrency(remaining)})`
+                                    : `Gerar link integral (${formatCurrency(remaining)})`}
+                            </span>
+                          </button>
+                        </div>
+                      )}
                   </div>
+                  {showPixPanel && remaining > 0.01 && effectiveOrder.paymentStatus !== "paid" && (
+                    <OrderPixPaymentPanel
+                      orderId={effectiveOrder.id}
+                      orderCode={effectiveOrder.code}
+                      isAdmin
+                      onChargeUpdated={(next) => {
+                        if (!next.available || !next.qrCode) return;
+                        setLivePatch((prev) => ({
+                          ...prev,
+                          mpPixPaymentId: next.paymentId || prev.mpPixPaymentId,
+                          mpPixQrCode: next.qrCode || prev.mpPixQrCode,
+                          mpPixAmount: typeof next.amount === "number" ? next.amount : prev.mpPixAmount,
+                          mpPixExpiresAt: next.expiresAt || prev.mpPixExpiresAt,
+                          mpPixStatus: next.pixStatus || prev.mpPixStatus,
+                        }));
+                      }}
+                      onPaymentApproved={(res) => {
+                        setLivePatch((prev) => ({
+                          ...prev,
+                          paymentStatus: "paid",
+                          paidAmount: Number(res.amount ?? effectiveOrder.total ?? prev.paidAmount ?? 0),
+                          remainingAmount: 0,
+                          mpPixStatus: "approved",
+                        }));
+                        appToast("Pagamento PIX confirmado pelo Mercado Pago!", "success");
+                      }}
+                    />
+                  )}
                   {generatedMpLink && remaining > 0.01 && effectiveOrder.paymentStatus !== "paid" && (
                     <div className="flex items-center justify-between gap-2 bg-[#FAF8F5] border border-[#D4AF37]/35 rounded-[8px] px-2.5 py-1.5">
                       <code className="text-[12px] font-mono text-[#1B2537] truncate">
@@ -2211,7 +2260,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                   <div className="bg-slate-50/75 border border-slate-200/80 rounded-[10px] p-3">
                     <span className="text-[12px] text-[#64748B] block">Margem bruta %</span>
                     <span className="text-[15px] font-semibold text-emerald-700 tabular-nums">
-                      {margin.toFixed(1)}%
+                      {formatPercentBR(margin, 1)}
                     </span>
                   </div>
                   <div className="bg-slate-50/75 border border-slate-200/80 rounded-[10px] p-3">
@@ -2366,7 +2415,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({
                   </div>
                   <div className="min-w-0">
                     <p className="font-medium text-[#1E293B] truncate">Cupom 58 mm</p>
-                    <p className="text-[12px] text-[#64748B] truncate">Resumo térmico 58 × 210 mm</p>
+                    <p className="text-[12px] text-[#64748B] truncate">Resumo térmico contínuo 58 mm</p>
                   </div>
                 </div>
                 {onPrint ? (

@@ -21,6 +21,7 @@ import {
   classifyOperationalOrders,
   type ClassifiedOperationalOrder,
 } from "../../utils/operationalClassification";
+import { formatNumberBR, resolveOrderPriorityLabelPT } from "../../utils/orderDocumentUtils";
 
 interface OrderControlCenterTabProps {
   companyId?: CompanyId;
@@ -32,11 +33,11 @@ interface OrderControlCenterTabProps {
 const MAX_ITEMS_PER_CARD = 6;
 
 const STAGE_BAR_ITEMS = [
-  { key: "waiting_production" as const, label: "Aguardando", color: "bg-amber-500" },
-  { key: "production" as const, label: "Em produção", color: "bg-[#0F2C59]" },
-  { key: "conferencing" as const, label: "Acabamento", color: "bg-indigo-500" },
-  { key: "ready" as const, label: "Pronto", color: "bg-emerald-500" },
-  { key: "handoff" as const, label: "Retirada / Envio", color: "bg-[#D4AF37]" },
+  { key: "waiting_production" as const, label: CANONICAL_STAGE_LABELS.waiting_production, color: "bg-amber-500" },
+  { key: "production" as const, label: CANONICAL_STAGE_LABELS.production, color: "bg-[#0F2C59]" },
+  { key: "conferencing" as const, label: CANONICAL_STAGE_LABELS.conferencing, color: "bg-indigo-500" },
+  { key: "ready" as const, label: CANONICAL_STAGE_LABELS.ready, color: "bg-emerald-500" },
+  { key: "handoff" as const, label: CANONICAL_STAGE_LABELS.handoff, color: "bg-[#D4AF37]" },
 ];
 
 export const OrderControlCenterTab: React.FC<OrderControlCenterTabProps> = React.memo(
@@ -98,7 +99,7 @@ export const OrderControlCenterTab: React.FC<OrderControlCenterTabProps> = React
                 <span
                   className={`inline-flex items-center gap-1 px-1.5 py-px rounded-full text-[10px] font-semibold shrink-0 ${priorityStyle.bg} ${priorityStyle.text}`}
                 >
-                  {entry.priorityInfo.priority}
+                  {resolveOrderPriorityLabelPT(entry.priorityInfo.priority)}
                 </span>
               </div>
               <span
@@ -430,7 +431,7 @@ export const OrderControlCenterTab: React.FC<OrderControlCenterTabProps> = React
                         {stage.label}
                       </span>
                       <span className="text-[18px] font-semibold text-[#0F2C59] tabular-nums leading-tight">
-                        {summary.stageCounts[stage.key]}
+                        {formatNumberBR(summary.stageCounts[stage.key])}
                       </span>
                     </div>
                   ))}

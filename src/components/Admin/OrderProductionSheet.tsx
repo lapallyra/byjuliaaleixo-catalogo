@@ -30,9 +30,9 @@ import {
   resolveInternalOrderObservations,
   resolvePublicOrderObservations,
 } from "../../utils/orderNotes";
+import { formatCurrency } from "../../lib/currencyUtils";
 import {
   formatMeasureQuantity,
-  formatUnitCost,
   getUnitShortLabel,
   roundDecimalPrecision,
 } from "../../utils/insumoPricing";
@@ -1033,7 +1033,7 @@ export const OrderProductionSheet: React.FC<OrderProductionSheetProps> = ({
               </span>
             )}
             <span className="text-[#0F2C59] font-mono">
-              Custo estimado: {formatUnitCost(evaluation.totalEstimatedMaterialCost, 2)}
+              Custo estimado: {formatCurrency(evaluation.totalEstimatedMaterialCost)}
             </span>
           </div>
         </div>
@@ -1389,7 +1389,7 @@ export const OrderProductionSheet: React.FC<OrderProductionSheetProps> = ({
                           </div>
                         </td>
                         <td className="px-2.5 py-2 text-right font-mono font-bold text-[#0F2C59] tabular-nums">
-                          {formatUnitCost(effectiveCost, 2)}
+                          {formatCurrency(effectiveCost)}
                           {Math.abs(diff) > 0.0001 && (
                             <span className={`block text-[10px] font-normal ${diff > 0 ? "text-amber-700" : "text-emerald-700"}`}>
                               {diff > 0 ? "+" : ""}{formatMeasureQuantity(diff)} {unitMeta.shortLabel} vs est.

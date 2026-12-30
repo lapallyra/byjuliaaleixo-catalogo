@@ -30,6 +30,7 @@ import {
 import { Product, Order, Customer, Insumo, CompanyId } from "../../types";
 import { safeFormat } from "../../lib/dateUtils";
 import { formatCurrency } from "../../lib/currencyUtils";
+import { formatNumberBR, formatPercentBR } from "../../utils/orderDocumentUtils";
 import { exportGenericReportPDF } from "../../utils/pdfGenerator";
 import {
   subMonths,
@@ -166,11 +167,11 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
             }}
             className="admin-btn-secondary !min-h-[38px] !h-[38px] px-3 text-[13px]"
           >
-            <Printer size={16} /> Abrir PDF
+            <Printer size={16} strokeWidth={1.75} /> Abrir PDF
           </button>
           <div className="hidden sm:block w-px h-5 bg-slate-200/80" />
           <div className="flex items-center gap-2 px-2">
-            <Filter size={16} className="text-[#0F2C59] shrink-0" />
+            <Filter size={16} strokeWidth={1.75} className="text-[#0F2C59] shrink-0" />
             <select
               value={selectedMonth}
               onChange={(e) => setSelectedMonth(e.target.value)}
@@ -220,15 +221,26 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
                 tick={{ fontSize: 12, fontWeight: 500, fill: "#64748B" }}
               />
               <YAxis
+                allowDecimals={false}
                 axisLine={false}
                 tickLine={false}
+                width={42}
+                tickFormatter={(val: any) => formatNumberBR(Number(val) || 0)}
                 tick={{ fontSize: 12, fontWeight: 500, fill: "#64748B" }}
               />
               <Tooltip
+                cursor={{ fill: "rgba(15,44,89,0.04)" }}
+                formatter={(value: any) => {
+                  const numeric = Number(value) || 0;
+                  return [
+                    `${formatNumberBR(numeric)} ${numeric === 1 ? "pedido" : "pedidos"}`,
+                    "Volume",
+                  ];
+                }}
                 contentStyle={{
                   borderRadius: "10px",
-                  border: "1px solid #e2e8f0",
-                  backgroundColor: "rgba(255,255,255,0.96)",
+                  border: "1px solid rgba(212,175,55,0.35)",
+                  backgroundColor: "rgba(255,255,255,0.97)",
                   boxShadow: "0 8px 20px rgba(15,44,89,0.08)",
                   fontSize: "12px",
                 }}
@@ -238,7 +250,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
                   marginBottom: "4px",
                 }}
               />
-              <Bar dataKey="vendas" fill="#0F2C59" radius={[6, 6, 0, 0]} />
+              <Bar dataKey="vendas" name="Pedidos" fill="#0F2C59" radius={[6, 6, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -249,8 +261,8 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
         {/* Leading Customers */}
         <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4">
           <div className="flex items-center gap-2.5 mb-3">
-            <div className="admin-icon-orb w-9 h-9 text-[#0F2C59]">
-              <Trophy size={16} strokeWidth={1.75} />
+            <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center shrink-0 text-[#0F2C59]">
+              <Trophy size={20} strokeWidth={1.75} />
             </div>
             <h3 className="text-[16px] font-semibold text-[#0F2C59] whitespace-nowrap">
               Clientes em Destaque
@@ -286,8 +298,8 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
         {/* Leading Products */}
         <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4">
           <div className="flex items-center gap-2.5 mb-3">
-            <div className="admin-icon-orb w-9 h-9 text-[#0F2C59]">
-              <TrendingUp size={16} strokeWidth={1.75} />
+            <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center shrink-0 text-[#0F2C59]">
+              <TrendingUp size={20} strokeWidth={1.75} />
             </div>
             <h3 className="text-[16px] font-semibold text-[#0F2C59] whitespace-nowrap">
               Produtos Mais Vendidos
@@ -373,8 +385,8 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
                   : "hover:border-[#0F2C59]/25"
               }`}
             >
-              <div className={`admin-icon-orb w-9 h-9 mb-2.5 ${insight.color}`}>
-                <insight.icon size={16} strokeWidth={1.75} />
+              <div className={`admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center shrink-0 mb-2.5 ${insight.color}`}>
+                <insight.icon size={20} strokeWidth={1.75} />
               </div>
               <h4 className="text-[14px] font-semibold text-[#0F2C59] leading-snug">
                 {insight.label}
@@ -392,6 +404,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
                 </span>
                 <ChevronDown
                   size={16}
+                  strokeWidth={1.75}
                   className={`text-[#0F2C59] transition-transform duration-200 ${
                     activeCard === insight.id ? "rotate-180" : ""
                   }`}
@@ -465,13 +478,14 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
                       >
                         <span className="text-[#475569] truncate">{p.product_name}</span>
                         <span className="text-emerald-600 font-mono font-semibold shrink-0 tabular-nums">
-                          {(p.retail_price > 0
-                            ? ((p.retail_price - (p.estimatedCost || 20)) /
-                                p.retail_price) *
-                              100
-                            : 0
-                          ).toFixed(0)}
-                          %
+                          {formatPercentBR(
+                            p.retail_price > 0
+                              ? ((p.retail_price - (p.estimatedCost || 20)) /
+                                  p.retail_price) *
+                                100
+                              : 0,
+                            0
+                          )}
                         </span>
                       </div>
                     ))}

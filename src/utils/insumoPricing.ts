@@ -10,6 +10,7 @@ import type {
   PurchasePackageType,
 } from "../types.js";
 import { asArray, asNumber, asString } from "./safeData.js";
+import { formatCurrency } from "../lib/currencyUtils.js";
 
 export const MAX_INSUMO_TAXONOMY_NAME_LENGTH = 80;
 
@@ -361,19 +362,14 @@ export function calculateYieldInsumoUnitCost(
 
 /**
  * Formats a monetary unit cost strictly for presentation in pt-BR BRL with
- * always 2 decimal places (e.g. R$ 1.250,50). Internal calculations must
- * continue using raw values / roundDecimalPrecision directly.
+ * always 2 decimal places (e.g. R$ 1.250,00). Delegates to the shared
+ * formatCurrency helper; internal calculations keep full decimal precision.
  */
-export function formatUnitCost(value: number, _maxDecimals = 2): string {
-  const safeVal = Number.isFinite(value) ? value : 0;
-  const normalized = Math.abs(safeVal) < 0.005 ? 0 : safeVal;
-
-  return new Intl.NumberFormat("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(normalized);
+export function formatUnitCost(
+  value: number | string | null | undefined,
+  _maxDecimals = 2
+): string {
+  return formatCurrency(value);
 }
 
 /**

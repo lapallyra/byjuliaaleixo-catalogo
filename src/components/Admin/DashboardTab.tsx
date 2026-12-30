@@ -32,7 +32,7 @@ import { handleFirestoreError, OperationType } from "../../services/firebaseServ
 import { OFFICIAL_COMPANY_ID, isOfficialOperationRecord } from "../../config/company";
 import { DashboardQuickActions } from "./DashboardQuickActions";
 import { computeOrderFinancials } from "../../utils/orderRules";
-import { resolveOrderStatusLabelPT } from "../../utils/orderDocumentUtils";
+import { formatPercentBR, resolveOrderStatusLabelPT } from "../../utils/orderDocumentUtils";
 import { isConfirmedPurchaseOrder } from "../../utils/customerStatus";
 import {
   hasOrderDeliveryReschedule,
@@ -128,43 +128,47 @@ function getOrderStatusPresentation(order: Order): {
 } {
   const status = String(order.status || "").toLowerCase().trim();
   const prodStage = String(order.productionStage || "").toLowerCase().trim();
+  const label = resolveOrderStatusLabelPT(order.status);
 
-  if (["delivered", "entregue", "concluido", "finalizado"].includes(status) || prodStage === "entregue") {
-    return { label: "Entregue", dotColor: "bg-emerald-500", textColor: "text-emerald-700" };
+  if (["delivered", "entregue", "concluido", "finalizado", "fully_paid"].includes(status) || prodStage === "entregue") {
+    return { label, dotColor: "bg-emerald-500", textColor: "text-emerald-700" };
+  }
+  if (["delivery", "out_for_delivery", "em_entrega", "em entrega", "enviado", "shipped", "a caminho", "à caminho"].includes(status)) {
+    return { label: resolveOrderStatusLabelPT("delivery"), dotColor: "bg-sky-500", textColor: "text-sky-700" };
   }
   if (
-    ["ready", "pronto", "waiting_delivery_release", "delivery", "enviado", "a caminho"].includes(status) ||
+    ["ready", "pronto", "waiting_delivery_release"].includes(status) ||
     ["pronto", "aguardando_retirada_envio"].includes(prodStage)
   ) {
-    return { label: "Pronto / Envio", dotColor: "bg-sky-500", textColor: "text-sky-700" };
+    return { label, dotColor: "bg-sky-500", textColor: "text-sky-700" };
   }
   if (
     ["conferencing", "packaging", "embalagem", "em acabamento", "em_acabamento"].includes(status) ||
     prodStage === "em_acabamento"
   ) {
-    return { label: "Em acabamento", dotColor: "bg-violet-500", textColor: "text-violet-700" };
+    return { label, dotColor: "bg-violet-500", textColor: "text-violet-700" };
   }
   if (
     ["production", "in_production", "em produção", "em_producao", "assembly", "montagem"].includes(status) ||
     prodStage === "em_producao"
   ) {
-    return { label: "Em produção", dotColor: "bg-amber-500", textColor: "text-amber-700" };
+    return { label, dotColor: "bg-amber-500", textColor: "text-amber-700" };
   }
   if (
     ["waiting_payment", "waiting_deposit", "aguardando sinal", "pending"].includes(status)
   ) {
-    return { label: "Aguardando pagamento", dotColor: "bg-rose-400", textColor: "text-rose-700" };
+    return { label, dotColor: "bg-rose-400", textColor: "text-rose-700" };
   }
   if (["paid", "pago", "waiting_production", "aguardando_producao"].includes(status)) {
-    return { label: "Aguardando produção", dotColor: "bg-pink-500", textColor: "text-pink-700" };
+    return { label, dotColor: "bg-pink-500", textColor: "text-pink-700" };
   }
   if (["approval", "aprovacao", "aprovação"].includes(status)) {
-    return { label: "Aguardando aprovação", dotColor: "bg-purple-500", textColor: "text-purple-700" };
+    return { label, dotColor: "bg-purple-500", textColor: "text-purple-700" };
   }
   if (["novo pedido", "new"].includes(status)) {
-    return { label: "Novo pedido", dotColor: "bg-pink-500", textColor: "text-pink-700" };
+    return { label, dotColor: "bg-pink-500", textColor: "text-pink-700" };
   }
-  return { label: resolveOrderStatusLabelPT(order.status), dotColor: "bg-slate-400", textColor: "text-slate-600" };
+  return { label, dotColor: "bg-slate-400", textColor: "text-slate-600" };
 }
 
 function readConfiguredMonthlyGoal(): number {
@@ -382,7 +386,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       title: "Pedidos ativos",
       value: String(activeOrders.length),
       icon: ShoppingBag,
-      iconBg: "bg-[#0F2C59]/8 text-[#0F2C59]",
+      iconColor: "text-[#0F2C59]",
       cardClass: "dashboard-kpi-rose",
       onClick: () => onAction("orders"),
     },
@@ -391,7 +395,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       title: "Em produção",
       value: String(inProductionCount),
       icon: Sparkles,
-      iconBg: "bg-[#D4AF37]/15 text-[#A88334]",
+      iconColor: "text-[#A88334]",
       cardClass: "dashboard-kpi-lilac",
       onClick: () => onAction("orders"),
     },
@@ -400,7 +404,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       title: "Concluídos no mês",
       value: String(monthlyMetrics.completedThisMonth),
       icon: CheckCircle2,
-      iconBg: "bg-[#0F2C59]/8 text-[#0F2C59]",
+      iconColor: "text-[#0F2C59]",
       cardClass: "dashboard-kpi-sky",
       onClick: () => onAction("orders"),
     },
@@ -409,7 +413,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       title: "Faturamento mensal",
       value: formatCurrency(monthlyMetrics.reached),
       icon: Wallet,
-      iconBg: "bg-[#D4AF37]/15 text-[#A88334]",
+      iconColor: "text-[#A88334]",
       cardClass: "dashboard-kpi-pink",
       onClick: () => onAction("finance"),
     },
@@ -439,8 +443,8 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               onClick={card.onClick}
               className={`dashboard-glass-card ${card.cardClass} h-full min-h-[76px] p-4 rounded-[12px] flex items-center gap-3 text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F2C59]/25`}
             >
-              <div className={`w-9 h-9 rounded-[10px] flex items-center justify-center shrink-0 ${card.iconBg}`}>
-                <Icon size={16} strokeWidth={1.6} />
+              <div className={`admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center shrink-0 ${card.iconColor}`}>
+                <Icon size={20} strokeWidth={1.75} />
               </div>
               <div className="min-w-0 flex-1">
                 <p className="text-[12px] font-medium text-[#64748B] truncate leading-snug">
@@ -474,7 +478,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               className="admin-btn-compact inline-flex items-center gap-1 text-[12px] font-medium text-[#64748B] hover:text-[#0F2C59] transition-colors cursor-pointer whitespace-nowrap px-2 py-1 rounded-lg bg-transparent border-0 shadow-none"
             >
               <span>Ver todos</span>
-              <ChevronRight size={14} strokeWidth={1.6} />
+              <ChevronRight size={16} strokeWidth={1.75} />
             </button>
           </div>
 
@@ -488,7 +492,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 onClick={() => onAction("new_order")}
                 className="dashboard-action-btn dashboard-action-rose h-[38px] px-3.5 rounded-[10px] inline-flex items-center gap-2 text-[13px] font-medium text-[#0F2C59] cursor-pointer"
               >
-                <Plus size={16} strokeWidth={2} className="text-[#0F2C59]" />
+                <Plus size={16} strokeWidth={1.75} className="text-[#0F2C59]" />
                 <span>Criar primeiro pedido</span>
               </button>
             </div>
@@ -564,7 +568,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                               title="Visualizar pedido"
                               className="admin-btn-compact w-7 h-7 rounded-[8px] inline-flex items-center justify-center text-[#94A3B8] hover:text-[#DB2777] hover:bg-pink-50 transition-colors cursor-pointer bg-transparent border-0 shadow-none"
                             >
-                              <Eye size={14} strokeWidth={1.6} />
+                              <Eye size={16} strokeWidth={1.75} />
                             </button>
                           </td>
                         </tr>
@@ -626,7 +630,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                         aria-label={`Visualizar pedido ${order.code || order.id}`}
                         className="admin-btn-compact w-8 h-8 rounded-[9px] flex items-center justify-center text-[#94A3B8] hover:text-[#DB2777] shrink-0 bg-slate-50 border border-slate-200/70"
                       >
-                        <Eye size={14} strokeWidth={1.6} />
+                        <Eye size={16} strokeWidth={1.75} />
                       </button>
                     </div>
                   );
@@ -645,9 +649,9 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                       onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                       disabled={safePage <= 1}
                       aria-label="Página anterior"
-                      className="admin-btn-compact w-7 h-7 rounded-[8px] border border-slate-200/80 bg-white flex items-center justify-center text-[#64748B] hover:border-pink-200 hover:text-[#DB2777] disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
+                      className="admin-btn-compact w-7 h-7 rounded-[8px] border border-slate-200/80 bg-white flex items-center justify-center text-[#64748B] hover:border-[#D4AF37]/60 hover:text-[#0F2C59] disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
                     >
-                      <ChevronLeft size={14} strokeWidth={1.6} />
+                      <ChevronLeft size={16} strokeWidth={1.75} />
                     </button>
                     <span className="px-1.5 text-[12px] font-medium text-[#1E293B] tabular-nums">
                       {safePage}/{totalPages}
@@ -657,9 +661,9 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                       onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                       disabled={safePage >= totalPages}
                       aria-label="Próxima página"
-                      className="admin-btn-compact w-7 h-7 rounded-[8px] border border-slate-200/80 bg-white flex items-center justify-center text-[#64748B] hover:border-pink-200 hover:text-[#DB2777] disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
+                      className="admin-btn-compact w-7 h-7 rounded-[8px] border border-slate-200/80 bg-white flex items-center justify-center text-[#64748B] hover:border-[#D4AF37]/60 hover:text-[#0F2C59] disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
                     >
-                      <ChevronRight size={14} strokeWidth={1.6} />
+                      <ChevronRight size={16} strokeWidth={1.75} />
                     </button>
                   </div>
                 </div>
@@ -673,16 +677,16 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           {/* CARD SUPERIOR — META MENSAL */}
           <div className="dashboard-glass-card dashboard-goal-card rounded-[12px] p-3 sm:p-4 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="w-7 h-7 rounded-[9px] bg-gradient-to-br from-pink-50 to-violet-50 text-[#C026D3] flex items-center justify-center shrink-0">
-                  <Target size={16} strokeWidth={1.6} />
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="admin-icon-orb w-9 h-9 rounded-[10px] text-[#0F2C59] inline-flex items-center justify-center shrink-0">
+                  <Target size={20} strokeWidth={1.75} />
                 </div>
                 <h2 className="whitespace-nowrap text-[16px] font-semibold text-[#1E293B] tracking-[-0.01em]">
                   Meta mensal
                 </h2>
               </div>
               <span className="text-[14px] font-semibold text-[#DB2777] tabular-nums shrink-0">
-                {monthlyMetrics.percent.toFixed(0)}%
+                {formatPercentBR(monthlyMetrics.percent, 0)}
               </span>
             </div>
 
@@ -724,9 +728,9 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           {/* CARD INFERIOR — CHECKLIST TODAY */}
           <div className="dashboard-glass-card dashboard-checklist-card rounded-[12px] p-3 sm:p-4 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="w-7 h-7 rounded-[9px] bg-violet-50 text-[#7C3AED] flex items-center justify-center shrink-0">
-                  <CheckCircle2 size={16} strokeWidth={1.6} />
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="admin-icon-orb w-9 h-9 rounded-[10px] text-[#A88334] inline-flex items-center justify-center shrink-0">
+                  <CheckCircle2 size={20} strokeWidth={1.75} />
                 </div>
                 <h2 className="whitespace-nowrap text-[16px] font-semibold text-[#1E293B] tracking-[-0.01em]">
                   Checklist de Hoje
@@ -762,7 +766,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 title="Adicionar tarefa"
                 className="admin-btn-pink-glass w-[38px] h-[38px] rounded-[10px] flex items-center justify-center shrink-0 cursor-pointer"
               >
-                <Plus size={16} strokeWidth={2} />
+                <Plus size={16} strokeWidth={1.75} />
               </button>
             </div>
 

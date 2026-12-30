@@ -66,6 +66,7 @@ import {
   type OwnershipChallengeChannel,
 } from "../services/pendingOwnershipVerificationService.js";
 import { dispatchTelegramMessage } from "../services/telegramService.js";
+import { dispatchNewOrderTelegramNotification } from "../services/telegramOrderNotification.js";
 import { resolveServerPublicOrigin } from "../../utils/publicDomain.js";
 
 function stripUndefinedDeep<T>(value: T): T {
@@ -845,12 +846,14 @@ export const orderController = {
       });
 
       // Non-blocking server-side Telegram automation for new admin orders
-      const origin = resolveServerPublicOrigin(req);
-      void dispatchTelegramMessage({
-        type: "new_order",
-        message: `🛒 NOVO PEDIDO\n\nPedido: #${code}\nCliente: ${orderData.customerName || "Não informado"}\nValor: ${formatCurrency(Number(orderData.total || 0))}\nStatus: ${normalizedStatus}\n\nAbrir Pedido: ${origin}/admin/pedidos/${code}`,
+      void dispatchNewOrderTelegramNotification({
+        order: { ...orderData, id: code, code },
+        orderId: code,
+        req,
         source: "orderController.createAdminOrder",
-      }).catch(() => {});
+      }).catch((err) => {
+        console.warn("[orderController.createAdminOrder] Non-blocking Telegram notification error:", (err as any)?.message || err);
+      });
 
       // Handle stock reserve/deduct if admin explicitly created order directly in production/approved status
       const reserveStatuses = ["approved", "paid", "fully_paid", "waiting_production"];
@@ -1284,22 +1287,22 @@ export const orderController = {
           timelineAdded = true;
         } else if (payload.status && payload.status !== oldStatus) {
           const statusMap: Record<string, string> = {
-            "novo pedido": "Novo Pedido",
+            "novo pedido": "Novo pedido",
             quote: "Orçamento",
-            waiting_payment: "Aguardando Pagamento",
-            waiting_deposit: "Sinal (Legado)",
-            approval: "Aprovação",
-            waiting_production: "Aguardando Produção",
+            waiting_payment: "Aguardando pagamento",
+            waiting_deposit: "Aguardando sinal (legado)",
+            approval: "Aguardando aprovação",
+            waiting_production: "Aguardando produção",
             production: "Pedido enviado para produção",
             assembly: "Montagem",
             conferencing: "Conferência",
             packaging: "Embalagem",
-            ready: "Pronto para Entregar",
-            waiting_delivery_release: "Aguardando Liberação de Entrega",
-            delivery: "À Caminho",
+            ready: "Pronto para entrega",
+            waiting_delivery_release: "Aguardando liberação",
+            delivery: "Em entrega",
             delivered: "Pedido entregue",
-            fully_paid: "Pedido finalizado",
-            finalized: "Pedido finalizado",
+            fully_paid: "Pedido concluído",
+            finalized: "Pedido concluído",
             cancelled: "Pedido cancelado",
           };
           const desc =

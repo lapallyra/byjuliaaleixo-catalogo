@@ -32,11 +32,13 @@ import {
   Mail,
   KeyRound,
   RefreshCw,
-  LogIn
+  LogIn,
+  QrCode
 } from "lucide-react";
 import { GoogleAuthProvider, signInWithPopup } from "firebase/auth";
 import { auth } from "../lib/firebase";
 import type { CustomerPendingLookupVerificationHints } from "../utils/pendingBalances";
+import { OrderPixPaymentPanel } from "./OrderPixPaymentPanel";
 import { motion, AnimatePresence } from "motion/react";
 import { 
   getCheckoutOrderAuthorized, 
@@ -282,6 +284,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
   const [paymentModality, setPaymentModality] = useState<"signal" | "full">("full");
   const [fullPaymentConditionAccepted, setFullPaymentConditionAccepted] = useState(true);
   const [isPaying, setIsPaying] = useState(false);
+  const [showPixCheckoutPanel, setShowPixCheckoutPanel] = useState(false);
   const [isPaid, setIsPaid] = useState(false);
   const [paymentRedirectStatus, setPaymentRedirectStatus] = useState<"success" | "pending" | "failure" | null>(null);
   const [paymentMismatchError, setPaymentMismatchError] = useState<string | null>(null);
@@ -4745,6 +4748,41 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ config }) => {
                         : `Realizar pagamento (${formatCurrency(effectiveConsolidatedTotal)})`}
                     </span>
                   </button>
+
+                  {order?.id && !isPaid && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setShowPixCheckoutPanel((prev) => !prev)}
+                        className="w-full min-h-[48px] py-3 px-6 bg-[#FAF8F5] hover:bg-[#F3ECDF] border border-[#D4AF37]/50 text-[#0F2C59] font-bold text-xs sm:text-sm uppercase tracking-wider rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <QrCode size={16} className="text-[#A88334]" />
+                        <span>
+                          {showPixCheckoutPanel
+                            ? "Ocultar QR Code PIX"
+                            : `Pagar com PIX — QR Code (${formatCurrency(effectiveConsolidatedTotal)})`}
+                        </span>
+                      </button>
+
+                      {showPixCheckoutPanel && (
+                        <OrderPixPaymentPanel
+                          orderId={order.id}
+                          orderCode={order.code}
+                          checkoutToken={
+                            activeCheckoutTokenRef.current ||
+                            resolveCheckoutTokenForOrder(order.id, window.location.search)
+                          }
+                          autoPoll
+                          compact
+                          onPaymentApproved={() => {
+                            setIsPaid(true);
+                            setPaymentRedirectStatus("success");
+                            setShowPixCheckoutPanel(false);
+                          }}
+                        />
+                      )}
+                    </>
+                  )}
 
                   <p className="text-[11px] text-center text-[#1B2537]/65 leading-relaxed">
                     Ambiente seguro Mercado Pago (Pix ou cartão). O valor cobrado é revalidado automaticamente pelo nosso servidor antes do pagamento.

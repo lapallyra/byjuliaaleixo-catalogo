@@ -439,52 +439,46 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
 
   const getStatusInfo = (status: string): OrderStatusPresentation => {
     const s = (status || "").toLowerCase();
-    const map: Record<string, OrderStatusPresentation> = {
-      "orçamento": { label: "Orçamento", tone: "neutral", dotClass: "bg-slate-400" },
-      quote: { label: "Orçamento", tone: "neutral", dotClass: "bg-slate-400" },
-      "novo pedido": { label: "Novo pedido", tone: "rose", dotClass: "bg-pink-500" },
-      "aguardando sinal": { label: "Aguardando pagamento", tone: "amber", dotClass: "bg-amber-500" },
-      pending: { label: "Aguardando pagamento", tone: "amber", dotClass: "bg-amber-500" },
-      waiting_payment: { label: "Aguardando pagamento", tone: "amber", dotClass: "bg-amber-500" },
-      waiting_deposit: { label: "Sinal (legado)", tone: "amber", dotClass: "bg-amber-500" },
-      "aguardando aprovação cliente": { label: "Aprovação", tone: "lilac", dotClass: "bg-violet-500" },
-      approval: { label: "Aprovação", tone: "lilac", dotClass: "bg-violet-500" },
-      adjustments_requested: { label: "Ajuste de arte", tone: "amber", dotClass: "bg-amber-500" },
-      "em produção": { label: "Em produção", tone: "lilac", dotClass: "bg-violet-500" },
-      production: { label: "Em produção", tone: "lilac", dotClass: "bg-violet-500" },
-      montagem: { label: "Montagem", tone: "lilac", dotClass: "bg-violet-500" },
-      assembly: { label: "Montagem", tone: "lilac", dotClass: "bg-violet-500" },
-      "conferência": { label: "Conferência", tone: "sky", dotClass: "bg-sky-500" },
-      conferencing: { label: "Conferência", tone: "sky", dotClass: "bg-sky-500" },
-      embalagem: { label: "Embalagem", tone: "sky", dotClass: "bg-sky-500" },
-      packaging: { label: "Embalagem", tone: "sky", dotClass: "bg-sky-500" },
-      "pronto para entregar": { label: "Pronto para entrega", tone: "sky", dotClass: "bg-sky-500" },
-      ready: { label: "Pronto para entrega", tone: "sky", dotClass: "bg-sky-500" },
-      "aguardando o pagamento restante": {
-        label: "Pagamento restante",
-        tone: "amber",
-        dotClass: "bg-amber-500",
-      },
-      waiting_delivery_release: {
-        label: "Aguardando liberação",
-        tone: "amber",
-        dotClass: "bg-amber-500",
-      },
-      enviado: { label: "Enviado", tone: "sky", dotClass: "bg-sky-500" },
-      delivery: { label: "A caminho", tone: "sky", dotClass: "bg-sky-500" },
-      recebido: { label: "Entregue", tone: "emerald", dotClass: "bg-emerald-500" },
-      delivered: { label: "Entregue", tone: "emerald", dotClass: "bg-emerald-500" },
-      fully_paid: { label: "Concluído", tone: "emerald", dotClass: "bg-emerald-500" },
-      "concluído (pagamento completo)": {
-        label: "Concluído",
-        tone: "emerald",
-        dotClass: "bg-emerald-500",
-      },
-      cancelled: { label: "Cancelado", tone: "danger", dotClass: "bg-rose-500" },
-      cancelado: { label: "Cancelado", tone: "danger", dotClass: "bg-rose-500" },
+    const label = resolveOrderStatusLabelPT(status);
+    const toneMap: Record<string, { tone: OrderStatusPresentation["tone"]; dotClass: string }> = {
+      "orçamento": { tone: "neutral", dotClass: "bg-slate-400" },
+      quote: { tone: "neutral", dotClass: "bg-slate-400" },
+      "novo pedido": { tone: "rose", dotClass: "bg-pink-500" },
+      "aguardando sinal": { tone: "amber", dotClass: "bg-amber-500" },
+      pending: { tone: "amber", dotClass: "bg-amber-500" },
+      waiting_payment: { tone: "amber", dotClass: "bg-amber-500" },
+      waiting_deposit: { tone: "amber", dotClass: "bg-amber-500" },
+      "aguardando aprovação cliente": { tone: "lilac", dotClass: "bg-violet-500" },
+      approval: { tone: "lilac", dotClass: "bg-violet-500" },
+      adjustments_requested: { tone: "amber", dotClass: "bg-amber-500" },
+      waiting_production: { tone: "amber", dotClass: "bg-amber-500" },
+      "aguardando produção": { tone: "amber", dotClass: "bg-amber-500" },
+      "em produção": { tone: "lilac", dotClass: "bg-violet-500" },
+      production: { tone: "lilac", dotClass: "bg-violet-500" },
+      montagem: { tone: "lilac", dotClass: "bg-violet-500" },
+      assembly: { tone: "lilac", dotClass: "bg-violet-500" },
+      "conferência": { tone: "sky", dotClass: "bg-sky-500" },
+      conferencing: { tone: "sky", dotClass: "bg-sky-500" },
+      embalagem: { tone: "sky", dotClass: "bg-sky-500" },
+      packaging: { tone: "sky", dotClass: "bg-sky-500" },
+      "pronto para entregar": { tone: "sky", dotClass: "bg-sky-500" },
+      ready: { tone: "sky", dotClass: "bg-sky-500" },
+      "aguardando o pagamento restante": { tone: "amber", dotClass: "bg-amber-500" },
+      waiting_delivery_release: { tone: "amber", dotClass: "bg-amber-500" },
+      enviado: { tone: "sky", dotClass: "bg-sky-500" },
+      delivery: { tone: "sky", dotClass: "bg-sky-500" },
+      out_for_delivery: { tone: "sky", dotClass: "bg-sky-500" },
+      "em entrega": { tone: "sky", dotClass: "bg-sky-500" },
+      recebido: { tone: "emerald", dotClass: "bg-emerald-500" },
+      delivered: { tone: "emerald", dotClass: "bg-emerald-500" },
+      fully_paid: { tone: "emerald", dotClass: "bg-emerald-500" },
+      "concluído (pagamento completo)": { tone: "emerald", dotClass: "bg-emerald-500" },
+      cancelled: { tone: "danger", dotClass: "bg-rose-500" },
+      cancelado: { tone: "danger", dotClass: "bg-rose-500" },
     };
 
-    return map[s] || { label: resolveOrderStatusLabelPT(status), tone: "neutral", dotClass: "bg-slate-400" };
+    const style = toneMap[s] || { tone: "neutral", dotClass: "bg-slate-400" };
+    return { label, tone: style.tone, dotClass: style.dotClass };
   };
 
   // Real KPI calculations (preserved)
@@ -845,8 +839,8 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
                   {item.value}
                 </span>
               </div>
-              <div className="w-9 h-9 rounded-[10px] admin-icon-orb flex items-center justify-center shrink-0">
-                <Icon size={16} strokeWidth={1.65} className={item.iconClass} />
+              <div className="w-9 h-9 rounded-[10px] admin-icon-orb inline-flex items-center justify-center shrink-0">
+                <Icon size={20} strokeWidth={1.75} className={item.iconClass} />
               </div>
             </div>
           );
@@ -1059,11 +1053,11 @@ export const OrdersTab: React.FC<OrdersTabProps> = React.memo(({
       <div className="w-full relative z-0">
         {filteredOrders.length === 0 ? (
           <div className="admin-glass-surface rounded-[12px] py-8 px-4 flex flex-col items-center justify-center text-center">
-            <div className="w-10 h-10 rounded-[10px] admin-icon-orb flex items-center justify-center mb-2.5">
+            <div className="w-9 h-9 rounded-[10px] admin-icon-orb inline-flex items-center justify-center mb-2.5 shrink-0">
               {orders.length === 0 ? (
-                <Package size={18} strokeWidth={1.65} className="text-[#64748B]" />
+                <Package size={20} strokeWidth={1.75} className="text-[#64748B]" />
               ) : (
-                <Search size={18} strokeWidth={1.65} className="text-[#64748B]" />
+                <Search size={20} strokeWidth={1.75} className="text-[#64748B]" />
               )}
             </div>
             <p className="text-[13px] font-medium text-[#1E293B]">

@@ -718,10 +718,14 @@ export const trackableLinkController = {
         .limit(eventsLimit)
         .get();
 
-      const recentEvents = eventsSnap.docs.map((doc) => ({
-        id: doc.id,
-        ...doc.data(),
-      })) as TrackableLinkEvent[];
+      const recentEvents = eventsSnap.docs.map((doc) => {
+        const data = doc.data() as TrackableLinkEvent;
+        const { visitorDailyHash: _omitted, ...safeEvent } = data;
+        return {
+          id: doc.id,
+          ...safeEvent,
+        };
+      }) as TrackableLinkEvent[];
 
       res.status(200).json({
         success: true,

@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import type { Request, Response } from "express";
 import { FieldValue } from "firebase-admin/firestore";
 import { MercadoPagoConfig, Preference, Payment } from "mercadopago";
@@ -142,14 +143,92 @@ export function validateMercadoPagoPaymentMatch({
   return { valid: true };
 }
 
+export function verifyMercadoPagoWebhookSignature({
+  signatureHeader,
+  requestIdHeader,
+  dataId,
+  secret = process.env.MERCADOPAGO_WEBHOOK_SECRET?.trim() || "",
+}: {
+  signatureHeader?: string | string[] | null;
+  requestIdHeader?: string | string[] | null;
+  dataId?: string | number | null;
+  secret?: string;
+}): {
+  enforced: boolean;
+  valid: boolean;
+  reason?: string;
+} {
+  const cleanSecret = String(secret || "").trim();
+  if (!cleanSecret) {
+    return {
+      enforced: false,
+      valid: true,
+      reason: "webhook_secret_not_configured",
+    };
+  }
+
+  const rawSig = Array.isArray(signatureHeader) ? signatureHeader[0] : signatureHeader;
+  const rawReqId = Array.isArray(requestIdHeader) ? requestIdHeader[0] : requestIdHeader;
+  const sigStr = String(rawSig || "").trim();
+  const reqIdStr = String(rawReqId || "").trim();
+  const idStr = String(dataId ?? "").trim();
+
+  if (!sigStr || !idStr) {
+    return {
+      enforced: true,
+      valid: false,
+      reason: "Cabeçalho x-signature ou ID do evento ausente.",
+    };
+  }
+
+  const parts = new Map<string, string>();
+  for (const segment of sigStr.split(",")) {
+    const eqIdx = segment.indexOf("=");
+    if (eqIdx === -1) continue;
+    const key = segment.slice(0, eqIdx).trim().toLowerCase();
+    const val = segment.slice(eqIdx + 1).trim();
+    if (key && val) parts.set(key, val);
+  }
+
+  const ts = parts.get("ts") || "";
+  const v1 = (parts.get("v1") || "").toLowerCase();
+  if (!ts || !/^[a-f0-9]{64}$/.test(v1)) {
+    return {
+      enforced: true,
+      valid: false,
+      reason: "Formato inválido do cabeçalho x-signature.",
+    };
+  }
+
+  // Official Mercado Pago manifest format: id:<data.id>;request-id:<x-request-id>;ts:<ts>;
+  const normalizedDataId = /^[a-zA-Z0-9]+$/.test(idStr) ? idStr.toLowerCase() : idStr;
+  const manifest = `id:${normalizedDataId};${reqIdStr ? `request-id:${reqIdStr};` : ""}ts:${ts};`;
+  const computedHex = crypto
+    .createHmac("sha256", cleanSecret)
+    .update(manifest)
+    .digest("hex")
+    .toLowerCase();
+
+  const matches = timingSafeHexEquals(computedHex, v1);
+  return matches
+    ? { enforced: true, valid: true }
+    : {
+        enforced: true,
+        valid: false,
+        reason: "Assinatura HMAC do webhook Mercado Pago inválida.",
+      };
+}
+
 export function getMercadoPagoServerStatus() {
   const mpEnv = process.env.MERCADOPAGO_ACCESS_TOKEN?.trim() || "";
   const mpAlias = process.env.MP_ACCESS_TOKEN?.trim() || "";
   const rawToken = mpEnv || mpAlias;
   const configured = rawToken.length > 0;
+  const webhookSecretConfigured = Boolean(process.env.MERCADOPAGO_WEBHOOK_SECRET?.trim());
   return {
     configured,
     tokenPresent: configured,
+    webhookSecretConfigured,
     envVarName: "MERCADOPAGO_ACCESS_TOKEN",
     missingEnvVar: configured ? null : "MERCADOPAGO_ACCESS_TOKEN",
   };
@@ -1588,10 +1667,8 @@ export const paymentController = {
    */
   webhook: async (req: Request, res: Response): Promise<void> => {
     try {
-      console.log("[paymentController.webhook] Received webhook event:", JSON.stringify(req.body));
-
-      const paymentId = req.body?.data?.id || req.query?.id || req.body?.id;
-      const type = req.body?.type || req.query?.topic || "payment";
+      const paymentId = req.body?.data?.id || req.query?.["data.id"] || req.query?.id || req.body?.id;
+      const type = req.body?.type || req.query?.topic || req.query?.type || "payment";
 
       if (!paymentId) {
         res.status(200).json({
@@ -1607,6 +1684,29 @@ export const paymentController = {
           message: `Evento do tipo '${type}' ignorado.`,
         });
         return;
+      }
+
+      const sigCheck = verifyMercadoPagoWebhookSignature({
+        signatureHeader: req.get("x-signature"),
+        requestIdHeader: req.get("x-request-id"),
+        dataId: String(paymentId),
+      });
+      if (sigCheck.enforced && !sigCheck.valid) {
+        console.warn("[paymentController.webhook] Rejected invalid webhook signature:", {
+          paymentId: String(paymentId),
+          reason: sigCheck.reason,
+        });
+        res.status(401).json({
+          success: false,
+          code: "INVALID_WEBHOOK_SIGNATURE",
+          error: sigCheck.reason || "Assinatura do webhook inválida.",
+        });
+        return;
+      }
+      if (!sigCheck.enforced) {
+        console.warn(
+          "[paymentController.webhook] MERCADOPAGO_WEBHOOK_SECRET não configurado; validando pagamento exclusivamente via consulta oficial à API do Mercado Pago."
+        );
       }
 
       const accessToken = await resolveMpAccessToken();
@@ -1628,8 +1728,8 @@ export const paymentController = {
 
       const externalReference =
         paymentDetails.external_reference || paymentDetails.metadata?.order_id || paymentDetails.metadata?.orderId;
-      const paymentStatus = paymentDetails.status;
-      const statusDetail = paymentDetails.status_detail;
+      const paymentStatus = String(paymentDetails.status || "pending").toLowerCase().trim();
+      const statusDetail = String(paymentDetails.status_detail || paymentStatus).trim();
 
       if (!externalReference) {
         res.status(200).json({
@@ -1706,16 +1806,28 @@ export const paymentController = {
         }
       }
 
-      // Non-approved status notification (pending / in_process / rejected / cancelled)
+      // Sync individual PIX status when the webhook refers to the order's active PIX charge
+      const isMatchingPix = String(orderData.mpPixPaymentId || "") === String(paymentId);
+      const isExpiredDate =
+        Boolean(paymentDetails.date_of_expiration) &&
+        Date.parse(String(paymentDetails.date_of_expiration)) <= Date.now();
+      const mappedPixStatus =
+        paymentStatus === "cancelled" &&
+        (String(statusDetail).toLowerCase().includes("expired") || isExpiredDate)
+          ? "expired"
+          : paymentStatus;
+
+      // Non-approved status notification (pending / in_process / rejected / cancelled / expired)
       await dbAdmin
         .collection("orders")
         .doc(orderDocId)
         .update({
-          mpLastPaymentStatus: paymentStatus || "pending",
-          mpLastPaymentDetail: statusDetail || paymentStatus || "pending",
+          mpLastPaymentStatus: mappedPixStatus || "pending",
+          mpLastPaymentDetail: statusDetail || mappedPixStatus || "pending",
+          ...(isMatchingPix ? { mpPixStatus: mappedPixStatus } : {}),
           webhookLogs: FieldValue.arrayUnion({
             paymentId: String(paymentId),
-            action: paymentStatus,
+            action: mappedPixStatus,
             statusDetail: statusDetail || "pending_or_other",
             amount: Number(paymentDetails.transaction_amount || 0),
             receivedAt: new Date().toISOString(),
@@ -1729,16 +1841,16 @@ export const paymentController = {
         module: "Pedidos",
         action: "Webhook (Atualização de Status)",
         documentId: orderDocId,
-        description: `Notificação recebida do Mercado Pago com status '${paymentStatus}'. ID: ${paymentId}.`,
+        description: `Notificação recebida do Mercado Pago com status '${mappedPixStatus}'. ID: ${paymentId}.`,
         companyId: orderData.companyId || OFFICIAL_COMPANY_ID,
         createdAt: new Date(),
       });
 
       res.status(200).json({
         success: true,
-        message: `Webhook processado. Status do pagamento: ${paymentStatus}.`,
+        message: `Webhook processado. Status do pagamento: ${mappedPixStatus}.`,
         paymentId,
-        status: paymentStatus,
+        status: mappedPixStatus,
       });
     } catch (error: any) {
       if (error?.code === "MP_NOT_CONFIGURED") {
@@ -1759,6 +1871,7 @@ export const paymentController = {
 
   async getOrCreateOrderPix(req: Request, res: Response): Promise<void> {
     const rawOrderId = String(req.body?.orderId || req.body?.code || "").trim();
+    const forceRenew = Boolean(req.body?.forceRenew);
     if (!rawOrderId) {
       res.status(400).json({
         success: false,
@@ -1799,6 +1912,24 @@ export const paymentController = {
       }
 
       const orderDocId = initialSnap.id;
+      const initialData = (initialSnap.data() || {}) as Order & Record<string, any>;
+
+      // Strict authorization: verified Admin OR caller holding valid checkout/review/remaining token for THIS order
+      const access = await resolveOrderAccess(req, orderDocId, initialData, {
+        allowCheckoutToken: true,
+        allowReviewToken: true,
+        allowRemainingSlug: true,
+      });
+      if (!access.authorized || !access.role) {
+        res.status(401).json({
+          success: false,
+          available: false,
+          reason: "unauthorized",
+          error: "Acesso não autorizado para gerar cobrança PIX deste pedido.",
+        });
+        return;
+      }
+
       const lockKey = `${orderDocId}:pix`;
       const prevLock = inFlightPreferenceLocks.get(lockKey);
       if (prevLock) {
@@ -1812,7 +1943,7 @@ export const paymentController = {
       inFlightPreferenceLocks.set(lockKey, lockPromise);
 
       try {
-        // Re-read inside mutex so concurrent print requests reuse the first charge
+        // Re-read inside mutex so concurrent requests reuse the first charge
         const orderRef = dbAdmin.collection("orders").doc(orderDocId);
         const orderSnap = await orderRef.get();
         if (!orderSnap.exists) {
@@ -1830,42 +1961,83 @@ export const paymentController = {
         const orderStatus = String(orderData.status || "").toLowerCase().trim();
         const isInvestment = Boolean(
           orderData.isInvestment ||
+            String(orderData.operationType || "").toLowerCase() === "investment" ||
             String(orderData.orderType || "").toLowerCase() === "investment"
         );
         const isCancelled = orderStatus === "cancelled" || orderStatus === "cancelado";
+        const isQuote = orderStatus === "quote" || orderStatus === "orcamento" || orderStatus === "orçamento";
 
-        if (isInvestment || isCancelled || paymentStatus === "paid" || orderStatus === "fully_paid") {
+        if (isInvestment || isCancelled || isQuote || paymentStatus === "paid" || orderStatus === "fully_paid") {
           res.status(200).json({
             success: true,
             available: false,
-            reason: isInvestment ? "investment_order" : isCancelled ? "order_cancelled" : "order_paid",
+            alreadyPaid: paymentStatus === "paid" || orderStatus === "fully_paid",
+            pixStatus: paymentStatus === "paid" || orderStatus === "fully_paid" ? "approved" : "unavailable",
+            reason: isInvestment
+              ? "investment_order"
+              : isCancelled
+                ? "order_cancelled"
+                : isQuote
+                  ? "quote_order"
+                  : "order_paid",
           });
           return;
         }
 
+        // Server-side financial calculation ONLY (never trusts client-supplied amount)
         const total = roundCurrency2(Number(orderData.total) || 0);
         const paidAmount = roundCurrency2(resolveOrderPaidAmount(orderData));
         const remainingAmount = roundCurrency2(resolveOrderRemainingAmount(orderData));
-        const chargeAmount = remainingAmount > 0.01 ? remainingAmount : Math.max(0, roundCurrency2(total - paidAmount));
+        const isRemainingPhase = paidAmount > 0.01 && isLegacySignalOrder(orderData);
+
+        let chargeAmount =
+          remainingAmount > 0.01
+            ? remainingAmount
+            : Math.max(0, roundCurrency2(total - paidAmount));
+        let pendingBalanceAmount = 0;
+
+        // Include live prior pending balances for consolidated full-payment orders
+        if (!isRemainingPhase && paidAmount <= 0.01 && Array.isArray(orderData.pendingBalanceOrders) && orderData.pendingBalanceOrders.length > 0 && orderData.pendingBalanceSettlementStatus !== "settled") {
+          const livePendingSum = roundCurrency2(
+            orderData.pendingBalanceOrders.reduce(
+              (sum: number, p: any) => sum + Math.max(0, Number(p?.remainingAmount || 0)),
+              0
+            )
+          );
+          if (livePendingSum > 0.01) {
+            pendingBalanceAmount = livePendingSum;
+            chargeAmount = roundCurrency2(total + livePendingSum);
+          }
+        }
 
         if (chargeAmount <= 0.01) {
           res.status(200).json({
             success: true,
             available: false,
+            alreadyPaid: true,
+            pixStatus: "approved",
             reason: "order_paid",
           });
           return;
         }
 
-        if (isOrderPixChargeValid(orderData, chargeAmount)) {
+        const isAdminCaller = access.role === "admin";
+        const canReuseExisting =
+          isOrderPixChargeValid(orderData, chargeAmount) && !(forceRenew && isAdminCaller);
+
+        if (canReuseExisting) {
           res.status(200).json({
             success: true,
             available: true,
             reused: true,
             qrCode: String(orderData.mpPixQrCode).trim(),
             amount: chargeAmount,
+            pendingBalanceAmount,
             expiresAt: orderData.mpPixExpiresAt,
             paymentId: orderData.mpPixPaymentId,
+            pixStatus: String(orderData.mpPixStatus || "pending"),
+            paymentPhase: isRemainingPhase ? "remaining" : "full",
+            externalReference: String(orderData.mpExternalReference || orderData.code || orderDocId),
           });
           return;
         }
@@ -1874,8 +2046,34 @@ export const paymentController = {
         const mpClient = new MercadoPagoConfig({ accessToken });
         const mpPayment = new Payment(mpClient);
 
+        // Safety check: before issuing a replacement PIX, verify if the previous charge was actually paid
+        const existingPixPaymentId = String(orderData.mpPixPaymentId || "").trim();
+        if (existingPixPaymentId) {
+          try {
+            const existingMpPayment: any = await mpPayment.get({ id: existingPixPaymentId });
+            const existingStatus = String(existingMpPayment?.status || "").toLowerCase().trim();
+            if (existingStatus === "approved") {
+              await applyApprovedMercadoPagoPayment({
+                orderDocId,
+                paymentDetails: existingMpPayment,
+                sourceLabel: "Retorno",
+              });
+              res.status(200).json({
+                success: true,
+                available: false,
+                alreadyPaid: true,
+                pixStatus: "approved",
+                paymentId: existingPixPaymentId,
+                reason: "order_paid",
+              });
+              return;
+            }
+          } catch {
+            // Previous payment lookup failed/not found — safe to proceed with issuing new charge
+          }
+        }
+
         const orderCode = String(orderData.code || orderDocId).trim();
-        const isRemainingPhase = paidAmount > 0.01 && isLegacySignalOrder(orderData);
         const paymentPhase = isRemainingPhase ? "remaining" : "full";
         const externalReference = isRemainingPhase ? `${orderCode}__remaining` : orderCode;
         const expiresDate = new Date(Date.now() + 24 * 60 * 60 * 1000);
@@ -1885,10 +2083,22 @@ export const paymentController = {
         const safeEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)
           ? rawEmail
           : `pedido.${orderCode.replace(/[^a-zA-Z0-9]/g, "").toLowerCase() || "cliente"}@madrinhapersonalizados.com.br`;
-        const firstName = String(orderData.customerName || "Cliente")
-          .trim()
-          .split(/\s+/)[0]
-          ?.slice(0, 60) || "Cliente";
+        const firstName =
+          String(orderData.customerName || "Cliente")
+            .trim()
+            .split(/\s+/)[0]
+            ?.slice(0, 60) || "Cliente";
+
+        const safeOrigin = resolveOrigin(req);
+        const shouldSetNotificationUrl =
+          safeOrigin.startsWith("https://") &&
+          !safeOrigin.includes("localhost") &&
+          !safeOrigin.includes("127.0.0.1");
+
+        const renewalVersion = forceRenew
+          ? `renew_${Math.floor(Date.now() / 10000)}`
+          : String(orderData.mpPreferenceInvalidatedAt || orderData.mpPixStatus === "expired" ? `exp_${orderData.mpPixPaymentId || "v2"}` : "v1");
+        const idempotencyKey = `pix_${orderDocId}_${Math.round(chargeAmount * 100)}_${renewalVersion}`.slice(0, 64);
 
         const created = await mpPayment.create({
           body: {
@@ -1897,6 +2107,7 @@ export const paymentController = {
             payment_method_id: "pix",
             external_reference: externalReference,
             date_of_expiration: expiresAtIso,
+            ...(shouldSetNotificationUrl ? { notification_url: `${safeOrigin}/api/payment/webhook` } : {}),
             payer: {
               email: safeEmail,
               first_name: firstName,
@@ -1907,11 +2118,11 @@ export const paymentController = {
               orderCode,
               payment_phase: paymentPhase,
               charge_amount: chargeAmount,
-              source: "thermal_receipt_pix",
+              source: "order_pix",
             },
           },
           requestOptions: {
-            idempotencyKey: `pix_${orderDocId}_${Math.round(chargeAmount * 100)}_${orderData.mpPreferenceInvalidatedAt || "v1"}`,
+            idempotencyKey,
           },
         });
 
@@ -1956,8 +2167,12 @@ export const paymentController = {
           reused: false,
           qrCode,
           amount: chargeAmount,
+          pendingBalanceAmount,
           expiresAt: resolvedExpiry,
           paymentId,
+          pixStatus: createdStatus === "approved" ? "approved" : "pending",
+          paymentPhase,
+          externalReference,
         });
       } finally {
         releaseLock();
@@ -1979,6 +2194,153 @@ export const paymentController = {
         success: true,
         available: false,
         reason: "mp_error",
+      });
+    }
+  },
+
+  /**
+   * POST /api/payment/order-pix/status
+   * Queries official Mercado Pago API for the order's active PIX charge and reconciles idempotently.
+   */
+  async checkOrderPixStatus(req: Request, res: Response): Promise<void> {
+    const rawOrderId = String(req.body?.orderId || req.body?.code || "").trim();
+    if (!rawOrderId) {
+      res.status(400).json({
+        success: false,
+        error: "ID ou código do pedido é obrigatório.",
+      });
+      return;
+    }
+
+    try {
+      const located = await locateOrderByReference(rawOrderId);
+      if (!located) {
+        res.status(404).json({
+          success: false,
+          error: "Pedido não encontrado.",
+        });
+        return;
+      }
+
+      const { orderDocId, orderSnap } = located;
+      const orderData = (orderSnap.data() || {}) as Order & Record<string, any>;
+
+      const access = await resolveOrderAccess(req, orderDocId, orderData, {
+        allowCheckoutToken: true,
+        allowReviewToken: true,
+        allowRemainingSlug: true,
+      });
+      if (!access.authorized || !access.role) {
+        res.status(401).json({
+          success: false,
+          error: "Acesso não autorizado para consultar o pagamento deste pedido.",
+        });
+        return;
+      }
+
+      const paymentStatus = String(orderData.paymentStatus || "").toLowerCase().trim();
+      if (paymentStatus === "paid" || orderData.status === "fully_paid") {
+        res.status(200).json({
+          success: true,
+          pixStatus: "approved",
+          alreadyPaid: true,
+          paymentId: orderData.mpPixPaymentId || orderData.mpPaymentId || null,
+          amount: Number(orderData.mpPixAmount || orderData.total || 0),
+          expiresAt: orderData.mpPixExpiresAt || null,
+        });
+        return;
+      }
+
+      const pixPaymentId = String(orderData.mpPixPaymentId || "").trim();
+      if (!pixPaymentId) {
+        res.status(200).json({
+          success: true,
+          pixStatus: "none",
+          available: false,
+        });
+        return;
+      }
+
+      const accessToken = await resolveMpAccessToken();
+      const mpClient = new MercadoPagoConfig({ accessToken });
+      const mpPayment = new Payment(mpClient);
+      const mpDetails: any = await mpPayment.get({ id: pixPaymentId });
+      const rawStatus = String(mpDetails?.status || "pending").toLowerCase().trim();
+      const detailStr = String(mpDetails?.status_detail || "").toLowerCase().trim();
+      const expiresAt = String(mpDetails?.date_of_expiration || orderData.mpPixExpiresAt || "");
+      const isExpiredDate = Boolean(expiresAt) && Date.parse(expiresAt) <= Date.now();
+
+      if (rawStatus === "approved") {
+        try {
+          const outcome = await applyApprovedMercadoPagoPayment({
+            orderDocId,
+            paymentDetails: mpDetails,
+            sourceLabel: "Retorno",
+          });
+          res.status(200).json({
+            success: true,
+            pixStatus: "approved",
+            alreadyPaid: true,
+            alreadyProcessed: outcome.alreadyProcessed,
+            paymentId: pixPaymentId,
+            amount: Number(mpDetails.transaction_amount || orderData.mpPixAmount || 0),
+            expiresAt: expiresAt || null,
+          });
+          return;
+        } catch (valErr: any) {
+          if (valErr instanceof PaymentValidationError) {
+            res.status(200).json({
+              success: false,
+              pixStatus: "validation_rejected",
+              error: valErr.message,
+              code: valErr.code,
+              paymentId: pixPaymentId,
+            });
+            return;
+          }
+          throw valErr;
+        }
+      }
+
+      const effectiveStatus =
+        rawStatus === "cancelled" && (detailStr.includes("expired") || isExpiredDate)
+          ? "expired"
+          : rawStatus === "pending" && isExpiredDate
+            ? "expired"
+            : rawStatus;
+
+      await dbAdmin.collection("orders").doc(orderDocId).set(
+        {
+          mpPixStatus: effectiveStatus,
+          ...(expiresAt ? { mpPixExpiresAt: expiresAt } : {}),
+          mpLastPaymentStatus: effectiveStatus,
+          updatedAt: new Date(),
+        },
+        { merge: true }
+      );
+
+      res.status(200).json({
+        success: true,
+        pixStatus: effectiveStatus,
+        alreadyPaid: false,
+        paymentId: pixPaymentId,
+        amount: Number(orderData.mpPixAmount || mpDetails.transaction_amount || 0),
+        expiresAt: expiresAt || null,
+        qrCode: effectiveStatus === "pending" ? String(orderData.mpPixQrCode || "").trim() : undefined,
+      });
+    } catch (error: any) {
+      if (error?.code === "MP_NOT_CONFIGURED") {
+        res.status(200).json({
+          success: false,
+          code: "MP_NOT_CONFIGURED",
+          error: "Mercado Pago não está configurado no servidor.",
+        });
+        return;
+      }
+      console.error("[paymentController.checkOrderPixStatus] Error:", error?.message || error);
+      res.status(502).json({
+        success: false,
+        error: "Não foi possível consultar o status do PIX no Mercado Pago.",
       });
     }
   },

@@ -9,19 +9,13 @@ import {
   Copy,
   Download,
   Edit2,
-  ExternalLink,
-  Globe,
   Link2,
   Loader2,
-  MapPin,
-  Monitor,
   Plus,
   Power,
   QrCode,
   RefreshCw,
   Search,
-  Smartphone,
-  Tablet,
   X,
 } from "lucide-react";
 import {
@@ -29,7 +23,6 @@ import {
   TrackableLink,
   TrackableLinkChannelHint,
   TrackableLinkEvent,
-  TrackableLinkGeo,
   UpdateTrackableLinkDTO,
 } from "../../types";
 import {
@@ -39,6 +32,7 @@ import {
 } from "../../services/trackableLinkService";
 import { useAuth } from "../AuthProvider";
 import { AdminFormPageShell } from "./AdminFormPageShell";
+import { TrackableLinkDrawer } from "./TrackableLinkDrawer";
 
 const PAGE_LIMIT = 15;
 
@@ -102,19 +96,6 @@ function formatDateTime(raw: any, emptyLabel = "Nunca acessado"): string {
     hour: "2-digit",
     minute: "2-digit",
   });
-}
-
-function formatGeo(geo: TrackableLinkGeo | null | undefined): string {
-  if (!geo) return "Não informada";
-  const parts = [geo.city, geo.region, geo.country].filter(Boolean);
-  return parts.length > 0 ? parts.join(", ") : "Não informada";
-}
-
-function DeviceIcon({ type }: { type: TrackableLinkEvent["deviceType"] }) {
-  if (type === "mobile") return <Smartphone size={13} className="text-[#0F2C59]" />;
-  if (type === "tablet") return <Tablet size={13} className="text-[#0F2C59]" />;
-  if (type === "desktop") return <Monitor size={13} className="text-[#0F2C59]" />;
-  return <Globe size={13} className="text-slate-400" />;
 }
 
 interface LinkFormState {
@@ -364,6 +345,7 @@ export const TrackableLinksTab: React.FC = () => {
         };
         const updated = await trackableLinkService.update(adminToken, formModal.code, dto);
         setLinks((prev) => prev.map((item) => (item.code === updated.code ? updated : item)));
+        setMetricsLink((curr) => (curr && curr.code === updated.code ? updated : curr));
         closeFormModal();
       }
     } catch (err) {
@@ -384,6 +366,7 @@ export const TrackableLinksTab: React.FC = () => {
         !link.active
       );
       setLinks((prev) => prev.map((item) => (item.code === updated.code ? updated : item)));
+      setMetricsLink((curr) => (curr && curr.code === updated.code ? updated : curr));
     } catch (err) {
       setErrorMsg(handleApiError(err, "Erro ao alterar status do link."));
     } finally {
@@ -445,13 +428,13 @@ export const TrackableLinksTab: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
-  const openMetricsModal = async (link: TrackableLink) => {
+  const openLinkDrawer = async (link: TrackableLink) => {
     setMetricsLink(link);
     setMetricsEvents([]);
     setMetricsError(null);
     setMetricsLoading(true);
     try {
-      const data = await trackableLinkService.getEvents(adminToken, link.code, 50);
+      const data = await trackableLinkService.getEvents(adminToken, link.code, 100);
       setMetricsLink(data.link);
       setMetricsEvents(data.events);
     } catch (err) {
@@ -460,30 +443,6 @@ export const TrackableLinksTab: React.FC = () => {
       setMetricsLoading(false);
     }
   };
-
-  const metricsBreakdown = useMemo(() => {
-    const countBy = (getter: (ev: TrackableLinkEvent) => string) => {
-      const map: Record<string, number> = {};
-      metricsEvents.forEach((ev) => {
-        const key = getter(ev);
-        map[key] = (map[key] || 0) + 1;
-      });
-      return Object.entries(map).sort((a, b) => b[1] - a[1]);
-    };
-
-    return {
-      devices: countBy((ev) => {
-        if (ev.deviceType === "mobile") return "Celular";
-        if (ev.deviceType === "tablet") return "Tablet";
-        if (ev.deviceType === "desktop") return "Computador";
-        return "Outro";
-      }),
-      browsers: countBy((ev) => ev.browser || "Desconhecido"),
-      os: countBy((ev) => ev.os || "Desconhecido"),
-      referrers: countBy((ev) => ev.referrerDomain || "Acesso direto"),
-      locations: countBy((ev) => formatGeo(ev.geo)),
-    };
-  }, [metricsEvents]);
 
   if (formModal) {
     return (
@@ -721,17 +680,17 @@ export const TrackableLinksTab: React.FC = () => {
   return (
     <div className="w-full space-y-4">
       {/* Cabeçalho compacto */}
-      <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border border-[#0F2C59]/10 shadow-[0_8px_22px_-14px_rgba(15,44,89,0.22),inset_0_-2px_0_rgba(212,175,55,0.42)]">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="admin-icon-orb w-10 h-10 rounded-[10px] flex items-center justify-center shrink-0 text-[#0F2C59]">
-            <Link2 className="text-[#D4AF37]" size={18} />
+          <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center shrink-0 text-[#0F2C59]">
+            <Link2 className="text-[#D4AF37]" size={20} strokeWidth={1.75} />
           </div>
           <div className="min-w-0">
             <h2 className="whitespace-nowrap text-[clamp(1.125rem,2vw,1.25rem)] font-semibold text-[#0F2C59] truncate">
               Links Rastreáveis
             </h2>
             <p className="text-[12px] text-[#64748B] truncate">
-              Crie URLs curtas próprias (/r/codigo) para NFC, QR Code, redes sociais e campanhas.
+              Crie URLs curtas para NFC, QR Code, redes sociais e campanhas.
             </p>
           </div>
         </div>
@@ -787,7 +746,7 @@ export const TrackableLinksTab: React.FC = () => {
       )}
 
       {/* Barra de filtros + Tabela compacta */}
-      <div className="admin-glass-surface rounded-[12px] overflow-hidden">
+      <div className="admin-glass-surface rounded-[12px] overflow-hidden border border-[#0F2C59]/10 shadow-[0_10px_28px_-16px_rgba(15,44,89,0.22),inset_0_-2px_0_rgba(212,175,55,0.34)]">
         <div className="p-3 sm:p-4 border-b border-slate-200/70 flex flex-col md:flex-row gap-2.5">
           <div className="relative flex-1">
             <Search
@@ -874,10 +833,24 @@ export const TrackableLinksTab: React.FC = () => {
                     const shortUrl = buildTrackableShortUrl(link.code);
                     const isCopied = copiedCode === link.code;
                     const isToggling = togglingCode === link.code;
+                    const isSelected = metricsLink?.code === link.code;
                     return (
                       <tr
                         key={link.code}
-                        className="hover:bg-slate-50/60 transition-colors"
+                        tabIndex={0}
+                        onClick={() => void openLinkDrawer(link)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            void openLinkDrawer(link);
+                          }
+                        }}
+                        aria-selected={isSelected}
+                        className={`cursor-pointer transition-colors focus:outline-none focus-visible:bg-[#F3ECDF]/70 ${
+                          isSelected
+                            ? "bg-[#F3ECDF]/75 shadow-[inset_3px_0_0_#D4AF37]"
+                            : "hover:bg-[#FAF8F5]"
+                        }`}
                       >
                         <td className="py-2.5 px-4 max-w-[220px]">
                           <div className="font-semibold text-[#1B2537] truncate" title={link.name}>
@@ -905,14 +878,17 @@ export const TrackableLinksTab: React.FC = () => {
                             </span>
                             <button
                               type="button"
-                              onClick={() => void handleCopyShortUrl(link.code)}
-                              className="p-1 rounded-lg text-slate-400 hover:text-[#0F2C59] hover:bg-slate-100 transition-colors shrink-0 cursor-pointer"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleCopyShortUrl(link.code);
+                              }}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-[#0F2C59] hover:bg-slate-100 transition-colors shrink-0 cursor-pointer"
                               title="Copiar URL curta"
                             >
                               {isCopied ? (
-                                <Check size={13} className="text-emerald-600" />
+                                <Check size={16} strokeWidth={1.75} className="text-emerald-600" />
                               ) : (
-                                <Copy size={13} />
+                                <Copy size={16} strokeWidth={1.75} />
                               )}
                             </button>
                           </div>
@@ -951,11 +927,11 @@ export const TrackableLinksTab: React.FC = () => {
                         </td>
 
                         <td className="py-2.5 px-3 text-right font-semibold text-[#1B2537] tabular-nums">
-                          {link.totalClicks ?? 0}
+                          {(link.totalClicks ?? 0).toLocaleString("pt-BR")}
                         </td>
 
                         <td className="py-2.5 px-3 text-right text-slate-600 tabular-nums">
-                          {link.uniqueVisitorsEstimate ?? 0}
+                          {(link.uniqueVisitorsEstimate ?? 0).toLocaleString("pt-BR")}
                         </td>
 
                         <td className="py-2.5 px-3 text-slate-500 whitespace-nowrap text-[11px]">
@@ -966,31 +942,43 @@ export const TrackableLinksTab: React.FC = () => {
                           <div className="flex items-center justify-end gap-1">
                             <button
                               type="button"
-                              onClick={() => void openMetricsModal(link)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void openLinkDrawer(link);
+                              }}
                               className="p-1.5 rounded-lg text-slate-500 hover:text-[#0F2C59] hover:bg-slate-100 transition-colors cursor-pointer"
-                              title="Métricas e histórico"
+                              title="Ver resumo e métricas"
                             >
-                              <BarChart2 size={14} />
+                              <BarChart2 size={16} strokeWidth={1.75} />
                             </button>
                             <button
                               type="button"
-                              onClick={() => void openQrModal(link)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void openQrModal(link);
+                              }}
                               className="p-1.5 rounded-lg text-slate-500 hover:text-[#0F2C59] hover:bg-slate-100 transition-colors cursor-pointer"
                               title="Gerar QR Code"
                             >
-                              <QrCode size={14} />
+                              <QrCode size={16} strokeWidth={1.75} />
                             </button>
                             <button
                               type="button"
-                              onClick={() => openEditModal(link)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openEditModal(link);
+                              }}
                               className="p-1.5 rounded-lg text-slate-500 hover:text-[#0F2C59] hover:bg-slate-100 transition-colors cursor-pointer"
                               title="Editar link"
                             >
-                              <Edit2 size={14} />
+                              <Edit2 size={16} strokeWidth={1.75} />
                             </button>
                             <button
                               type="button"
-                              onClick={() => void handleToggleActive(link)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleToggleActive(link);
+                              }}
                               disabled={isToggling}
                               className={`p-1.5 rounded-lg transition-colors cursor-pointer disabled:opacity-40 ${
                                 link.active
@@ -1000,9 +988,9 @@ export const TrackableLinksTab: React.FC = () => {
                               title={link.active ? "Desativar link" : "Ativar link"}
                             >
                               {isToggling ? (
-                                <Loader2 size={14} className="animate-spin" />
+                                <Loader2 size={16} strokeWidth={1.75} className="animate-spin" />
                               ) : (
-                                <Power size={14} />
+                                <Power size={16} strokeWidth={1.75} />
                               )}
                             </button>
                           </div>
@@ -1020,8 +1008,25 @@ export const TrackableLinksTab: React.FC = () => {
                 const shortUrl = buildTrackableShortUrl(link.code);
                 const isCopied = copiedCode === link.code;
                 const isToggling = togglingCode === link.code;
+                const isSelected = metricsLink?.code === link.code;
                 return (
-                  <div key={link.code} className="p-3.5 space-y-2.5 text-xs">
+                  <div
+                    key={link.code}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => void openLinkDrawer(link)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        void openLinkDrawer(link);
+                      }
+                    }}
+                    className={`p-3.5 space-y-2.5 text-xs cursor-pointer transition-colors ${
+                      isSelected
+                        ? "bg-[#F3ECDF]/75 shadow-[inset_3px_0_0_#D4AF37]"
+                        : "hover:bg-[#FAF8F5]"
+                    }`}
+                  >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="font-semibold text-[#1B2537] truncate">{link.name}</div>
@@ -1055,16 +1060,19 @@ export const TrackableLinksTab: React.FC = () => {
                         </span>
                         <button
                           type="button"
-                          onClick={() => void handleCopyShortUrl(link.code)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleCopyShortUrl(link.code);
+                          }}
                           className="text-[11px] font-semibold text-[#0F2C59] inline-flex items-center gap-1 shrink-0 cursor-pointer"
                         >
                           {isCopied ? (
                             <>
-                              <Check size={12} className="text-emerald-600" /> Copiado
+                              <Check size={14} strokeWidth={1.75} className="text-emerald-600" /> Copiado
                             </>
                           ) : (
                             <>
-                              <Copy size={12} /> Copiar
+                              <Copy size={14} strokeWidth={1.75} /> Copiar
                             </>
                           )}
                         </button>
@@ -1077,11 +1085,14 @@ export const TrackableLinksTab: React.FC = () => {
                     <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600 pt-0.5">
                       <div className="flex items-center gap-3">
                         <span>
-                          <strong className="text-[#1B2537]">{link.totalClicks ?? 0}</strong> acessos
+                          <strong className="text-[#1B2537] tabular-nums">
+                            {(link.totalClicks ?? 0).toLocaleString("pt-BR")}
+                          </strong>{" "}
+                          acessos
                         </span>
                         <span>
-                          <strong className="text-[#1B2537]">
-                            {link.uniqueVisitorsEstimate ?? 0}
+                          <strong className="text-[#1B2537] tabular-nums">
+                            {(link.uniqueVisitorsEstimate ?? 0).toLocaleString("pt-BR")}
                           </strong>{" "}
                           únicos
                         </span>
@@ -1094,32 +1105,44 @@ export const TrackableLinksTab: React.FC = () => {
                     <div className="flex items-center justify-end gap-1.5 pt-1 border-t border-slate-100">
                       <button
                         type="button"
-                        onClick={() => void openMetricsModal(link)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void openLinkDrawer(link);
+                        }}
                         className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-[#0F2C59] text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
                       >
-                        <BarChart2 size={13} /> Métricas
+                        <BarChart2 size={14} strokeWidth={1.75} /> Resumo
                       </button>
                       <button
                         type="button"
-                        onClick={() => void openQrModal(link)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void openQrModal(link);
+                        }}
                         className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-[#0F2C59] text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
                       >
-                        <QrCode size={13} /> QR
+                        <QrCode size={14} strokeWidth={1.75} /> QR
                       </button>
                       <button
                         type="button"
-                        onClick={() => openEditModal(link)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openEditModal(link);
+                        }}
                         className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-[#0F2C59] text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
                       >
-                        <Edit2 size={13} /> Editar
+                        <Edit2 size={14} strokeWidth={1.75} /> Editar
                       </button>
                       <button
                         type="button"
-                        onClick={() => void handleToggleActive(link)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleToggleActive(link);
+                        }}
                         disabled={isToggling}
                         className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-[#0F2C59] text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
                       >
-                        <Power size={13} /> {link.active ? "Pausar" : "Ativar"}
+                        <Power size={14} strokeWidth={1.75} /> {link.active ? "Pausar" : "Ativar"}
                       </button>
                     </div>
                   </div>
@@ -1161,7 +1184,7 @@ export const TrackableLinksTab: React.FC = () => {
 
       {/* Modal de QR Code */}
       {qrLink && (
-        <div className="fixed inset-0 z-[150] flex items-center justify-center p-3 sm:p-4">
+        <div className="fixed inset-0 z-[170] flex items-center justify-center p-3 sm:p-4">
           <div
             onClick={() => setQrLink(null)}
             className="absolute inset-0 bg-slate-900/45 backdrop-blur-xs"
@@ -1239,168 +1262,20 @@ export const TrackableLinksTab: React.FC = () => {
         </div>
       )}
 
-      {/* Modal de Métricas e Histórico */}
-      {metricsLink && (
-        <div className="fixed inset-0 z-[150] flex items-center justify-center p-3 sm:p-4">
-          <div
-            onClick={() => setMetricsLink(null)}
-            className="absolute inset-0 bg-slate-900/45 backdrop-blur-xs"
-          />
-          <div className="relative w-full max-w-3xl admin-glass-surface admin-glass-elevated rounded-[12px] overflow-hidden max-h-[90vh] flex flex-col">
-            <div className="px-4 py-3 border-b border-slate-200/70 flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <h3 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59] truncate">
-                    {metricsLink.name}
-                  </h3>
-                  <span className="font-mono text-[12px] font-semibold text-[#0F2C59] bg-slate-100 px-2 py-0.5 rounded-[6px] shrink-0">
-                    {metricsLink.code}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2 text-[12px] text-[#64748B] mt-0.5 truncate">
-                  <span className="font-mono truncate">
-                    {buildTrackableShortUrl(metricsLink.code)}
-                  </span>
-                  <span>→</span>
-                  <span className="truncate">{metricsLink.destinationUrl}</span>
-                  <a
-                    href={buildTrackableShortUrl(metricsLink.code)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-[#0F2C59] hover:underline inline-flex items-center gap-0.5 shrink-0"
-                  >
-                    <ExternalLink size={12} />
-                  </a>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setMetricsLink(null)}
-                className="admin-btn-secondary admin-btn-compact w-9 h-9 rounded-[10px] flex items-center justify-center text-[#64748B] hover:text-[#0F2C59] cursor-pointer shrink-0"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            <div className="p-3 sm:p-4 space-y-4 overflow-y-auto">
-              {/* Resumo de totais */}
-              <div className="grid grid-cols-3 gap-2.5">
-                <div className="bg-slate-50 border border-slate-200/70 rounded-xl px-3.5 py-2.5">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Total de Acessos
-                  </div>
-                  <div className="text-lg font-bold text-[#0F2C59] mt-0.5 tabular-nums">
-                    {metricsLink.totalClicks ?? 0}
-                  </div>
-                </div>
-                <div className="bg-slate-50 border border-slate-200/70 rounded-xl px-3.5 py-2.5">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Visitantes Únicos (Est.)
-                  </div>
-                  <div className="text-lg font-bold text-[#0F2C59] mt-0.5 tabular-nums">
-                    {metricsLink.uniqueVisitorsEstimate ?? 0}
-                  </div>
-                </div>
-                <div className="bg-slate-50 border border-slate-200/70 rounded-xl px-3.5 py-2.5">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Último Acesso
-                  </div>
-                  <div className="text-xs font-semibold text-[#1B2537] mt-1">
-                    {formatDateTime(metricsLink.lastAccessedAt)}
-                  </div>
-                </div>
-              </div>
-
-              {metricsLoading ? (
-                <div className="py-10 flex flex-col items-center justify-center text-slate-400 gap-2">
-                  <Loader2 size={22} className="animate-spin text-[#0F2C59]" />
-                  <span className="text-xs">Carregando histórico recente...</span>
-                </div>
-              ) : metricsError ? (
-                <div className="bg-rose-50 border border-rose-200 text-rose-700 px-3.5 py-2.5 rounded-xl text-xs flex items-center gap-2">
-                  <AlertCircle size={15} />
-                  <span>{metricsError}</span>
-                </div>
-              ) : metricsEvents.length === 0 ? (
-                <div className="py-8 text-center text-xs text-slate-500 bg-slate-50 rounded-xl border border-slate-200/70">
-                  Nenhum acesso registrado neste link até o momento.
-                </div>
-              ) : (
-                <>
-                  {/* Breakdown por dimensão */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
-                    {[
-                      { title: "Dispositivo", rows: metricsBreakdown.devices },
-                      { title: "Navegador", rows: metricsBreakdown.browsers },
-                      { title: "Sistema Operacional", rows: metricsBreakdown.os },
-                      { title: "Origem / Referrer", rows: metricsBreakdown.referrers },
-                      { title: "Localização Aprox.", rows: metricsBreakdown.locations },
-                    ].map((group) => (
-                      <div
-                        key={group.title}
-                        className="border border-slate-200/80 rounded-xl p-3 bg-white space-y-1.5"
-                      >
-                        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                          {group.title}
-                        </div>
-                        <div className="space-y-1 max-h-28 overflow-y-auto">
-                          {group.rows.slice(0, 5).map(([label, count]) => (
-                            <div
-                              key={label}
-                              className="flex items-center justify-between gap-2 text-[11px]"
-                            >
-                              <span className="text-slate-700 truncate" title={label}>
-                                {label}
-                              </span>
-                              <span className="font-semibold text-[#0F2C59] tabular-nums shrink-0">
-                                {count}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Eventos recentes */}
-                  <div className="border border-slate-200/80 rounded-xl overflow-hidden">
-                    <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                      Eventos Recentes ({metricsEvents.length})
-                    </div>
-                    <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 text-xs">
-                      {metricsEvents.map((ev, idx) => (
-                        <div
-                          key={ev.id || `${ev.visitorDailyHash}-${idx}`}
-                          className="px-3.5 py-2 flex flex-wrap items-center justify-between gap-2"
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <DeviceIcon type={ev.deviceType} />
-                            <span className="font-medium text-slate-700">
-                              {ev.os} • {ev.browser}
-                            </span>
-                            <span className="text-[11px] text-slate-400 truncate">
-                              {ev.referrerDomain || "Acesso direto"}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-3 text-[11px] text-slate-500">
-                            <span className="inline-flex items-center gap-1">
-                              <MapPin size={11} className="text-slate-400" />
-                              {formatGeo(ev.geo)}
-                            </span>
-                            <span className="tabular-nums">
-                              {formatDateTime(ev.accessedAt, "Agora")}
-                            </span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Drawer lateral de resumo completo */}
+      <TrackableLinkDrawer
+        link={metricsLink}
+        events={metricsEvents}
+        loading={metricsLoading}
+        error={metricsError}
+        copiedCode={copiedCode}
+        togglingCode={togglingCode}
+        onClose={() => setMetricsLink(null)}
+        onCopyUrl={(code) => void handleCopyShortUrl(code)}
+        onOpenQr={(target) => void openQrModal(target)}
+        onEdit={(target) => openEditModal(target)}
+        onToggleActive={(target) => void handleToggleActive(target)}
+      />
     </div>
   );
 };

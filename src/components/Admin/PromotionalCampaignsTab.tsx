@@ -562,8 +562,8 @@ export function PromotionalCampaignsTab({ products }: PromotionalCampaignsTabPro
     <div className="space-y-4">
       <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col sm:flex-row justify-between sm:items-center gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="admin-icon-orb w-10 h-10 rounded-[10px] flex items-center justify-center shrink-0 text-[#0F2C59]">
-            <Megaphone size={18} className="text-[#D4AF37]" />
+          <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center shrink-0 text-[#0F2C59]">
+            <Megaphone size={20} strokeWidth={1.75} className="text-[#D4AF37]" />
           </div>
           <div className="min-w-0">
             <h2 className="whitespace-nowrap text-[clamp(1.125rem,2vw,1.25rem)] font-semibold text-[#0F2C59] truncate">
@@ -678,8 +678,8 @@ export function PromotionalCampaignsTab({ products }: PromotionalCampaignsTabPro
 
         {filteredCampaigns.length === 0 && (
           <div className="text-center py-8">
-            <div className="admin-icon-orb w-10 h-10 rounded-[10px] flex items-center justify-center mx-auto mb-2 text-[#64748B]">
-              <Search size={18} />
+            <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center mx-auto mb-2 text-[#64748B] shrink-0">
+              <Search size={20} strokeWidth={1.75} />
             </div>
             <p className="text-[13px] text-[#64748B]">Nenhuma campanha encontrada</p>
           </div>

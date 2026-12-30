@@ -79,9 +79,7 @@ export function isOrderFinanciallyLocked(order: Partial<Order> | Record<string, 
 }
 
 function formatMoneyBR(value: unknown): string {
-  const num = Number(value || 0);
-  if (!Number.isFinite(num)) return formatCurrency(0);
-  return formatCurrency(num);
+  return formatCurrency(value as number | string | null | undefined);
 }
 
 function cleanText(val: unknown): string {

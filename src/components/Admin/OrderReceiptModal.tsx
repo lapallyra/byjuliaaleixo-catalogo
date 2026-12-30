@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from "react";
+import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { createPortal } from "react-dom";
 import {
   X,
@@ -32,17 +32,20 @@ import {
 } from "../../utils/pdfGenerator";
 import { resolvePublicOrderObservations } from "../../utils/orderNotes";
 import {
+  THERMAL_BOTTOM_FEED_MM,
   THERMAL_INNER_MARGIN_MM,
+  THERMAL_MIN_HEIGHT_MM,
   THERMAL_OUTER_MARGIN_MM,
-  THERMAL_PAPER_HEIGHT_MM,
   THERMAL_PAPER_WIDTH_MM,
   THERMAL_PIX_QR_SIZE_MM,
   THERMAL_SIDE_MARGIN_MM,
   THERMAL_VERTICAL_MARGIN_MM,
+  computeThermalContinuousHeightMm,
   getThermalPrintConfig,
 } from "../../utils/thermalPrint";
 import { OFFICIAL_COMPANY_ID, OFFICIAL_COMPANY_NAME } from "../../config/company";
 import { computeOrderItemTotals } from "../../utils/addons";
+import QRCode from "qrcode";
 import {
   buildQuoteShareText,
   collectItemCustomizationLines,
@@ -55,6 +58,11 @@ import {
   resolveOrderPaymentStatusInfo,
   shouldShowStaticPixOnThermalReceipt,
 } from "../../utils/orderDocumentUtils";
+import { isOrderPixChargeValid } from "../../utils/orderRules";
+import {
+  formatPixExpirationBR,
+  requestOrderPixCharge,
+} from "../../services/orderPixService";
 
 interface OrderReceiptModalProps {
   order: Order;
@@ -79,8 +87,10 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
   const [pdfAction, setPdfAction] = useState<"idle" | "download" | "share">("idle");
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [hasPrintedOnce, setHasPrintedOnce] = useState(false);
+  const [thermalHeightMm, setThermalHeightMm] = useState<number>(THERMAL_MIN_HEIGHT_MM);
 
   const hasAutoPrintedRef = useRef(false);
+  const thermalPreviewRef = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
 
   useEffect(() => {
@@ -157,6 +167,143 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
     return "";
   }, [settings]);
   const customizationAge = String((order as any)?.customizationAge || "").trim();
+  const isEligibleForIndividualPix = useMemo(() => {
+    if (viewMode !== "coupon") return false;
+    const statusNorm = String(order?.status || "").toLowerCase().trim();
+    const opType = String(order?.operationType || "").toLowerCase().trim();
+    return (
+      financials.remainingAmount > 0.01 &&
+      paymentInfo.tone !== "paid" &&
+      statusNorm !== "cancelled" &&
+      statusNorm !== "cancelado" &&
+      statusNorm !== "quote" &&
+      opType !== "investment"
+    );
+  }, [viewMode, order?.status, order?.operationType, financials.remainingAmount, paymentInfo.tone]);
+
+  const [individualPix, setIndividualPix] = useState<{
+    qrCode: string;
+    amount: number;
+    expiresAt?: string;
+    paymentId?: string;
+  } | null>(() => {
+    if (
+      order &&
+      isOrderPixChargeValid(order, resolveOrderFinancials(order).remainingAmount)
+    ) {
+      return {
+        qrCode: String(order.mpPixQrCode || ""),
+        amount: Number(order.mpPixAmount || resolveOrderFinancials(order).remainingAmount),
+        expiresAt: order.mpPixExpiresAt ? String(order.mpPixExpiresAt) : undefined,
+        paymentId: order.mpPixPaymentId ? String(order.mpPixPaymentId) : undefined,
+      };
+    }
+    return null;
+  });
+  const [individualPixDataUrl, setIndividualPixDataUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isEligibleForIndividualPix) {
+      setIndividualPix(null);
+      return;
+    }
+
+    if (isOrderPixChargeValid(order, financials.remainingAmount)) {
+      setIndividualPix({
+        qrCode: String(order.mpPixQrCode || ""),
+        amount: Number(order.mpPixAmount || financials.remainingAmount),
+        expiresAt: order.mpPixExpiresAt ? String(order.mpPixExpiresAt) : undefined,
+        paymentId: order.mpPixPaymentId ? String(order.mpPixPaymentId) : undefined,
+      });
+      return;
+    }
+
+    const targetOrderId = String(order?.id || order?.code || "").trim();
+    if (!targetOrderId) {
+      setIndividualPix(null);
+      return;
+    }
+
+    let active = true;
+    requestOrderPixCharge({
+      orderId: targetOrderId,
+      isAdmin: true,
+    })
+      .then((res) => {
+        if (!active) return;
+        if (res.success && res.available && res.qrCode && !res.alreadyPaid) {
+          setIndividualPix({
+            qrCode: res.qrCode,
+            amount: Number(res.amount || financials.remainingAmount),
+            expiresAt: res.expiresAt,
+            paymentId: res.paymentId,
+          });
+        } else {
+          setIndividualPix(null);
+        }
+      })
+      .catch(() => {
+        if (active) setIndividualPix(null);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [
+    isEligibleForIndividualPix,
+    order?.id,
+    order?.code,
+    order?.mpPixQrCode,
+    order?.mpPixAmount,
+    order?.mpPixExpiresAt,
+    order?.mpPixStatus,
+    order?.mpPixPaymentId,
+    financials.remainingAmount,
+  ]);
+
+  useEffect(() => {
+    if (!individualPix?.qrCode) {
+      setIndividualPixDataUrl(null);
+      return;
+    }
+    let active = true;
+    QRCode.toDataURL(individualPix.qrCode, {
+      width: 320,
+      margin: 1,
+      errorCorrectionLevel: "M",
+      color: { dark: "#000000", light: "#FFFFFF" },
+    })
+      .then((url) => {
+        if (active) setIndividualPixDataUrl(url);
+      })
+      .catch(() => {
+        if (active) setIndividualPixDataUrl(null);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [individualPix?.qrCode]);
+
+  const isIndividualPixActive = useMemo(() => {
+    if (!isEligibleForIndividualPix || !individualPix?.qrCode || !individualPixDataUrl) {
+      return false;
+    }
+    if (individualPix.expiresAt) {
+      const expMs = Date.parse(individualPix.expiresAt);
+      if (!Number.isFinite(expMs) || expMs <= Date.now() + 60 * 1000) {
+        return false;
+      }
+    }
+    return true;
+  }, [isEligibleForIndividualPix, individualPix, individualPixDataUrl]);
+
+  const individualPixExpiryLabel = useMemo(() => {
+    if (!individualPix?.expiresAt) return "";
+    const formatted = formatPixExpirationBR(individualPix.expiresAt);
+    return formatted === "—" ? "" : formatted;
+  }, [individualPix?.expiresAt]);
+
   const staticPixEligibility = useMemo(
     () =>
       viewMode === "coupon"
@@ -164,7 +311,25 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
         : { allowed: false, qrUrl: null, amountDue: 0 },
     [viewMode, order, settings]
   );
-  const canShowStaticPix = staticPixEligibility.allowed && Boolean(staticPixEligibility.qrUrl) && !thermalPixError;
+  const canShowStaticPix =
+    !isIndividualPixActive &&
+    staticPixEligibility.allowed &&
+    Boolean(staticPixEligibility.qrUrl) &&
+    !thermalPixError;
+
+  const thermalPdfPixOptions = useMemo(
+    () =>
+      isIndividualPixActive && individualPix && individualPixDataUrl
+        ? {
+            pixQrCode: individualPix.qrCode,
+            pixQrDataUrl: individualPixDataUrl,
+            pixAmount: individualPix.amount,
+            pixExpiresAt: individualPix.expiresAt || null,
+            pixSource: "individual" as const,
+          }
+        : {},
+    [isIndividualPixActive, individualPix, individualPixDataUrl]
+  );
 
   useEffect(() => {
     setThermalLogoError(false);
@@ -240,12 +405,61 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
     order?.customerResponsibleContact,
   ]);
 
+  const measureThermalHeight = useCallback((): number => {
+    const el = thermalPreviewRef.current;
+    if (!el) return thermalHeightMm;
+    const rect = el.getBoundingClientRect();
+    const pxPerMm = rect.width > 0 ? rect.width / THERMAL_PAPER_WIDTH_MM : 96 / 25.4;
+    const contentPx = Math.max(rect.height, el.scrollHeight);
+    if (contentPx <= 0 || pxPerMm <= 0) return thermalHeightMm;
+    const nextHeightMm = computeThermalContinuousHeightMm(contentPx / pxPerMm, 0);
+    setThermalHeightMm((prev) => (prev === nextHeightMm ? prev : nextHeightMm));
+    return nextHeightMm;
+  }, [thermalHeightMm]);
+
+  useEffect(() => {
+    if (viewMode !== "coupon") return;
+    const el = thermalPreviewRef.current;
+    if (!el) return;
+
+    const rafId = window.requestAnimationFrame(() => {
+      measureThermalHeight();
+    });
+
+    if (typeof ResizeObserver === "undefined") {
+      return () => window.cancelAnimationFrame(rafId);
+    }
+
+    const observer = new ResizeObserver(() => {
+      measureThermalHeight();
+    });
+    observer.observe(el);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      observer.disconnect();
+    };
+  }, [
+    viewMode,
+    copies,
+    settingsLoaded,
+    order,
+    thermalLogoError,
+    thermalPixError,
+    individualPixDataUrl,
+    individualPix?.expiresAt,
+    measureThermalHeight,
+  ]);
+
   const triggerBrowserPrint = (isAuto = false) => {
     try {
+      if (viewMode === "coupon") {
+        measureThermalHeight();
+      }
       setHasPrintedOnce(true);
       if (isAuto) {
         appToast(
-          `Diálogo de impressão aberto para o resumo 58mm (#${orderCode}). Confirme ou ative --kiosk-printing para saída silenciosa.`,
+          `Diálogo de impressão aberto para o cupom contínuo 58mm (#${orderCode}). Confirme ou ative --kiosk-printing para saída silenciosa.`,
           "info"
         );
       }
@@ -314,19 +528,18 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
     setPdfError(null);
     setPdfAction("download");
     try {
-      const { pageCount } = await exportOrderThermalReceiptPDF(order, settings, {
+      const { heightMm } = await exportOrderThermalReceiptPDF(order, settings, {
         copies,
         linkedCustomer,
+        ...thermalPdfPixOptions,
       });
       appToast(
-        `PDF térmico 58×210mm (#${orderCode}) gerado (${pageCount} ${
-          pageCount === 1 ? "página" : "páginas"
-        }).`,
+        `PDF térmico contínuo (${THERMAL_PAPER_WIDTH_MM} × ${Math.round(heightMm)} mm, #${orderCode}) gerado.`,
         "success"
       );
     } catch (err: any) {
       console.error("[OrderReceiptModal] Erro ao baixar PDF térmico:", err);
-      const message = err?.message || "Erro ao gerar PDF térmico 58×210mm.";
+      const message = err?.message || "Erro ao gerar PDF térmico contínuo 58mm.";
       setPdfError(message);
       appToast(message, "error");
     } finally {
@@ -400,6 +613,7 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
       const { blob, filename } = await buildOrderThermalReceiptPDF(order, settings, {
         copies,
         linkedCustomer,
+        ...thermalPdfPixOptions,
       });
       const shareText = buildQuoteShareText(order, settings).replace(
         "ORÇAMENTO — DOCUMENTO SEM VALOR FISCAL",
@@ -470,18 +684,31 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
       style={{
         fontFamily: "Arial, Helvetica, sans-serif",
         width: `${THERMAL_PAPER_WIDTH_MM}mm`,
-        padding: `${THERMAL_VERTICAL_MARGIN_MM}mm ${THERMAL_SIDE_MARGIN_MM}mm`,
+        paddingTop: `${THERMAL_VERTICAL_MARGIN_MM}mm`,
+        paddingRight: `${THERMAL_SIDE_MARGIN_MM}mm`,
+        paddingLeft: `${THERMAL_SIDE_MARGIN_MM}mm`,
+        paddingBottom:
+          copyIndex === copies - 1
+            ? `${THERMAL_VERTICAL_MARGIN_MM + THERMAL_BOTTOM_FEED_MM}mm`
+            : `${THERMAL_VERTICAL_MARGIN_MM}mm`,
         fontSize: "10pt",
         lineHeight: 1.25,
         color: "#000000",
         backgroundColor: "#FFFFFF",
       }}
       className={`thermal-58-sheet mx-auto box-border break-words ${
-        copyIndex > 0 ? "thermal-copy-break mt-4 pt-2 border-t-2 border-dashed border-black" : ""
+        copyIndex > 0 ? "thermal-copy-divider" : ""
       }`}
     >
-      {/* Header (atomic block) */}
-      <div className="thermal-atomic-block text-center border-b border-dashed border-black pb-2 mb-2">
+      {copyIndex > 0 && (
+        <div className="thermal-cut-marker text-center py-1.5 mb-2 border-y border-dashed border-black">
+          <span className="font-bold uppercase tracking-wider" style={{ fontSize: "9pt" }}>
+            CORTE AQUI
+          </span>
+        </div>
+      )}
+      {/* Header */}
+      <div className="thermal-section text-center border-b border-dashed border-black pb-2 mb-2">
         {storeLogo && !thermalLogoError && (
           <img
             src={storeLogo}
@@ -489,7 +716,11 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
             loading="eager"
             decoding="sync"
             referrerPolicy="no-referrer"
-            onError={() => setThermalLogoError(true)}
+            onLoad={() => measureThermalHeight()}
+            onError={() => {
+              setThermalLogoError(true);
+              measureThermalHeight();
+            }}
             className="thermal-store-logo block mx-auto mb-1.5 max-w-[42mm] max-h-[14mm] w-auto h-auto object-contain"
             style={{ filter: "grayscale(100%) contrast(175%)" }}
           />
@@ -728,11 +959,14 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
         </p>
       </div>
 
-      {/* Static PIX PNG QR Code — positioned immediately below financial summary */}
-      {canShowStaticPix && staticPixEligibility.qrUrl && (
-        <div className="thermal-atomic-block w-full flex flex-col items-center text-center border-b border-dashed border-black pb-2.5 mb-2">
-          <p className="font-bold uppercase leading-tight mb-1.5" style={{ fontSize: "12pt" }}>
+      {/* Individual Mercado Pago PIX QR Code (preferred) or Static PIX PNG fallback */}
+      {isIndividualPixActive && individualPix && individualPixDataUrl ? (
+        <div className="thermal-section thermal-pix-qr-box w-full flex flex-col items-center text-center border-b border-dashed border-black pb-2.5 mb-2">
+          <p className="font-bold uppercase leading-tight mb-0.5" style={{ fontSize: "12pt" }}>
             PAGUE VIA PIX
+          </p>
+          <p className="leading-tight mb-1.5" style={{ fontSize: "8.5pt" }}>
+            PIX Individual - Mercado Pago
           </p>
           <div
             className="flex items-center justify-center bg-white"
@@ -743,12 +977,11 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
             }}
           >
             <img
-              src={staticPixEligibility.qrUrl}
-              alt={`QR Code PIX estático do pedido ${orderCode}`}
+              src={individualPixDataUrl}
+              alt={`QR Code PIX individual do pedido ${orderCode}`}
               loading="eager"
               decoding="sync"
-              referrerPolicy="no-referrer"
-              onError={() => setThermalPixError(true)}
+              onLoad={() => measureThermalHeight()}
               className="thermal-pix-qr-img block max-w-full max-h-full w-auto h-auto object-contain"
               style={{
                 backgroundColor: "#FFFFFF",
@@ -762,9 +995,57 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
             VALOR A PAGAR
           </p>
           <p className="font-bold mt-0.5 leading-tight" style={{ fontSize: "14pt" }}>
-            {formatCurrency(staticPixEligibility.amountDue)}
+            {formatCurrency(individualPix.amount)}
           </p>
+          {individualPixExpiryLabel && (
+            <p className="mt-1 leading-tight" style={{ fontSize: "8.5pt" }}>
+              Válido até: {individualPixExpiryLabel}
+            </p>
+          )}
         </div>
+      ) : (
+        canShowStaticPix &&
+        staticPixEligibility.qrUrl && (
+          <div className="thermal-section thermal-pix-qr-box w-full flex flex-col items-center text-center border-b border-dashed border-black pb-2.5 mb-2">
+            <p className="font-bold uppercase leading-tight mb-1.5" style={{ fontSize: "12pt" }}>
+              PAGUE VIA PIX
+            </p>
+            <div
+              className="flex items-center justify-center bg-white"
+              style={{
+                width: `${THERMAL_PIX_QR_SIZE_MM}mm`,
+                height: `${THERMAL_PIX_QR_SIZE_MM}mm`,
+                backgroundColor: "#FFFFFF",
+              }}
+            >
+              <img
+                src={staticPixEligibility.qrUrl}
+                alt={`QR Code PIX estático do pedido ${orderCode}`}
+                loading="eager"
+                decoding="sync"
+                referrerPolicy="no-referrer"
+                onLoad={() => measureThermalHeight()}
+                onError={() => {
+                  setThermalPixError(true);
+                  measureThermalHeight();
+                }}
+                className="thermal-pix-qr-img block max-w-full max-h-full w-auto h-auto object-contain"
+                style={{
+                  backgroundColor: "#FFFFFF",
+                  imageRendering: "pixelated",
+                  opacity: 1,
+                  filter: "none",
+                }}
+              />
+            </div>
+            <p className="font-bold uppercase mt-1.5 leading-tight" style={{ fontSize: "10pt" }}>
+              VALOR A PAGAR
+            </p>
+            <p className="font-bold mt-0.5 leading-tight" style={{ fontSize: "14pt" }}>
+              {formatCurrency(staticPixEligibility.amountDue)}
+            </p>
+          </div>
+        )
       )}
 
       {/* Delivery / Pickup Forecast */}
@@ -967,16 +1248,21 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
         >
           {viewMode === "coupon" ? (
             <div className="flex flex-col items-center">
-              <div className="thermal-preview-frame bg-white shadow-md border border-[#E5DAC5] print:border-none print:shadow-none w-[58mm] min-h-[210mm] max-w-full print:min-h-0">
+              <div
+                ref={thermalPreviewRef}
+                className="thermal-preview-frame bg-white shadow-md border border-[#E5DAC5] print:border-none print:shadow-none w-[58mm] h-auto max-w-full"
+              >
                 {Array.from({ length: copies }).map((_, idx) => renderThermalCopy(idx))}
               </div>
               <p className="print:hidden text-[11px] text-[#1B2537]/65 text-center mt-3 max-w-md leading-relaxed">
-                Formato: <strong>{THERMAL_PAPER_WIDTH_MM} × {THERMAL_PAPER_HEIGHT_MM} mm</strong> (retrato) •
+                Formato contínuo: <strong>{THERMAL_PAPER_WIDTH_MM} × {Math.round(thermalHeightMm)} mm</strong> (altura dinâmica) •
                 Margens laterais: <strong>{THERMAL_INNER_MARGIN_MM} mm</strong> (48 mm úteis) •
+                Avanço p/ corte: <strong>{THERMAL_BOTTOM_FEED_MM} mm</strong> •
                 Escala: <strong>100%</strong> • P&amp;B puro (#000 / #FFF).
                 <br />
-                Impressão automática usa o diálogo do navegador, exceto com{" "}
-                <span className="font-mono font-bold">--kiosk-printing</span> ativo na estação.
+                Configure a impressora para <strong>bobina contínua / altura automática</strong> sem margens externas.
+                Para impressão silenciosa, ative{" "}
+                <span className="font-mono font-bold">--kiosk-printing</span> na estação.
               </p>
             </div>
           ) : (
@@ -1440,8 +1726,11 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
             width: ${THERMAL_PAPER_WIDTH_MM}mm !important;
             max-width: ${THERMAL_PAPER_WIDTH_MM}mm !important;
             min-width: ${THERMAL_PAPER_WIDTH_MM}mm !important;
+            height: auto !important;
+            min-height: 0 !important;
             margin: 0 !important;
-            padding: ${THERMAL_VERTICAL_MARGIN_MM}mm ${THERMAL_SIDE_MARGIN_MM}mm !important;
+            padding-left: ${THERMAL_SIDE_MARGIN_MM}mm !important;
+            padding-right: ${THERMAL_SIDE_MARGIN_MM}mm !important;
             box-sizing: border-box !important;
             font-family: Arial, Helvetica, sans-serif !important;
             color: #000000 !important;
@@ -1452,6 +1741,12 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
             font-size: 10pt !important;
             line-height: 1.25 !important;
             zoom: 1 !important;
+            break-before: auto !important;
+            page-break-before: auto !important;
+            break-after: auto !important;
+            page-break-after: auto !important;
+            break-inside: auto !important;
+            page-break-inside: auto !important;
           }
           .thermal-58-sheet,
           .thermal-58-sheet * {
@@ -1466,6 +1761,10 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
           .thermal-store-logo {
             filter: grayscale(100%) contrast(175%) !important;
           }
+          .thermal-pix-qr-box {
+            break-inside: avoid !important;
+            page-break-inside: avoid !important;
+          }
           .thermal-pix-qr-img {
             max-width: ${THERMAL_PIX_QR_SIZE_MM}mm !important;
             max-height: ${THERMAL_PIX_QR_SIZE_MM}mm !important;
@@ -1478,24 +1777,22 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
             image-rendering: pixelated !important;
             image-rendering: crisp-edges !important;
           }
-          .thermal-atomic-block {
-            break-inside: avoid !important;
-            page-break-inside: avoid !important;
-          }
-          .thermal-line-atomic {
-            break-inside: avoid !important;
-            page-break-inside: avoid !important;
-          }
+          .thermal-section,
+          .thermal-atomic-block,
+          .thermal-line-atomic,
           .thermal-section-heading {
-            break-after: avoid !important;
-            page-break-after: avoid !important;
+            break-before: auto !important;
+            page-break-before: auto !important;
+            break-after: auto !important;
+            page-break-after: auto !important;
+            break-inside: auto !important;
+            page-break-inside: auto !important;
           }
-          .thermal-copy-break {
-            page-break-before: always !important;
-            break-before: page !important;
-            margin-top: 0 !important;
-            padding-top: ${THERMAL_VERTICAL_MARGIN_MM}mm !important;
-            border-top: none !important;
+          .thermal-copy-divider {
+            break-before: auto !important;
+            page-break-before: auto !important;
+            margin-top: 2mm !important;
+            padding-top: 2mm !important;
           }
           .a4-quote-sheet {
             width: 100% !important;
@@ -1550,7 +1847,7 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
             margin: ${viewMode === "coupon" ? `${THERMAL_OUTER_MARGIN_MM}mm` : "0mm"};
             size: ${
               viewMode === "coupon"
-                ? `${THERMAL_PAPER_WIDTH_MM}mm ${THERMAL_PAPER_HEIGHT_MM}mm`
+                ? `${THERMAL_PAPER_WIDTH_MM}mm ${Math.round(thermalHeightMm)}mm`
                 : "A4 portrait"
             };
           }

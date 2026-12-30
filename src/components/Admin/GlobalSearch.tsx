@@ -136,8 +136,8 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
                   }}
                 >
                   <div className="flex items-center gap-2.5 overflow-hidden min-w-0">
-                    <div className="admin-icon-orb w-8 h-8 rounded-[10px] flex items-center justify-center shrink-0">
-                      <r.icon size={15} strokeWidth={1.6} className="text-[#0F2C59]" />
+                    <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center shrink-0">
+                      <r.icon size={20} strokeWidth={1.75} className="text-[#0F2C59]" />
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="text-[13px] font-medium text-[#1B2537] truncate">

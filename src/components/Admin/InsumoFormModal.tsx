@@ -70,7 +70,7 @@ import {
   createInsumoSubcategory,
   subscribeToInsumoTaxonomy,
 } from "../../services/insumoTaxonomyService";
-import { formatCurrency } from "../../lib/currencyUtils";
+import { formatCurrency, formatCurrencyPerUnit } from "../../lib/currencyUtils";
 import { asArray, asNumber, asString } from "../../utils/safeData";
 import { NumericInput } from "../ui/NumericInput";
 
@@ -1481,7 +1481,7 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                                   </div>
                                   <div className="text-right shrink-0">
                                     <span className="text-[12.5px] font-mono font-semibold text-[#1E293B] block tabular-nums">
-                                      {formatUnitCost(unitCost)}/{getUnitShortLabel(item.unit)}
+                                      {formatCurrencyPerUnit(unitCost, getUnitShortLabel(item.unit))}
                                     </span>
                                     {!wouldCycle && (
                                       <span className="inline-flex items-center gap-0.5 text-[11px] font-medium text-[#0F2C59]">
@@ -1552,8 +1552,7 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                                 <p className="text-[12px] text-[#64748B] mt-0.5 tabular-nums">
                                   Equivale a {formatMeasureQuantity(lineCalc!.convertedQuantity!)}{" "}
                                   {getUnitShortLabel(targetUnit)} (base:{" "}
-                                  {formatUnitCost(lineCalc?.unitCost || 0)}/
-                                  {getUnitShortLabel(targetUnit)})
+                                  {formatCurrencyPerUnit(lineCalc?.unitCost, getUnitShortLabel(targetUnit))})
                                 </p>
                               )}
                             </div>
@@ -1606,7 +1605,7 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
 
                           <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-[12px]">
                             <span className="text-[#64748B] font-mono tabular-nums">
-                              {formatUnitCost(unitCostInRowUnit)}/{getUnitShortLabel(rowUnit)}
+                              {formatCurrencyPerUnit(unitCostInRowUnit, getUnitShortLabel(rowUnit))}
                             </span>
                             <span className="font-semibold text-[#0F2C59] font-mono text-[13px] tabular-nums">
                               {formatCurrency(lineCalc?.subtotal || 0)}
@@ -1695,8 +1694,7 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                                     Equivale a{" "}
                                     {formatMeasureQuantity(lineCalc!.convertedQuantity!)}{" "}
                                     {getUnitShortLabel(targetUnit)} (base:{" "}
-                                    {formatUnitCost(lineCalc?.unitCost || 0)}/
-                                    {getUnitShortLabel(targetUnit)})
+                                    {formatCurrencyPerUnit(lineCalc?.unitCost, getUnitShortLabel(targetUnit))})
                                   </p>
                                 )}
                               </td>
@@ -1737,8 +1735,7 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
 
                               <td className="px-3.5 py-2.5 text-right">
                                 <span className="text-[12px] font-mono text-[#64748B] tabular-nums">
-                                  {formatUnitCost(unitCostInRowUnit)}/
-                                  {getUnitShortLabel(rowUnit)}
+                                  {formatCurrencyPerUnit(unitCostInRowUnit, getUnitShortLabel(rowUnit))}
                                 </span>
                               </td>
 
@@ -1823,7 +1820,7 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                         Custo unitário calculado automaticamente
                       </span>
                       <span className="text-[16px] font-semibold text-[#0F2C59] tabular-nums">
-                        {formatUnitCost(recipeCalc.unitCost)} / {consumptionShort}
+                        {formatCurrencyPerUnit(recipeCalc.unitCost, consumptionShort)}
                       </span>
                       <span className="text-[12px] text-[#64748B]">
                         Total ÷ quantidade produzida
@@ -2308,7 +2305,7 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                       Custo por unidade de consumo
                     </span>
                     <span className="text-[16px] font-semibold text-[#0F2C59] tabular-nums">
-                      {formatUnitCost(costCalc.unitCost)} / {consumptionShort}
+                      {formatCurrencyPerUnit(costCalc.unitCost, consumptionShort)}
                     </span>
                     <span className="text-[12px] text-[#64748B]">
                       Alimentado na ficha técnica e precificação
@@ -2417,7 +2414,7 @@ export const InsumoFormModal: React.FC<InsumoFormModalProps> = ({
                       addonSalePriceNum > 0 &&
                       effectiveUnitCost > 0 && (
                         <span className="text-emerald-700 font-medium tabular-nums">
-                          Custo base: {formatUnitCost(effectiveUnitCost)}/{consumptionShort}
+                          Custo base: {formatCurrencyPerUnit(effectiveUnitCost, consumptionShort)}
                         </span>
                       )}
                   </p>

@@ -417,15 +417,15 @@ export const ThermalPixQrSettings: React.FC<ThermalPixQrSettingsProps> = ({
       {/* Header */}
       <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 border-b border-[#0F2C59]/10 pb-3">
         <div className="flex items-center gap-3 min-w-0 flex-1">
-          <div className="admin-icon-orb w-10 h-10 rounded-[12px] flex items-center justify-center text-[#0F2C59] shrink-0">
-            <QrCode size={18} />
+          <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-[#0F2C59] shrink-0">
+            <QrCode size={20} strokeWidth={1.75} />
           </div>
           <div className="min-w-0">
             <h3 className="whitespace-nowrap text-[clamp(0.95rem,1.4vw,1.05rem)] font-semibold text-[#0F2C59] tracking-tight">
               QR CODE PIX — IMPRESSÃO TÉRMICA
             </h3>
             <p className="text-[12px] text-[#64748B]">
-              Imagem PNG estática (sem valor fixo) usada exclusivamente no Cupom não fiscal 58 × 210 mm.
+              Imagem PNG estática (sem valor fixo) usada exclusivamente no Cupom não fiscal 58 mm (papel contínuo).
             </p>
           </div>
         </div>

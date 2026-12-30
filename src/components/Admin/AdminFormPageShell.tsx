@@ -136,7 +136,7 @@ export const AdminFormPageShell: React.FC<AdminFormPageShellProps> = ({
           </button>
 
           {icon && (
-            <div className="admin-icon-orb w-8 h-8 rounded-[10px] text-[#0F2C59] flex items-center justify-center shrink-0 [&>svg]:w-4 [&>svg]:h-4">
+            <div className="admin-icon-orb w-9 h-9 rounded-[10px] text-[#0F2C59] inline-flex items-center justify-center shrink-0 [&>svg]:w-5 [&>svg]:h-5 [&>svg]:stroke-[1.75]">
               {icon}
             </div>
           )}

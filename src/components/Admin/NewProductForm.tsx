@@ -61,7 +61,7 @@ import {
   normalizeProductionLeadTimeTiers,
   validateProductionLeadTimeTiers,
 } from "../../utils/productionLeadTime";
-import { formatCurrency } from "../../lib/currencyUtils";
+import { formatCurrency, formatCurrencyPerUnit } from "../../lib/currencyUtils";
 import {
   calculateInsumoLineCost,
   calculateProductCompositionBreakdown,
@@ -3987,7 +3987,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                             </div>
                             <div className="flex items-center gap-3 shrink-0">
                               <span className="text-[12px] text-slate-600 tabular-nums">
-                                {formatUnitCost(cCost)}/{getUnitShortLabel(c.unit)}
+                                {formatCurrencyPerUnit(cCost, getUnitShortLabel(c.unit))}
                               </span>
                               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0F2C59] text-white text-[11px] font-semibold">
                                 <Plus size={12} /> Incluir
@@ -4093,7 +4093,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                         </div>
                         <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-[12px] tabular-nums">
                           <span className="text-[#64748B]">
-                            Unit.: {formatUnitCost(unitCostVal)}/{getUnitShortLabel(compBaseUnit)}
+                            Unit.: {formatCurrencyPerUnit(unitCostVal, getUnitShortLabel(compBaseUnit))}
                           </span>
                           <span className="font-semibold text-[#1E293B]">
                             Subtotal: {formatCurrency(lineSubtotal)}
@@ -4181,8 +4181,11 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                                     {cSku}
                                     {c.name}
                                     {cTag} (
-                                    {formatUnitCost(getEffectiveInsumoUnitCost(c, safeComponents))}/
-                                    {getUnitShortLabel(c.unit)})
+                                    {formatCurrencyPerUnit(
+                                      getEffectiveInsumoUnitCost(c, safeComponents),
+                                      getUnitShortLabel(c.unit)
+                                    )}
+                                    )
                                   </option>
                                 );
                               })}
@@ -4235,7 +4238,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                           </td>
                           <td className="px-3.5 py-2.5 text-right align-top pt-4">
                             <span className="text-[12.5px] font-medium text-[#64748B] tabular-nums">
-                              {formatUnitCost(unitCostVal)}/{getUnitShortLabel(compBaseUnit)}
+                              {formatCurrencyPerUnit(unitCostVal, getUnitShortLabel(compBaseUnit))}
                             </span>
                           </td>
                           <td className="px-3.5 py-2.5 text-right align-top pt-4">
@@ -4399,7 +4402,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                                 </div>
                                 <div className="text-right tabular-nums shrink-0">
                                   <span className="font-semibold text-[#0F2C59]">
-                                    {formatCurrency(metrics.totalRatePerUnit)}/{unitMeta.shortLabel}
+                                    {formatCurrencyPerUnit(metrics.totalRatePerUnit, unitMeta.shortLabel)}
                                   </span>
                                   {isPending && <Check size={14} className="inline ml-1.5 text-[#0F2C59]" />}
                                 </div>
@@ -4468,7 +4471,7 @@ export const NewProductForm: React.FC<NewProductFormProps> = ({
                             </p>
                           ) : (
                             <p className="text-[11.5px] text-[#64748B] tabular-nums mt-0.5">
-                              Desgaste: {formatCurrency(lineBreakdown?.wearRatePerUnit || 0)} • Manut.: {formatCurrency(lineBreakdown?.maintenanceRatePerUnit || 0)} / {unitMeta.shortLabel}
+                              Desgaste: {formatCurrencyPerUnit(lineBreakdown?.wearRatePerUnit ?? 0, unitMeta.shortLabel)} • Manut.: {formatCurrencyPerUnit(lineBreakdown?.maintenanceRatePerUnit ?? 0, unitMeta.shortLabel)}
                             </p>
                           )}
                         </div>

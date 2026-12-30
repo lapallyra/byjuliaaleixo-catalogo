@@ -1,19 +1,15 @@
 import crypto from "node:crypto";
 import type { Request, Response } from "express";
 import { dbAdmin } from "../config/firebaseAdmin.js";
-import { dispatchTelegramMessage } from "../services/telegramService.js";
+import { dispatchNewOrderTelegramNotification } from "../services/telegramOrderNotification.js";
 import type { Order, CompanyId } from "../../types.js";
 import { buildTrackingPath } from "../../utils/orderTracking.js";
 import {
   isCityAllowedForDelivery,
   isOrderEligibleForSurpriseCards,
-  resolveOrderStatusLabelPT,
-  resolvePaymentMethodLabelPT,
 } from "../../utils/orderRules.js";
-import { formatCurrency } from "../../lib/currencyUtils.js";
 import { buildOrderCustomerIdentificationSnapshot } from "../../utils/customerStatus.js";
 import { syncGuestCustomerOnServer } from "./customerController.js";
-import { formatSafeISODate } from "../../utils/safeData.js";
 import { getStoreCheckoutConfig } from "../utils/orderPaymentRules.js";
 import { OFFICIAL_COMPANY_ID, isAuthorizedCompanyId } from "../../config/company.js";
 import {
@@ -1420,20 +1416,11 @@ export const checkoutController = {
           });
       }
 
-      void dispatchTelegramMessage({
-        type: "new_order",
+      void dispatchNewOrderTelegramNotification({
+        order: { ...orderData, id: orderCode, code: orderCode },
+        orderId: orderCode,
+        req,
         source: "checkout_server",
-        logToFirestore: true,
-        message: [
-          "🛒 NOVO PEDIDO",
-          "",
-          `Pedido: #${orderCode}`,
-          `Cliente: ${orderData.customerName || "Não informado"}`,
-          `Valor: ${formatCurrency(recalculated.total || 0)}`,
-          `Pagamento: ${resolvePaymentMethodLabelPT(orderData.paymentMethod, "Não informado")}`,
-          `Entrega: ${formatSafeISODate(orderData.deliveryDate, "A combinar")}`,
-          `Status: ${resolveOrderStatusLabelPT(orderData.status)}`,
-        ].join("\n"),
       }).catch((err) => {
         console.warn("[checkoutController.createOrder] Non-blocking Telegram notification error:", (err as any)?.message || err);
       });

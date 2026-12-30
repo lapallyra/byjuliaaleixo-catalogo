@@ -208,7 +208,8 @@ apiRouter.post("/orders/:id/version", orderController.addVersion);
 // Payment Routes
 apiRouter.get("/payment/status", requireAdminAuth, paymentController.getStatus);
 apiRouter.post("/payment/create-preference", paymentController.createPreference);
-apiRouter.post("/payment/order-pix", requireAdminAuth, paymentController.getOrCreateOrderPix);
+apiRouter.post("/payment/order-pix", paymentController.getOrCreateOrderPix);
+apiRouter.post("/payment/order-pix/status", paymentController.checkOrderPixStatus);
 apiRouter.post("/payment/webhook", paymentController.webhook);
 apiRouter.post("/payment/verify-return", paymentController.verifyReturn);
 

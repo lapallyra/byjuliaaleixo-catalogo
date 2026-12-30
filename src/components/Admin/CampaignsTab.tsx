@@ -546,8 +546,8 @@ export const CampaignsTab: React.FC<CampaignsTabProps> = React.memo(({ products 
     <div className="space-y-4 animate-in fade-in duration-300 pb-4">
       <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="admin-icon-orb w-10 h-10 rounded-[10px] flex items-center justify-center shrink-0 text-[#0F2C59]">
-            <Megaphone size={18} className="text-[#D4AF37]" />
+          <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center shrink-0 text-[#0F2C59]">
+            <Megaphone size={20} strokeWidth={1.75} className="text-[#D4AF37]" />
           </div>
           <div className="min-w-0">
             <h3 className="whitespace-nowrap text-[clamp(1.125rem,2vw,1.25rem)] font-semibold text-[#0F2C59] truncate">
@@ -586,8 +586,8 @@ export const CampaignsTab: React.FC<CampaignsTabProps> = React.memo(({ products 
         </div>
       ) : filteredCampaigns.length === 0 ? (
         <div className="admin-glass-surface rounded-[12px] flex flex-col items-center justify-center text-center p-6 sm:p-8 gap-2">
-          <div className="admin-icon-orb w-10 h-10 rounded-[10px] flex items-center justify-center text-[#64748B]">
-            <Megaphone size={18} />
+          <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-[#64748B] shrink-0">
+            <Megaphone size={20} strokeWidth={1.75} />
           </div>
           <h4 className="text-[16px] font-semibold text-[#0F2C59]">Nenhuma campanha encontrada</h4>
           <button

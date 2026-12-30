@@ -2,13 +2,36 @@ import { Order, CompanyId } from '../types';
 import { safeParseDate } from '../lib/dateUtils';
 
 export const THERMAL_PAPER_WIDTH_MM = 58;
-export const THERMAL_PAPER_HEIGHT_MM = 210;
+export const THERMAL_PAPER_HEIGHT_MM = 210; // Mantido por compatibilidade com configurações antigas
 export const THERMAL_OUTER_MARGIN_MM = 0;
 export const THERMAL_SIDE_MARGIN_MM = 5;
 export const THERMAL_VERTICAL_MARGIN_MM = 4;
+export const THERMAL_BOTTOM_FEED_MM = 6; // Avanço extra antes do corte/serrilha
+export const THERMAL_MIN_HEIGHT_MM = 40;
+export const THERMAL_MAX_HEIGHT_MM = 5000; // Limite seguro abaixo do teto PDF (~5.080 mm)
 export const THERMAL_INNER_MARGIN_MM = THERMAL_SIDE_MARGIN_MM;
 export const THERMAL_CONTENT_WIDTH_MM = THERMAL_PAPER_WIDTH_MM - THERMAL_SIDE_MARGIN_MM * 2;
 export const THERMAL_PIX_QR_SIZE_MM = 30;
+
+/**
+ * Calcula a altura contínua final (em mm) do cupom térmico de 58 mm,
+ * garantindo espaço seguro para corte e evitando alturas fixas/quebras.
+ */
+export const computeThermalContinuousHeightMm = (
+  measuredContentHeightMm: number,
+  extraBottomFeedMm: number = THERMAL_BOTTOM_FEED_MM
+): number => {
+  const safeContent = Number.isFinite(measuredContentHeightMm) && measuredContentHeightMm > 0
+    ? measuredContentHeightMm
+    : THERMAL_MIN_HEIGHT_MM;
+  const safeExtra = Number.isFinite(extraBottomFeedMm) && extraBottomFeedMm >= 0
+    ? extraBottomFeedMm
+    : 0;
+  return Math.min(
+    THERMAL_MAX_HEIGHT_MM,
+    Math.max(THERMAL_MIN_HEIGHT_MM, Math.ceil(safeContent + safeExtra))
+  );
+};
 
 export interface ThermalPrintConfig {
   autoPrintEnabled: boolean;

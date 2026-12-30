@@ -29,7 +29,7 @@ import {
   getLinkedAddonsForProduct,
   normalizeAddonSourceType,
 } from "../../utils/addons";
-import { formatCurrency } from "../../lib/currencyUtils";
+import { formatCurrency, formatCurrencyPerUnit } from "../../lib/currencyUtils";
 import {
   formatLeadTimeTierRangeLabel,
   normalizeProductionLeadTimeTiers,
@@ -570,7 +570,7 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                                 <div className="flex items-center justify-between text-[12px] text-[#64748B] tabular-nums">
                                   <span>{itemQty} {unitLabel}</span>
                                   <span>
-                                    {formatUnitCost(unitCostVal)}/{baseUnitLabel}
+                                    {formatCurrencyPerUnit(unitCostVal, baseUnitLabel)}
                                     {unitLabel !== baseUnitLabel ? " (conv.)" : ""}
                                   </span>
                                 </div>
@@ -631,7 +631,7 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                                       </span>
                                     </td>
                                     <td className="px-3.5 py-2.5 text-right text-[12px] text-[#64748B] font-mono tabular-nums">
-                                      {formatUnitCost(unitCostVal)}/{getUnitShortLabel(insumo?.unit || unitLabel)}
+                                      {formatCurrencyPerUnit(unitCostVal, getUnitShortLabel(insumo?.unit || unitLabel))}
                                       {unitLabel !== getUnitShortLabel(insumo?.unit || unitLabel) ? (
                                         <span className="block text-[11px] text-[#94A3B8]">
                                           convertido de {unitLabel}

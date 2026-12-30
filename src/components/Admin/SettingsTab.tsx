@@ -45,7 +45,7 @@ import { DynamicPricingList } from "./DynamicPricingList";
 import { CompanyId, SiteSettings } from "../../types";
 import { resolveGlobalLaborRatePerMinute } from "../../utils/equipmentPricing";
 import { roundDecimalPrecision } from "../../utils/insumoPricing";
-import { formatCurrency } from "../../lib/currencyUtils";
+import { formatCurrency, formatCurrencyPerUnit } from "../../lib/currencyUtils";
 import {
   getAdminSiteSettings,
   saveSiteSettings,
@@ -462,7 +462,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
                   : "admin-tab-item-idle text-[#64748B] hover:text-[#1B2537]"
               }`}
             >
-              <item.icon size={16} className={isActive ? "text-[#0F2C59]" : "text-[#64748B]"} />
+              <item.icon size={16} strokeWidth={1.75} className={isActive ? "text-[#0F2C59]" : "text-[#64748B]"} />
               <span>{item.label}</span>
             </button>
           );
@@ -481,8 +481,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
         {activeSubTab === "brand" && (
           <div className="space-y-4">
             <div className="flex items-center gap-3">
-              <div className="admin-icon-orb w-9 h-9 rounded-[10px] flex items-center justify-center text-[#0F2C59] shrink-0">
-                <Store size={16} />
+              <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-[#0F2C59] shrink-0">
+                <Store size={20} strokeWidth={1.75} />
               </div>
               <div className="min-w-0">
                 <h3 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59] truncate">
@@ -671,8 +671,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
             {/* WhatsApp & Pixel Configuration */}
             <div className="bg-white/90 border border-slate-200/80 rounded-[12px] p-3 sm:p-4 space-y-4">
               <div className="flex items-center gap-3 border-b border-slate-100 pb-3">
-                <div className="admin-icon-orb w-8 h-8 rounded-[10px] flex items-center justify-center text-[#0F2C59] shrink-0">
-                  <Phone size={16} />
+                <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-[#0F2C59] shrink-0">
+                  <Phone size={20} strokeWidth={1.75} />
                 </div>
                 <h4 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59] truncate">
                   Integrações de Contato e Tráfego (WhatsApp e Pixel)
@@ -752,8 +752,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
                 {activeSubTab === "about" && (
           <div className="space-y-4">
             <div className="flex items-center gap-3">
-              <div className="admin-icon-orb w-9 h-9 rounded-[10px] flex items-center justify-center text-[#0F2C59] shrink-0">
-                <User size={16} />
+              <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-[#0F2C59] shrink-0">
+                <User size={20} strokeWidth={1.75} />
               </div>
               <div className="min-w-0">
                 <h3 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59] truncate">
@@ -830,8 +830,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
         {activeSubTab === "pix" && (
           <div className="space-y-4">
             <div className="flex items-center gap-3">
-              <div className="admin-icon-orb w-9 h-9 rounded-[10px] flex items-center justify-center text-[#0F2C59] shrink-0">
-                <CreditCard size={16} />
+              <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-[#0F2C59] shrink-0">
+                <CreditCard size={20} strokeWidth={1.75} />
               </div>
               <h3 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59]">
                 Configurações de Venda
@@ -888,8 +888,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
 
                 <div className="pt-3 border-t border-slate-200/70 space-y-3">
                   <div className="flex items-center gap-2.5">
-                    <div className="admin-icon-orb w-8 h-8 rounded-[10px] flex items-center justify-center text-[#0F2C59] shrink-0">
-                      <CreditCard size={16} />
+                    <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-[#0F2C59] shrink-0">
+                      <CreditCard size={20} strokeWidth={1.75} />
                     </div>
                     <h4 className="text-[14px] font-semibold text-[#0F2C59]">
                       Pix Automático (Mercado Pago)
@@ -963,8 +963,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
         {activeSubTab === "pricing" && (
           <div className="space-y-4">
             <div className="flex items-center gap-3">
-              <div className="admin-icon-orb w-9 h-9 rounded-[10px] flex items-center justify-center text-[#0F2C59] shrink-0">
-                <Calculator size={16} />
+              <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-[#0F2C59] shrink-0">
+                <Calculator size={20} strokeWidth={1.75} />
               </div>
               <div className="min-w-0">
                 <h3 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59] truncate">
@@ -1016,7 +1016,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
                         <div className="sm:text-right shrink-0">
                           <p className="text-[12px] font-medium text-[#64748B]">Taxa ativa por minuto</p>
                           <p className="text-[18px] font-semibold text-[#0F2C59] tabular-nums">
-                            {formatCurrency(activeRatePerMinute)} / min
+                            {formatCurrencyPerUnit(activeRatePerMinute, "min")}
                           </p>
                         </div>
                       </div>
@@ -1059,7 +1059,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
                           <div className="text-[12px] text-[#475569] tabular-nums">
                             Referência equivalente:{" "}
                             <strong className="text-[#0F2C59]">
-                              {formatCurrency(activeRatePerMinute * 60)} / 60 min
+                              {formatCurrencyPerUnit(activeRatePerMinute * 60, "h")}
                             </strong>
                             <span className="text-[#64748B] ml-1.5">
                               (calculado sob demanda conforme os minutos de cada item)
@@ -1077,7 +1077,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
                               }}
                               className="admin-btn-secondary h-[32px] px-2.5 rounded-[8px] text-[11.5px] font-medium whitespace-nowrap cursor-pointer"
                             >
-                              Fixar conversão anterior ({formatCurrency(legacyHourly)}/h ÷ 60)
+                              Fixar conversão anterior ({formatCurrencyPerUnit(legacyHourly, "h")} ÷ 60)
                             </button>
                           )}
                         </div>
@@ -1241,8 +1241,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
             {/* Configuração de Frete integrada */}
             <div className="border-t border-slate-200/70 pt-4 space-y-4">
               <div className="flex items-center gap-3">
-                <div className="admin-icon-orb w-9 h-9 rounded-[10px] flex items-center justify-center text-[#0F2C59] shrink-0">
-                  <Truck size={16} />
+                <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-[#0F2C59] shrink-0">
+                  <Truck size={20} strokeWidth={1.75} />
                 </div>
                 <h3 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59]">
                   Cálculo de Frete (Regiões de Entrega)
@@ -1397,8 +1397,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
         {activeSubTab === "receipt" && (
           <div className="space-y-4">
             <div className="flex items-center gap-3">
-              <div className="admin-icon-orb w-9 h-9 rounded-[10px] flex items-center justify-center text-[#0F2C59] shrink-0">
-                <FileText size={16} />
+              <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-[#0F2C59] shrink-0">
+                <FileText size={20} strokeWidth={1.75} />
               </div>
               <h3 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59]">
                 Modelo de Comprovantes
@@ -1458,8 +1458,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
             <div className="border-t border-[#D4AF37]/25 pt-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-[10px] bg-[#0F2C59] text-white flex items-center justify-center shrink-0">
-                    <Printer size={16} />
+                  <div className="w-9 h-9 rounded-[10px] bg-[#0F2C59] border border-[#D4AF37]/35 text-white inline-flex items-center justify-center shrink-0">
+                    <Printer size={20} strokeWidth={1.75} />
                   </div>
                   <div className="min-w-0">
                     <h4 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59] truncate">
@@ -1562,7 +1562,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
               <div className="p-3 rounded-[10px] bg-[#FAF8F5] border border-[#D4AF37]/20 text-[12px] text-[#475569] leading-relaxed space-y-1">
                 <p className="font-semibold text-[#0F2C59]">Dica para impressão 100% direta sem janela de confirmação:</p>
                 <p>
-                  Defina sua impressora térmica 58mm como padrão no Windows/macOS com papel <strong>58 × 210 mm (retrato)</strong>, margens externas: <strong>Nenhuma (0 mm)</strong>, escala: <strong>100%</strong> e, no atalho do Chrome/Edge usado no caixa, adicione o parâmetro{" "}
+                  Defina sua impressora térmica 58mm como padrão no Windows/macOS com papel <strong>58 mm (bobina contínua / altura automática, retrato)</strong>, margens externas: <strong>Nenhuma (0 mm)</strong>, escala: <strong>100%</strong>, corte ao final do trabalho e, no atalho do Chrome/Edge usado no caixa, adicione o parâmetro{" "}
                   <code className="px-1.5 py-0.5 bg-white border border-slate-200 rounded font-mono text-[12px]">--kiosk-printing</code>.
                 </p>
               </div>
@@ -1582,8 +1582,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
         {activeSubTab === "notifications" && (
           <div className="space-y-4">
             <div className="flex items-center gap-3">
-              <div className="admin-icon-orb w-9 h-9 rounded-[10px] flex items-center justify-center text-[#0F2C59] shrink-0">
-                <Bell size={16} />
+              <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-[#0F2C59] shrink-0">
+                <Bell size={20} strokeWidth={1.75} />
               </div>
               <h3 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59]">
                 Gerenciador de Notificações
@@ -1943,8 +1943,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
         {activeSubTab === "reset" && (
           <div className="space-y-4">
             <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-[10px] bg-rose-50 border border-rose-200 text-rose-700 flex items-center justify-center shrink-0">
-                <RotateCw size={16} />
+              <div className="w-9 h-9 rounded-[10px] bg-rose-50 border border-rose-200 text-rose-700 inline-flex items-center justify-center shrink-0">
+                <RotateCw size={20} strokeWidth={1.75} />
               </div>
               <h3 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59]">
                 Redefinição Geral de Dados
@@ -2073,8 +2073,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = React.memo(({ onNavigateT
             <div className="admin-glass-surface admin-glass-elevated rounded-[12px] w-full max-w-xl overflow-hidden">
               <div className="px-4 py-3 border-b border-slate-200/70 flex justify-between items-center bg-white/70">
                 <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-[10px] bg-[#0F2C59] text-white flex items-center justify-center shrink-0">
-                    <Scissors size={16} />
+                  <div className="w-9 h-9 rounded-[10px] bg-[#0F2C59] border border-[#D4AF37]/35 text-white inline-flex items-center justify-center shrink-0">
+                    <Scissors size={20} strokeWidth={1.75} />
                   </div>
                   <div>
                     <h4 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59]">

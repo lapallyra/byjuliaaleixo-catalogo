@@ -26,7 +26,7 @@ import {
   ClipboardList
 } from 'lucide-react';
 import { Product, Insumo, Order, CompanyId } from '../../types';
-import { formatCurrency } from '../../lib/currencyUtils';
+import { formatCurrency, formatCurrencyPerUnit } from '../../lib/currencyUtils';
 import { db } from '../../lib/firebase';
 import { collection, addDoc, getDocs, updateDoc, doc, deleteDoc, query, serverTimestamp } from 'firebase/firestore';
 import { jsPDF } from 'jspdf';
@@ -1503,7 +1503,9 @@ export const AuditoriaTab: React.FC<AuditoriaTabProps> = ({
                                 <td className="px-3 py-2.5 font-medium text-[#1B2537]">{it.name}</td>
                                 <td className="px-3 py-2.5 text-[#64748B] uppercase text-[12px]">{it.unit}</td>
                                 <td className="px-3 py-2.5 text-[#0F2C59] font-medium">{it.reqQty} {it.reqUnit}</td>
-                                <td className="px-3 py-2.5 text-right text-[#64748B] font-mono">{formatCurrency(it.unitCost)} /{it.unit}</td>
+                                <td className="px-3 py-2.5 text-right text-[#64748B] font-mono">
+                                  {formatCurrencyPerUnit(it.unitCost, it.unit)}
+                                </td>
                                 <td className="px-3 py-2.5 text-right font-semibold text-[#0F2C59] font-mono">{formatCurrency(it.totalCost)}</td>
                               </tr>
                             ))}

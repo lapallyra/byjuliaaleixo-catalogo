@@ -158,8 +158,8 @@ export const FeedbacksTab: React.FC<FeedbacksTabProps> = ({ feedbacks = [] }) =>
       {/* Cabeçalho */}
       <header className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="admin-icon-orb w-10 h-10 rounded-[10px] flex items-center justify-center shrink-0 text-[#A88334]">
-            <Star size={16} />
+          <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center shrink-0 text-[#A88334]">
+            <Star size={20} strokeWidth={1.75} />
           </div>
           <div className="min-w-0">
             <h1 className="text-[clamp(1.125rem,2vw,1.25rem)] font-semibold text-[#0F2C59] whitespace-nowrap truncate">
@@ -184,8 +184,8 @@ export const FeedbacksTab: React.FC<FeedbacksTabProps> = ({ feedbacks = [] }) =>
       {/* Indicadores */}
       <div className="admin-grid-kpi">
         <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex items-center gap-3">
-          <div className="admin-icon-orb w-10 h-10 rounded-[10px] flex items-center justify-center shrink-0 text-[#A88334]">
-            <Star size={16} />
+          <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center shrink-0 text-[#A88334]">
+            <Star size={20} strokeWidth={1.75} />
           </div>
           <div className="min-w-0">
             <span className="text-[12px] font-medium text-[#64748B] block">Média geral</span>
@@ -194,8 +194,8 @@ export const FeedbacksTab: React.FC<FeedbacksTabProps> = ({ feedbacks = [] }) =>
         </div>
 
         <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex items-center gap-3">
-          <div className="admin-icon-orb w-10 h-10 rounded-[10px] flex items-center justify-center shrink-0 text-[#0F2C59]">
-            <MessageSquare size={16} />
+          <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center shrink-0 text-[#0F2C59]">
+            <MessageSquare size={20} strokeWidth={1.75} />
           </div>
           <div className="min-w-0">
             <span className="text-[12px] font-medium text-[#64748B] block">Total de avaliações</span>

@@ -47,7 +47,7 @@ const STAGES: {
 }[] = [
   {
     id: 'ready',
-    label: 'Pronto p/ envio',
+    label: resolveOrderStatusLabelPT('ready'),
     accentBg: 'bg-indigo-50',
     accentText: 'text-indigo-600',
     borderLeft: 'border-l-indigo-500',
@@ -55,7 +55,7 @@ const STAGES: {
   },
   {
     id: 'waiting_delivery_release',
-    label: 'Aguardando liberação',
+    label: resolveOrderStatusLabelPT('waiting_delivery_release'),
     accentBg: 'bg-amber-50',
     accentText: 'text-amber-600',
     borderLeft: 'border-l-amber-500',
@@ -63,7 +63,7 @@ const STAGES: {
   },
   {
     id: 'packaging',
-    label: 'Em separação',
+    label: resolveOrderStatusLabelPT('packaging'),
     accentBg: 'bg-orange-50',
     accentText: 'text-orange-600',
     borderLeft: 'border-l-orange-500',
@@ -71,7 +71,7 @@ const STAGES: {
   },
   {
     id: 'delivery',
-    label: 'A caminho',
+    label: resolveOrderStatusLabelPT('delivery'),
     accentBg: 'bg-sky-50',
     accentText: 'text-sky-600',
     borderLeft: 'border-l-sky-500',
@@ -79,7 +79,7 @@ const STAGES: {
   },
   {
     id: 'delivered',
-    label: 'Entregue',
+    label: resolveOrderStatusLabelPT('delivered'),
     accentBg: 'bg-emerald-50',
     accentText: 'text-emerald-600',
     borderLeft: 'border-l-emerald-500',

@@ -1625,7 +1625,7 @@ export interface TrackableLinkEvent {
   browser: string;
   referrerDomain: string | null;
   geo: TrackableLinkGeo | null;
-  visitorDailyHash: string;
+  visitorDailyHash?: string;
 }
 
 export interface CreateTrackableLinkDTO {

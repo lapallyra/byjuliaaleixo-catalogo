@@ -38,6 +38,7 @@ import {
 } from "../../utils/serviceOrders";
 import { formatCurrency } from "../../lib/currencyUtils";
 import { addBusinessDays, formatOrderDateBR, calculateDeliveryForecastFromOrderDate } from "../../lib/dateUtils";
+import { resolveOrderStatusLabelPT } from "../../utils/orderDocumentUtils";
 import { formatPhone, formatCPFOrCNPJ } from "../../utils/masks";
 import {
   buildOrderCustomerIdentificationSnapshot,
@@ -1201,22 +1202,23 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                 defaultValue={editingOrder?.status || "novo pedido"}
                 className="admin-form-select"
               >
-                <option value="novo pedido">Novo pedido</option>
-                <option value="quote">Orçamento</option>
+                <option value="novo pedido">{resolveOrderStatusLabelPT("novo pedido")}</option>
+                <option value="quote">{resolveOrderStatusLabelPT("quote")}</option>
                 {editingOrder?.status === "waiting_deposit" && (
-                  <option value="waiting_deposit">Sinal (legado)</option>
+                  <option value="waiting_deposit">{resolveOrderStatusLabelPT("waiting_deposit")} (legado)</option>
                 )}
-                <option value="waiting_payment">Aguardando pagamento</option>
-                <option value="approval">Aguardando aprovação</option>
-                <option value="production">Em produção</option>
-                <option value="assembly">Montagem</option>
-                <option value="conferencing">Conferência</option>
-                <option value="packaging">Embalagem</option>
-                <option value="ready">Pronto para entrega</option>
-                <option value="waiting_delivery_release">Aguardando liberação</option>
-                <option value="delivery">A caminho</option>
-                <option value="delivered">Entregue / Recebido</option>
-                <option value="cancelled">Cancelado</option>
+                <option value="waiting_payment">{resolveOrderStatusLabelPT("waiting_payment")}</option>
+                <option value="approval">{resolveOrderStatusLabelPT("approval")}</option>
+                <option value="waiting_production">{resolveOrderStatusLabelPT("waiting_production")}</option>
+                <option value="production">{resolveOrderStatusLabelPT("production")}</option>
+                <option value="assembly">{resolveOrderStatusLabelPT("assembly")}</option>
+                <option value="conferencing">{resolveOrderStatusLabelPT("conferencing")}</option>
+                <option value="packaging">{resolveOrderStatusLabelPT("packaging")}</option>
+                <option value="ready">{resolveOrderStatusLabelPT("ready")}</option>
+                <option value="waiting_delivery_release">{resolveOrderStatusLabelPT("waiting_delivery_release")}</option>
+                <option value="delivery">{resolveOrderStatusLabelPT("delivery")}</option>
+                <option value="delivered">{resolveOrderStatusLabelPT("delivered")}</option>
+                <option value="cancelled">{resolveOrderStatusLabelPT("cancelled")}</option>
               </select>
             </div>
 

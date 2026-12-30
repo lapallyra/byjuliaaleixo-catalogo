@@ -233,10 +233,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
   const orchestrator = useAdminOrchestrator();
   const isAdminDomain = checkIsAdminDomain();
   
+  const extractOrderIdFromPath = (pathname: string): string | null => {
+    const path = pathname.replace(/^\/admin/, "").replace(/\/$/, "");
+    const match = path.match(/^\/pedidos\/([^/]+)$/);
+    if (!match) return null;
+    const candidate = decodeURIComponent(match[1] || "").trim();
+    if (!candidate || candidate.toLowerCase() === "novo") return null;
+    return candidate;
+  };
+
   // Helper to map pathname to TabType
   const getTabFromPath = (pathname: string): TabType => {
     const path = pathname.replace(/^\/admin/, "").replace(/\/$/, "");
     if (path === "/pedidos/novo" || path === "/novo-pedido" || path === "/novo/pedido") return "novo-pedido";
+    if (extractOrderIdFromPath(path)) return "orders";
     if (path === "/clientes/novo" || path === "/novo-cliente" || path === "/novo/cliente") return "novo-cliente";
     if (path === "/estoque/novo" || path === "/componentes/novo" || path === "/insumos/novo" || path === "/novo-insumo") return "novo-insumo";
     if (path === "/compras/novo" || path === "/nova-compra" || path === "/pedidos-compra/novo") return "nova-compra";
@@ -252,16 +262,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
     return getTabFromPath(location.pathname);
   });
 
-  // Sync activeTab when URL changes
+  // Update URL when activeTab changes (e.g. via sidebar click)
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(() => {
+    return extractOrderIdFromPath(location.pathname);
+  });
+
+  // Sync activeTab and deep-linked orderId when URL changes
   useEffect(() => {
     const currentPathTab = getTabFromPath(location.pathname);
-    if (currentPathTab !== activeTab) {
-      setActiveTab(currentPathTab);
+    setActiveTab((prev) => (prev !== currentPathTab ? currentPathTab : prev));
+    const pathOrderId = extractOrderIdFromPath(location.pathname);
+    if (pathOrderId) {
+      setSelectedOrderId(pathOrderId);
     }
-  }, [location.pathname, activeTab]);
+  }, [location.pathname]);
 
-  // Update URL when activeTab changes (e.g. via sidebar click)
-  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const handleSetTab = (tab: TabType, options?: { orderId?: string | null }) => {
     if (options && "orderId" in options) {
       setSelectedOrderId(options.orderId ?? null);
@@ -1595,8 +1610,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                 <div className="p-3.5 sm:p-4 border-b border-slate-200/75 space-y-3">
                   <div className="flex items-center justify-between gap-2.5">
                     <div className="flex items-center gap-2.5">
-                      <div className="admin-icon-orb w-9 h-9 rounded-[10px] text-[#1E293B] flex items-center justify-center shrink-0">
-                        <Bell size={16} strokeWidth={1.6} />
+                      <div className="admin-icon-orb w-9 h-9 rounded-[10px] text-[#0F2C59] inline-flex items-center justify-center shrink-0">
+                        <Bell size={20} strokeWidth={1.75} />
                       </div>
                       <div>
                         <h2 className="whitespace-nowrap text-[16px] font-semibold text-[#1E293B]">
@@ -1649,8 +1664,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                     <>
                       {suggestions.length === 0 && (
                         <div className="h-full flex flex-col items-center justify-center text-center p-6 gap-2.5">
-                          <div className="admin-icon-orb w-10 h-10 rounded-[10px] flex items-center justify-center text-[#64748B]">
-                            <Box size={18} strokeWidth={1.6} />
+                          <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-[#64748B] shrink-0">
+                            <Box size={20} strokeWidth={1.75} />
                           </div>
                           <p className="text-[13px] font-medium text-[#64748B]">
                             Nenhum alerta pendente.
@@ -1704,8 +1719,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onGoBack }) => {
                     <>
                       {feedbacks.length === 0 && (
                         <div className="h-full flex flex-col items-center justify-center text-center p-6 gap-2.5">
-                          <div className="admin-icon-orb w-10 h-10 rounded-[10px] flex items-center justify-center text-[#64748B]">
-                            <Heart size={18} strokeWidth={1.6} />
+                          <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-[#64748B] shrink-0">
+                            <Heart size={20} strokeWidth={1.75} />
                           </div>
                           <p className="text-[13px] font-medium text-[#64748B]">
                             Nenhuma mensagem recebida.

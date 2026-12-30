@@ -202,7 +202,7 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({ onNavigateTab 
       name: 'Firebase',
       description: 'Banco de dados em tempo real, Autenticação e Storage oficial da plataforma.',
       status: 'connected',
-      icon: <Database size={16} />,
+      icon: <Database size={20} strokeWidth={1.75} />,
       onConfigure: () => appAlert({
         title: "Firebase",
         message: "O Firebase está totalmente configurado e integrado como infraestrutura principal de dados e autenticação."
@@ -213,7 +213,7 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({ onNavigateTab 
       name: 'Google Login',
       description: 'Permita que seus clientes acessem a loja utilizando a conta oficial do Google.',
       status: 'connected',
-      icon: <LogIn size={16} />,
+      icon: <LogIn size={20} strokeWidth={1.75} />,
       onConfigure: () => onNavigateTab ? onNavigateTab("settings") : appAlert({
         title: "Google Login",
         message: "Autenticação Google ativa via provedor oficial do Firebase Auth."
@@ -224,7 +224,7 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({ onNavigateTab 
       name: 'Telegram Bot',
       description: 'Notificações automatizadas de novos pedidos, estoque crítico e eventos operacionais.',
       status: getTelegramIntegrationStatus(),
-      icon: <Send size={16} />,
+      icon: <Send size={20} strokeWidth={1.75} />,
       hasTest: true,
       onTest: handleTestTelegram,
       onConfigure: () => onNavigateTab ? onNavigateTab("settings") : appAlert({
@@ -237,7 +237,7 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({ onNavigateTab 
       name: 'Mercado Pago',
       description: 'Integração oficial para recebimentos via Cartão de Crédito, PIX e Boleto Bancário.',
       status: getMpIntegrationStatus(),
-      icon: <CreditCard size={16} />,
+      icon: <CreditCard size={20} strokeWidth={1.75} />,
       onConfigure: () => onNavigateTab ? onNavigateTab("settings") : appAlert({
         title: "Mercado Pago",
         message: "As credenciais do Mercado Pago (MERCADOPAGO_ACCESS_TOKEN) são gerenciadas no servidor."
@@ -248,7 +248,7 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({ onNavigateTab 
       name: 'WhatsApp Business',
       description: 'Atendimento direto via links do WhatsApp (wa.me) para suporte, vendas e conversas.',
       status: 'active_link',
-      icon: <MessageSquare size={16} />,
+      icon: <MessageSquare size={20} strokeWidth={1.75} />,
       onConfigure: () => onNavigateTab ? onNavigateTab("settings") : appAlert({
         title: "WhatsApp",
         message: "O WhatsApp está ativo como canal de atendimento direto. A API oficial de automação de mensagens não está habilitada."
@@ -259,7 +259,7 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({ onNavigateTab 
       name: 'InfinitePay',
       description: 'Taxas competitivas para recebimento de vendas online e link de pagamento.',
       status: 'not_implemented',
-      icon: <Zap size={16} />,
+      icon: <Zap size={20} strokeWidth={1.75} />,
       onConfigure: () => appAlert({
         title: "InfinitePay",
         message: "Esta integração ainda não está implementada no sistema atual."
@@ -270,7 +270,7 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({ onNavigateTab 
       name: 'Melhor Envio',
       description: 'Gestão completa de fretes com Correios, Jadlog e diversas transportadoras.',
       status: 'not_implemented',
-      icon: <Truck size={16} />,
+      icon: <Truck size={20} strokeWidth={1.75} />,
       onConfigure: () => appAlert({
         title: "Melhor Envio",
         message: "Esta integração ainda não está implementada no sistema atual."
@@ -281,7 +281,7 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({ onNavigateTab 
       name: 'NFS-e (Bling/Tiny)',
       description: 'Emissão automática de notas fiscais de serviço para cada pedido finalizado.',
       status: 'not_implemented',
-      icon: <FileCheck size={16} />,
+      icon: <FileCheck size={20} strokeWidth={1.75} />,
       onConfigure: () => appAlert({
         title: "NFS-e (Bling/Tiny)",
         message: "Esta integração ainda não está implementada no sistema atual."
@@ -294,8 +294,8 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({ onNavigateTab 
       {/* Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="admin-icon-orb w-9 h-9 rounded-[10px] shrink-0">
-            <Zap size={16} />
+          <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center shrink-0 text-[#0F2C59]">
+            <Zap size={20} strokeWidth={1.75} />
           </div>
           <div className="min-w-0">
             <h2 className="whitespace-nowrap text-[clamp(1.125rem,2vw,1.25rem)] font-semibold text-[#0F2C59] leading-tight">
@@ -315,12 +315,12 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({ onNavigateTab 
             className="admin-btn-secondary h-9 px-3 rounded-[10px] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
             title="Atualizar status das integrações"
           >
-            <RotateCw size={14} className={loadingStatus ? "animate-spin" : ""} />
+            <RotateCw size={16} strokeWidth={1.75} className={loadingStatus ? "animate-spin" : ""} />
             <span>Atualizar</span>
           </button>
 
           <div className="admin-glass-surface rounded-[10px] px-3 py-2 flex items-center gap-2 shrink-0">
-            <ShieldCheck size={16} className="text-emerald-600" />
+            <ShieldCheck size={16} strokeWidth={1.75} className="text-emerald-600" />
             <span className="text-[12px] font-semibold text-[#0F2C59] whitespace-nowrap">
               Segurança Server-Side
             </span>
@@ -330,8 +330,8 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({ onNavigateTab 
 
       {/* Info Alert */}
       <div className="p-3 sm:p-4 bg-[#0F2C59]/5 border border-[#0F2C59]/15 rounded-[12px] flex items-start gap-3">
-        <div className="w-9 h-9 bg-white rounded-[10px] border border-slate-200 flex items-center justify-center text-[#0F2C59] shrink-0">
-          <AlertCircle size={16} />
+        <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-[#0F2C59] shrink-0">
+          <AlertCircle size={20} strokeWidth={1.75} />
         </div>
         <div>
           <h3 className="whitespace-nowrap text-[16px] font-semibold text-[#0F2C59] mb-0.5">
@@ -356,7 +356,7 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({ onNavigateTab 
               className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col justify-between transition-all relative"
             >
               <div className="flex items-start justify-between gap-2 mb-3">
-                <div className="w-10 h-10 rounded-[10px] bg-slate-50 border border-slate-200 flex items-center justify-center text-[#0F2C59] shrink-0">
+                <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-[#0F2C59] shrink-0">
                   {item.icon}
                 </div>
                 <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-[8px] bg-slate-50 border border-slate-200/80">
@@ -385,7 +385,7 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({ onNavigateTab 
                     className="admin-btn-secondary flex-1 justify-center text-xs h-9"
                     title="Testar conexão com o Telegram"
                   >
-                    <RotateCw size={13} className={testingTelegram ? "animate-spin text-[#0F2C59]" : ""} />
+                    <RotateCw size={16} strokeWidth={1.75} className={testingTelegram ? "animate-spin text-[#0F2C59]" : ""} />
                     <span>{testingTelegram ? "Testando..." : "Testar"}</span>
                   </button>
                 )}
@@ -396,7 +396,7 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({ onNavigateTab 
                   className="admin-btn-primary flex-1 justify-center text-xs h-9 bg-[#0F2C59] hover:bg-[#163B74] text-white"
                 >
                   <span>Configurar</span>
-                  <ChevronRight size={15} />
+                  <ChevronRight size={16} strokeWidth={1.75} />
                 </button>
               </div>
             </motion.div>
@@ -405,8 +405,8 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({ onNavigateTab 
 
         {/* Future Placeholder Card */}
         <div className="border-2 border-dashed border-slate-200 rounded-[12px] p-4 flex flex-col items-center justify-center text-center min-h-[180px]">
-          <div className="w-10 h-10 rounded-[10px] bg-slate-100 flex items-center justify-center text-[#64748B] mb-2">
-            <ExternalLink size={16} />
+          <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-[#64748B] mb-2">
+            <ExternalLink size={20} strokeWidth={1.75} />
           </div>
           <p className="text-[13px] font-semibold text-[#0F2C59]">Novas Integrações</p>
           <p className="text-[12px] text-[#64748B] mt-1">Em breve no painel</p>

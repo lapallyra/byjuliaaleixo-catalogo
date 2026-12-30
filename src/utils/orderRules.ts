@@ -482,12 +482,14 @@ const ORDER_STATUS_PT_MAP: Record<string, string> = {
   "aguardando liberação": "Aguardando liberação",
   "aguardando liberação de entrega": "Aguardando liberação",
   "aguardando o pagamento restante": "Pagamento restante",
-  delivery: "A caminho",
-  out_for_delivery: "A caminho",
+  delivery: "Em entrega",
+  out_for_delivery: "Em entrega",
+  em_entrega: "Em entrega",
+  "em entrega": "Em entrega",
   shipped: "Enviado",
   enviado: "Enviado",
-  "à caminho": "A caminho",
-  "a caminho": "A caminho",
+  "à caminho": "Em entrega",
+  "a caminho": "Em entrega",
   delivered: "Entregue",
   received: "Entregue",
   recebido: "Entregue",
@@ -506,6 +508,7 @@ const ORDER_STATUS_PT_MAP: Record<string, string> = {
   active: "Ativo",
   inactive: "Inativo",
   em_producao: "Em produção",
+  em_separacao: "Em separação",
   em_andamento: "Em andamento",
   aguardando_pagamento: "Aguardando pagamento",
   aguardando_aprovacao: "Aguardando aprovação",
@@ -623,6 +626,9 @@ const ORDER_PRIORITY_PT_MAP: Record<string, string> = {
   alta: "Alta",
   high: "Alta",
   normal: "Normal",
+  media: "Média",
+  "média": "Média",
+  medium: "Média",
   baixa: "Baixa",
   low: "Baixa",
 };
@@ -631,7 +637,30 @@ export function resolveOrderPriorityLabelPT(rawPriority?: string | null): string
   const clean = String(rawPriority || "").trim();
   if (!clean) return "Normal";
   const key = clean.toLowerCase().replace(/\s+/g, "_");
-  return ORDER_PRIORITY_PT_MAP[key] || clean.charAt(0).toUpperCase() + clean.slice(1);
+  if (ORDER_PRIORITY_PT_MAP[key]) return ORDER_PRIORITY_PT_MAP[key];
+  if (ORDER_PRIORITY_PT_MAP[clean.toLowerCase()]) return ORDER_PRIORITY_PT_MAP[clean.toLowerCase()];
+  if (/^[a-z0-9_]+$/.test(clean)) return "Normal";
+  return clean.charAt(0).toUpperCase() + clean.slice(1);
+}
+
+/**
+ * Formats a numeric value using Brazilian Portuguese locale conventions (`.` thousands, `,` decimals).
+ * Non-finite inputs return "0" (or formatted 0 with the requested decimals).
+ */
+export function formatNumberBR(value: number | null | undefined, decimals = 0): string {
+  const numeric = typeof value === "number" && Number.isFinite(value) ? value : 0;
+  const safeDecimals = Math.max(0, Math.min(6, Math.trunc(decimals)));
+  return new Intl.NumberFormat("pt-BR", {
+    minimumFractionDigits: safeDecimals,
+    maximumFractionDigits: safeDecimals,
+  }).format(numeric);
+}
+
+/**
+ * Formats a percentage value in pt-BR (e.g. `28.1` -> `"28,1%"`).
+ */
+export function formatPercentBR(value: number | null | undefined, decimals = 1): string {
+  return `${formatNumberBR(value, decimals)}%`;
 }
 
 const BATCH_STATUS_PT_MAP: Record<string, string> = {

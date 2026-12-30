@@ -361,8 +361,8 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
       {/* Cabeçalho */}
       <header className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="admin-icon-orb w-10 h-10 rounded-[10px] flex items-center justify-center shrink-0 text-[#0F2C59]">
-            <ShoppingBag size={16} />
+          <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center shrink-0 text-[#0F2C59]">
+            <ShoppingBag size={20} strokeWidth={1.75} />
           </div>
           <div className="min-w-0">
             <h1 className="text-[clamp(1.125rem,2vw,1.25rem)] font-semibold text-[#0F2C59] whitespace-nowrap truncate">
@@ -557,8 +557,8 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
                 </div>
               </div>
               <div className="admin-glass-surface rounded-[12px] p-3 sm:p-4 flex items-center gap-3">
-                <div className="admin-icon-orb w-10 h-10 rounded-[10px] flex items-center justify-center text-[#0F2C59] shrink-0">
-                  <TrendingUp size={16} />
+                <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-[#0F2C59] shrink-0">
+                  <TrendingUp size={20} strokeWidth={1.75} />
                 </div>
                 <div>
                   <p className="text-[12px] font-medium text-[#64748B]">Pedidos confirmados ativos</p>
@@ -982,8 +982,8 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
               <div key={supplier.id} className="admin-glass-surface p-3 sm:p-4 rounded-[12px] flex flex-col justify-between gap-3">
                 <div>
                   <div className="flex justify-between items-start mb-3">
-                    <div className="admin-icon-orb w-10 h-10 rounded-[10px] flex items-center justify-center text-[#0F2C59]">
-                      <Truck size={16} />
+                    <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-[#0F2C59] shrink-0">
+                      <Truck size={20} strokeWidth={1.75} />
                     </div>
                     <div className="flex items-center gap-1.5">
                       <button
@@ -1042,8 +1042,8 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
               }}
               className="bg-slate-50/70 border-2 border-dashed border-slate-200 p-4 rounded-[12px] flex flex-col items-center justify-center gap-2.5 text-[#64748B] hover:text-[#0F2C59] hover:border-[#0F2C59]/40 transition-colors cursor-pointer min-h-[180px]"
             >
-              <div className="admin-icon-orb w-10 h-10 rounded-[10px] flex items-center justify-center">
-                <Plus size={18} />
+              <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center shrink-0">
+                <Plus size={20} strokeWidth={1.75} />
               </div>
               <span className="text-[13px] font-semibold">Novo fornecedor</span>
             </button>
@@ -1057,8 +1057,8 @@ export const PurchasesTab: React.FC<PurchasesTabProps> = React.memo(({
           <div className="bg-white rounded-[12px] w-full max-w-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
             <div className="p-3 sm:p-4 border-b border-slate-200 flex justify-between items-center bg-white shrink-0">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="admin-icon-orb w-10 h-10 rounded-[10px] flex items-center justify-center text-[#0F2C59] shrink-0">
-                  <FileText size={16} />
+                <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-[#0F2C59] shrink-0">
+                  <FileText size={20} strokeWidth={1.75} />
                 </div>
                 <div className="min-w-0">
                   <h2 className="text-[16px] font-semibold text-[#0F2C59] whitespace-nowrap truncate">Pedido {activePurchase.code}</h2>

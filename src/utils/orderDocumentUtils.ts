@@ -11,6 +11,8 @@ import {
 import { formatCNPJ } from "./masks";
 import {
   computeOrderFinancials,
+  formatNumberBR,
+  formatPercentBR,
   resolveBatchStatusLabelPT,
   resolveDeliveryTypeLabelPT,
   resolveOrderPaidAmount,
@@ -27,6 +29,8 @@ import { resolveOrderProductionLeadTimeLabel } from "./productionLeadTime";
 import { formatServicePersonalizationLines, isServiceProduct } from "./serviceOrders";
 
 export {
+  formatNumberBR,
+  formatPercentBR,
   resolveBatchStatusLabelPT,
   resolveDeliveryTypeLabelPT,
   resolveOrderPriorityLabelPT,
@@ -438,7 +442,7 @@ export function buildOrderQuoteFilename(order: Partial<Order> | null | undefined
 
 export function buildOrderThermalFilename(order: Partial<Order> | null | undefined): string {
   const safeCode = resolveOrderCode(order).replace(/[^A-Z0-9_-]/g, "_");
-  return `Resumo_Termico_58x210_Pedido_${safeCode}.pdf`;
+  return `Cupom_Termico_58mm_Pedido_${safeCode}.pdf`;
 }
 
 export function buildQuoteShareText(
@@ -467,7 +471,7 @@ export function buildQuoteShareText(
 
 /**
  * Single source of truth determining whether the registered static PIX PNG QR Code
- * may be shown on the 58 × 210 mm non-fiscal thermal receipt.
+ * may be shown on the 58 mm continuous roll non-fiscal thermal receipt.
  * Never returns true for paid, cancelled, quote, investment, sample, disabled, or missing QR orders.
  */
 export function shouldShowStaticPixOnThermalReceipt(

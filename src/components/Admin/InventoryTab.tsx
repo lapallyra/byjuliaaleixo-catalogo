@@ -50,12 +50,16 @@ import {
   getEquipmentUsageUnitMeta,
   normalizeEquipmentUsageUnit,
 } from "../../utils/equipmentPricing";
-import { formatMeasureQuantity, formatUnitCost, roundDecimalPrecision } from "../../utils/insumoPricing";
+import { formatMeasureQuantity, roundDecimalPrecision } from "../../utils/insumoPricing";
 import { asArray, asNumber } from "../../utils/safeData";
 import { startProductionAPI, cancelProductionAPI, recordOrderEquipmentUsageAPI } from "../../services/productionService";
 import { formatCurrency } from "../../lib/currencyUtils";
 import { formatOrderDateBR } from "../../lib/dateUtils";
-import { resolveBatchStatusLabelPT, resolveOrderStatusLabelPT } from "../../utils/orderDocumentUtils";
+import {
+  resolveBatchStatusLabelPT,
+  resolveOrderPriorityLabelPT,
+  resolveOrderStatusLabelPT,
+} from "../../utils/orderDocumentUtils";
 import {
   formatDateKeyBR,
   hasOrderDeliveryReschedule,
@@ -91,7 +95,7 @@ type KanbanStage = "waiting_production" | "production" | "conferencing" | "ready
 const STAGES: { id: KanbanStage; label: string; color: string; border: string; bg: string; led: string; text: string }[] = [
   {
     id: "waiting_production",
-    label: "Aguardando Produção",
+    label: resolveOrderStatusLabelPT("waiting_production"),
     color: "text-orange-600 bg-orange-50 border-orange-200/60",
     border: "border-orange-200/30",
     bg: "bg-orange-50/50",
@@ -100,7 +104,7 @@ const STAGES: { id: KanbanStage; label: string; color: string; border: string; b
   },
   {
     id: "production",
-    label: "Em Produção",
+    label: resolveOrderStatusLabelPT("production"),
     color: "text-blue-600 bg-blue-50 border-blue-200/60",
     border: "border-blue-200/30",
     bg: "bg-blue-50/50",
@@ -109,7 +113,7 @@ const STAGES: { id: KanbanStage; label: string; color: string; border: string; b
   },
   {
     id: "conferencing",
-    label: "Controle de Qualidade",
+    label: resolveOrderStatusLabelPT("conferencing"),
     color: "text-purple-600 bg-purple-50 border-purple-200/60",
     border: "border-purple-200/30",
     bg: "bg-purple-50/50",
@@ -118,7 +122,7 @@ const STAGES: { id: KanbanStage; label: string; color: string; border: string; b
   },
   {
     id: "ready",
-    label: "Pronto para Entrega",
+    label: resolveOrderStatusLabelPT("ready"),
     color: "text-emerald-600 bg-emerald-50 border-emerald-200/60",
     border: "border-emerald-200/30",
     bg: "bg-emerald-50/50",
@@ -767,7 +771,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
       history: [...(batch.history || []), {
         status: newStatus,
         timestamp: new Date(),
-        notes: `Status do lote alterado para ${newStatus}.`
+        notes: `Status do lote alterado para ${resolveBatchStatusLabelPT(newStatus)}.`
       }]
     };
 
@@ -806,17 +810,18 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
 
   // Custom priority mapping styles
   const getPriorityLabelAndDot = (priority: string) => {
-    switch (priority) {
+    const label = resolveOrderPriorityLabelPT(priority);
+    switch (String(priority || "").toUpperCase()) {
       case "BAIXA":
-        return { label: "Baixa", dot: "bg-emerald-500", text: "text-emerald-700", bg: "bg-emerald-50" };
+        return { label, dot: "bg-emerald-500", text: "text-emerald-700", bg: "bg-emerald-50" };
       case "NORMAL":
-        return { label: "Média", dot: "bg-yellow-500", text: "text-yellow-700", bg: "bg-yellow-50" };
+        return { label, dot: "bg-[#0F2C59]", text: "text-[#0F2C59]", bg: "bg-[#0F2C59]/10" };
       case "ALTA":
-        return { label: "Alta", dot: "bg-orange-500", text: "text-orange-700", bg: "bg-orange-50" };
+        return { label, dot: "bg-[#D4AF37]", text: "text-[#A88334]", bg: "bg-[#FCF9F3]" };
       case "URGENTE":
-        return { label: "Urgente", dot: "bg-red-500", text: "text-red-700", bg: "bg-red-50" };
+        return { label, dot: "bg-rose-500", text: "text-rose-700", bg: "bg-rose-50" };
       default:
-        return { label: "Média", dot: "bg-yellow-500", text: "text-yellow-700", bg: "bg-yellow-50" };
+        return { label, dot: "bg-[#0F2C59]", text: "text-[#0F2C59]", bg: "bg-[#0F2C59]/10" };
     }
   };
 
@@ -877,39 +882,39 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3">
         {[
           {
-            label: "Aguardando Produção",
+            label: resolveOrderStatusLabelPT("waiting_production"),
             value: waitingCount,
             color: "text-orange-700",
             led: "bg-orange-500",
-            icon: <Clock size={16} className="text-orange-600" />,
+            icon: <Clock size={20} strokeWidth={1.75} className="text-orange-600" />,
           },
           {
-            label: "Em Produção",
+            label: resolveOrderStatusLabelPT("production"),
             value: productionCount,
             color: "text-blue-700",
             led: "bg-blue-500",
-            icon: <Activity size={16} className="text-blue-600" />,
+            icon: <Activity size={20} strokeWidth={1.75} className="text-blue-600" />,
           },
           {
-            label: "Controle de Qualidade",
+            label: resolveOrderStatusLabelPT("conferencing"),
             value: conferencingCount,
             color: "text-purple-700",
             led: "bg-purple-500",
-            icon: <CheckCircle2 size={16} className="text-purple-600" />,
+            icon: <CheckCircle2 size={20} strokeWidth={1.75} className="text-purple-600" />,
           },
           {
-            label: "Prontos para Entrega",
+            label: resolveOrderStatusLabelPT("ready"),
             value: readyCount,
             color: "text-emerald-700",
             led: "bg-emerald-500",
-            icon: <ShoppingBag size={16} className="text-emerald-600" />,
+            icon: <ShoppingBag size={20} strokeWidth={1.75} className="text-emerald-600" />,
           },
           {
             label: "Pedidos Atrasados",
             value: delayedCount,
             color: "text-rose-700",
             led: "bg-rose-500",
-            icon: <AlertTriangle size={16} className="text-rose-600" />,
+            icon: <AlertTriangle size={20} strokeWidth={1.75} className="text-rose-600" />,
           },
         ].map((ind, idx) => (
           <div
@@ -920,7 +925,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
               <span className="text-[12px] font-medium text-[#64748B] leading-snug">
                 {ind.label}
               </span>
-              <div className="admin-icon-orb w-8 h-8 rounded-[10px] shrink-0 flex items-center justify-center">
+              <div className="admin-icon-orb w-9 h-9 rounded-[10px] shrink-0 inline-flex items-center justify-center">
                 {ind.icon}
               </div>
             </div>
@@ -1427,8 +1432,8 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
               {/* Header */}
               <div className="p-3 sm:p-4 bg-white border-b border-slate-200 flex justify-between items-center gap-3 shrink-0">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="admin-icon-orb w-9 h-9 rounded-[10px] flex items-center justify-center text-[#0F2C59] shrink-0">
-                    <Package size={16} />
+                  <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-[#0F2C59] shrink-0">
+                    <Package size={20} strokeWidth={1.75} />
                   </div>
                   <div className="min-w-0">
                     <h3 className="text-[16px] font-semibold text-[#0F2C59] leading-tight whitespace-nowrap">
@@ -1946,7 +1951,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
                                     />
                                   </label>
                                   <span className="text-[12px] font-mono font-semibold text-[#0F2C59] tabular-nums">
-                                    {formatUnitCost(effectiveCost, 2)}
+                                    {formatCurrency(effectiveCost)}
                                   </span>
                                 </div>
                               </div>
@@ -1994,8 +1999,8 @@ export const InventoryTab: React.FC<InventoryTabProps> = React.memo(({
             >
               <div className="p-3 sm:p-4 bg-white border-b border-slate-200 flex justify-between items-center shrink-0">
                 <div className="flex items-center gap-2.5">
-                  <div className="admin-icon-orb w-9 h-9 rounded-[10px] flex items-center justify-center text-[#0F2C59]">
-                    <Zap size={16} />
+                  <div className="admin-icon-orb w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-[#0F2C59] shrink-0">
+                    <Zap size={20} strokeWidth={1.75} />
                   </div>
                   <div>
                     <h3 className="text-[16px] font-semibold text-[#0F2C59] leading-tight whitespace-nowrap">

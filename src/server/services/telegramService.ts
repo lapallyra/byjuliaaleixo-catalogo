@@ -6,6 +6,9 @@ const TELEGRAM_REQUEST_TIMEOUT_MS = 10_000;
 const SETTINGS_COLLECTION = "system_notifications";
 const SETTINGS_DOC_ID = "settings";
 const LOGS_COLLECTION = "telegram_logs";
+const DEDUP_COLLECTION = "telegram_dedup";
+const DEDUP_STALE_SENDING_MS = 2 * 60 * 1000;
+const inFlightDedupKeys = new Set<string>();
 
 export const TELEGRAM_EVENT_PREF_MAP: Record<string, string> = {
   new_order: "notify_new_order",
@@ -106,16 +109,23 @@ export function isValidTelegramChatId(chatId: string): boolean {
 }
 
 /**
- * Scrubs any occurrence of the bot token or `/bot<secret>` path fragments from error text.
+ * Scrubs any occurrence of the bot token or `/bot<secret>` path fragments from text.
  */
-export function sanitizeTelegramErrorText(raw: unknown, token?: string): string {
+export function sanitizeTelegramText(raw: unknown, token?: string, maxLength = 4000): string {
   let text = String(raw ?? "").trim();
   if (token) {
     text = text.split(token).join("[REDACTED]");
   }
   text = text.replace(/\/bot[^/\s"']+/gi, "/bot[REDACTED]");
   text = text.replace(/bot\d+:[A-Za-z0-9_-]+/gi, "bot[REDACTED]");
-  return text.slice(0, 400);
+  return text.slice(0, maxLength);
+}
+
+/**
+ * Scrubs any occurrence of the bot token or `/bot<secret>` path fragments from error text.
+ */
+export function sanitizeTelegramErrorText(raw: unknown, token?: string): string {
+  return sanitizeTelegramText(raw, token, 400);
 }
 
 function translateTelegramApiError(statusCode: number, rawDescription: string): {
@@ -326,7 +336,7 @@ async function writeTelegramLog(entry: {
     const nowIso = new Date().toISOString();
     const docRef = await dbAdmin.collection(LOGS_COLLECTION).add({
       type: String(entry.type || "notification").slice(0, 64),
-      message: sanitizeTelegramErrorText(entry.message).slice(0, 4000),
+      message: sanitizeTelegramText(entry.message, undefined, 4000),
       status: entry.status,
       httpStatus: typeof entry.httpStatus === "number" ? entry.httpStatus : null,
       errorCode: entry.errorCode || null,
@@ -431,6 +441,133 @@ export async function getTelegramPublicStatus() {
   };
 }
 
+function normalizeDedupKey(raw?: string | null): string | null {
+  const cleaned = String(raw || "")
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, "_")
+    .slice(0, 120);
+  return cleaned || null;
+}
+
+async function acquireTelegramDedupLock(
+  dedupKey: string,
+  type: string
+): Promise<"acquired" | "duplicate"> {
+  if (inFlightDedupKeys.has(dedupKey)) {
+    return "duplicate";
+  }
+  inFlightDedupKeys.add(dedupKey);
+
+  const lockRef = dbAdmin.collection(DEDUP_COLLECTION).doc(dedupKey);
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+
+  try {
+    await lockRef.create({
+      key: dedupKey,
+      type,
+      status: "sending",
+      startedAtMs: nowMs,
+      createdAt: FieldValue.serverTimestamp(),
+      createdAtIso: nowIso,
+      updatedAtIso: nowIso,
+    });
+    return "acquired";
+  } catch (createErr: any) {
+    const code = createErr?.code;
+    const isAlreadyExists =
+      code === 6 || code === "already-exists" || /already exists/i.test(String(createErr?.message || ""));
+    if (!isAlreadyExists) {
+      inFlightDedupKeys.delete(dedupKey);
+      throw createErr;
+    }
+
+    try {
+      const retryResult = await dbAdmin.runTransaction(async (tx) => {
+        const snap = await tx.get(lockRef);
+        if (!snap.exists) {
+          tx.set(lockRef, {
+            key: dedupKey,
+            type,
+            status: "sending",
+            startedAtMs: nowMs,
+            createdAt: FieldValue.serverTimestamp(),
+            createdAtIso: nowIso,
+            updatedAtIso: nowIso,
+          });
+          return "acquired" as const;
+        }
+        const data = snap.data() || {};
+        if (data.status === "sent") {
+          return "duplicate" as const;
+        }
+        const startedAtMs = typeof data.startedAtMs === "number" ? data.startedAtMs : 0;
+        const isFreshSending =
+          data.status === "sending" && startedAtMs > 0 && nowMs - startedAtMs < DEDUP_STALE_SENDING_MS;
+        if (isFreshSending) {
+          return "duplicate" as const;
+        }
+        tx.set(
+          lockRef,
+          {
+            status: "sending",
+            startedAtMs: nowMs,
+            updatedAtIso: nowIso,
+            retryCount: FieldValue.increment(1),
+          },
+          { merge: true }
+        );
+        return "acquired" as const;
+      });
+
+      if (retryResult === "duplicate") {
+        inFlightDedupKeys.delete(dedupKey);
+      }
+      return retryResult;
+    } catch (txErr) {
+      inFlightDedupKeys.delete(dedupKey);
+      throw txErr;
+    }
+  }
+}
+
+async function finalizeTelegramDedupLock(
+  dedupKey: string,
+  outcome: {
+    status: "sent" | "error";
+    telegramMessageId?: number | null;
+    logId?: string | null;
+    errorCode?: string | null;
+  }
+): Promise<void> {
+  try {
+    await dbAdmin.collection(DEDUP_COLLECTION).doc(dedupKey).set(
+      {
+        status: outcome.status,
+        ...(outcome.status === "sent"
+          ? {
+              sentAtIso: new Date().toISOString(),
+              telegramMessageId: outcome.telegramMessageId ?? null,
+              logId: outcome.logId ?? null,
+            }
+          : {
+              failedAtIso: new Date().toISOString(),
+              lastErrorCode: outcome.errorCode || "TELEGRAM_SEND_FAILED",
+            }),
+        updatedAtIso: new Date().toISOString(),
+      },
+      { merge: true }
+    );
+  } catch (err) {
+    console.warn(
+      "[telegramService] Falha ao atualizar lock de deduplicação:",
+      sanitizeTelegramErrorText((err as any)?.message)
+    );
+  } finally {
+    inFlightDedupKeys.delete(dedupKey);
+  }
+}
+
 /**
  * Dispatches a Telegram message using Vercel environment credentials only.
  */
@@ -441,10 +578,12 @@ export async function dispatchTelegramMessage(params: {
   source?: string;
   logToFirestore?: boolean;
   originalLogId?: string | null;
+  dedupKey?: string | null;
 }): Promise<TelegramDispatchResult> {
   const type = String(params.type || "notification").trim();
   const message = String(params.message || "").trim();
   const shouldLog = params.logToFirestore !== false;
+  const dedupKey = normalizeDedupKey(params.dedupKey);
 
   if (!message || message.length > 4000) {
     return {
@@ -507,6 +646,34 @@ export async function dispatchTelegramMessage(params: {
     }
   }
 
+  let lockAcquired = false;
+  if (dedupKey) {
+    try {
+      const lockState = await acquireTelegramDedupLock(dedupKey, type);
+      if (lockState === "duplicate") {
+        return {
+          ok: true,
+          status: "skipped",
+          statusCode: 200,
+          code: "TELEGRAM_DUPLICATE_SUPPRESSED",
+        };
+      }
+      lockAcquired = true;
+    } catch (lockErr) {
+      console.warn(
+        "[telegramService] Aviso no lock de deduplicação (evitando envio duplicado):",
+        sanitizeTelegramErrorText((lockErr as any)?.message)
+      );
+      return {
+        ok: false,
+        status: "error",
+        statusCode: 503,
+        code: "TELEGRAM_DEDUP_UNAVAILABLE",
+        error: "Não foi possível validar deduplicação no servidor antes do envio.",
+      };
+    }
+  }
+
   const chatId = getRawEnvChatId();
   // Send plain text (no HTML parse_mode) so special chars like <, >, & in customer names never fail with HTTP 400
   const apiRes = await callTelegramApi<{ message_id?: number }>("sendMessage", {
@@ -529,6 +696,14 @@ export async function dispatchTelegramMessage(params: {
         })
       : null;
 
+    if (dedupKey && lockAcquired) {
+      await finalizeTelegramDedupLock(dedupKey, {
+        status: "sent",
+        telegramMessageId: messageId,
+        logId,
+      });
+    }
+
     return {
       ok: true,
       status: "sent",
@@ -550,6 +725,13 @@ export async function dispatchTelegramMessage(params: {
         originalLogId: params.originalLogId,
       })
     : null;
+
+  if (dedupKey && lockAcquired) {
+    await finalizeTelegramDedupLock(dedupKey, {
+      status: "error",
+      errorCode: apiRes.code || "TELEGRAM_SEND_FAILED",
+    });
+  }
 
   return {
     ok: false,
@@ -843,7 +1025,7 @@ export async function listTelegramLogs(limitCount = 25): Promise<TelegramLogEntr
     return {
       id: doc.id,
       type: String(data.type || "notification"),
-      message: sanitizeTelegramErrorText(data.message || ""),
+      message: sanitizeTelegramText(data.message || "", undefined, 4000),
       status: data.status === "success" ? "success" : data.status === "skipped" ? "skipped" : "error",
       httpStatus: typeof data.httpStatus === "number" ? data.httpStatus : null,
       errorCode: data.errorCode ? String(data.errorCode) : null,
