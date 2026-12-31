@@ -5,3 +5,11 @@ coverage/
 *.log
 .env*
 !.env.example
+backups/
+backup-private/
+*.backup.json
+*.backup.tar.gz
+*.backup.enc
+service-account*.json
+*firebase-adminsdk*.json
+

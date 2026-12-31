@@ -1,179 +1,171 @@
 import "dotenv/config";
 import express from "express";
+import fs from "node:fs";
 import path from "node:path";
-import { apiRouter } from "./src/server/routes/api.js";
-import { trackableLinkController } from "./src/server/controllers/trackableLinkController.js";
-import { injectAdminPwaHead } from "./src/server/utils/adminPwaHtml.js";
 
-function isAllowedOrigin(origin: string, reqHost?: string): boolean {
-  try {
-    const url = new URL(origin);
-    const hostname = url.hostname.toLowerCase();
-    const requestHost = reqHost ? reqHost.split(":")[0].toLowerCase() : "";
+process.env.LAPALLYRA_EMBEDDED_API = "1";
 
-    if (requestHost && hostname === requestHost) return true;
-    if (hostname === "localhost" || hostname === "127.0.0.1") return true;
-    if (hostname === "byjuliaaleixo.online" || hostname.endsWith(".byjuliaaleixo.online")) return true;
-    if (hostname.endsWith(".vercel.app")) return true;
-    if (hostname.endsWith(".run.app")) return true;
-    if (hostname.endsWith(".aistudio.google.com") || hostname.endsWith(".googleusercontent.com")) return true;
-    if (hostname.endsWith(".web.app") || hostname.endsWith(".firebaseapp.com")) return true;
-    return false;
-  } catch {
-    return false;
-  }
-}
+import { createApp as createApiApp } from "./apps/api/src/server.js";
 
 export async function createApp() {
-  const app = express();
-  app.set("trust proxy", 1);
-
-  // Handle CORS and OPTIONS preflight BEFORE mounting API routers
-  app.use((req, res, next) => {
-    const origin = req.headers.origin;
-    const forwardedHost = typeof req.headers["x-forwarded-host"] === "string"
-      ? req.headers["x-forwarded-host"]
-      : req.headers.host;
-
-    if (typeof origin === "string" && isAllowedOrigin(origin, forwardedHost)) {
-      res.header("Access-Control-Allow-Origin", origin);
-      res.header("Vary", "Origin");
-      res.header("Access-Control-Allow-Credentials", "true");
-    }
-
-    res.header("Access-Control-Allow-Methods", "GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS");
-    res.header(
-      "Access-Control-Allow-Headers",
-      "Content-Type, Authorization, Content-Length, X-Requested-With, Accept"
-    );
-
-    if (req.method === "OPTIONS") {
-      res.sendStatus(204);
-      return;
-    }
-    next();
-  });
-
-  // Add JSON body parsing middleware
-  app.use(express.json({ limit: "2mb" }));
-
-  // Public Short Link Redirect Engine (registered before SPA / static fallbacks)
-  app.get("/r/:codigo", trackableLinkController.redirectByCode);
-
-  // Lightweight health/warmup endpoint for client connectivity checks
-  app.get("/api/health", (_req, res) => {
-    res.status(200).json({ ok: true });
-  });
-
-  // Mount Checkout, Payment, Admin and Telegram modular routers
-  app.use("/api", apiRouter);
-
-  app.use("/api", (_req, res) => {
-    res.status(404).json({ success: false, error: "Rota da API não encontrada." });
-  });
-
-  app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
-    if (req.originalUrl.startsWith("/api")) {
-      const status = typeof err?.status === "number" ? err.status : 500;
-      console.error("[API Error]", err);
-      res.status(status).json({
-        success: false,
-        error: status === 400 ? "Requisição inválida." : "Erro interno no servidor.",
-      });
-      return;
-    }
-    next(err);
-  });
-
-  return app;
+  return createApiApp();
 }
 
-if (!process.env.VERCEL) {
+function isAdminSurfaceRequest(req: express.Request): boolean {
+  const host = String(req.headers["x-forwarded-host"] || req.headers.host || "").toLowerCase();
+  const urlPath = req.path || req.originalUrl || "/";
+  if (host.startsWith("admin.")) return true;
+  return urlPath === "/admin" || urlPath.startsWith("/admin/");
+}
+
+const isMainProcess =
+  (typeof require !== "undefined" && typeof module !== "undefined" && require.main === module) ||
+  (typeof process !== "undefined" &&
+    Array.isArray(process.argv) &&
+    Boolean(process.argv[1]) &&
+    /(?:^|[\\/])(?:server\.ts|dist[\\/]server\.cjs)$/.test(process.argv[1]));
+
+if (isMainProcess && !process.env.VERCEL) {
   const PORT = Number(process.env.PORT) || 3000;
-  console.log("Starting server process...");
+  const ROOT = process.cwd();
+  console.log("Starting monorepo preview/dev server...");
+
   createApp().then(async (app) => {
-    // Vite middleware for development
     if (process.env.NODE_ENV !== "production") {
       const { createServer } = await import("vite");
-      const vite = await createServer({
+      const siteRoot = path.resolve(ROOT, "apps/site");
+      const adminRoot = path.resolve(ROOT, "apps/admin");
+
+      const siteVite = await createServer({
+        configFile: path.join(siteRoot, "vite.config.ts"),
+        root: siteRoot,
         server: { middlewareMode: true, hmr: false, ws: false },
         appType: "spa",
       });
-      console.log("Vite dev server created.");
 
-      // Prevent @vite/client from opening a failing HMR WebSocket when HMR is disabled
-      app.get("/@vite/client", async (_req, res, next) => {
+      const adminVite = await createServer({
+        configFile: path.join(adminRoot, "vite.config.ts"),
+        root: adminRoot,
+        base: "/admin/",
+        server: { middlewareMode: true, hmr: false, ws: false },
+        appType: "spa",
+      });
+
+      console.log("Isolated Vite dev middlewares mounted for apps/site and apps/admin.");
+
+      // Strip HMR WebSocket connections when running in middleware mode
+      app.get("/admin/@vite/client", async (_req, res, next) => {
         try {
-          const transformed = await vite.transformRequest("/@vite/client");
+          const transformed = await adminVite.transformRequest("/@vite/client");
           if (!transformed?.code) return next();
           const safeCode = transformed.code.replace(
             /transport\.connect\(createHMRHandler\(handleMessage\)\);?/g,
             "/* HMR WebSocket disabled in middleware mode */"
           );
-          res.status(200).set({
-            "Content-Type": "application/javascript; charset=utf-8",
-            "Cache-Control": "no-cache",
-          }).end(safeCode);
+          res
+            .status(200)
+            .set({ "Content-Type": "application/javascript; charset=utf-8", "Cache-Control": "no-cache" })
+            .end(safeCode);
         } catch (err) {
           next(err);
         }
       });
 
-      app.use(vite.middlewares);
+      app.get("/@vite/client", async (_req, res, next) => {
+        try {
+          const transformed = await siteVite.transformRequest("/@vite/client");
+          if (!transformed?.code) return next();
+          const safeCode = transformed.code.replace(
+            /transport\.connect\(createHMRHandler\(handleMessage\)\);?/g,
+            "/* HMR WebSocket disabled in middleware mode */"
+          );
+          res
+            .status(200)
+            .set({ "Content-Type": "application/javascript; charset=utf-8", "Cache-Control": "no-cache" })
+            .end(safeCode);
+        } catch (err) {
+          next(err);
+        }
+      });
 
-      // Fallback for SPA routing in development
-      app.get('*all', async (req, res, next) => {
-        // Don't intercept API calls, short redirects, or static assets/file requests with extensions
+      app.use((req, res, next) => {
+        if (req.originalUrl.startsWith("/api") || req.originalUrl.startsWith("/r/")) {
+          return next();
+        }
+        if (isAdminSurfaceRequest(req)) {
+          if (req.path === "/admin") {
+            req.url = "/admin/";
+          }
+          return adminVite.middlewares(req, res, next);
+        }
+        return siteVite.middlewares(req, res, next);
+      });
+
+      app.get("*all", async (req, res, next) => {
         if (req.originalUrl.startsWith("/api") || req.originalUrl.startsWith("/r/") || req.originalUrl.includes(".")) {
           return next();
         }
         try {
-          const fs = await import("node:fs");
-          let template = fs.readFileSync(path.join(process.cwd(), "index.html"), "utf-8");
-          // Apply Vite HTML transforms (e.g. injecting react-refresh, etc.)
-          template = await vite.transformIndexHtml(req.originalUrl, template);
-          template = injectAdminPwaHead(template, req.path || req.originalUrl);
-          res.status(200).set({ "Content-Type": "text/html" }).end(template);
+          if (isAdminSurfaceRequest(req)) {
+            let template = fs.readFileSync(path.join(adminRoot, "index.html"), "utf-8");
+            template = await adminVite.transformIndexHtml("/admin/", template);
+            res.status(200).set({ "Content-Type": "text/html; charset=utf-8" }).end(template);
+            return;
+          }
+          let template = fs.readFileSync(path.join(siteRoot, "index.html"), "utf-8");
+          template = await siteVite.transformIndexHtml(req.originalUrl, template);
+          res.status(200).set({ "Content-Type": "text/html; charset=utf-8" }).end(template);
         } catch (e) {
           next(e);
         }
       });
     } else {
-      // Production static serving with robust path resolution
-      let distPath = path.join(process.cwd(), 'dist');
-      
-      // Support running from inside 'dist' directly or via custom bundlers
-      if (process.cwd().endsWith('dist') || process.cwd().endsWith('dist/')) {
-        distPath = process.cwd();
-      } else if (typeof __dirname !== 'undefined') {
-        distPath = __dirname.endsWith('dist') ? __dirname : path.join(__dirname, 'dist');
-      }
+      const siteDist = path.resolve(ROOT, "apps/site/dist");
+      const adminDist = path.resolve(ROOT, "apps/admin/dist");
 
-      console.log(`Production mode: serving static files from resolved path: "${distPath}"`);
-
-      app.use(express.static(distPath, {
+      const adminStatic = express.static(adminDist, {
         setHeaders: (res, filePath) => {
           if (filePath.endsWith(".webmanifest")) {
             res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
             res.setHeader("Cache-Control", "no-cache");
-          } else if (filePath.endsWith("admin-sw.js")) {
+          } else if (filePath.endsWith("sw.js")) {
             res.setHeader("Service-Worker-Allowed", "/admin");
             res.setHeader("Cache-Control", "no-cache");
           }
         },
-      }));
-      // Use standard catch-all to guarantee direct navigation to SPA paths (e.g. /admin) never 404
-      app.get('*all', async (req, res) => {
-        try {
-          const fs = await import("node:fs");
-          const indexPath = path.join(distPath, "index.html");
-          let html = fs.readFileSync(indexPath, "utf-8");
-          html = injectAdminPwaHead(html, req.path || req.originalUrl);
-          res.status(200).set({ "Content-Type": "text/html; charset=utf-8" }).end(html);
-        } catch (err) {
-          console.error(`Error sending index.html from "${distPath}":`, err);
-          res.status(404).send("Error: index.html not found. Please ensure the app is fully built.");
+      });
+
+      app.use("/admin", adminStatic);
+
+      app.get(["/admin", "/admin/*all"], (_req, res) => {
+        const indexPath = path.join(adminDist, "index.html");
+        if (!fs.existsSync(indexPath)) {
+          res.status(404).send("Admin build not found. Run npm run build:admin.");
+          return;
         }
+        res.sendFile(indexPath);
+      });
+
+      app.use(
+        express.static(siteDist, {
+          setHeaders: (res, filePath) => {
+            if (filePath.endsWith(".webmanifest")) {
+              res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
+            }
+          },
+        })
+      );
+
+      app.get("*all", (req, res, next) => {
+        if (req.originalUrl.startsWith("/api") || req.originalUrl.startsWith("/r/")) {
+          return next();
+        }
+        const indexPath = path.join(siteDist, "index.html");
+        if (!fs.existsSync(indexPath)) {
+          res.status(404).send("Site build not found. Run npm run build:site.");
+          return;
+        }
+        res.sendFile(indexPath);
       });
     }
 
@@ -182,4 +174,3 @@ if (!process.env.VERCEL) {
     });
   });
 }
-

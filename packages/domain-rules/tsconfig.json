@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "paths": {
+      "@lapallyra/contracts": ["../contracts/src/index.ts"],
+      "@lapallyra/contracts/*": ["../contracts/src/*"],
+      "@lapallyra/brand-tokens": ["../brand-tokens/src/index.ts"],
+      "@lapallyra/brand-tokens/*": ["../brand-tokens/src/*"]
+    }
+  },
+  "include": ["src"]
+}

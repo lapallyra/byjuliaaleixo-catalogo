@@ -1,0 +1,1093 @@
+@import url('https://fonts.googleapis.com/css2?family=Mea+Culpa&family=Poppins:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400&family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400&display=swap');
+@import "tailwindcss";
+
+html {
+  scroll-behavior: smooth;
+  background-color: #FAF8F5;
+  overflow-x: clip;
+  box-sizing: border-box;
+}
+
+*, *:before, *:after {
+  box-sizing: border-box;
+}
+
+body {
+  @apply bg-[#FAF8F5] text-[#1B2537] font-sans antialiased;
+  margin: 0;
+  padding: 0;
+  font-family: var(--font-sans);
+  overflow-x: clip;
+}
+
+.public-container {
+  width: 100%;
+  max-width: 1360px;
+  margin-inline: auto;
+  box-sizing: border-box;
+  padding-inline: 16px;
+}
+
+@media (min-width: 640px) {
+  .public-container {
+    padding-inline: 24px;
+  }
+}
+
+@media (min-width: 768px) {
+  .public-container {
+    padding-inline: 38px;
+  }
+}
+
+@theme {
+  --font-sans: "Poppins", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-poppins: "Poppins", sans-serif;
+  --font-meaculpa: "Mea Culpa", cursive;
+  --font-mea-culpa: "Mea Culpa", cursive;
+  --font-serif: "Playfair Display", serif;
+  --font-playfair: "Playfair Display", serif;
+  --font-hello-olivia: "Mea Culpa", cursive;
+  --font-cursive: "Mea Culpa", cursive;
+  --font-hand: "Mea Culpa", cursive;
+  --font-atelier: "Mea Culpa", cursive;
+  --font-elegant: "Mea Culpa", cursive;
+  --font-sofia: "Mea Culpa", cursive;
+  --font-imperial: "Mea Culpa", cursive;
+  --font-allura: "Mea Culpa", cursive;
+  --font-rouge: "Mea Culpa", cursive;
+  --font-pinyon: "Mea Culpa", cursive;
+  --font-monsieur: "Mea Culpa", cursive;
+  --font-bowlby: "Poppins", sans-serif;
+  --font-number: "Poppins", sans-serif;
+  --font-tahoma: "Poppins", sans-serif;
+  --color-brand-background: #FAF8F5;
+  --color-brand-surface: #FFFFFF;
+  --color-brand-surface-alt: #FAF8F5;
+  --color-brand-text: #1B2537;
+  --color-brand-muted: #4A5568;
+  --color-brand-muted-light: #A88334;
+  --color-brand-border: #E8E2D5;
+  --color-brand-border-light: #D4AF37;
+  --color-brand-accent: #0F2C59;
+  --color-brand-accent-light: #D4AF37;
+  --color-gold: #D4AF37;
+  --color-gold-deep: #A88334;
+  --color-royal-blue: #0F2C59;
+  --color-royal-blue-deep: #0F2C59;
+  --color-charcoal: #1B2537;
+  --color-soft-white: #FAF8F5;
+  --color-lilac: #0F2C59;
+  --color-lilac-baby: #FAF8F5;
+  --color-deep-black: #0A0A0A;
+  --color-off-white: #FAF8F5;
+  --color-cream: #FAF8F5;
+  --color-white: #FFFFFF;
+  --color-neutral-50: #FAF8F5;
+  --color-neutral-100: #FAF8F5;
+  --color-gray-50: #FAF8F5;
+  --color-gray-100: #FAF8F5;
+  --color-slate-50: #FAF8F5;
+  --color-slate-100: #FAF8F5;
+}
+
+@layer utilities {
+  .font-meaculpa,
+  .font-mea-culpa,
+  .font-cursive {
+    font-family: "Mea Culpa", cursive !important;
+    line-height: 1.45;
+    padding-top: 0.12em;
+    padding-bottom: 0.16em;
+    padding-inline: 0.12em;
+    overflow: visible;
+    text-overflow: clip;
+  }
+  .font-poppins {
+    font-family: "Poppins", sans-serif !important;
+    font-feature-settings: "lnum" 1, "tnum" 1;
+    font-variant-numeric: lining-nums tabular-nums;
+  }
+  .font-serif {
+    font-family: "Playfair Display", serif !important;
+    font-feature-settings: "lnum" 1, "pnum" 1;
+    font-variant-numeric: lining-nums proportional-nums;
+  }
+  .font-number, .font-nums {
+    font-family: "Poppins", sans-serif !important;
+    font-feature-settings: "lnum" 1, "tnum" 1;
+    font-variant-numeric: lining-nums tabular-nums;
+  }
+  .mea-culpa-regular {
+    font-family: "Mea Culpa", cursive;
+    font-weight: 400;
+    font-style: normal;
+  }
+  .font-hello-olivia {
+    font-family: "Mea Culpa", cursive;
+  }
+  .font-fancy {
+    font-family: "Mea Culpa", cursive;
+    font-weight: 400;
+  }
+  .font-beauty {
+    font-family: "Mea Culpa", cursive;
+  }
+  .font-signature {
+    font-family: var(--font-rouge);
+  }
+  .font-rouge-script {
+    font-family: var(--font-rouge);
+  }
+  .font-bowlby {
+    font-family: var(--font-bowlby);
+  }
+  .font-monsieur {
+    font-family: var(--font-monsieur);
+  }
+  .font-mea-culpa {
+    font-family: var(--font-mea-culpa);
+  }
+  .font-allura {
+    font-family: var(--font-rouge);
+  }
+  .font-cormorant-italic {
+    font-family: var(--font-rouge);
+    font-style: italic;
+  }
+  .font-tahoma {
+    font-family: var(--font-tahoma);
+  }
+  .font-number {
+    font-family: var(--font-number);
+  }
+  .presentes {
+    font-family: var(--font-gloock);
+    letter-spacing: 1px;
+  }
+  .personalizados {
+    font-family: var(--font-monsieur);
+  }
+  .signature {
+    font-family: sans-serif; /* Needs to be a generic simple font for the symbol */
+    font-size: 0.75rem;
+    color: #C6A664;
+  }
+  .perspective-1000 {
+    perspective: 1000px;
+  }
+  .preserve-3d {
+    transform-style: preserve-3d;
+  }
+  .backface-hidden {
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+  }
+  .rotate-y-180 {
+    transform: rotateY(180deg);
+  }
+  .animate-curtain-glow {
+    animation: curtainGoldenGlow 3.5s ease-in-out infinite;
+  }
+  .animate-marquee {
+    display: flex;
+    width: max-content;
+    animation: marqueeScroll 38s linear infinite;
+  }
+  .animate-marquee:hover {
+    animation-play-state: paused;
+  }
+}
+
+@keyframes marqueeScroll {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes curtainGoldenGlow {
+  0%, 100% {
+    text-shadow: 
+      0 0 18px rgba(245, 222, 168, 0.7),
+      0 0 38px rgba(229, 195, 136, 0.5),
+      0 0 70px rgba(212, 175, 55, 0.35),
+      0 0 110px rgba(179, 143, 77, 0.2);
+    filter: drop-shadow(0 0 20px rgba(229, 195, 136, 0.35));
+  }
+  50% {
+    text-shadow: 
+      0 0 28px rgba(255, 238, 195, 0.95),
+      0 0 58px rgba(229, 195, 136, 0.75),
+      0 0 98px rgba(212, 175, 55, 0.55),
+      0 0 150px rgba(212, 175, 55, 0.3);
+    filter: drop-shadow(0 0 35px rgba(229, 195, 136, 0.6));
+  }
+}
+
+@layer utilities {
+  .tracking-none {
+    letter-spacing: 0;
+  }
+  
+  @keyframes led-pulse-glow {
+    0%, 100% {
+      opacity: 0.85;
+      box-shadow: 0 0 12px 3px var(--glow-color, rgba(239, 68, 68, 0.8)), inset -1px 0 2px rgba(255, 255, 255, 0.5);
+    }
+    50% {
+      opacity: 1;
+      box-shadow: 0 0 28px 10px var(--glow-color, rgba(239, 68, 68, 1)), inset -1px 0 2px rgba(255, 255, 255, 0.5);
+    }
+  }
+
+  .animate-pulse-glow {
+    animation: led-pulse-glow 1.8s infinite ease-in-out;
+  }
+
+  @keyframes sparkle {
+    0%, 100% { 
+      transform: scale(1); 
+      box-shadow: 0 0 15px -5px var(--glow-color), 0 0 8px -2px var(--glow-color); 
+    }
+    50% { 
+      transform: scale(1.04); 
+      box-shadow: 0 0 35px -2px var(--glow-color), 0 0 50px -5px var(--glow-color); 
+    }
+  }
+
+  .animate-sparkle {
+    animation: sparkle 1.2s ease-in-out infinite;
+  }
+
+  @keyframes star-pop {
+    0%, 100% { transform: scale(0) rotate(0deg); opacity: 0; }
+    50% { transform: scale(1) rotate(180deg); opacity: 1; }
+  }
+
+  .animate-star-pop {
+    animation: star-pop 1.5s ease-in-out infinite;
+  }
+}
+
+@layer utilities {
+  .animate-shimmer {
+    color: #ffffff;
+    text-shadow: 0 0 10px rgba(255,255,255,0.8), 0 0 20px rgba(255,255,255,0.4);
+    animation: sparkle-pulse 2s ease-in-out infinite;
+  }
+
+  @keyframes sparkle-pulse {
+    0%, 100% { opacity: 0.8; text-shadow: 0 0 10px rgba(255,255,255,0.5); }
+    50% { opacity: 1; text-shadow: 0 0 25px rgba(255,255,255,1); }
+  }
+}
+
+@layer base {
+  .home-root {
+    --font-sans: "Poppins", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --font-poppins: "Poppins", sans-serif;
+  }
+
+  .home-root .animate-gentle-float {
+    animation: home-gentle-float 3.5s ease-in-out infinite;
+  }
+
+  @keyframes home-gentle-float {
+    0%, 100% {
+      transform: translateY(0);
+    }
+    50% {
+      transform: translateY(6px);
+    }
+  }
+
+  .vitrine-root {
+    --font-sans: "Poppins", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --font-poppins: "Poppins", sans-serif;
+  }
+
+  /* ==========================================================================
+     FONTE CENTRAL DE TOKENS CSS — SITE PÚBLICO (ISOLADO DO ADMIN)
+     Nenhuma regra administrativa pode sobrescrever `.site-root`.
+     ========================================================================== */
+  .site-root,
+  [data-surface="site"] {
+    --site-royal: #0F2C59;
+    --site-gold: #D4AF37;
+    --site-gold-dark: #A88334;
+    --site-cream: #FAF8F5;
+    --site-white: #FFFFFF;
+    --site-text: #1B2537;
+    --theme-primary: #0F2C59;
+    --theme-accent: #D4AF37;
+    --theme-text: #1B2537;
+    --theme-primary-madrinha: #0F2C59;
+    --theme-accent-madrinha: #D4AF37;
+    --theme-text-madrinha: #1B2537;
+    --dynamic-primary: #0F2C59;
+    --dynamic-accent: #D4AF37;
+    --dynamic-text: #1B2537;
+    --font-sans: "Poppins", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --font-poppins: "Poppins", sans-serif;
+    --font-meaculpa: "Mea Culpa", cursive;
+    --font-mea-culpa: "Mea Culpa", cursive;
+    background-color: var(--site-cream);
+    color: var(--site-text);
+  }
+
+  html, body {
+    width: 100%;
+    max-width: 100%;
+    min-height: 100dvh;
+    margin: 0;
+    padding: 0;
+    background-color: #FAF8F5;
+    color: #1B2537;
+    font-family: inherit;
+    line-height: 1.25;
+    overflow-x: clip;
+  }
+
+  #root {
+    width: 100%;
+    max-width: 100%;
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    background-color: inherit;
+    overflow-x: clip;
+  }
+
+  /* Fluid Typography Scale */
+  :root {
+    --text-fluid-xs: clamp(0.7rem, 0.65rem + 0.25vw, 0.85rem);
+    --text-fluid-sm: clamp(0.8rem, 0.75rem + 0.3vw, 1rem);
+    --text-fluid-base: clamp(0.95rem, 0.9rem + 0.4vw, 1.25rem);
+    --text-fluid-lg: clamp(1.1rem, 1rem + 0.6vw, 1.5rem);
+    --text-fluid-xl: clamp(1.3rem, 1.2rem + 0.8vw, 2rem);
+    --text-fluid-2xl: clamp(1.5rem, 1.35rem + 1.2vw, 2.75rem);
+  }
+  
+  /* Modern Dynamic Viewport Utilities */
+  .min-h-screen {
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+
+  .h-screen {
+    height: 100vh;
+    height: 100dvh;
+  }
+  
+  p {
+    line-height: 1.25;
+  }
+  
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    font-family: inherit;
+  }
+}
+
+@layer components {
+  /* Animações e Estilos Customizados do Canva */
+  .entry-page-bg {
+    background: #0a0a0a;
+  }
+
+  @keyframes float {
+    0%, 100% { transform: translate(0, 0); }
+    50% { transform: translate(30px, -30px); }
+  }
+
+  @keyframes gradientShift {
+    0%, 100% { background-position: 0% 50%; }
+    50% { background-position: 100% 50%; }
+  }
+
+  @keyframes pulse-glow {
+    0%, 100% { filter: drop-shadow(0 0 8px rgba(212, 175, 55, 0.3)); }
+    50% { filter: drop-shadow(0 0 25px rgba(212, 175, 55, 0.6)); }
+  }
+
+  .gradient-text {
+    color: #d4af37;
+    text-shadow: 0 0 15px rgba(212, 175, 55, 0.3);
+    background: none;
+    -webkit-text-fill-color: initial;
+    background-clip: initial;
+  }
+
+  .pixie-dust {
+    position: fixed;
+    pointer-events: none;
+    animation: pixie-dust-float 2s ease-out forwards;
+    font-size: 0.6rem;
+    text-shadow: 0 0 4px rgba(212, 175, 55, 0.6);
+    z-index: 9999;
+  }
+
+  @keyframes pixie-dust-float {
+    0% {
+      opacity: 0;
+      transform: translate(0, 0) scale(0.3);
+    }
+    20% { opacity: 1; }
+    80% { opacity: 0.8; }
+    100% {
+      opacity: 0;
+      transform: translate(var(--dx, 0), var(--dy, 0)) scale(0);
+    }
+  }
+
+  .cursor-pixie-dust {
+    position: fixed;
+    pointer-events: none;
+    font-size: 0.7rem;
+    animation: cursor-sparkle-float 1.2s ease-out forwards;
+    z-index: 999;
+    text-shadow: 0 0 8px rgba(212, 175, 55, 0.8), 0 0 15px rgba(255, 215, 0, 0.6);
+    filter: drop-shadow(0 0 4px rgba(212, 175, 55, 0.6));
+    font-weight: bold;
+  }
+
+  @keyframes cursor-sparkle-float {
+    0% {
+      opacity: 1;
+      transform: translate(0, 0) scale(1);
+    }
+    100% {
+      opacity: 0;
+      transform: translate(var(--dx, 0), var(--dy, 0)) scale(0);
+    }
+  }
+
+  @keyframes burstSparkle {
+    0% {
+      opacity: 1;
+      transform: translate(0, 0) scale(1) rotate(0deg);
+    }
+    70% { opacity: 0.8; }
+    100% {
+      opacity: 0;
+      transform: translate(var(--tx, 0), var(--ty, 0)) scale(0) rotate(720deg);
+    }
+  }
+
+  .hide-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .hide-scrollbar {
+    -ms-overflow-style: none;  /* IE and Edge */
+    scrollbar-width: none;  /* Firefox */
+  }
+
+  .burst-sparkle {
+    animation: burstSparkle 1.5s ease-out forwards;
+  }
+
+  .cursor-glow {
+    position: fixed;
+    pointer-events: none;
+    width: 60px;
+    height: 60px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(212, 175, 55, 0.15) 0%, rgba(212, 175, 55, 0) 70%);
+    z-index: 9998;
+    transform: translate(-50%, -50%);
+    animation: glow-fade-out 0.8s ease-out forwards;
+    mix-blend-mode: screen;
+  }
+
+  @keyframes glow-fade-out {
+    0% {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(1);
+    }
+    100% {
+      opacity: 0;
+      transform: translate(-50%, -50%) scale(0.5);
+    }
+  }
+
+  .sparkle {
+    position: fixed;
+    pointer-events: none;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background-color: #fff;
+    box-shadow: 0 0 12px 2px rgba(212, 175, 55, 0.6), 0 0 20px rgba(255, 255, 255, 0.8);
+    z-index: 9999;
+    transform: translate(-50%, -50%);
+    animation: sparkle-fade-out 1s ease-out forwards;
+  }
+
+  @keyframes sparkle-fade-out {
+    0% {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(1);
+    }
+    100% {
+      opacity: 0;
+      transform: translate(-50%, 25px) scale(0.1);
+    }
+  }
+
+  /* Classes de Tema Globais — Unificadas na Paleta Institucional Oficial */
+  .theme-guennita,
+  .theme-lapallyra {
+    --theme-primary: #0F2C59;
+    --theme-accent: #D4AF37;
+    --theme-text: #1B2537;
+  }
+  /* Scrollbar Modernization */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+
+  ::-webkit-scrollbar {
+    width: 4px;
+    height: 4px;
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background-color: transparent;
+    border-radius: 10px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+    transition: background-color 0.3s ease;
+  }
+
+  *:hover::-webkit-scrollbar-thumb {
+    background-color: rgba(156, 163, 175, 0.4);
+  }
+
+  .theme-mimadasim {
+    --theme-primary: #0F2C59;
+    --theme-accent: #D4AF37;
+    --theme-text: #1B2537;
+  }
+
+  .theme-tuttymimo {
+    --theme-primary: #0F2C59;
+    --theme-accent: #D4AF37;
+    --theme-text: #1B2537;
+  }
+
+  
+
+  .glass-premium {
+    background: rgba(255, 255, 255, 0.7);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid rgba(0, 0, 0, 0.05);
+    box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.05);
+  }
+
+  .glass-card {
+    background: rgba(255, 255, 255, 0.02);
+    backdrop-filter: blur(12px);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  .glass-card:hover {
+    background: rgba(255, 255, 255, 0.05);
+    border-color: rgba(212, 175, 55, 0.35);
+    box-shadow: 0 0 30px rgba(212, 175, 55, 0.14);
+  }
+
+  
+
+  .glow-border {
+    box-shadow: 0 0 15px currentColor;
+  }
+
+  /* Multi-brand identification rules */
+  .card-guennita {
+    border: 2px solid #0F2C59 !important;
+  }
+  .tag-guennita {
+    background-color: #0F2C59;
+  }
+  
+  .card-pallyra {
+    border: 2px solid #0F2C59 !important;
+  }
+  .tag-pallyra {
+    background-color: #0F2C59;
+  }
+
+  .card-mimada {
+    border: 2px solid #D4AF37 !important;
+  }
+  .tag-mimada {
+    background-color: #D4AF37;
+    color: #0F2C59;
+  }
+
+  .card-tuttymimo {
+    border: 2px solid #D4AF37 !important;
+  }
+  .tag-tuttymimo {
+    background-color: #FAF8F5;
+    color: #0F2C59;
+  }
+
+  /* Neumorphism Buttons */
+  .btn-neumorph {
+    @apply p-4 rounded-3xl bg-[#FAF8F5] transition-all;
+    box-shadow: 4px 4px 8px #EAE4D9, -4px -4px 8px #FFFFFF;
+  }
+  .btn-neumorph:active {
+    box-shadow: inset 2px 2px 4px #EAE4D9, inset -2px -2px 4px #FFFFFF;
+  }
+  .btn-neumorph svg {
+    @apply text-[#0F2C59];
+  }
+
+  .shadow-3d-soft {
+    box-shadow: 
+      0 10px 30px -10px rgba(0, 0, 0, 0.1),
+      0 4px 6px -4px rgba(0, 0, 0, 0.05);
+  }
+
+  .shadow-3d-deep {
+    box-shadow: 
+      0 20px 50px -12px rgba(0, 0, 0, 0.15),
+      0 4px 10px -4px rgba(0, 0, 0, 0.05);
+  }
+
+  .glass-3d {
+    @apply bg-white/70 backdrop-blur-2xl border border-white/50;
+    box-shadow: 
+      0 8px 32px 0 rgba(0, 0, 0, 0.04),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+  }
+
+  .elevated-3d {
+    @apply transition-all duration-300;
+    box-shadow: 
+      0 10px 20px -5px rgba(0, 0, 0, 0.05),
+      0 1px 3px 0 rgba(0, 0, 0, 0.02);
+  }
+
+  .elevated-3d:hover {
+    transform: translateY(-4px);
+    box-shadow: 
+      0 25px 40px -15px rgba(0, 0, 0, 0.1),
+      0 1px 3px 0 rgba(0, 0, 0, 0.02);
+  }
+
+  .active-3d {
+    box-shadow: 
+      inset 0 2px 4px 0 rgba(0, 0, 0, 0.06);
+    @apply bg-[#F5F5F7];
+  }
+
+  /* Clean 3D Premium Design System (Glossy / Glassmorphism / 3D) */
+  .clean-3d-card {
+    @apply bg-white/60 backdrop-blur-2xl border border-white/60 rounded-[28px] transition-all duration-300 relative;
+    box-shadow: 
+      0 20px 40px -10px rgba(0,0,0,0.05),
+      0 1px 3px rgba(0,0,0,0.02),
+      inset 0 1px 2px 0 rgba(255,255,255,1),
+      inset 0 -1px 2px 0 rgba(0,0,0,0.01);
+  }
+  .clean-3d-card:hover {
+    @apply -translate-y-1 bg-white/70;
+    box-shadow: 
+      0 30px 60px -15px rgba(0,0,0,0.08),
+      0 10px 20px -5px rgba(0,0,0,0.04),
+      inset 0 1px 2px 0 rgba(255,255,255,1),
+      inset 0 -1px 2px 0 rgba(0,0,0,0.01);
+  }
+  
+  .clean-3d-button {
+    @apply h-[46px] px-6 rounded-[16px] bg-white/70 backdrop-blur-xl border border-white/80 text-slate-900 font-bold text-sm flex items-center justify-center gap-2 transition-all duration-300;
+    box-shadow: 
+      0 8px 20px -4px rgba(0,0,0,0.04),
+      inset 0 1px 1.5px 0 rgba(255,255,255,1);
+  }
+  .clean-3d-button:hover {
+    @apply -translate-y-1 bg-white text-indigo-600;
+    box-shadow: 
+      0 15px 30px -6px rgba(0,0,0,0.08),
+      inset 0 1px 2px 0 rgba(255,255,255,1);
+  }
+  .clean-3d-button:active {
+    @apply translate-y-0 scale-[0.97] bg-white/50;
+    box-shadow: 
+      inset 0 2px 8px rgba(0, 0, 0, 0.05);
+  }
+  
+  .led-strip {
+    @apply w-1.5 h-full absolute left-0 top-0 rounded-l-[18px];
+  }
+}
+
+/* Vitrine Design System - Official */
+  .vitrine-wrapper {
+    --v-color-primary: 190 160 100;
+    --v-color-secondary: 210 190 150;
+    --v-color-bg: 248 248 246;
+    --v-color-surface: 255 255 255;
+    --v-color-text: 28 28 30;
+    --v-color-accent: 190 160 100;
+  }
+
+  .vitrine-card {
+    @apply bg-[rgb(var(--v-color-surface))] rounded-3xl border border-[rgba(var(--v-color-text),0.05)] transition-all duration-300;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.03);
+  }
+  
+  .vitrine-button {
+    @apply px-6 py-3 rounded-2xl bg-[rgb(var(--v-color-primary))] text-white font-medium transition-all duration-200 hover:opacity-90 active:scale-95;
+  }
+
+  /* Vitrine (Standard UI) - Neumorphic */
+  .neumo-bg { @apply bg-[#FCFAF7]; }
+  .neumo-card { @apply bg-[#FCFAF7] rounded-3xl p-4 shadow-[6px_6px_12px_#EAE7DF,-6px_-6px_12px_#FFFFFF]; }
+  .neumo-button { @apply bg-[#FCFAF7] rounded-full flex items-center justify-center transition-all shadow-[4px_4px_8px_#EAE7DF,-4px_-4px_8px_#FFFFFF] active:shadow-[inset_4px_4px_8px_#EAE7DF,inset_-4px_-4px_8px_#FFFFFF]; }
+  .neumo-input { @apply bg-[#FCFAF7] rounded-full px-4 py-2 shadow-[inset_2px_2px_4px_#EAE7DF,inset_-2px_-2px_4px_#FFFFFF]; }
+
+
+/* Formato Discreto de Scrollbar (para Desktop/Notebook) */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  transition: scrollbar-color 0.3s ease;
+}
+
+*:hover {
+  scrollbar-color: rgba(156, 163, 175, 0.4) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: transparent;
+  border-radius: 10px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+  transition: background-color 0.3s ease;
+}
+
+*:hover::-webkit-scrollbar-thumb {
+  background-color: rgba(156, 163, 175, 0.4);
+}
+
+
+/* Ocultar explicitamente onde tem a classe scrollbar-hide */
+.scrollbar-hide {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+.scrollbar-hide::-webkit-scrollbar {
+  display: none !important;
+}
+
+/* New Atelier Card Hover Effects */
+.new-atelier-card {
+  @apply relative transition-all duration-300 border-2 border-transparent rounded-3xl;
+}
+.new-atelier-card:hover {
+  box-shadow: 0 0 20px -5px var(--glow-color);
+  border-color: var(--glow-color);
+}
+.new-glass-overlay {
+  @apply absolute inset-0 bg-white/50 backdrop-blur-md opacity-0 scale-95 transition-all duration-200 flex flex-col items-center justify-center p-8 text-center rounded-3xl z-10 pointer-events-none;
+}
+.new-atelier-card:hover .new-glass-overlay {
+  opacity: 1;
+  scale: 1;
+  pointer-events: auto;
+}
+.new-isotipo-container {
+  @apply transition-all duration-300;
+}
+.new-atelier-card:hover .new-isotipo-container {
+  @apply blur-[2px] opacity-80;
+}
+
+
+/* ============================================================================
+ * GLOBAL LIQUID GLASS 3D LUMINOUS TOAST NOTIFICATIONS
+ * Mounted directly in document.body via createPortal (immune to stacking contexts).
+ * Always fixed bottom-center, light translucent
+ * crystal glass with glowing neon perimeter and specular 3D depth.
+ * ========================================================================== */
+.madrinha-toast-viewport {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  z-index: 11000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: min(440px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  pointer-events: none;
+  font-family: "Poppins", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.madrinha-toast {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: fit-content;
+  min-width: min(380px, calc(100vw - 32px));
+  max-width: min(440px, calc(100vw - 32px));
+  height: auto;
+  padding: 13px 14px;
+  border-radius: 14px;
+  pointer-events: auto;
+  overflow: hidden;
+  isolation: isolate;
+  color: #1B2537;
+  font-family: "Poppins", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 13px;
+  line-height: 1.4;
+  background:
+    radial-gradient(125% 95% at 14% 0%, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0.12) 54%, transparent 100%),
+    radial-gradient(95% 85% at 88% 100%, var(--toast-surface-tint) 0%, transparent 66%),
+    linear-gradient(
+      145deg,
+      rgba(255, 255, 255, 0.64) 0%,
+      rgba(255, 255, 255, 0.38) 48%,
+      rgba(255, 255, 255, 0.52) 100%
+    );
+  backdrop-filter: blur(22px) saturate(185%) brightness(1.06);
+  -webkit-backdrop-filter: blur(22px) saturate(185%) brightness(1.06);
+  border: 1.5px solid var(--toast-neon-border);
+  box-shadow:
+    0 14px 34px -8px rgba(15, 23, 42, 0.16),
+    0 4px 12px -4px rgba(15, 23, 42, 0.08),
+    0 0 13px 0 var(--toast-neon-glow),
+    0 0 28px -2px var(--toast-neon-glow-soft),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.94),
+    inset 0 -1.5px 2px rgba(255, 255, 255, 0.52),
+    inset 0 0 16px 0 var(--toast-neon-inner),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.72);
+}
+
+.madrinha-toast::before {
+  content: "";
+  position: absolute;
+  top: 1px;
+  left: 2px;
+  right: 2px;
+  height: 54%;
+  border-radius: 12px 12px 60% 60% / 12px 12px 35% 35%;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.72) 0%,
+    rgba(255, 255, 255, 0.18) 48%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  pointer-events: none;
+  z-index: 0;
+}
+
+.madrinha-toast::after {
+  content: "";
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 0;
+  height: 1.5px;
+  border-radius: 9999px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.85) 28%,
+    var(--toast-neon-edge-shine) 50%,
+    rgba(255, 255, 255, 0.85) 72%,
+    transparent 100%
+  );
+  opacity: 0.92;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.madrinha-toast > * {
+  position: relative;
+  z-index: 1;
+}
+
+.madrinha-toast--success {
+  --toast-neon-border: rgba(16, 224, 140, 0.90);
+  --toast-neon-glow: rgba(16, 235, 145, 0.52);
+  --toast-neon-glow-soft: rgba(0, 230, 118, 0.32);
+  --toast-neon-inner: rgba(16, 235, 145, 0.22);
+  --toast-neon-edge-shine: rgba(110, 255, 195, 0.96);
+  --toast-surface-tint: rgba(16, 224, 140, 0.14);
+  --toast-icon-bg: rgba(16, 224, 140, 0.22);
+  --toast-icon-border: rgba(16, 217, 134, 0.74);
+  --toast-icon-glow: rgba(16, 235, 145, 0.48);
+  --toast-icon-color: #047857;
+  --toast-title-color: #065F46;
+}
+
+.madrinha-toast--info {
+  --toast-neon-border: rgba(56, 189, 248, 0.94);
+  --toast-neon-glow: rgba(14, 165, 233, 0.52);
+  --toast-neon-glow-soft: rgba(59, 130, 246, 0.34);
+  --toast-neon-inner: rgba(56, 189, 248, 0.22);
+  --toast-neon-edge-shine: rgba(165, 235, 255, 0.98);
+  --toast-surface-tint: rgba(56, 189, 248, 0.14);
+  --toast-icon-bg: rgba(56, 189, 248, 0.22);
+  --toast-icon-border: rgba(14, 165, 233, 0.74);
+  --toast-icon-glow: rgba(14, 165, 233, 0.46);
+  --toast-icon-color: #0369A1;
+  --toast-title-color: #0F2C59;
+}
+
+.madrinha-toast--warning {
+  --toast-neon-border: rgba(245, 180, 18, 0.95);
+  --toast-neon-glow: rgba(245, 158, 11, 0.54);
+  --toast-neon-glow-soft: rgba(250, 204, 21, 0.34);
+  --toast-neon-inner: rgba(245, 180, 18, 0.22);
+  --toast-neon-edge-shine: rgba(254, 240, 138, 0.98);
+  --toast-surface-tint: rgba(245, 180, 18, 0.16);
+  --toast-icon-bg: rgba(245, 180, 18, 0.24);
+  --toast-icon-border: rgba(217, 119, 6, 0.68);
+  --toast-icon-glow: rgba(245, 158, 11, 0.48);
+  --toast-icon-color: #B45309;
+  --toast-title-color: #92400E;
+}
+
+.madrinha-toast--error {
+  --toast-neon-border: rgba(168, 131, 52, 0.92);
+  --toast-neon-glow: rgba(168, 131, 52, 0.40);
+  --toast-neon-glow-soft: rgba(15, 44, 89, 0.24);
+  --toast-neon-inner: rgba(212, 175, 55, 0.18);
+  --toast-neon-edge-shine: rgba(250, 248, 245, 0.96);
+  --toast-surface-tint: rgba(250, 248, 245, 0.92);
+  --toast-icon-bg: rgba(168, 131, 52, 0.18);
+  --toast-icon-border: rgba(168, 131, 52, 0.72);
+  --toast-icon-glow: rgba(212, 175, 55, 0.36);
+  --toast-icon-color: #A88334;
+  --toast-title-color: #0F2C59;
+}
+
+.madrinha-toast__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+  color: var(--toast-icon-color);
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.84) 0%,
+    var(--toast-icon-bg) 100%
+  );
+  border: 1px solid var(--toast-icon-border);
+  box-shadow:
+    0 0 12px var(--toast-icon-glow),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.92),
+    inset 0 -1px 2px var(--toast-neon-inner);
+}
+
+.madrinha-toast__content {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.madrinha-toast__title {
+  margin: 0;
+  font-family: "Poppins", sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--toast-title-color);
+  letter-spacing: -0.005em;
+}
+
+.madrinha-toast__message {
+  margin: 0;
+  font-family: "Poppins", sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.38;
+  color: #1B2537;
+  word-break: break-word;
+}
+
+.madrinha-toast__content--with-title .madrinha-toast__message {
+  font-weight: 400;
+  color: rgba(27, 37, 55, 0.92);
+}
+
+.madrinha-toast__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(15, 44, 89, 0.68);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+}
+
+.madrinha-toast__close:hover {
+  background: rgba(255, 255, 255, 0.65);
+  border-color: rgba(255, 255, 255, 0.85);
+  color: #0F2C59;
+}
+
+.madrinha-toast__close:focus-visible {
+  outline: 2px solid var(--toast-neon-border);
+  outline-offset: 2px;
+}
+
+@media (max-width: 480px) {
+  .madrinha-toast {
+    min-width: 0;
+    width: min(380px, calc(100vw - 32px));
+    max-width: calc(100vw - 32px);
+    padding: 12px 13px;
+    gap: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .madrinha-toast {
+    transition: none;
+  }
+}

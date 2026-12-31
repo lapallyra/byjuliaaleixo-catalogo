@@ -1,0 +1,179 @@
+import React, { useState } from 'react';
+import { Heart, Check, Gift, Eye } from 'lucide-react';
+import { AnimatePresence } from 'motion/react';
+import { Product } from '@lapallyra/contracts';
+import { ImageWithFallback } from '../ImageWithFallback';
+import { ProductDetailModal } from '../ProductDetailModal';
+import { formatCurrency } from '@lapallyra/domain-rules';
+import { getProductCardPricingSummary } from '@lapallyra/domain-rules';
+
+interface ProductCardProps {
+  product: Product;
+  themeColor?: string;
+  theme?: any; // Backwards compatibility
+  onAddToCart?: (product: Product, quantity: number) => void;
+  onClick?: (product: Product) => void;
+  onAddToGiftList?: (product: Product) => void;
+  onAddToFavorite?: (product: Product) => void;
+  isLoading?: boolean;
+  isFeatured?: boolean;
+}
+
+export const ProductCard: React.FC<ProductCardProps> = ({
+  product,
+  onAddToCart,
+  onClick,
+  onAddToGiftList,
+  onAddToFavorite,
+  isLoading = false,
+}) => {
+  const [addedGift, setAddedGift] = useState(false);
+  const [addedFavorite, setAddedFavorite] = useState(false);
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+
+  const handleOpenProduct = (e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    if (onClick) {
+      onClick(product);
+    } else {
+      setIsDrawerOpen(true);
+    }
+  };
+
+  const handleQuickAction = (
+    e: React.MouseEvent,
+    action: (() => void) | undefined,
+    setStatus: (val: boolean) => void
+  ) => {
+    e.stopPropagation();
+    if (!action) {
+      handleOpenProduct();
+      return;
+    }
+    action();
+    setStatus(true);
+    setTimeout(() => setStatus(false), 1800);
+  };
+
+  if (isLoading) {
+    return (
+      <div className="w-full h-full flex flex-col rounded-2xl overflow-hidden bg-white animate-pulse border border-[#E8E0D1]">
+        <div className="aspect-[4/3] w-full bg-[#F3ECDF]/60" />
+        <div className="p-2.5 sm:p-3 flex flex-col gap-1.5">
+          <div className="w-2/3 h-2.5 bg-[#E8E0D1] rounded" />
+          <div className="w-full h-4 bg-[#E8E0D1] rounded" />
+          <div className="w-1/2 h-5 bg-[#E8E0D1] rounded" />
+          <div className="w-full h-9 bg-[#E8E0D1] rounded-xl mt-0.5" />
+        </div>
+      </div>
+    );
+  }
+
+  const pricing = getProductCardPricingSummary(product);
+
+  return (
+    <>
+      <article
+        onClick={() => handleOpenProduct()}
+        className="group w-full h-full flex flex-col rounded-2xl overflow-hidden bg-white border border-[#E2D8C7] hover:border-[#D4AF37] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_28px_rgba(15,44,89,0.08)] cursor-pointer font-poppins"
+      >
+        {/* Main Photo — proportional 4:3, zero distortion */}
+        <div className="w-full aspect-[4/3] relative overflow-hidden bg-[#FAF8F5] shrink-0">
+          <ImageWithFallback
+            src={product.image || product.main_image || ''}
+            alt={product.product_name}
+            className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
+          />
+
+          {/* Quiet utility actions (Favorite & Gift List) */}
+          <div className="absolute top-2 right-2 flex flex-col gap-1.5 z-10">
+            <button
+              type="button"
+              onClick={(e) => handleQuickAction(e, onAddToFavorite ? () => onAddToFavorite(product) : undefined, setAddedFavorite)}
+              title="Favoritar"
+              aria-label={`Favoritar ${product.product_name}`}
+              className="w-8 h-8 rounded-full bg-white/90 hover:bg-white border border-[#E2D8C7]/90 flex items-center justify-center text-[#0F2C59] transition-colors cursor-pointer shadow-xs"
+            >
+              <Heart
+                size={14}
+                strokeWidth={1.8}
+                className={addedFavorite ? 'text-[#D4AF37] fill-[#D4AF37]' : 'text-[#0F2C59]'}
+              />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => handleQuickAction(e, onAddToGiftList ? () => onAddToGiftList(product) : undefined, setAddedGift)}
+              title="Adicionar à lista de presentes"
+              aria-label={`Adicionar ${product.product_name} à lista de presentes`}
+              className="w-8 h-8 rounded-full bg-white/90 hover:bg-white border border-[#E2D8C7]/90 flex items-center justify-center text-[#0F2C59] transition-colors cursor-pointer shadow-xs"
+            >
+              {addedGift ? (
+                <Check size={14} strokeWidth={2.2} className="text-emerald-600" />
+              ) : (
+                <Gift size={14} strokeWidth={1.8} className="text-[#A88334]" />
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* Clean Card Body */}
+        <div className="flex-1 flex flex-col p-2.5 sm:p-3 bg-[#FCF9F3] border-t border-[#ECE4D6]/80">
+          {/* Product Name */}
+          <h3 className="text-[13px] sm:text-[14px] font-semibold text-[#0F2C59] leading-snug line-clamp-2 mb-1.5">
+            {product.product_name}
+          </h3>
+
+          {/* Pricing Block (Retail vs. Progressive Wholesale) */}
+          <div className="flex flex-col gap-0.5 mb-2">
+            {pricing.isStartingFromPrice ? (
+              <>
+                <span className="text-[11px] font-medium text-[#A88334] leading-tight">
+                  A partir de
+                </span>
+                <div className="flex items-baseline gap-1 flex-wrap">
+                  <span className="text-base sm:text-lg font-bold text-[#0F2C59] tabular-nums leading-tight">
+                    {formatCurrency(pricing.displayPrice)}
+                  </span>
+                  <span className="text-[11px] text-[#1B2537]/60 font-medium whitespace-nowrap">
+                    /unid.
+                  </span>
+                </div>
+              </>
+            ) : (
+              <>
+                <span className="text-base sm:text-lg font-bold text-[#0F2C59] tabular-nums leading-tight">
+                  {formatCurrency(pricing.displayPrice)}
+                </span>
+              </>
+            )}
+          </div>
+
+          {/* Primary Action: View Product */}
+          <button
+            type="button"
+            onClick={(e) => handleOpenProduct(e)}
+            className="w-full h-9 px-3 rounded-xl bg-[#0F2C59] hover:bg-[#163B74] text-[#FAF8F5] text-xs font-medium tracking-wide inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <Eye size={13} className="text-[#D4AF37] shrink-0" />
+            <span>Ver produto</span>
+          </button>
+        </div>
+      </article>
+
+      <AnimatePresence>
+        {isDrawerOpen && (
+          <ProductDetailModal
+            product={product}
+            onClose={() => setIsDrawerOpen(false)}
+            onAddToCart={(prod, qty) => {
+              onAddToCart?.(prod, qty);
+              setIsDrawerOpen(false);
+            }}
+            onAddToGiftList={onAddToGiftList}
+            companyId={product.company}
+          />
+        )}
+      </AnimatePresence>
+    </>
+  );
+};

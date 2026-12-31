@@ -1,0 +1,17 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node", "vite/client"],
+    "paths": {
+      "@lapallyra/contracts": ["../../packages/contracts/src/index.ts"],
+      "@lapallyra/contracts/*": ["../../packages/contracts/src/*"],
+      "@lapallyra/brand-tokens": ["../../packages/brand-tokens/src/index.ts"],
+      "@lapallyra/brand-tokens/*": ["../../packages/brand-tokens/src/*"],
+      "@lapallyra/domain-rules": ["../../packages/domain-rules/src/index.ts"],
+      "@lapallyra/domain-rules/*": ["../../packages/domain-rules/src/*"],
+      "@lapallyra/api-client": ["../../packages/api-client/src/index.ts"],
+      "@lapallyra/api-client/*": ["../../packages/api-client/src/*"]
+    }
+  },
+  "include": ["src"]
+}

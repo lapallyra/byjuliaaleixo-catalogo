@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <script id="error-filter">
+      (function() {
+        try {
+          var isExtensionFetchError = function(msg, filename, stack) {
+            var m = String(msg || '');
+            var f = String(filename || '');
+            var s = String(stack || '');
+            var isExt = /^(chrome|moz|safari|safari-web|edge)-extension:\/\//i.test(f) ||
+              /(chrome|moz|safari|safari-web|edge)-extension:\/\//i.test(s);
+            var isFetchSetter =
+              /Cannot set property fetch of #<Window>/i.test(m) ||
+              (/fetch/i.test(m) && /which has only a getter/i.test(m));
+            return isExt && isFetchSetter;
+          };
+
+          window.addEventListener('error', function(event) {
+            if (!event) return;
+            var err = event.error;
+            if (isExtensionFetchError(event.message || (err && err.message), event.filename, err && err.stack)) {
+              event.preventDefault();
+              event.stopImmediatePropagation();
+            }
+          }, true);
+
+          var proto = Object.getPrototypeOf(window);
+          var fetchDesc = Object.getOwnPropertyDescriptor(window, 'fetch') ||
+            (proto ? Object.getOwnPropertyDescriptor(proto, 'fetch') : null);
+          if (fetchDesc && typeof fetchDesc.get === 'function' && !fetchDesc.set) {
+            var ownDesc = Object.getOwnPropertyDescriptor(window, 'fetch');
+            if (!ownDesc || ownDesc.configurable) {
+              Object.defineProperty(window, 'fetch', {
+                configurable: true,
+                enumerable: fetchDesc.enumerable !== false,
+                get: fetchDesc.get,
+                set: function() {}
+              });
+            }
+          }
+        } catch (e) {}
+      })();
+    </script>
+    <meta http-equiv="Content-Language" content="pt-BR" />
+    <meta name="google" content="notranslate" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Madrinha Admin</title>
+    <meta name="description" content="Painel administrativo operacional da Madrinha dos Personalizados." />
+    <meta name="theme-color" content="#0F2C59" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Madrinha Admin" />
+    <meta name="application-name" content="Madrinha Admin" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Mea+Culpa&family=Poppins:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400&family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

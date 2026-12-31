@@ -1,0 +1,23 @@
+{
+  "name": "@lapallyra/api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx src/server.ts",
+    "build": "node build.mjs",
+    "start": "node dist/server.cjs",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@lapallyra/contracts": "*",
+    "@lapallyra/brand-tokens": "*",
+    "@lapallyra/domain-rules": "*",
+    "dotenv": "^17.4.2",
+    "drizzle-orm": "^0.45.2",
+    "express": "^5.2.1",
+    "firebase-admin": "^14.1.0",
+    "mercadopago": "^3.0.0",
+    "pg": "^8.22.0"
+  }
+}

@@ -1,28 +1,23 @@
 {
+  "extends": "./tsconfig.base.json",
   "compilerOptions": {
-    "target": "ES2022",
-    "experimentalDecorators": true,
-    "useDefineForClassFields": false,
-    "module": "ESNext",
-    "lib": [
-      "ES2022",
-      "DOM",
-      "DOM.Iterable"
-    ],
-    "skipLibCheck": true,
-    "moduleResolution": "bundler",
-    "isolatedModules": true,
-    "moduleDetection": "force",
     "allowJs": true,
     "jsx": "react-jsx",
-    "paths": {
-      "@/*": [
-        "./*"
-      ]
-    },
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "include": ["src", "server.ts", "api"],
-  "exclude": ["node_modules", "dist", "**/*.js", "**/*.cjs"]
+  "include": [
+    "server.ts",
+    "packages/*/src",
+    "apps/api/src",
+    "apps/api/api",
+    "scripts"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist",
+    "apps/*/dist",
+    "**/*.js",
+    "**/*.cjs"
+  ]
 }

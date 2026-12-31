@@ -1,0 +1,48 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1798670473819,
+      "tag": "0000_core_relational_schema",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798670475512,
+      "tag": "0001_rls_and_historical_companies",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798710856646,
+      "tag": "0002_operational_relational_schema",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798710858158,
+      "tag": "0003_operational_rls_and_seeds",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798752000000,
+      "tag": "0004_definitive_rls_and_storage",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798795200000,
+      "tag": "0005_security_state_and_sanitized_views",
+      "breakpoints": true
+    }
+  ]
+}
